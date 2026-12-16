@@ -33,6 +33,8 @@
 //     leaves at once. `failed` stays for retry.
 //   - The server's `notification_expired` expires a card whatever its countdown shows: the
 //     server's clock runs from arrival, so a queued card can expire before it is ever seen.
+//     If that event is missed or late, the card is retired as expired when it reaches the slot
+//     with its deadline passed, and never activates (legacy dropQueuedActionRequired).
 //
 // Parity A-2 #2d — a card arriving while TTS plays WAITS for the current item (legacy
 // addActionRequiredNotification, notifications.js:21772-21785): it takes position 1 unstarted,
@@ -669,7 +671,8 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     // it — one arrival stays one emission (stores_integration.test.ts pins the fanout).
     // A-2 #2d — unless TTS is playing, in which case the first card waits for the release.
     if (!this.ttsHoldsHead()) this.activateHead(false);
-    this.emit("added", idHash);
+    // A card with no time left has already left again, so there is nothing to announce.
+    if (this.entries.has(idHash)) this.emit("added", idHash);
   }
 
   // -------------------------------------------------------------------------
@@ -682,11 +685,18 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
    * arrival, where the caller's "added" already describes the activated card.
    * The countdown ends at the card's `server_deadline`. A card that waited in the queue shows only
    * the time the server still gives it. A card saved without a deadline gets a full timeout.
+   * A card whose deadline is at or before now never activates.
+   * It is retired as expired, and the removal calls this again for the next card.
    */
   private activateHead(announce: boolean): void {
     const head = this.entries.values().next().value;
     if (head === undefined || head.data.expires_at !== null) return;
-    const expiresAt = head.data.server_deadline ?? this.nowFn() + this.clockOffset + head.data.timeout_seconds * 1000;
+    const now = this.nowFn() + this.clockOffset;
+    const expiresAt = head.data.server_deadline ?? now + head.data.timeout_seconds * 1000;
+    if (head.data.server_deadline !== undefined && expiresAt <= now) {
+      this.expireEntry(head);
+      return;
+    }
     head.data = { ...head.data, expires_at: expiresAt };
     if (announce) this.emit("activated", head.data.id_hash);
     this.startInterval(head);
@@ -835,8 +845,10 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   }
 
   /**
-   * Rebuild the queue from the last save. Runs once, in the constructor, before anything listens,
-   * so it emits nothing.
+   * Rebuild the queue from the last save.
+   *
+   * Runs once, in the constructor, before any renderer listens.
+   * It emits only when the first card waited in the queue past its deadline.
    *
    * Ensures:
    *   - cards return in saved order as `pending`; one whose local expiry passed more than
@@ -845,6 +857,8 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
    *   - the head counts down from its saved expiry unless it is paused; if the head was dropped
    *     the next card activates, counting down to its saved server deadline (a full timeout when
    *     it was saved without one)
+   *   - a waiting card that reaches the slot with its deadline passed, even within the grace, is
+   *     retired as expired
    *   - the save is rewritten without the dropped cards
    */
   private restore(): void {

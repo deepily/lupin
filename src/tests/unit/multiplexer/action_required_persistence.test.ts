@@ -196,13 +196,26 @@ test( "row 43534691: restore drops a queued card whose server deadline passed mo
   assert.deepEqual( ids( r.store ), [ ] );
 } );
 
-test( "restore keeps a queued card whose server deadline is within the grace", () => {
+test( "row bd7f0fd7: at restore, a waiting card promoted past its deadline is retired, even within the grace", () => {
   const backend = new InMemoryStorage();
   const w = open( backend );
   w.prompt( "a1", { timeout_seconds: 10 } );
   w.prompt( "a2" );
   const r = open( backend, { now: T0 + 60_000 + AR_RESTORE_GRACE_MS - 1 } );
-  assert.deepEqual( ids( r.store ), [ "a2" ] );
+  assert.deepEqual( ids( r.store ), [] );
+  assert.deepEqual( r.events.map( ( e ) => [ e.payload.changeKind, e.payload.id_hash ] ), [ [ "expired", "a2" ], [ "removed", "a2" ] ] );
+  assert.equal( r.ticking(), 0, "it never started counting" );
+  assert.equal( backend.getItem( FULLKEY ), null, "nothing is still owed" );
+} );
+
+test( "restore keeps a waiting card within the grace while a live card holds the slot", () => {
+  const backend = new InMemoryStorage();
+  const w = open( backend );
+  w.prompt( "a1", { timeout_seconds: 90 } );
+  w.prompt( "a2" );
+  const r = open( backend, { now: T0 + 60_000 + AR_RESTORE_GRACE_MS - 1 } );
+  assert.deepEqual( ids( r.store ), [ "a1", "a2" ] );
+  assert.equal( r.store.getById( "a2" )!.expires_at, null );
 } );
 
 test( "restore never drops a queued card saved by an older page, with no server deadline, however old the save", () => {

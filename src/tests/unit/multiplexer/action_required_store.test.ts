@@ -1085,6 +1085,64 @@ test("360de81b: the connection freeze touches only the active card — a queued 
 });
 
 // ===========================================================================
+// row bd7f0fd7 — a card whose deadline passed while it waited never activates
+// (legacy dropQueuedActionRequired)
+// ===========================================================================
+
+const kinds = (ctx: ReturnType<typeof setup>, from: number): string[] =>
+  ctx.events.slice(from).map(e => `${e.payload.changeKind}:${e.payload.id_hash}`);
+
+test("bd7f0fd7: a queued card whose deadline is exactly now is retired as expired, and the next card activates", async () => {
+  const ctx = setup({ now: 1_000_000 });
+  emitArPrompt(ctx.bus, { id_hash: "ar1", response_requested: true, timeout_seconds: 90 });
+  emitArPrompt(ctx.bus, { id_hash: "ar2", response_requested: true, timeout_seconds: 60, response_default: "no" });
+  emitArPrompt(ctx.bus, { id_hash: "ar3", response_requested: true, timeout_seconds: 120 });
+  await ctx.store.respondAndAwait("ar1", "yes");
+  ctx.setNow(1_060_000);
+  const late = ctx.store.getById("ar2")!;
+  const before = ctx.events.length;
+  let seen: { state: string; response: unknown } | null = null;
+  ctx.bus.on<StoreActionRequiredChangedPayload>("store_action_required_changed", (e) => {
+    if (e.payload.changeKind !== "expired") return;
+    const item = ctx.store.getById(e.payload.id_hash)!;
+    seen = { state: item.state, response: item.response };
+  });
+  ctx.timeouts.fireAll();
+  assert.deepEqual(kinds(ctx, before), ["removed:ar1", "expired:ar2", "removed:ar2", "activated:ar3"]);
+  assert.deepEqual(seen, { state: "expired", response: "no" }, "filed with its default");
+  assert.equal(late.expires_at, null);
+  assert.deepEqual(ctx.store.list().map(i => i.id_hash), ["ar3"]);
+  assert.equal(ctx.store.getById("ar3")!.expires_at, 1_000_000 + 120_000);
+  assert.equal(ctx.timers.pending(), 1, "only ar3 counts down");
+});
+
+test("bd7f0fd7: a queued card one millisecond before its deadline still activates", async () => {
+  const ctx = setup({ now: 1_000_000 });
+  twoCards(ctx);
+  await ctx.store.respondAndAwait("ar1", "yes");
+  ctx.setNow(1_059_999);
+  ctx.timeouts.fireAll();
+  assert.equal(ctx.store.getById("ar2")!.expires_at, 1_060_000);
+});
+
+test("bd7f0fd7: the deadline is judged on the server clock", async () => {
+  const ctx = setup({ now: 1_000_000 });
+  twoCards(ctx);
+  await ctx.store.respondAndAwait("ar1", "yes");
+  ctx.bus.emit({ type: "sys_time_update", payload: { serverTime: 1_060_000 }, source: "test", ts: 0 });
+  ctx.timeouts.fireAll();
+  assert.deepEqual(ctx.store.list(), [], "the local clock says 60 s left; the server's says none");
+});
+
+test("bd7f0fd7: a card arriving with no time left is retired at once and is never announced as added", () => {
+  const ctx = setup({ now: 1_000_000 });
+  emitArPrompt(ctx.bus, { id_hash: "ar1", response_requested: true, timeout_seconds: 0 });
+  assert.deepEqual(kinds(ctx, 0), ["expired:ar1", "removed:ar1"]);
+  assert.deepEqual(ctx.store.list(), []);
+  assert.equal(ctx.timers.pending(), 0);
+});
+
+// ===========================================================================
 // A server NULL voice_persona must not be admitted to the item
 // ===========================================================================
 
