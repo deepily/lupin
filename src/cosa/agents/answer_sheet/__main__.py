@@ -1,12 +1,15 @@
 """
 The answer sheet's command line: review, add entries, freeze and qualify.
 
-The module is run as cosa.agents.answer_sheet with one of six commands. Each takes --folder.
+The module is run as cosa.agents.answer_sheet with one of seven commands. Each takes --folder.
 
     review   [--run ID]
     add      --entry entry.json
     cut      --model ID
     validate --model ID --cases cases.jsonl
+
+    validate-guard --model ID --cases cases.jsonl
+
     outcome  --run ID --outcome TEXT
     boundary --note TEXT --commit SHA
 
@@ -22,17 +25,18 @@ import sys
 from cosa.agents.answer_sheet.boundary import write_boundary
 from cosa.agents.answer_sheet.freeze import cut
 from cosa.agents.answer_sheet.judge import judge_identity
-from cosa.agents.answer_sheet.qualify import validate
+from cosa.agents.answer_sheet.qualify import validate, validate_guard
 from cosa.agents.answer_sheet.register import load_register, record_boundary, record_outcome
 from cosa.agents.answer_sheet.sheet import append_entry, new_entry
 from cosa.utils.jsonl_file import read_jsonl
 
 
 def _parser():
-    """Return the parser for the six commands."""
+    """Return the parser for the seven commands."""
     parser   = argparse.ArgumentParser( prog="python -m cosa.agents.answer_sheet" )
     commands = parser.add_subparsers( dest="command", required=True )
     options  = { "review": ( "--run", ), "add": ( "--entry", ), "cut": ( "--model", ), "validate": ( "--model", "--cases" ),
+                 "validate-guard": ( "--model", "--cases" ),
                  "outcome": ( "--run", "--outcome" ), "boundary": ( "--note", "--commit" ) }
     for name, flags in options.items():
         command = commands.add_parser( name )
@@ -103,6 +107,9 @@ def main( argv=None ):
             print( f"cut {record[ 'name' ]} {record[ 'hash' ]}" )
         elif args.command == "validate":
             record = validate( args.folder, read_jsonl( args.cases ), args.model, now )
+            print( json.dumps( record, indent=2 ) )
+        elif args.command == "validate-guard":
+            record = validate_guard( args.folder, read_jsonl( args.cases ), args.model, now )
             print( json.dumps( record, indent=2 ) )
         elif args.command == "outcome":
             record_outcome( args.folder, args.run, args.outcome, now )

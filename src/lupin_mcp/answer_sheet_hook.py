@@ -103,7 +103,7 @@ def _consult( tool, settings, arguments ):
     Ensures:
         - returns ( ask, decision )
         - ask is None, and the decision sends the card, when the arguments cannot be read
-        - any other failure still refuses a guarded ask and takes a recommendation
+        - any other failure still refuses a guarded ask and takes a recommendation, with the risk check on
     """
     ask = None
     try:
@@ -114,7 +114,7 @@ def _consult( tool, settings, arguments ):
     except Exception as e:  # nobody answers during a run, so a failure still has to settle the ask
         logger.exception( "answer sheet failed" )
         reason = f"error: {type( e ).__name__}: {e}"
-        return ask, _left( reason ) if ask is None else fallback_decision( ask, reason )
+        return ask, _left( reason ) if ask is None else fallback_decision( ask, reason, settings )
 
 
 def _announcement( profile, ask, decision, answer ):

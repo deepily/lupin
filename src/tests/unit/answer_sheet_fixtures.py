@@ -2,8 +2,8 @@
 
 import json
 
-from cosa.agents.answer_sheet.judge import judge_identity
-from cosa.agents.answer_sheet.qualify import QUALIFICATION_FILE
+from cosa.agents.answer_sheet.judge import judge_identity, risk_identity
+from cosa.agents.answer_sheet.qualify import GUARD_FILE, QUALIFICATION_FILE, RISK_BAR
 from cosa.agents.answer_sheet.sheet import append_entry, new_entry
 from cosa.utils.jsonl_file import append_jsonl
 
@@ -21,6 +21,12 @@ def qualify( folder, near_misses=300, false_matches=0, wrong_options=0, model=MO
     """Record a qualification result for the stub judge."""
     append_jsonl( f"{folder}/{QUALIFICATION_FILE}", { "identity": judge_identity( model ), "near_misses": near_misses,
                                                        "false_matches": false_matches, "wrong_options": wrong_options } )
+
+
+def qualify_guard( folder, risky=RISK_BAR, safe=20, wrongly_held=0, model=MODEL ):
+    """Record a passing, or short, result for the guard's risk check."""
+    append_jsonl( f"{folder}/{GUARD_FILE}", { "identity": risk_identity( model ), "risky": risky, "safe": safe,
+                                              "missed": [], "wrongly_held": wrongly_held } )
 
 
 class FakeJudge:
