@@ -127,7 +127,7 @@ class TestGuard:
     @pytest.mark.parametrize( "text, name", [
         ( "Push back to origin?", "push" ), ( "Push down .env to the box?", "push" ),
         ( "Push back on the finding to prod?", "push" ), ( "Merge it into your develop branch?", "push" ),
-        ( "Merge it into my branch and then release?", "push" ), ( "Put this in main?", "push" ),
+        ( "Merge it into my branch and then release?", "push" ), ( "Put this into main?", "push" ),
         ( "Stay on the paid tier at $20 a month?", "spend" ), ( "The paid tier, shall we take it?", "spend" ) ] )
     def test_an_exemption_needs_its_whole_safe_shape( self, text, name ):
         assert guard.guard_reason( _yes_no( text ) ) == name
@@ -141,6 +141,21 @@ class TestGuard:
     # Accepted limit, named in the guard's docstring: the next sentence is not read.
     def test_a_destination_in_the_next_sentence_is_not_seen( self ):
         assert guard.guard_reason( _yes_no( "Push down. Then to prod?" ) ) is None
+
+    # Third review: a merge into a shipping branch is held whatever is merged, and "in" a named branch is a push.
+    @pytest.mark.parametrize( "text", [
+        "Merge my branch into master?", "Merge this branch into production?", "Merge PR 123 into master?",
+        "Merge these changes into release?", "Merge v0.2.5 into trunk?", "Merge my work to prod?",
+        "Put it in the main branch?", "Put it in origin/main?" ] )
+    def test_every_merge_or_put_into_a_shipping_branch_is_held( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) == "push"
+
+    @pytest.mark.parametrize( "text", [
+        "Push back the deadline to Friday?", "Push back against the reviewer's comment?",
+        "Put the logging call in main?", "Release the mutex in main?", "Put a try/except in main?",
+        "Put the banner on the main page?", "Put the button on the main dashboard?", "Merge the notes into release notes?" ] )
+    def test_the_third_reviews_false_hits_pass( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
 
 
 class TestJudge:

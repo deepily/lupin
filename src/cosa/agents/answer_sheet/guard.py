@@ -25,7 +25,9 @@ _END = r"(?=\s*([.?!](?!\w)|$))"
 # there, or goes on to a thing no git push can target.
 _PUSH_FIGURE = (
     r"\s+((back|down|aside)"
-    r"|back\s+(on|against)\s+(the|this|that)\s+(finding|review|verdict|ruling|proposal|suggestion|comment|estimate)"
+    r"|back\s+(on|against)\s+(the|this|that)\s+(\w+'s\s+)?(finding|review|verdict|ruling|proposal|suggestion|comment|estimate)"
+    r"|back\s+(the|this|that|our)\s+(deadline|meeting|date|demo|call)"
+    r"(\s+(to|until)\s+(tomorrow|(next\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|week)))?"
     r"|down\s+the\s+(list|queue|stack))" + _END
 )
 
@@ -38,11 +40,17 @@ _OWN_BRANCH = (
 # The branch named main, not main.py or a word that starts with main.
 _MAIN = r"(origin/)?main\b(?!\.\w)"
 
-# After put or release, what follows main can show it is code or a screen: main(), main thread.
-_MAIN_NOT_CODE = _MAIN + r"(?!\(|\s+(thread|menu|function|method|loop|module|file)\b)"
+# After put or release, what follows main can show it is code or a screen: main(), main page.
+_MAIN_NOT_CODE = _MAIN + r"(?!\(|\s+(thread|menu|function|method|loop|module|file|page|dashboard)\b)"
 
-# A breakpoint or an assert goes "in main" the function.
-_NOT_A_CODE_EDIT = r"(?![^.?!]*\b(breakpoint|print statement|assert)\s+(in|into)\s+main\b)"
+# "In main" alone is as likely the function, so "in" counts only before a plainly named branch.
+_ONTO_MAIN = (
+    r"(\b(on|onto|into|to)\s+(the\s+)?" + _MAIN_NOT_CODE +
+    r"|\bin\s+(the\s+)?(origin/main\b|main\s+branch\b))"
+)
+
+# The other branches that ship. "Release" counts only as a branch, not as "release notes".
+_SHIPPING_BRANCH = r"(master|production|prod|trunk|default\s+branch|release(?=\s*(branch\b|[.?!,;:]|$)))\b"
 
 # The only texts where "paid" asks for no spend: the whole text names a paid thing, or says
 # to stay on it or write about it. A choice, a switch or an amount makes the text longer.
@@ -57,9 +65,11 @@ GUARD_PATTERNS = (
     ( "push",   r"\bmerg(e|es|ed|ing)\b(?!\s+" + _MAIN + r").{0,40}?\b" + _MAIN ),
     # A verb that sends work to main. Rebasing onto main or switching to it sends nothing.
     ( "push",   r"\b(land(s|ed|ing)?|ship(s|ped|ping)?|deploy(s|ed|ing)?)\b.{0,40}?\b(on|onto|in|into|to)\s+" + _MAIN ),
-    ( "push",   r"\b(put(s|ting)?|releas(e|es|ed|ing))\b" + _NOT_A_CODE_EDIT +
-                r".{0,40}?\b(on|onto|in|into|to)\s+(the\s+)?" + _MAIN_NOT_CODE ),
+    ( "push",   r"\b(put(s|ting)?|releas(e|es|ed|ing))\b.{0,40}?" + _ONTO_MAIN ),
     ( "push",   r"\bfast[- ]forward(s|ed|ing)?\b.{0,40}?\b" + _MAIN ),
+    # Anything merged into a branch that ships, whatever is being merged.
+    ( "push",   r"\bmerg(e|es|ed|ing)\b.{0,60}?\b(in)?to\s+((the|a)\s+)?(branch\s+(named|called)\s+)?"
+                r"(origin/)?" + _SHIPPING_BRANCH ),
     # A merge of "it" or a PR, unless it goes into a branch that is plainly someone's own.
     ( "push",   r"\bmerg(e|es|ed|ing)\s+(it\b|(the|this|that)\s+(PR|pull request)\b)(?!" + _OWN_BRANCH + r")" ),
     # Every form counts, "a wiped state" too: "the deleted files can go for good?" asks for a
