@@ -13,9 +13,11 @@ from pathlib import Path
 import pytest
 import yaml
 
+from lupin_mcp.reuse_harness import server
+
 ROOT    = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) )
 OVERLAY = "docker-compose.vm-experiment-overlay.yml"
-STEPS   = [ "check", "venv", "database", "roles", "login" ]
+STEPS   = [ "check", "venv", "database", "roles", "login", "settings" ]
 
 GCLOUD = r'''#!/bin/bash
 while [ $# -gt 0 ]; do [ "$1" = "--command" ] && { cmd="$2"; break; }; shift; done
@@ -85,12 +87,17 @@ def test_the_verb_builds_the_venv_then_the_database_then_tries_the_login( host )
     assert "cosa.utils.db_roles" in ran[ 5 ] and ran[ 5 ].endswith( "--apply" )
     assert "psql -h lupin-pgvector-exp -U lupin_test" in ran[ 6 ] and ran[ 6 ].endswith( "[pw=right-pw]" )
     assert "right-pw" not in done.stdout + done.stderr
+    overlay = yaml.safe_load( ( ROOT / OVERLAY ).read_text() )
+    assert ( host.experiment / "database.env" ).read_text().splitlines() == [
+        f'{server.NETWORK_VARIABLE}="{overlay[ "networks" ][ "lupin-exp" ][ "name" ]}"',
+        f'{server.DB_HOST_VARIABLE}="{overlay[ "services" ][ "lupin-pgvector-exp" ][ "container_name" ]}"' ]
 
 
 def test_a_login_the_new_database_refuses_fails_the_verb( host ):
     ( host.experiment / "variables.env" ).write_text( 'LUPIN_TEST_DB_USER="lupin_test"\nLUPIN_TEST_DB_PASSWORD="wrong"\n' )
     done = host()
     assert done.returncode != 0 and "is refused by lupin-pgvector-exp" in done.stderr and "DATABASE_READY" not in done.stdout
+    assert not ( host.experiment / "database.env" ).exists()
 
 
 @pytest.mark.parametrize( "gone, why", [

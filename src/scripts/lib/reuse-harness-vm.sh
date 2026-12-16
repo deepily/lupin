@@ -21,7 +21,7 @@ case "$SUBCMD" in
         HR_ARGS=""
         [ "$#" -gt 0 ] && HR_ARGS="$( printf '%q ' "$@" )"
         remote_script "harness-run $HR_ID" "export XDG_RUNTIME_DIR=/run/user/\$(id -u)
-systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json --sheet-freeze $VM_SHEET_FREEZE"
+systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --property=EnvironmentFile=$VM_EXPERIMENT_DIR/database.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json --sheet-freeze $VM_SHEET_FREEZE"
         ;;
 
     harness-setup)
@@ -137,6 +137,10 @@ sudo env PYTHONDONTWRITEBYTECODE=1 LUPIN_ROOT=$HP_CLONE PYTHONPATH=src python3 -
 value() { sed -n \"s/^\$1=\\\"\\(.*\\)\\\"\$/\\1/p\" $VM_EXPERIMENT_DIR/variables.env; }
 PGPASSWORD=\"\$( value LUPIN_TEST_DB_PASSWORD )\" sudo --preserve-env=PGPASSWORD docker exec -e PGPASSWORD $HP_DB psql -h $HP_DB -U \"\$( value LUPIN_TEST_DB_USER )\" -d postgres -tAc 'SELECT 1' >/dev/null || { echo 'the test login in variables.env is refused by $HP_DB: it must be lupin_test with the password of db_test_password' >&2; exit 4; }
 echo DATABASE_READY"
+        # Where a run's container finds that database. A file of its own, so a later harness-setup does not drop it.
+        remote_script "harness-provision settings" "set -e
+printf 'LUPIN_REUSE_RUN_NETWORK=\"lupin-exp-network\"\nLUPIN_REUSE_RUN_DB_HOST=\"$HP_DB\"\n' > $VM_EXPERIMENT_DIR/database.env.new
+mv -f $VM_EXPERIMENT_DIR/database.env.new $VM_EXPERIMENT_DIR/database.env"
         ;;
 
 esac
