@@ -433,9 +433,13 @@ def test_the_settings_block_is_a_setting_and_is_the_one_the_test_service_names()
     assert f"LUPIN_CONFIG_MGR_CLI_ARGS={wanted}" in values_of( argv, "-e" )
 
 
-def test_further_mounts_are_a_setting():
-    argv = started( { server.MOUNTS_VARIABLE : "/keys:/var/lupin/src/conf/keys:ro;;/data:/data" } )
-    assert values_of( argv, "-v" )[ 2: ] == [ "/keys:/var/lupin/src/conf/keys:ro", "/data:/data" ]
+def test_further_mounts_are_a_setting_and_the_folder_above_one_in_the_tree_is_made( tmp_path ):
+    mounts = "/keys/one:/var/lupin/src/conf/keys/one:ro;;/data:/data"
+    servers, _, docker = make( environ={ **ENVIRON, server.MOUNTS_VARIABLE : mounts } )
+    servers.start( "run-1", str( tmp_path ) )
+    argv = next( argv for argv, _ in docker.calls if argv[ 1 ] == "run" )
+    assert values_of( argv, "-v" )[ 2: ] == [ "/keys/one:/var/lupin/src/conf/keys/one:ro", "/data:/data" ]
+    assert ( tmp_path / "src/conf/keys" ).is_dir() and not ( tmp_path / "src/conf/keys/one" ).exists()
 
 
 def answering( **answers ):
@@ -460,3 +464,38 @@ def events( reached=0, killed=0 ):
 ] )
 def test_the_memory_limit_is_read_from_the_containers_counters_and_never_guessed( answers, expected ):
     assert answering( **answers ).hit_memory_limit( { "container" : "c" } ) is expected
+
+
+def test_a_prefixed_variable_reaches_the_container_under_its_own_name_and_never_in_the_arguments():
+    servers, _, docker = make( environ={ **ENVIRON, server.ENV_PREFIX + "CLOUD_ML_REGION" : "somewhere-else" } )
+    servers.start( "run-1", "/trees/run-1" )
+    argv, env = next( call for call in docker.calls if call[ 0 ][ 1 ] == "run" )
+    assert "CLOUD_ML_REGION" in values_of( argv, "-e" ) and env[ "CLOUD_ML_REGION" ] == "somewhere-else"
+    assert "somewhere-else" not in " ".join( argv )
+
+
+def test_with_no_prefixed_variable_nothing_further_reaches_the_container():
+    assert values_of( started( { "CLOUD_ML_REGION" : "of-this-host" } ), "-e" )[ -3: ] == [ "JWT_SECRET_KEY", "DB_USER", "DB_PASSWORD" ]
+
+
+@pytest.mark.parametrize( "route, given", [ ( None, False ), ( "max", False ), ( "vertex", True ) ] )
+def test_the_vertex_variables_reach_the_container_only_on_the_vertex_route( route, given ):
+    servers, _, docker = make( environ={ **ENVIRON, server.VERTEX_PREFIX + "CLAUDE_CODE_USE_VERTEX" : "1" } )
+    routed = server.Servers( servers.databases, servers.image, "k", runner=docker, environ=servers.environ, login=servers.login,
+                             port_free=servers.port_free, health=servers.health, model_route=route )
+    routed.start( "run-1", "/trees/run-1" )
+    argv, env = next( call for call in docker.calls if call[ 0 ][ 1 ] == "run" )
+    assert ( "CLAUDE_CODE_USE_VERTEX" in values_of( argv, "-e" ), env.get( "CLAUDE_CODE_USE_VERTEX" ) == "1" ) == ( given, given )
+
+
+@pytest.mark.parametrize( "answer, expected", [
+    ( ( 0, "reachable" ), True ), ( ( 0, "a pull line\nunreachable" ), False ), ( ( 0, "" ), None ), ( ( 125, "no such image" ), None ) ] )
+def test_the_metadata_probe_runs_a_throwaway_container_on_the_runs_network( answer, expected ):
+    servers, _, _ = make( environ={ **ENVIRON, server.NETWORK_VARIABLE : "other-network" } )
+    seen = []
+    servers.runner = lambda argv, env: seen.append( argv ) or answer
+    assert servers.reaches_metadata( "run-1" ) is expected
+    argv = seen[ 0 ]
+    assert argv[ :3 ] == [ "docker", "run", "--rm" ] and values_of( argv, "--network" ) == [ "other-network" ]
+    assert server.METADATA_ADDRESS in argv[ -1 ]
+    compile( argv[ -1 ], "probe", "exec" )

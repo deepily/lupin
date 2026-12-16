@@ -212,6 +212,7 @@ def run_one( spec, ports ):
         - time_to_all_pass_working_days is None unless the stop is all_pass
         - when the spec names workflow_stamp, each verdict, the stop record and the result hold workflow_sha as the file said at that verdict, or None
         - server_hit_memory_limit is True once any reading says so, False when readings say not, and None when none could be read
+        - when the spec names model_route, each verdict, the stop record and the result hold it as server_model_route
         - a figure that could not be read is None, never a guess
 
     Raises:
@@ -253,6 +254,7 @@ def run_one( spec, ports ):
             if hit is not None: peaks[ "limit_hit" ] = bool( peaks[ "limit_hit" ] ) or hit
             used        = ports.meter.read()
             documents   = { "workflow_sha" : workflow_sha( spec[ "workflow_stamp" ] ) } if "workflow_stamp" in spec else {}
+            if "model_route" in spec: documents[ "server_model_route" ] = spec[ "model_route" ]
             measured    = { "working_days" : measure.working_days( started, now, ports.clock.zone ), "wall_hours" : ( now - started ).total_seconds() / 3600,
                             "cpu_seconds" : used[ "cpu_seconds" ], "peak_rss_bytes" : used[ "peak_rss_bytes" ],
                             "server_peak_rss_bytes" : peaks[ "server_rss" ], "server_peak_cpu_percent" : peaks[ "server_cpu" ], "peak_seats" : peaks[ "seats" ],

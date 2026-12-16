@@ -16,6 +16,7 @@ import types
 import yaml
 
 from cosa.config import app_timezone
+from lupin_mcp import run_profile
 from lupin_mcp.reuse_harness import acceptance
 from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import databases
@@ -99,11 +100,11 @@ def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=Non
     key = make_key()
     return types.SimpleNamespace(
         worktree = worktree.Worktrees( repo_root ),
-        server   = server.Servers( databases.Databases( databases.maintenance_url() ), image, key, environ=environ ),
+        server   = server.Servers( databases.Databases( databases.maintenance_url() ), image, key, environ=environ, model_route=spec.get( "model_route" ) ),
         session  = session.FleetSessions( spec[ "arm" ], spec[ "run_id" ], os.path.join( run_dir, PROFILE_FILE ),
                                           session.FleetLauncher( os.path.join( repo_root, LAUNCHER ) ),
                                           session.Sessions( key, mcp_config=mcp_config, environ=environ ),
-                                          answer_sheet=spec.get( "answer_sheet" ) ),
+                                          answer_sheet=spec.get( "answer_sheet" ), model_route=spec.get( "model_route" ) ),
         tests    = acceptance.Acceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), environ=environ,
                                           removed=arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )[ "remove_paths" ] ),
         meter    = measure.Meter(),
@@ -176,6 +177,8 @@ def parse( argv ):
     parser.add_argument( "--sheet-config", help="the answer sheet settings both arms of a pair share; without it the run answers from no sheet" )
     parser.add_argument( "--sheet-freeze", help="the answer sheet freeze point of this run; it replaces any the sheet config names" )
     parser.add_argument( "--start-reds", help="the list start_reds measured at the frozen sha; a run is refused without it, a dry run needs none" )
+    parser.add_argument( "--model-route", choices=run_profile.MODEL_ROUTES, default=run_profile.MODEL_ROUTES[ 0 ],
+                         help="how the run's server calls a model; only vertex gives its container the Vertex variables, and seats are not moved" )
     parser.add_argument( "--dry-run", action="store_true" )
     return parser.parse_args( argv )
 
@@ -189,7 +192,8 @@ def main( argv, factory=build_ports, environ=None ):
 
     Ensures:
         - returns 0 for a run that reached a stop or a dry run that proved the arm, and 2 for a refusal, printing its code
-        - a dry run prints the answers per surface; a run prints its result
+        - a dry run prints the answers per surface and whether a container on the run's network reaches the VM's metadata server; a run prints its result
+        - the run's profile, records and result name the model route, max unless --model-route says vertex
         - without --mcp-config the sessions get the file mcp_config.write_config puts in the data root, whichever the arm
         - with --workflow-stamp the run's records hold the stamped commit; with --sheet-config the run profile holds the answer_sheet key
         - a stamp with no commit, or a sheet config sheet_config.load refuses, exits 2 before anything is made
@@ -209,6 +213,7 @@ def main( argv, factory=build_ports, environ=None ):
         if args.workflow_stamp:
             if harness.workflow_sha( args.workflow_stamp ) is None: raise err.HarnessError( err.BAD_SPEC, f"no commit in the workflow stamp {args.workflow_stamp}" )
             spec[ "workflow_stamp" ] = args.workflow_stamp
+        spec[ "model_route" ] = args.model_route
         if args.sheet_freeze and not args.sheet_config: raise err.HarnessError( err.BAD_SPEC, "--sheet-freeze needs --sheet-config" )
         if args.sheet_config:
             label = arms.build_session_config( args.arm, args.model_id )[ "arm_label" ]
@@ -216,7 +221,8 @@ def main( argv, factory=build_ports, environ=None ):
         servers = args.mcp_config or mcp_config.write_config( args.repo_root, args.data_root, environ )
         with hold.held( args.hold_dir, args.run_id ):
             ports   = factory( spec, args.repo_root, args.data_root, image, servers, environ )
-            outcome = dry_run( spec, ports ) if args.dry_run else execute( spec, ports, run_dir_of( args.data_root, spec ) )
+            if args.dry_run: outcome = { **dry_run( spec, ports ), "metadata_server_reachable": ports.server.reaches_metadata( args.run_id ) }
+            else: outcome = execute( spec, ports, run_dir_of( args.data_root, spec ) )
     except err.HarnessError as error:
         print( f"REFUSED {error}" )
         return EXIT_REFUSED

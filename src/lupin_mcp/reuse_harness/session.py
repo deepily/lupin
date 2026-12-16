@@ -407,7 +407,7 @@ class FleetSessions:
 
     def __init__( self, arm, run_id, profile_path, fleet, probes, head=tree_head, clock=time.monotonic, sleep=time.sleep,
                   read_events=transcript_reader.read_transcript, stamp=transcript_stamp, slice_hours=SLICE_HOURS, poll_seconds=POLL_SECONDS,
-                  quiet_seconds=QUIET_SECONDS, boot_seconds=BOOT_SECONDS, answer_sheet=None ):
+                  quiet_seconds=QUIET_SECONDS, boot_seconds=BOOT_SECONDS, answer_sheet=None, model_route=None ):
         """
         Remember the run and its ports.
 
@@ -427,6 +427,7 @@ class FleetSessions:
         """
         arms.check_arm( arm )
         self.answer_sheet  = answer_sheet
+        self.model_route   = model_route
         self.brief         = BRIEFS[ arm ]
         self.run_id        = run_id
         self.profile_path  = profile_path
@@ -499,7 +500,7 @@ class FleetSessions:
         if self.manager is None:
             sheet = None if self.answer_sheet is None else dict( self.answer_sheet, start_commit=self.head( path )[ 0 ] )
             try:
-                run_profile.write_run_profile( self.profile_path, self.run_id, path, config[ "model" ], config[ "deny_rules" ], config[ "may_spawn" ], answer_sheet=sheet )
+                run_profile.write_run_profile( self.profile_path, self.run_id, path, config[ "model" ], config[ "deny_rules" ], config[ "may_spawn" ], answer_sheet=sheet, model_route=self.model_route )
             except ( OSError, run_profile.RunProfileError ) as error:
                 raise err.HarnessError( err.BAD_SPEC, f"run {self.run_id}: the run profile cannot be written: {error}" ) from error
             self.manager    = self.fleet.start( self.run_id, path, self._named( self.brief ), self.profile_path )

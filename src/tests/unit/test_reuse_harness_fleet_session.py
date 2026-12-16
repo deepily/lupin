@@ -700,3 +700,10 @@ def test_a_run_without_an_answer_sheet_writes_a_profile_without_one( make ):
     ports = make()
     drive( ports, 1.0 )
     assert "answer_sheet" not in run_profile.read_run_profile( ports.profile )
+
+
+@pytest.mark.parametrize( "route", [ None, "vertex" ] )
+def test_the_runs_profile_names_the_model_route_it_was_given( make, route ):
+    ports = make( model_route=route )
+    drive( ports, 1.0 )
+    assert run_profile.read_run_profile( ports.profile ).get( "model_route" ) == route
