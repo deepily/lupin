@@ -18,7 +18,7 @@ pins:
 - "subscription" passes only right after websocket, ws, event, topic, queue or graphql. It is held when "renew" or "extend" comes before it.
 - It is also held when "renew", or "with" or "from" a vendor, provider or supplier, follows it. A final "handler" or "tests" lets "extend" pass.
 - "subscribe" passes for events, topics, notifications or an event stream, or after a reconnect.
-- It holds keep, stay on, remain on or renew for a paid plan, or for "Pro". "Pro" passes only before "tip", "forma", "badge", "label" or "constant", or in "pro/con" and "pro-rated". "renew" before "Pro" is always held. The paid plans are Pro, Premium, Plus, Team, Business, Enterprise or Max, as a plan, tier, seat, membership, account, version or add-on. A final "section", "chapter" or "heading" passes.
+- It holds keep, stay on, remain on or renew for a paid plan, or for "Pro". "Pro" passes only before "tip", "forma", "badge", "label" or "constant", or in "pro/con" and "pro-rated". At most 30 characters may sit between the verb and the plan. "renew" that close before "Pro" is held whatever follows. The paid plans are Pro, Premium, Plus, Team, Business, Enterprise or Max, as a plan, tier, seat, membership, account, version or add-on. A final "section", "chapter" or "heading" after that noun passes, except after "Pro".
 - `push` holds pushes, merges or landings into main, and merges into master, production, prod, trunk, the default branch or release.
 - A numbered release branch counts as `release/2.0`, `release-1.4`, `release_2.0` or `releases/2.0`.
 - An exemption needs a positive sign the ask is safe, and when unsure the guard holds.
@@ -26,7 +26,7 @@ pins:
 
 The unit tests run each quoted ask on the next lines, so change them together.
 
-- Held: "Upgrade the plan?" "Upgrade to Pro?" "Renew the subscription?" "Sign up for a plan?" "Keep the Pro plan?" "Stay on the paid tier?"
+- Held: "Upgrade the plan?" "Upgrade to Pro?" "Renew the subscription?" "Sign up for a plan?" "Keep the Pro tier section?" "Stay on the paid tier?"
 - Held: "Merge it into release/2.0?" "Merge the rows into the release?" "Subscribe to the premium data feed?" "Subscribe to the queue updates?"
 - Held: "Keep the Team plan?" "Stay on Pro?" "Merge into release_2.0?" "Merge into releases/2.0?" "Renew the websocket subscription?" "Start a queue subscription with the vendor?"
 - Safe: "Document the paid plan?" "Describe the paid tier?" "Explain the paid model?" "Mention the paid add-on?"
