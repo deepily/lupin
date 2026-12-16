@@ -18,7 +18,7 @@ narration or a narration running now therefore keeps the folder. A folder withou
 and a symbolic link, are never touched.
 
 The limit is the INI key `demo video silent retention days`. The run is a dry run unless --apply
-is given. The sweep refuses to run when the key is missing or not a whole number. It also refuses
+is given. The sweep refuses to run when the key is missing, not a whole number or below 1. It also refuses
 when io/demo-videos is a symbolic link or resolves outside the project root.
 
 Usage:
@@ -129,7 +129,7 @@ def main( argv=None, config=None, root=None, now=None ):
         - deletes only with --apply
         - returns 0, or 1 when any folder could not be swept
         - returns 1 with one refusal line, deleting nothing, when the age key is missing or not a
-          whole number, or io/demo-videos is a symbolic link or resolves outside the project root
+          whole number of at least 1, or io/demo-videos is a symbolic link or resolves outside the project root
     """
     parser = argparse.ArgumentParser( prog="python -m lupin_mcp.demo_video.retention", description="Delete old silent demo videos." )
     parser.add_argument( "--apply", action="store_true", help="delete; without it the run only lists" )
@@ -146,6 +146,9 @@ def main( argv=None, config=None, root=None, now=None ):
         days = config.get_required( AGE_KEY, silent=True, return_type="int" )
     except ( MissingConfigKeyError, ValueError ) as error:
         print( f"demo video sweep refused: the INI key '{AGE_KEY}' must hold a whole number of days: {error}", file=sys.stderr )
+        return 1
+    if days < 1:
+        print( f"demo video sweep refused: the INI key {AGE_KEY} must be at least 1, got {days}", file=sys.stderr )
         return 1
     counts, removed, failed = sweep( videos, days, args.apply, time.time() if now is None else now )
     verb = "removed" if args.apply else "would remove"

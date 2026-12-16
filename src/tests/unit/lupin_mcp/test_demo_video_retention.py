@@ -120,7 +120,7 @@ def test_a_folder_that_cannot_be_deleted_is_reported_and_the_rest_are_swept( tmp
 def test_an_age_limit_below_one_day_is_refused( tmp_path, days ):
     folder = make( tmp_path, "v1/aaaaaaaa", 90 )
     with pytest.raises( ValueError, match="at least 1" ):
-        run( tmp_path, "--apply", days=days )
+        retention.sweep( tmp_path / "io/demo-videos", days, True, 0 )
     assert folder.is_dir()
 
 
@@ -157,6 +157,14 @@ def test_a_missing_or_unreadable_age_key_is_refused_by_name( tmp_path, capsys, d
     assert run( tmp_path, "--apply", days=days ) == 1
     assert folder.is_dir()
     assert "refused: the INI key 'demo video silent retention days'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize( "days", [ 0, -1 ] )
+def test_an_age_below_one_day_is_refused_by_the_command_line( tmp_path, capsys, days ):
+    folder = make( tmp_path, "v1/aaaaaaaa", 90 )
+    assert run( tmp_path, "--apply", days=days ) == 1
+    assert folder.is_dir()
+    assert f"refused: the INI key demo video silent retention days must be at least 1, got {days}" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize( "link,target", [ ( "io/demo-videos", "elsewhere" ), ( "io", "elsewhere-io" ) ] )
