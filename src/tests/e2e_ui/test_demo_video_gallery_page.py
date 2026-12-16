@@ -4,7 +4,8 @@ E2E test of the demo video gallery page.
 
 Two demo video folders are written under io/demo-videos on the server's disk, one narrated and one
 silent, with different recording times. The page must list them newest first with their release,
-name, sound state and links, and the landing page must reach it. Other releases on the host's disk
+name, sound state and links, and the landing page must reach it. The shared nav bar must render on the
+gallery and on the Narrate page, and a visual snapshot holds the gallery's look. Other releases on the host's disk
 are ignored by selecting this test's release.
 
 The folders are removed by fixture teardown and again before they are written.
@@ -25,6 +26,7 @@ import cosa.utils.util as cu
 
 from .conftest import BASE_URL
 from .test_demo_video_narrate_page import _login
+from .test_visual_regression import park_mouse_for_capture
 
 RELEASE    = "e2e-gallery-page"
 ROW        = "e2ede111-0000-4000-8000-000000000001"
@@ -65,3 +67,35 @@ def test_demo_video_gallery_lists_the_videos_newest_first( page, recordings ):
     expect( rows.nth( 1 ).locator( "td" ).nth( 2 ).locator( "a" ) ).to_have_count( 0 )
     expect( rows.nth( 1 ).locator( "td" ).nth( 3 ) ).to_have_text( "Silent" )
     expect( rows.nth( 1 ).locator( "a" ) ).to_have_attribute( "href", re.compile( rf"/app/docs\?path=lupin/io/demo-videos/{RELEASE}/older000/video\.webm$" ) )
+
+
+@pytest.mark.parametrize( "path", ( "/app/demo-videos", f"/app/tasks/narrate?row={ROW}" ), ids=( "gallery", "narrate" ) )
+def test_demo_video_gallery_pages_carry_the_shared_nav( page, path ):
+    _login( page )
+    page.goto( f"{BASE_URL}{path}", wait_until="networkidle", timeout=TIMEOUT_MS )
+
+    expect( page.locator( "#lupin-nav" ) ).to_be_visible( timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "nav-home-link" ) ).to_be_visible()
+    link = page.get_by_test_id( "nav-demo-videos-link" )
+    expect( link ).to_have_attribute( "href", "/app/demo-videos" )
+    expect( link ).to_have_class( re.compile( "lupin-nav-active" ) if path == "/app/demo-videos" else "lupin-nav-link" )
+
+
+def test_demo_video_gallery_looks_like_the_other_pages( page, assert_snapshot ):
+    """The videos and the signed-in user are fixed here, so no capture depends on this disk."""
+    videos = [
+        { "release": "v0.2.6", "name": "older000", "narrated": False, "narrating": False, "recorded_at": "2026-01-01T12:00:00Z",
+          "row_link": None, "narrated_link": None, "video_link": "[Video](/app/docs?path=lupin/older.webm)" },
+        { "release": "v0.2.6", "name": ROW[ :8 ], "narrated": True, "narrating": False, "recorded_at": "2026-01-02T12:00:00Z",
+          "row_link": f"[{ROW[ :8 ]}](/app/tasks/view?row={ROW})",
+          "narrated_link": "[Narrated video](/app/docs?path=lupin/newer.mp4)", "video_link": "[Video](/app/docs?path=lupin/newer.webm)" },
+    ]
+    _login( page )
+    page.context.add_init_script( "window.localStorage.setItem('user_data', JSON.stringify({ email: 'frozen@example.test', role: 'user' }));" )
+    page.route( "**/api/demo-videos", lambda route: route.fulfill( status=200, content_type="application/json", body=json.dumps( { "videos": videos } ) ) )
+    page.goto( f"{BASE_URL}/app/demo-videos", wait_until="networkidle", timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "gallery-row" ) ).to_have_count( 2, timeout=TIMEOUT_MS )
+
+    park_mouse_for_capture( page )
+    page.evaluate( "() => document.fonts.ready" )
+    assert_snapshot( page, name="demo-videos.png" )

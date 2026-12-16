@@ -5,21 +5,29 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Demo videos</title>
     <link rel="stylesheet" href="/static/css/lupin-base.css">
+    <link rel="stylesheet" href="/static/css/lupin-nav.css">
+    <link rel="stylesheet" href="/static/html/admin/css/admin-dashboard.css">
+    <link rel="stylesheet" href="/static/html/admin/css/admin-snapshots.css">
 </head>
 <body>
     <!-- Row bd7df530: every demo video on this host, newest first. The page only reads. -->
-    <main style="max-width: 60rem; margin: 2rem auto; padding: 0 1rem;">
-        <p><a href="/app">Home</a></p>
-        <h1>Demo videos</h1>
-        <p id="gallery-error" role="alert" data-testid="gallery-error" hidden></p>
+    <div class="admin-dashboard-container">
+        <div class="dashboard-header">
+            <h1>Demo videos</h1>
+            <p class="subtitle">The recorded demo of each fix, newest first</p>
+        </div>
+        <p id="gallery-error" class="error-message" role="alert" data-testid="gallery-error" hidden></p>
         <p id="gallery-empty" data-testid="gallery-empty" hidden>No demo videos have been recorded yet.</p>
-        <table id="gallery-table" data-testid="gallery-table" hidden>
-            <thead>
-                <tr><th>Recorded</th><th>Release</th><th>Row</th><th>Sound</th><th>Videos</th></tr>
-            </thead>
-            <tbody id="gallery-rows"></tbody>
-        </table>
-    </main>
+        <div class="table-scroll">
+            <table id="gallery-table" class="data-table" data-testid="gallery-table" hidden>
+                <thead>
+                    <tr><th>Recorded</th><th>Release</th><th>Row</th><th>Sound</th><th>Videos</th></tr>
+                </thead>
+                <tbody id="gallery-rows"></tbody>
+            </table>
+        </div>
+    </div>
+    <script src="/static/js/lupin-nav.js" defer></script>
     <script>
         ( function () {
             const errorEl = document.getElementById( "gallery-error" );
@@ -91,6 +99,7 @@
                 if ( !resp.ok ) {
                     errorEl.textContent = await failureText( resp );
                     errorEl.hidden      = false;
+                    errorEl.style.display = "block";
                     return;
                 }
                 const videos = ( await resp.json() ).videos;

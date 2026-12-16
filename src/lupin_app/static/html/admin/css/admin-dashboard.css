@@ -139,6 +139,11 @@
     justify-content: center;
 }
 
+/* A wide table scrolls inside itself, so the page never scrolls sideways */
+.table-scroll {
+    overflow-x: auto;
+}
+
 /* Footer */
 .dashboard-footer {
     text-align: center;
