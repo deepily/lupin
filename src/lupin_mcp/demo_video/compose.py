@@ -39,7 +39,8 @@ FRAME_RATE      = 25
 BREAK_TAG_RE    = re.compile( r"<break\b[^>]*>" )
 LOOK_ALIKES     = str.maketrans( { "{": "(", "}": ")", "<": "\u2039", ">": "\u203a", "\\": "\u2216" } )
 PARAGRAPH_RE    = re.compile( r"\n\s*\n" )
-ANCHOR_RE       = re.compile( r"\s*\[at ([^\]\n]*)\]" )   # match() for a leading mark, search() for a stray one
+ANCHOR_RE       = re.compile( r"\s*\[at ([^\]\n]*)\](?=\s|$)" )   # the one spelling a mark may take, at the start of its paragraph
+MARK_LIKE_RE    = re.compile( r"\[at", re.IGNORECASE )              # anything left that looks like a mark, which would be voiced
 SAMPLE_RATE     = 24000
 
 
@@ -75,7 +76,8 @@ def split_anchored( text ):
         - anchors[ n ] is the mark's text on the first sentence of a marked paragraph, else None
 
     Raises:
-        - ComposeError when a mark is blank, has no sentence after it or does not start its paragraph
+        - ComposeError when a mark is blank or has no sentence after it
+        - ComposeError on any other `[at`, in any case, so a misspelled or misplaced mark is never voiced
     """
     sentences, anchors = [], []
     for paragraph in PARAGRAPH_RE.split( text ):
@@ -87,8 +89,8 @@ def split_anchored( text ):
         found = split_sentences( rest )
         if mark is not None and not ( anchor and found ):
             raise ComposeError( f"An [at ...] mark needs text to find and a sentence after it: {paragraph.strip()!r}" )
-        if ANCHOR_RE.search( rest ):
-            raise ComposeError( f"An [at ...] mark must start its paragraph: {paragraph.strip()!r}" )
+        if MARK_LIKE_RE.search( rest ):
+            raise ComposeError( f"An [at ...] mark must start its paragraph and be written `[at text]`: {paragraph.strip()!r}" )
         sentences += found
         anchors   += [ anchor if number == 0 else None for number in range( len( found ) ) ]
     return sentences, anchors
@@ -104,10 +106,11 @@ def find_anchor_times( anchors, actions ):
 
     Ensures:
         - returns one time or None per anchor
-        - an anchor matches the first action whose target contains it, after the previous anchor's action
+        - an anchor matches the first action whose target contains it, ignoring case, after the previous anchor's action
 
     Raises:
-        - ComposeError when no later action matches, which also refuses anchors that go backwards in time
+        - ComposeError when no later action matches
+        - ComposeError when the matched action starts before the previous anchor's action
     """
     times, after, previous = [], 0, 0.0
     for anchor in anchors:
@@ -115,11 +118,13 @@ def find_anchor_times( anchors, actions ):
             times.append( None )
             continue
         for index in range( after, len( actions ) ):
-            if anchor in actions[ index ][ "target" ]:
+            if anchor.casefold() in actions[ index ][ "target" ].casefold():
                 break
         else:
             raise ComposeError( f"[at {anchor}] matches no action after the previous [at ...]; anchors must follow the recording's order" )
-        previous = max( previous, actions[ index ][ "t" ] )
+        if actions[ index ][ "t" ] < previous:
+            raise ComposeError( f"[at {anchor}] matches an action that starts before the previous [at ...]; anchors must follow the recording's order" )
+        previous = actions[ index ][ "t" ]
         times.append( previous )
         after = index + 1
     return times
@@ -140,17 +145,19 @@ def place_sentences( durations, times ):
         - a sentence with a time starts when its action happens in the finished video
         - when the voice before it runs past the action, the frame just before the action is held
           until the voice is done, so the action moves later
+        - no held frame is earlier than the previous timed sentence's action, so that sentence stays on its action
     """
-    starts, holds, held, cursor = [], [], 0.0, 0.0
+    starts, holds, held, cursor, floor = [], [], 0.0, 0.0, 0
     for duration, time in zip( durations, times, strict=True ):
         start = cursor
         if time is not None:
             start = time + held
             if cursor > start:
                 count  = math.ceil( ( cursor - start ) * FRAME_RATE )
-                holds.append( ( max( round( start * FRAME_RATE ) - 1, 0 ), count ) )
+                holds.append( ( max( round( start * FRAME_RATE ) - 1, floor ), count ) )
                 held  += count / FRAME_RATE
                 start += count / FRAME_RATE
+            floor = round( start * FRAME_RATE )
         starts.append( start )
         cursor = start + duration
     return starts, holds

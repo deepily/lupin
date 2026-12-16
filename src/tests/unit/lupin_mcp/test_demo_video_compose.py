@@ -305,6 +305,15 @@ def test_split_anchored_takes_the_mark_off_and_pins_it_to_the_first_sentence():
     ( "[at login]", "needs text" ),
     ( "Words then [at login] more.", "must start its paragraph" ),
     ( "[at a] [at b] Words.", "must start its paragraph" ),
+    ( "[At login] Words.", "must start its paragraph" ),
+    ( "[AT login] Words.", "must start its paragraph" ),
+    ( "[at:login] Words.", "must start its paragraph" ),
+    ( "[at login Words.", "must start its paragraph" ),
+    ( "[at] Words.", "must start its paragraph" ),
+    ( "[at\tlogin] Words.", "must start its paragraph" ),
+    ( "[at login]] Words.", "must start its paragraph" ),
+    ( "[at login]Words.", "must start its paragraph" ),
+    ( "Words [At login].", "must start its paragraph" ),
 ] )
 def test_split_anchored_refuses_a_bad_mark( text, message ):
     with pytest.raises( mod.ComposeError, match=message ):
@@ -318,9 +327,44 @@ def test_an_anchor_matches_the_first_action_after_the_previous_anchor():
     assert mod.find_anchor_times( [ None, "login", "login", None ], ACTIONS ) == [ None, 1.0, 3.0, None ]
 
 
-def test_anchor_times_never_go_backwards_when_the_list_is_out_of_order():
+def test_a_matched_action_that_starts_before_the_previous_one_is_refused():
     actions = [ { "t": 4.0, "target": "first" }, { "t": 2.0, "target": "second" } ]
+    with pytest.raises( mod.ComposeError, match="starts before the previous" ):
+        mod.find_anchor_times( [ "first", "second" ], actions )
+
+
+def test_two_actions_at_one_time_are_both_taken():
+    actions = [ { "t": 4.0, "target": "first" }, { "t": 4.0, "target": "second" } ]
     assert mod.find_anchor_times( [ "first", "second" ], actions ) == [ 4.0, 4.0 ]
+
+
+@pytest.mark.parametrize( "anchor", [ "login", "LOGIN" ] )
+def test_an_anchor_matches_whatever_the_case( anchor ):
+    actions = [ { "t": 1.0, "target": "#Login-Btn" }, { "t": 2.0, "target": "login form" } ]
+    assert mod.find_anchor_times( [ anchor ], actions ) == [ 1.0 ]
+
+
+def test_a_hold_is_never_before_the_previous_actions_frame():
+    starts, holds = mod.place_sentences( [ 2.0, 1.0 ], [ 1.003, 1.010 ] )
+    # Both actions fall in frame 25; holding frame 24 would put the first sentence ahead of its action.
+    assert holds == [ ( 25, 50 ) ]
+    assert starts == pytest.approx( [ 1.003, 3.010 ] )
+
+
+def test_compose_gives_the_stitcher_the_padded_audio( inputs, ffmpeg, monkeypatch ):
+    heard = []
+
+    class Listening( FakeStitcher ):
+        def stitch_segments( self, results, output_path ):
+            heard.extend( result.pcm_audio for result in results )
+            return super().stitch_segments( results, output_path )
+
+    monkeypatch.setattr( mod, "PodcastAudioStitcher", Listening )
+    ( inputs / "script.txt" ).write_text( "First we open the page.\n\n[at btn] Then we click.", encoding="utf-8" )
+    run_compose( inputs, FakeTTS( pcm=b"\x01\x02" * 24000 ), timeline_path=write_actions( inputs, [ ( 3.0, "btn" ) ], last=4.0 ) )
+    # One second of speech, two seconds of silence up to the action, then the second sentence.
+    assert heard[ 0 ] == b"\x01\x02" * 24000
+    assert heard[ 1 ] == bytes( 48000 * 2 ) + b"\x01\x02" * 48000
 
 
 @pytest.mark.parametrize( "anchors", [ [ "nowhere" ], [ "docs", "login" ] ] )

@@ -31,7 +31,7 @@ Otherwise the job says why on a low-priority card. A later recording replaces th
 
 While recording, the picture is held for one second before each click, double click and tap, so the viewer sees the state being changed. The hold is not noted as an action. A function given as a target is named `function <name>`.
 
-Read `timeline.json` and write what the viewer is seeing at each point. When the picture is built, it is cut `tail_seconds` after the last action. Speech that runs longer holds the last frame. A paragraph may start with `[at <text>]`. Its first sentence then starts at an action whose `target` contains that text. The action is the first such one after the previous mark's. The mark is not voiced or shown. An early voice waits in silence. A late voice holds the frame before the action. A mark with no later action, or one after the cut, stops the job before speech is bought.
+Read `timeline.json` and write what the viewer is seeing at each point. When the picture is built, it is cut `tail_seconds` after the last action. Speech that runs longer holds the last frame. A paragraph may start with `[at <text>]`. Its first sentence then starts at an action whose `target` contains that text, in any case. The action is the first such one after the previous mark's. The mark is not voiced or shown. An early voice waits in silence. A late voice holds the frame before the action. A mark with no later action, or one after the cut, stops the job before speech is bought.
 
 ## Code
 
