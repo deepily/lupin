@@ -67,6 +67,12 @@ _SUBSCRIBE_FEED = (
     r"\s+to\s+(the\s+)?((?!(pro|premium|plus|paid)\b)\w+[ -]){0,2}?(events?|topics?|notifications|event\s+stream)" + _END
 )
 
+# Bare "Pro" is a plan only where the plan phrase ends there: not "pro tip", "pro/con" or "Pro badge".
+_PRO_ENDS = (
+    r"(?=\s*([,;:()+]|[.?!](?!\w)|$)|\s+([-\u2013\u2014]\s|\$|(for|until|till|through|after|at|or|and|instead|this|next|another|now|going"
+    r"|monthly|yearly|annually)\b))"
+)
+
 # The only texts where "paid" asks for no spend: the whole text names a paid thing, or says
 # to write about it. Keeping one is a decision to go on paying, so it is held.
 _PAID_ONLY_NAMED = (
@@ -108,9 +114,12 @@ GUARD_PATTERNS = (
     ( "spend",  r"\bsign(s|ed|ing)?[\s-]?up\b[^.?!]{0,40}?\b(plan|tier|pro|premium|plus)\b" ),
     # Keeping, staying on or renewing a paid plan; "paid" itself is read by the pattern above.
     ( "spend",  r"\b(keep(s|ing)?|kept|(stay|remain)(s|ed|ing)?\s+on|renew(s|ed|ing|al)?)\b[^.?!]{0,30}?"
-                r"\b(pro\b|(premium|plus|team|business|enterprise|max)\s+(plan|tier|version|account|add-on|membership|seat)s?\b)" ),
+                r"\b(pro\b" + _PRO_ENDS + r"|(pro|premium|plus|team|business|enterprise|max)\s+(plan|tier|version|account|add-on|membership|seat)s?\b"
+                r"(?!\s+(section|chapter|heading)" + _END + r"))" ),
     # A software subscription is free to change, not to renew, extend or take from a vendor.
-    ( "spend",  r"\b(renew|extend)\w*\b[^.?!]{0,60}?\bsubscriptions?\b|\bsubscriptions?\b[^.?!]{0,60}?"
+    ( "spend",  r"\brenew\w*\b[^.?!]{0,60}?\bsubscriptions?\b"
+                r"|\bextend\w*\b[^.?!]{0,60}?\bsubscriptions?\b(?!\s+(handlers?|tests?)" + _END + r")"
+                r"|\bsubscriptions?\b[^.?!]{0,60}?"
                 r"(\brenew\w*|\b(with|from)\s+((the|a|our)\s+)?(vendor|provider|supplier)\b)" ),
     ( "spend",  r"(\bre-?|\b)subscri(be|bes|bed|bing)\b(?!" + _SUBSCRIBE_FEED + r"|\s+(after|on)\s+(a\s+|the\s+)?reconnect(ion|s)?" + _END + r")" ),
     ( "spend",  r"\bcost(s|ing)?\b[^.?!]{0,30}?(\$\s?\d|\bdollars?\b)" ),

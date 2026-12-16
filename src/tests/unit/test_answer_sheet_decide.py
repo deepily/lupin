@@ -263,13 +263,6 @@ class TestGuard:
     def test_a_feed_that_may_cost_money_is_held( self, text ):
         assert guard.guard_reason( _yes_no( text ) ) == "spend"
 
-
-def _page_asks( verdict ):
-    """The quoted asks on the guard's wiki page lines that start with this verdict."""
-    page = Path( __file__ ).resolve().parents[ 2 ] / "docs/wiki/capabilities/answer-sheet-guard.md"
-    return [ text for line in page.read_text().splitlines() if line.startswith( f"- {verdict}:" ) for text in re.findall( '"([^"]+)"', line ) ]
-
-
     # The third review of round 5: paid plans kept or renewed, numbered release branches, subscriptions bought.
     @pytest.mark.parametrize( "text, name", [
         ( "Keep the Team plan?", "spend" ), ( "Stay on Pro?", "spend" ), ( "Keep Copilot Pro?", "spend" ),
@@ -280,6 +273,24 @@ def _page_asks( verdict ):
         ( "Start a queue subscription with the vendor?", "spend" ), ( "Should the event subscription be renewed?", "spend" ) ] )
     def test_the_third_reviews_code_misses_are_held( self, text, name ):
         assert guard.guard_reason( _yes_no( text ) ) == name
+
+    @pytest.mark.parametrize( "text", [
+        "Stay on Pro for another year?", "Keep Pro, or drop to Free?", "Keep Copilot Pro (recommended)", "Renew Pro at $20?" ] )
+    def test_pro_that_ends_the_plan_phrase_is_held( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) == "spend"
+
+    @pytest.mark.parametrize( "text", [
+        "Keep the pro tip?", "Keep the pro/con list?", "Keep the pro forma table?", "Keep the pro-rated amount?",
+        "Keep the Pro badge on the page?", "Keep the business plan section?", "Extend the websocket subscription handler?",
+        "Extend the event subscription tests?" ] )
+    def test_a_word_that_is_not_a_paid_plan_passes( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
+
+def _page_asks( verdict ):
+    """The quoted asks on the guard's wiki page lines that start with this verdict."""
+    page = Path( __file__ ).resolve().parents[ 2 ] / "docs/wiki/capabilities/answer-sheet-guard.md"
+    return [ text for line in page.read_text().splitlines() if line.startswith( f"- {verdict}:" ) for text in re.findall( '"([^"]+)"', line ) ]
 
 
 class TestGuardWikiPage:
