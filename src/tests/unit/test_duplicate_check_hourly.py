@@ -6,10 +6,11 @@ import json
 import pytest
 
 from cosa.repo.doc_lint import model_transport as mt
+from cosa.repo.duplicate_check import errors as err
 from lupin_mcp import duplicate_check_daily as dd
 from lupin_mcp import duplicate_check_filing as ff
 from lupin_mcp import duplicate_check_history as hist
-from tests.unit.test_duplicate_check_daily import NOW, commit, git, history, parts_of, repo   # noqa: F401  (repo is a fixture)
+from tests.unit.test_duplicate_check_daily import NOW, FakeClient, commit, git, history, parts_of, repo   # noqa: F401  (repo is a fixture)
 from tests.unit.test_duplicate_check_score_run import FakeBackend
 from tests.unit.test_librarian_tick import cron   # noqa: F401  (fixture: the fake crontab and the fake lock)
 
@@ -747,3 +748,24 @@ def test_a_run_that_dies_on_a_long_exception_speaks_only_its_stage_and_type_and_
     assert docs[ -1 ][ "stage" ] == stage and docs[ -1 ][ "error" ] == f"RuntimeError: {text}"
     assert len( spoken ) < 500 and spoken.endswith( f"failed: {stage}: RuntimeError." )
     assert docs[ -1 ][ "error" ] in abstract
+
+
+@pytest.mark.parametrize( "failing", [ "embeddings", "frozen", "no_file" ] )
+def test_a_prerequisite_that_fails_on_a_long_exception_speaks_only_its_name_and_type( repo, tmp_path, failing ):
+    history( repo )
+    text  = "a long cause " * 100
+    hooks = Hooks()
+    parts = parts_of( tmp_path, urgent=hooks.hook( "urgent" ) )
+    def dead(): raise RuntimeError( text )
+    def drifted(): raise err.DuplicateCheckError( err.CONFIG_DRIFT, text )
+    def missing(): raise FileNotFoundError( 2, "absent", text )
+    client = FakeClient()
+    client.info = dead
+    over, name, said = { "embeddings": ( { "client": client }, dd.PREREQ_EMBEDDINGS, "RuntimeError" ),
+                         "frozen"    : ( { "verify": drifted }, dd.PREREQ_FROZEN, err.CONFIG_DRIFT ),
+                         "no_file"   : ( { "verify": missing }, dd.PREREQ_FROZEN, "FileNotFoundError" ) }[ failing ]
+    doc = dd.run( repo, NOW, "cron", 10, "/bin/claude", { **parts, **over } )
+    dd.announce( parts, tmp_path / "io" / "duplicate-check-daily", [ doc ], NOW, None )
+    spoken, abstract = next( ( s[ 1 ], s[ 2 ] ) for s in hooks.sent if "failed" in s[ 1 ] )
+    assert len( spoken ) < 500 and spoken.endswith( f"failed: {name}: {said}." )
+    assert text in doc[ "detail" ] and doc[ "detail" ] in abstract
