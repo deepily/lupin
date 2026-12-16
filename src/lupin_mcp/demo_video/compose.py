@@ -1,16 +1,19 @@
 """
 Join a voiced, captioned narration to a Playwright recording and write an mp4.
 
-The narration sets the length of the result. A longer video is cut to it, and a
-shorter video holds its last frame until the voice stops. Each sentence is voiced
+Without a timeline the narration sets the length of the result.
+A longer video is cut to it, and a shorter one holds its last frame until the voice stops.
+With the recording's timeline.json the video is cut a short tail after its last action.
+The last frame is then held only when the voice runs past that point. Each sentence is voiced
 on its own, so its caption is shown for the measured length of its audio.
 
 Usage:
-    python -m lupin_mcp.demo_video.compose video.webm narration.txt io/write-ups/demo.mp4
+    python -m lupin_mcp.demo_video.compose video.webm narration.txt io/write-ups/demo.mp4 [--timeline timeline.json]
 """
 
 import argparse
 import asyncio
+import json
 import re
 import sys
 import tempfile
@@ -23,7 +26,7 @@ from cosa.agents.podcast_generator.state import ScriptSegment, strip_prosody_mar
 from cosa.agents.podcast_generator.tts_client import PodcastTTSClient
 from cosa.utils.command_runner import run_command
 
-OUTPUT_DIR      = "io/write-ups"
+OUTPUT_DIRS     = ( "io/write-ups", "io/demo-videos" )
 DEFAULT_SPEAKER = "Maria"
 FRAME_RATE      = 25
 BREAK_TAG_RE    = re.compile( r"<break\b[^>]*>" )
@@ -111,7 +114,7 @@ def build_srt( sentences, durations ):
 
 def resolve_output_path( output_path, project_root ):
     """
-    Resolve the output path and confirm it is an mp4 under io/write-ups.
+    Resolve the output path and confirm it is an mp4 under io/write-ups or io/demo-videos.
 
     Requires:
         - output_path and project_root are path strings
@@ -121,19 +124,40 @@ def resolve_output_path( output_path, project_root ):
         - returns the resolved absolute Path
 
     Raises:
-        - ComposeError if the path leaves io/write-ups or does not end in .mp4
+        - ComposeError if the path leaves both folders or does not end in .mp4
     """
     root     = Path( project_root ).resolve()
-    allowed  = ( root / OUTPUT_DIR ).resolve()
     resolved = ( root / output_path ).resolve()
-    if not resolved.is_relative_to( allowed ):
-        raise ComposeError( f"Output must be under {allowed}, got {resolved}" )
+    if not any( resolved.is_relative_to( ( root / folder ).resolve() ) for folder in OUTPUT_DIRS ):
+        raise ComposeError( f"Output must be under {' or '.join( OUTPUT_DIRS )}, got {resolved}" )
     if resolved.suffix.lower() != ".mp4":
         raise ComposeError( f"Output must end in .mp4, got {resolved.name}" )
     return resolved
 
 
-def build_ffmpeg_command( video_path, audio_name, captions_name, duration, output_name ):
+def read_trim_seconds( timeline_path ):
+    """
+    Read where a recording's picture should be cut: its last action plus the tail.
+
+    Requires:
+        - timeline_path is the timeline.json written beside the recording
+
+    Ensures:
+        - returns last_action_seconds plus tail_seconds, or None when no action was noted
+
+    Raises:
+        - ComposeError if the file cannot be read or lacks either number
+    """
+    try:
+        data = json.loads( Path( timeline_path ).read_text( encoding="utf-8" ) )
+        last = float( data[ "last_action_seconds" ] )
+        tail = float( data[ "tail_seconds" ] )
+    except ( OSError, ValueError, KeyError, TypeError ) as error:
+        raise ComposeError( f"Timeline unreadable: {timeline_path}: {error!r}" ) from error
+    return last + tail if last > 0 else None
+
+
+def build_ffmpeg_command( video_path, audio_name, captions_name, duration, output_name, trim_seconds=None ):
     """
     Build the ffmpeg command that joins video, audio and captions.
 
@@ -141,13 +165,17 @@ def build_ffmpeg_command( video_path, audio_name, captions_name, duration, outpu
         - video_path is an absolute path to the recording
         - audio_name, captions_name and output_name are plain names in ffmpeg's working folder
         - duration is the narration length in seconds, above 0
+        - trim_seconds is None or above 0
 
     Ensures:
-        - the video is padded with its last frame, then both streams are cut at duration
+        - with trim_seconds the picture is cut there first, and the result lasts as long as the longer
+          of the narration and that cut, so no action is lost
+        - the video is padded with its last frame, then both streams are cut at the result's length
         - the result is H.264 with even dimensions and AAC audio, playable in a browser
     """
-    seconds = f"{duration:.3f}"
-    filters = ",".join( [
+    seconds = f"{max( duration, trim_seconds or 0 ):.3f}"
+    cut     = [] if trim_seconds is None else [ f"trim=duration={trim_seconds:.3f}" ]
+    filters = ",".join( cut + [
         f"fps={FRAME_RATE}",
         f"tpad=stop_mode=clone:stop_duration={seconds}",
         "scale=trunc(iw/2)*2:trunc(ih/2)*2",
@@ -192,24 +220,26 @@ async def voice_sentences( sentences, speaker, tts_client ):
     return results
 
 
-def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, tts_client=None, project_root=None ):
+def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, tts_client=None, project_root=None,
+             timeline_path=None ):
     """
     Voice a narration file, caption it onto a recording and write the mp4.
 
     Requires:
         - video_path is a video ffmpeg can read
         - narration_path is a UTF-8 text file
-        - output_path is an .mp4 under io/write-ups
+        - output_path is an .mp4 under io/write-ups or io/demo-videos
+        - timeline_path is None or the recording's timeline.json
         - ffmpeg is installed
 
     Ensures:
         - returns the Path of the written file
         - an existing file at output_path is replaced only when the whole run succeeds
         - tts_client defaults to PodcastTTSClient, which calls a paid service
-        - no speech is requested until the paths and the text have been checked
+        - no speech is requested until the paths, the text and the timeline have been checked
 
     Raises:
-        - ComposeError on a bad path, empty narration, or a failed speech, stitch or ffmpeg step
+        - ComposeError on a bad path or timeline, empty narration, or a failed speech, stitch or ffmpeg step
     """
     output = resolve_output_path( output_path, project_root or cu.get_project_root() )
     video  = Path( video_path ).resolve()
@@ -221,6 +251,7 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
     sentences = split_sentences( narration.read_text( encoding="utf-8" ) )
     if not sentences:
         raise ComposeError( f"Narration file is empty: {narration}" )
+    trim = None if timeline_path is None else read_trim_seconds( timeline_path )
 
     client  = tts_client if tts_client is not None else PodcastTTSClient()
     results = asyncio.run( voice_sentences( sentences, speaker, client ) )
@@ -233,7 +264,7 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
             raise ComposeError( f"Audio stitching failed: {stitch.error_message}" )
         srt = build_srt( sentences, [ result.duration_seconds for result in results ] )
         ( work / "captions.srt" ).write_text( srt, encoding="utf-8" )
-        command = build_ffmpeg_command( video, "narration.mp3", "captions.srt", stitch.total_duration_seconds, "out.mp4" )
+        command = build_ffmpeg_command( video, "narration.mp3", "captions.srt", stitch.total_duration_seconds, "out.mp4", trim_seconds=trim )
         code, _, stderr = run_command( command, cwd=str( work ), split=True )
         if code != 0:
             raise ComposeError( f"ffmpeg exited {code}: {stderr.strip()[ -2000: ]}" )
@@ -254,11 +285,12 @@ def main( argv=None ):
     parser = argparse.ArgumentParser( prog="python -m lupin_mcp.demo_video.compose", description="Narrate and caption a recording." )
     parser.add_argument( "video", help="the .webm recording" )
     parser.add_argument( "narration", help="a text file holding the narration" )
-    parser.add_argument( "output", help="the .mp4 to write, under io/write-ups/" )
+    parser.add_argument( "output", help="the .mp4 to write, under io/write-ups/ or io/demo-videos/" )
+    parser.add_argument( "--timeline", help="the recording's timeline.json, to cut the picture after its last action" )
     parser.add_argument( "--speaker", default=DEFAULT_SPEAKER, help="podcast voice name" )
     args = parser.parse_args( argv )
     try:
-        written = compose( args.video, args.narration, args.output, speaker=args.speaker )
+        written = compose( args.video, args.narration, args.output, speaker=args.speaker, timeline_path=args.timeline )
     except ComposeError as error:
         print( f"compose: {error}", file=sys.stderr )
         return 1
