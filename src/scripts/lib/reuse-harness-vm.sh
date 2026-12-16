@@ -133,6 +133,18 @@ echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
 rest_value() { printf '%s\\n' \"\$rest_env\" | sed -n \"s/^\$1=//p\" | head -1; }"
         HP_EXTRA_KEYS="${LUPIN_VM_RUN_KEYS:-}"
         [[ "$HP_EXTRA_KEYS" =~ ^[A-Za-z0-9._\ -]*$ ]] || die "LUPIN_VM_RUN_KEYS is not a list of key names: '$HP_EXTRA_KEYS'"
+        # A run's container must not reach the metadata server, which hands out the VM account's token. The same address
+        # answers the VM's name lookups, so DNS stays and every other TCP connection there is dropped, from the run
+        # network only. The rule does not survive a reboot; harness-run then refuses until this verb is run again.
+        HP_DROP="set -e
+subnet=\$( sudo docker network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' $HP_NETWORK | grep -m1 '^[0-9.]*/[0-9]*\$' ) || { echo 'no IPv4 subnet on $HP_NETWORK' >&2; exit 3; }
+rule=\"-s \$subnet -d 169.254.169.254 -p tcp ! --dport 53 -j DROP\"
+sudo iptables -C DOCKER-USER \$rule 2>/dev/null || sudo iptables -I DOCKER-USER \$rule
+echo METADATA_BLOCKED \$subnet"
+        # A rerun after a reboot puts the rule back before anything can refuse, a full disk included. On a VM that has
+        # no run network yet there is nothing to cut off, and the rule is added once the database step has made it.
+        remote_script "harness-provision block again" "sudo docker network inspect $HP_NETWORK >/dev/null 2>&1 || exit 0
+$HP_DROP"
         # Gigabytes that must be free before anything is built. The venv alone is about 7 GB, and the database and the
         # runs grow beside it. The system root gets only Chromium's libraries, and it holds the live server.
         HP_NEED_GB=20
@@ -174,14 +186,7 @@ sudo env PYTHONDONTWRITEBYTECODE=1 $HP_CLONE/.venv/bin/python -m playwright inst
         remote_script "harness-provision database" "set -e
 cd $HP_CLONE
 sudo env LUPIN_VM_EXPERIMENT_DB_PORT=$HP_PORT LUPIN_VM_EXPERIMENT_SECRETS_DIR=$HP_SECRETS docker compose -p lupin-exp -f $HP_COMPOSE up -d --wait $HP_DB"
-        # A run's container must not reach the metadata server, which hands out the VM account's token. The same address
-        # answers the VM's name lookups, so DNS stays and every other TCP connection there is dropped, from the run
-        # network only. The rule does not survive a reboot; harness-run then refuses until this verb is run again.
-        remote_script "harness-provision block" "set -e
-subnet=\$( sudo docker network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' $HP_NETWORK | grep -m1 '^[0-9.]*/[0-9]*\$' ) || { echo 'no IPv4 subnet on $HP_NETWORK' >&2; exit 3; }
-rule=\"-s \$subnet -d 169.254.169.254 -p tcp ! --dport 53 -j DROP\"
-sudo iptables -C DOCKER-USER \$rule 2>/dev/null || sudo iptables -I DOCKER-USER \$rule
-echo METADATA_BLOCKED \$subnet"
+        remote_script "harness-provision block" "$HP_DROP"
         remote_script "harness-provision roles" "set -e
 cd $HP_CLONE
 sudo env PYTHONDONTWRITEBYTECODE=1 LUPIN_ROOT=$HP_CLONE PYTHONPATH=src python3 -m cosa.utils.db_roles --app-pw-file $HP_SECRETS/db_app_password --host-pw-file $HP_SECRETS/db_host_password --test-pw-file $HP_SECRETS/db_test_password --psql 'docker exec -i $HP_DB psql -U lupin_dev -d lupin_db_dev' --apply"
