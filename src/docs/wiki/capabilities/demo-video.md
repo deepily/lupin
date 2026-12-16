@@ -1,0 +1,30 @@
+---
+capability: demo-video
+pin_algorithm: py3.13.xd4331a/ts5.9.3
+pins:
+  - lupin_mcp.demo_video.compose.ComposeError@63557e9c44
+  - lupin_mcp.demo_video.compose.build_ffmpeg_command@216d2967c0
+  - lupin_mcp.demo_video.compose.build_srt@ce9587c447
+  - lupin_mcp.demo_video.compose.caption_text@de83ba6e50
+  - lupin_mcp.demo_video.compose.compose@b508ae5aa1
+  - lupin_mcp.demo_video.compose.format_timestamp@ca77bf000a
+  - lupin_mcp.demo_video.compose.main@3dede5d1c1
+  - lupin_mcp.demo_video.compose.resolve_output_path@363e39aba0
+  - lupin_mcp.demo_video.compose.split_sentences@317829d498
+  - lupin_mcp.demo_video.compose.voice_sentences@fecbb66ef3
+---
+# Narrated demo video
+
+`lupin_mcp.demo_video` joins a voiced, captioned narration to a Playwright recording and writes an mp4.
+
+Run it as `python -m lupin_mcp.demo_video.compose video.webm narration.txt io/write-ups/demo.mp4`. It needs ffmpeg.
+
+## What it does
+- `split_sentences` cuts the narration into sentences. A blank line always ends one.
+- `voice_sentences` voices each sentence on its own (`PodcastTTSCli` by default), so its caption shows for the measured length of its audio. `build_srt` lays the cues end to end, and `caption_text` strips markup the subtitle filter would read as commands.
+- The narration sets the length. A longer video is cut to it, and a shorter one holds its last frame (`build_ffmpeg_command`).
+
+## Rules
+- The output must be an `.mp4` under `io/write-ups`, or `resolve_output_path` raises `ComposeError`.
+- An existing output file is replaced only when the whole run succeeds.
+- `main` returns 0 and prints the output path, or 1 and prints the error.

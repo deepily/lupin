@@ -3,7 +3,7 @@ capability: mcp-tool-index
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.cosa_voice_mcp.SessionIdUnavailable@dffa40682f
-  - lupin_mcp.cosa_voice_mcp.ask_open_ended_batch@872579d2a8
+  - lupin_mcp.cosa_voice_mcp.ask_open_ended_batch@6bbeb9e8c3
   - lupin_mcp.cosa_voice_mcp.commons_ask_async@5445a75f25
   - lupin_mcp.cosa_voice_mcp.commons_ask_sync@c46d565ba7
   - lupin_mcp.cosa_voice_mcp.commons_post@36eb90ac0a
@@ -31,7 +31,7 @@ pins:
 ---
 # MCP tool index
 Which tool of the cosa-voice server ([[cosa-voice-mcp-server]]) does what, and where the detail is. All are defined in `cosa_voice_mcp.py`.
-- Voice: `notify` announces without waiting, and `ask_open_ended_batch` asks several open questions on one card. `strip_fenced_code_blocks` removes code fences from a spoken message. `enable_speakerphone` and `disable_speakerphone` change conversation mode, on a user's instruction only.
+- Voice: `notify` announces without waiting, and `ask_open_ended_batch` asks several open questions on one card; in an answer-sheet run it is answered without a card ([[cosa-voice-mcp-server]]). `strip_fenced_code_blocks` removes code fences from a spoken message. `enable_speakerphone` and `disable_speakerphone` change conversation mode, on a user's instruction only.
 - Session: `get_session_info` returns the ids, server URL, speakerphone flag, voice persona and skeleton crew state. `set_session_topic` stores the topic in the bridge file. `SessionIdUnavailable` is raised, not a hard exit, when no id resolved outside the MCP server.
 - Peers: `commons_post`, `commons_read` and `commons_who` write, tail and list the blackboard. `commons_ask_async` posts a question and returns, and `commons_ask_sync` blocks for a reply ([[mcp-commons-and-dm]], [[mcp-commons-ask-async]]).
 - Seats: `spawn_sessions`, `dismiss_sessions` and `list_spawned_sessions` start, end and list a manager's seats. `self_respin` schedules a `/clear` into the seat's own pane ([[mcp-session-spawn-and-reap]]). It also reports the manager's re-spin model and the seat's running model, and changes neither. In a seat of an experiment run, `spawn_sessions` passes on only an explicit `model`, so the run profile's model applies ([[run-profile]]).

@@ -7,7 +7,7 @@ pins:
   - cosa.rest.managed_bounce_broadcast.build_bounce_message@0c97759c22
   - cosa.rest.managed_bounce_broadcast.next_boot_id@4f8721128c
   - cosa.rest.managed_bounce_broadcast.poll_acks_until_satisfied@0f16ce365f
-  - cosa.rest.pytest_args_policy.validate_pytest_args@4fb07676e4
+  - cosa.rest.pytest_args_policy.validate_pytest_args@9948c16e83
   - cosa.rest.code_identity.capture_code_identity@fcfb2adf69
   - cosa.rest.error_envelope.build_error_envelope@59c77236f3
 ---

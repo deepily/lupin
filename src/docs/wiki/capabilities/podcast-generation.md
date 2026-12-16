@@ -2,7 +2,7 @@
 capability: podcast-generation
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.podcast_generator.job.PodcastGeneratorJob@94a1f88cec
+  - cosa.agents.podcast_generator.job.PodcastGeneratorJob@873eeb759b
   - cosa.agents.podcast_generator.orchestrator.PodcastOrchestratorAgent@9434ebcddd
   - cosa.agents.podcast_generator.orchestrator.PodcastOrchestratorAgent.do_all_async@be2a724273
   - cosa.agents.podcast_generator.orchestrator.PodcastOrchestratorAgent.from_saved_script@c8ab07d7ed
@@ -26,7 +26,7 @@ pins:
 - `from_saved_script` with `do_review_only_async` or `do_audio_only_async` resumes from a script file; only the CLI uses them. A saved script records its type; an untyped one needs `script_type` and review-only refuses it.
 
 ## Invariants
-- The script review gate fails open: no answer within `script_review_timeout_seconds` (600) continues as "Approve script". The completion notice says the script was approved automatically (`auto_approval_notice`). Each translated script has its own gate, with "Skip language". With review `one_shot` there is no gate ([[podcast-script-types]]).
+- The script review gate fails open: no answer within `script_review_timeout_seconds` (600) continues as "Approve script". The completion notice says the script was approved automatically (`auto_approval_notice`). Each translated script has its own gate, with "Skip language". With review `one_shot` there is no gate ([[podcast-script-types]]). A job with `interactive` `False` runs as `one_shot` whatever review was requested (`effective_review_request`, [[agentic-job-contract]]).
 - "Revise script" followed by silence raises `PodcastGenerationError` and the job fails; it is not turned into an approval. The feedback wait is 300 seconds.
 - If the first script reply cannot be parsed, the job sends a low-priority note and asks for the script once more. A second parse failure fails the job, and the error gives the path of the saved raw reply. Script revision is not retried. A script with zero segments raises `PodcastGenerationError` before the gate; it is never offered for approval.
 - If some segments fail, the job asks whether to continue with partial audio and takes "yes" when nobody can answer. A language with no successful segment is skipped; if no language has audio, the job fails with a `RuntimeError` that names `ELEVENLABS_API_KEY`.

@@ -2,8 +2,8 @@
 capability: agentic-job-contract
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.agentic_job_base.AgenticJobBase@9e82116efa
-  - cosa.agents.agentic_job_base.AgenticJobBase.__init__@c9e3ac2365
+  - cosa.agents.agentic_job_base.AgenticJobBase@fe63296c68
+  - cosa.agents.agentic_job_base.AgenticJobBase.__init__@3c123edf08
   - cosa.agents.agentic_job_base.AgenticJobBase.do_all@1a00149391
   - cosa.agents.agentic_job_base.AgenticJobBase.base_id@5c2da75c6e
   - cosa.agents.agentic_job_base.AgenticJobBase.request_cancel@e2d03f8429
@@ -23,7 +23,7 @@ pins:
 - Thirteen production classes subclass it (grep of `src` outside tests at `08509073d`). They are `ClaudeCodeJob`, `DeepResearchJob`, `PodcastGeneratorJob`, `PresentationGeneratorJob`, `DeepResearchToPodcastJob`, `DeepResearchToPresentationJob`, `BugFixExpediterJob`, `TestFixExpediterJob`, `TestSuiteJob`, `SweTeamJob`, `HeartbeatPokerJob`, `ArbiterConsumerJob` and `MockAgenticJob`.
 
 ## What the base gives
-- Queue fields: `id_hash`, `user_id`, `session_id`, `push_counter`, `scheduled_at`, `monopolize`, `state` (a `JobState`), `result`, `artifacts`, `answer_conversational`. The chained jobs share `_io_view_link`, `_skipped_topics_line` and `_dry_run_io_path`. They build a doc link, a skipped-topics line and a mock artifact path.
+- Queue fields: `id_hash`, `user_id`, `session_id`, `push_counter`, `scheduled_at`, `monopolize`, `state` (a `JobState`), `result`, `artifacts`, `answer_conversational`. The chained jobs share `_io_view_link`, `_skipped_topics_line` and `_dry_run_io_path`. They build a doc link, a skipped-topics line and a mock artifact path. `interactive` says whether the job may ask the user anything. It is `True` unless the submit says otherwise, as an approved request card does.
 - `notify_progress` and `notify_completion` send through the shared [[agent-voice-io]] module, tagged with the job's id so they land on its job card. They never raise.
 - `request_cancel()` sets `_cancel_requested` and, when the job stored an orchestrator, its `_stop_requested`. Stopping is cooperative: `_execute` must poll the flag.
 
