@@ -21,7 +21,7 @@ case "$SUBCMD" in
         HR_ARGS=""
         [ "$#" -gt 0 ] && HR_ARGS="$( printf '%q ' "$@" )"
         remote_script "harness-run $HR_ID" "export XDG_RUNTIME_DIR=/run/user/\$(id -u)
-systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --property=EnvironmentFile=$VM_EXPERIMENT_DIR/run-container.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json --sheet-freeze $VM_SHEET_FREEZE"
+systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --property=EnvironmentFile=$VM_EXPERIMENT_DIR/run-container.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json --sheet-freeze $VM_SHEET_FREEZE --require-metadata-blocked"
         ;;
 
     harness-setup)
@@ -114,6 +114,7 @@ echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
         HP_CLONE="$VM_EXPERIMENT_DIR/lupin"
         HP_PORT="${LUPIN_VM_EXPERIMENT_DB_PORT:-5433}"
         HP_DB="lupin-pgvector-exp"
+        HP_NETWORK="lupin-exp-network"
         HP_COMPOSE="docker-compose.vm-experiment-overlay.yml"
         # The model server and Google project settings are the app server's own. Only these names are read from it.
         HP_REQUIRED="LUPIN_MODEL_SERVER_URL LUPIN_MODEL_SERVER_API_KEY_NAME LUPIN_GCP_PROJECT_ID"
@@ -152,6 +153,14 @@ sudo env PYTHONDONTWRITEBYTECODE=1 $HP_CLONE/.venv/bin/python -m playwright inst
         remote_script "harness-provision database" "set -e
 cd $HP_CLONE
 sudo env LUPIN_VM_EXPERIMENT_DB_PORT=$HP_PORT docker compose -p lupin-exp -f $HP_COMPOSE up -d --wait $HP_DB"
+        # A run's container must not reach the metadata server, which hands out the VM account's token. The same address
+        # answers the VM's name lookups, so DNS stays and every other TCP connection there is dropped, from the run
+        # network only. The rule does not survive a reboot; harness-run then refuses until this verb is run again.
+        remote_script "harness-provision block" "set -e
+subnet=\$( sudo docker network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' $HP_NETWORK | grep -m1 '^[0-9.]*/[0-9]*\$' ) || { echo 'no IPv4 subnet on $HP_NETWORK' >&2; exit 3; }
+rule=\"-s \$subnet -d 169.254.169.254 -p tcp ! --dport 53 -j DROP\"
+sudo iptables -C DOCKER-USER \$rule 2>/dev/null || sudo iptables -I DOCKER-USER \$rule
+echo METADATA_BLOCKED \$subnet"
         remote_script "harness-provision roles" "set -e
 cd $HP_CLONE
 sudo env PYTHONDONTWRITEBYTECODE=1 LUPIN_ROOT=$HP_CLONE PYTHONPATH=src python3 -m cosa.utils.db_roles --app-pw-file $TEST_SECRETS_DIR/db_app_password --host-pw-file $TEST_SECRETS_DIR/db_host_password --test-pw-file $TEST_SECRETS_DIR/db_test_password --psql 'docker exec -i $HP_DB psql -U lupin_dev -d lupin_db_dev' --apply"
@@ -169,7 +178,7 @@ for k in \$( rest_value LUPIN_MODEL_SERVER_API_KEY_NAME ) $HP_EXTRA_KEYS; do
     mounts=\"\${mounts:+\$mounts;}$VM_ROOT/src/conf/keys/\$k:/var/lupin/src/conf/keys/\$k:ro\"
 done
 image=\$( sudo docker inspect -f '{{.Config.Image}}' $REST_CONTAINER ) || { echo 'no $REST_CONTAINER container to read the image from: deploy the VM first' >&2; exit 3; }
-printf '%s=\"%s\"\\n' LUPIN_REUSE_RUN_NETWORK lupin-exp-network LUPIN_REUSE_RUN_DB_HOST $HP_DB LUPIN_REUSE_RUN_IMAGE \"\$image\" LUPIN_REUSE_RUN_USER \"\$( id -u ):\$( id -g )\" LUPIN_REUSE_RUN_MEMORY $HP_MEMORY LUPIN_REUSE_RUN_CONFIG_BLOCK '$HP_BLOCK' LUPIN_REUSE_RUN_MOUNTS \"\$mounts\" > $VM_EXPERIMENT_DIR/run-container.env.new
+printf '%s=\"%s\"\\n' LUPIN_REUSE_RUN_NETWORK $HP_NETWORK LUPIN_REUSE_RUN_DB_HOST $HP_DB LUPIN_REUSE_RUN_IMAGE \"\$image\" LUPIN_REUSE_RUN_USER \"\$( id -u ):\$( id -g )\" LUPIN_REUSE_RUN_MEMORY $HP_MEMORY LUPIN_REUSE_RUN_CONFIG_BLOCK '$HP_BLOCK' LUPIN_REUSE_RUN_MOUNTS \"\$mounts\" > $VM_EXPERIMENT_DIR/run-container.env.new
 $HP_READ_REST
 for n in $HP_REQUIRED $HP_OPTIONAL; do
     v=\$( rest_value \$n )

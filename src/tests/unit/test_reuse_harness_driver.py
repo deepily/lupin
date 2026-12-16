@@ -554,7 +554,7 @@ def test_main_refuses_a_freeze_point_without_a_sheet_config( repo, capsys ):
     assert capsys.readouterr().out.startswith( f"REFUSED {err.BAD_SPEC}" )
 
 
-@pytest.mark.parametrize( "extra, route", [ ( (), "max" ), ( ( "--model-route", "vertex" ), "vertex" ) ] )
+@pytest.mark.parametrize( "extra, route", [ ( (), "max" ), ( ( "--model-route", "max" ), "max" ) ] )
 def test_main_records_the_model_route_the_run_was_given( repo, tmp_path, capsys, extra, route ):
     def factory( spec, repo_root, data_root, image, mcp_config, environ ):
         assert spec[ "model_route" ] == route
@@ -569,3 +569,37 @@ def test_build_ports_gives_the_runs_model_route_to_its_server_and_its_seats( rep
     spec  = dict( make_spec( repo ), model_route="vertex" )
     ports = driver.build_ports( spec, str( repo[ "root" ] ), str( repo[ "data" ] ), "i", environ={ "JWT_SECRET_KEY" : "k" }, zone="America/New_York" )
     assert ports.server.prefixes == ( server.ENV_PREFIX, server.VERTEX_PREFIX ) and ports.session.model_route == "vertex"
+
+
+def test_main_refuses_the_vertex_route_before_anything_is_made( repo, capsys ):
+    assert driver.main( argv_of( repo, "--model-route", "vertex" ), factory=None ) == driver.EXIT_REFUSED
+    assert capsys.readouterr().out.startswith( f"REFUSED {err.BAD_SPEC}" )
+
+
+def probed( repo, tmp_path, reaches, *extra ):
+    """Run the driver with a metadata probe answering reaches; return the exit code and calls."""
+    seen = { "probed" : [], "trees" : [] }
+    def factory( spec, repo_root, data_root, image, mcp_config, environ ):
+        ports = wire( repo, spec, real_sessions( tmp_path ) if "--dry-run" in extra else StubSession(), tmp_path )[ 0 ]
+        ports.server.reaches_metadata = lambda run_id: seen[ "probed" ].append( run_id ) or reaches
+        create = ports.worktree.create
+        ports.worktree.create = lambda *args: seen[ "trees" ].append( args[ 0 ] ) or create( *args )
+        return ports
+    return driver.main( argv_of( repo, *extra ), factory=factory ), seen
+
+
+@pytest.mark.parametrize( "reaches", [ True, None ], ids=[ "reaches", "no-answer" ] )
+def test_a_run_is_refused_unless_the_probe_is_shown_to_fail( repo, tmp_path, capsys, reaches ):
+    code, seen = probed( repo, tmp_path, reaches, "--require-metadata-blocked" )
+    assert code == driver.EXIT_REFUSED and seen == { "probed" : [ "run1" ], "trees" : [] }
+    assert capsys.readouterr().out.startswith( f"REFUSED {err.METADATA_OPEN}" )
+
+
+def test_a_run_starts_when_the_probe_fails( repo, tmp_path ):
+    code, seen = probed( repo, tmp_path, False, "--require-metadata-blocked" )
+    assert code == driver.EXIT_DONE and seen == { "probed" : [ "run1" ], "trees" : [ "run1" ] }
+
+
+def test_a_dry_run_reports_an_open_metadata_server_and_is_not_refused( repo, tmp_path, capsys ):
+    code, seen = probed( repo, tmp_path, True, "--require-metadata-blocked", "--dry-run" )
+    assert code == driver.EXIT_DONE and json.loads( capsys.readouterr().out )[ "metadata_server_reachable" ] is True

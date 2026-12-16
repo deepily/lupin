@@ -87,6 +87,8 @@ def _require( data, key, kind, path ):
 
 # The routes the run's server may call a model by. Seats sign in as they always do; this setting does not move them.
 MODEL_ROUTES = ( "max", "vertex" )
+# A route named here is refused, with the reason, wherever it is asked for.
+REFUSED_ROUTES = { "vertex": "a run has no key of its own yet, so it would use the VM's service account" }
 
 
 def read_answer_sheet( data, path ):
@@ -160,6 +162,8 @@ def read_run_profile( path ):
     model_route = data.get( "model_route" )
     if model_route is not None and model_route not in MODEL_ROUTES:
         raise RunProfileError( f"run profile {path}: model_route must be one of {MODEL_ROUTES}" )
+    if model_route in REFUSED_ROUTES:
+        raise RunProfileError( f"run profile {path}: model_route {model_route} is refused: {REFUSED_ROUTES[ model_route ]}" )
 
     answer_sheet = read_answer_sheet( data, path )
     profile      = { "path"       : os.path.abspath( path ),

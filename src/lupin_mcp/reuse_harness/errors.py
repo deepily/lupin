@@ -31,6 +31,7 @@ MODEL_MISMATCH     = "MODEL_MISMATCH"
 SEAT_FAILED        = "SEAT_FAILED"
 NO_START_REDS      = "NO_START_REDS"
 HOLD_FAILED        = "HOLD_FAILED"
+METADATA_OPEN      = "METADATA_OPEN"
 
 
 class HarnessError( Exception ):
