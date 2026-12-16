@@ -571,15 +571,15 @@ def failed_prerequisite( client, cli_path, verify, version_fn ):
     Check the three prerequisites in order.
 
     Ensures:
-        - returns None when all hold, else { prerequisite, detail } for the first that does not: the embedding endpoint answers, the binary reports a version, the frozen configuration matches the live one; a judge model with no frozen file fails the third
+        - returns None when all hold, else { prerequisite, detail } for the first that does not, with error_type when it failed on an exception: the embedding endpoint answers, the binary reports a version, the frozen configuration matches the live one; a judge model with no frozen file fails the third
     """
     try: client.info()
-    except Exception as e: return { "prerequisite": PREREQ_EMBEDDINGS, "detail": f"{type( e ).__name__}: {e}" }
+    except Exception as e: return { "prerequisite": PREREQ_EMBEDDINGS, "detail": f"{type( e ).__name__}: {e}", "error_type": type( e ).__name__ }
     version = version_fn( cli_path )
     if cli_path is None or version in ( None, UNREADABLE ): return { "prerequisite": PREREQ_BINARY, "detail": f"the binary {cli_path!r} reports no version" }
     try: verify()
-    except err.DuplicateCheckError as e: return { "prerequisite": PREREQ_FROZEN, "detail": f"{e.code}: {e.detail}" }
-    except FileNotFoundError as e: return { "prerequisite": PREREQ_FROZEN, "detail": f"no frozen file for the selected judge model: {e.filename}" }
+    except err.DuplicateCheckError as e: return { "prerequisite": PREREQ_FROZEN, "detail": f"{e.code}: {e.detail}", "error_type": e.code }
+    except FileNotFoundError as e: return { "prerequisite": PREREQ_FROZEN, "detail": f"no frozen file for the selected judge model: {e.filename}", "error_type": type( e ).__name__ }
     return None
 
 
@@ -1040,7 +1040,7 @@ def announce( parts, folder, docs, now, zero_before ):
     Ensures:
         - a failed run gets one urgent alert naming its failure, unless the branch guard already sent its own
         - the run's judge_errors are listed in that alert's abstract and left off the end of its spoken line
-        - a run that failed on an exception speaks only the stage and the record's error_type; the whole error goes in the abstract
+        - a run that failed on an exception speaks only the stage or prerequisite and the record's error_type; the whole error goes in the abstract
         - a run that hit the rate limit, or made twenty calls and judged none, gets an urgent alert; a skipped slot's note says it is backing off and until when
         - a projected zero date that moved later by more than a day gets one urgent alert
         - a run that did something, or left a backlog, gets one low-priority note; a quiet run gets none
@@ -1059,7 +1059,7 @@ def announce( parts, folder, docs, now, zero_before ):
             said   = line[ "failure" ].removesuffix( f": {' | '.join( errors )}" )       # the notify server drops a long spoken message whole, so the causes go in the abstract
             causes = "\n\nJudge call errors:\n" + "\n".join( f"- {e}" for e in errors ) if errors else ""
             if "error_type" in doc:      # an exception's message has no length limit
-                said, causes = f"{doc[ 'stage' ]}: {doc[ 'error_type' ]}", f"\n\nError:\n{doc[ 'error' ]}{causes}"
+                said, causes = f"{doc.get( 'stage' ) or doc[ 'prerequisite' ]}: {doc[ 'error_type' ]}", f"\n\nError:\n{doc.get( 'error' ) or doc[ 'detail' ]}{causes}"
             todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} failed: {said}.", link + causes ) )
         if line[ "rate_limited" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} hit the rate limit; it is backing off until {datetime.datetime.fromisoformat( line[ 'backoff_until' ] ).strftime( '%H:%M' )}.", link ) )
         elif ( line[ "judge_calls" ] or 0 ) >= ALL_FAILED_CALLS and not line[ "judged" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} made {line[ 'judge_calls' ]} calls and judged none.", link ) )
