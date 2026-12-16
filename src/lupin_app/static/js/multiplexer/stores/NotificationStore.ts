@@ -366,6 +366,7 @@ interface ResponsePayload {
 interface ExpiredPayload {
   id_hash         ?: string;
   notification_id ?: string;
+  dismissed       ?: boolean;   // the user dismissed the card, so no default was taken
 }
 
 /**
@@ -979,25 +980,31 @@ class NotificationStoreImpl implements NotificationStore {
   private onExpired(e: LupinEvent<ExpiredPayload>): void {
     const id = e.payload.id_hash ?? e.payload.notification_id;
     if (!id) return;
-    this.expireToHistory(id, undefined);
+    this.expireToHistory(id, undefined, e.payload.dismissed !== true);
   }
 
   private sweepExpired(): void {
     const now = this.nowFn();
     for (const n of [...this.active]) {   // snapshot — expireToHistory mutates active
       if (n.expires_at !== undefined && n.expires_at < now) {
-        this.expireToHistory(n.id_hash, "local-sweep");
+        this.expireToHistory(n.id_hash, "local-sweep", true);
       }
     }
   }
 
-  private expireToHistory(idHash: string, source: "local-sweep" | undefined): void {
+  // An unanswered action-required entry is archived as expired, with the default that applied:
+  // legacy notifications.js files `[Default: <response_default || 'none'>]` marked expired.
+  private expireToHistory(idHash: string, source: "local-sweep" | undefined, tookDefault: boolean): void {
     if (!this.byId.has(idHash)) return;
     // Was it already in history? Idempotent if the active array doesn't
     // contain it any more.
     const idx = this.active.findIndex(n => n.id_hash === idHash);
     if (idx < 0) return;
-    const n = this.active[idx] as Notification;
+    let n = this.active[idx] as Notification;
+    if (tookDefault && n.action_required && n.responded !== true) {
+      n = { ...n, was_expired: true, expired_default: n.default_value || "none" };
+      this.byId.set(idHash, n);
+    }
     this.active.splice(idx, 1);
     this.archived.push(n);
     // The byId map retains the entry — history queries can still look up by id.
@@ -1088,23 +1095,30 @@ class NotificationStoreImpl implements NotificationStore {
   // `response_value.value` becomes a `{id}-response` outgoing bubble timestamped
   // at `responded_at` (falls back to the prompt's ts). Returns null for the
   // common prompt-only case (no/empty response value), so non-responded rows are
-  // untouched. `incoming` is the already-normalized prompt (supplies sender_id +
+  // untouched. An ask that expired
+  // with no default gets a `[Default: none]` bubble. `incoming` is the already-normalized prompt (supplies sender_id +
   // the id_hash stem + the ts fallback).
   private buildOutgoingResponse(raw: ServerHistoryRow, incoming: Notification): Notification | null {
     const rv = raw.response_value;
     const value = rv !== null && typeof rv === "object" && typeof (rv as { value?: unknown }).value === "string"
       ? (rv as { value: string }).value
       : "";
-    if (value === "") return null;
+    // An ask that expired with nothing stored took no default. A dismissed one stores its source, so it is not this.
+    const noDefault = raw.state === "expired" && raw.response_requested === true && (rv === null || rv === undefined);
+    if (value === "" && !noDefault) return null;
+    // The server stamps source "timeout_default" on a default it applied at expiry.
+    const timedOut = noDefault || (rv as { source?: unknown }).source === "timeout_default";
     const respondedAt = typeof raw.responded_at === "string" ? Date.parse(raw.responded_at) : Number.NaN;
-    return {
+    const reply: Notification = {
       id_hash         : `${incoming.id_hash}-response`,
       ts              : Number.isNaN(respondedAt) ? incoming.ts : respondedAt,
       sender_id       : incoming.sender_id,
-      message         : value,
+      message         : timedOut ? `[Default: ${value || "none"}]` : value,
       action_required : false,
       direction       : "outgoing",
     };
+    if (timedOut) reply.was_expired = true;
+    return reply;
   }
 
   private normalize(raw: ServerNotificationFields): Notification | null {

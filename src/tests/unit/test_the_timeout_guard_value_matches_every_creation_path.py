@@ -384,10 +384,14 @@ def test_the_timeout_mark_actually_passes_the_guard():
         if "repo.mark_expired(" in line
     ]
 
-    assert len( marks ) == 2, (
-        f"expected exactly 2 mark_expired calls in the router, found {len( marks )}: {marks}. "
+    assert len( marks ) == 3, (
+        f"expected exactly 3 mark_expired calls in the router, found {len( marks )}: {marks}. "
         "A new caller needs its own ruling on what state it may expire from."
     )
+    # The offline persist marks the row it has just created, in the same uncommitted
+    # transaction, so no other writer can see it and there is no state to guard.
+    offline_marks = [ m for m in marks if m == "repo.mark_expired( db_notification.id )" ]
+    assert len( offline_marks ) == 1, f"the offline persist's mark is missing or changed: {marks}"
     timeout_marks = [ m for m in marks if 'expected_state="delivered"' in m ]
     dismiss_marks = [ m for m in marks if "expected_state=notification.state" in m ]
 

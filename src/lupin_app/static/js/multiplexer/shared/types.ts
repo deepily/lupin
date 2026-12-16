@@ -662,6 +662,7 @@ export interface Notification {
   abstract?         : string;         // detailed description; surfaced via 📋 indicator
   progress_group_id?: string;         // groups messages with history accordion (Q-G)
   was_expired?      : boolean;        // true → renders EXPIRED badge on sender-message
+  expired_default?  : string;         // archived on expiry: the default that applied, or "none"
   time_display?     : string;         // backend-provided "HH:MM TZ" override
   // WS2 / C2-d (D3 — Rick 2026-06-20): chat-bubble direction. Absent/"incoming"
   // → inbound persona message (.sender-message.incoming); "outgoing" → the

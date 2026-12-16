@@ -509,6 +509,16 @@ class NotificationsHeaderRendererImpl implements NotificationsHeaderRenderer {
       msg.textContent = n.message;
       row.appendChild(when);
       row.appendChild(msg);
+      if (n.expired_default !== undefined) {
+        const badge = document.createElement("span");
+        badge.className = "expired-badge";
+        badge.textContent = "EXPIRED";
+        const applied = document.createElement("span");
+        applied.className = "notifications-history-default";
+        applied.textContent = `[Default: ${n.expired_default}]`;
+        row.appendChild(badge);
+        row.appendChild(applied);
+      }
       frag.appendChild(row);
     }
     this.historyPanel.replaceChildren(frag);

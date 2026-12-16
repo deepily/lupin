@@ -745,6 +745,7 @@ def _persist_response_required_sync(
     Ensures:
         - creates the response-required Notification row with expiration
         - sets the row state to `state`
+        - an 'expired' row also stores its default as a "timeout_default" response_value
         - returns the new notification id (str)
 
     Raises:
@@ -784,7 +785,12 @@ def _persist_response_required_sync(
             sender_persona     = sender_persona,
             sender_icon        = sender_icon
         )
-        repo.update_state( db_notification.id, state )
+        # An offline ask is answered by its default at once, so the row records that default.
+        # Without it a reload cannot tell this from an ask that expired with no default.
+        if state == "expired":
+            repo.mark_expired( db_notification.id )
+        else:
+            repo.update_state( db_notification.id, state )
         return str( db_notification.id )
 
 

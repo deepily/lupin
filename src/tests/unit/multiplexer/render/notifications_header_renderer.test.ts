@@ -232,6 +232,18 @@ test("history row falls back to ISO time when time_display absent", () => {
   assert.match($(root, "#history-dropdown-container").textContent ?? "", /\d{4}-\d{2}-\d{2}T/);
 });
 
+test("an expired row shows an EXPIRED badge and the default that applied; another row shows neither", () => {
+  const { store } = makeStore({ history: [note("e1", { was_expired: true, expired_default: "no" }), note("p1")] });
+  const { api } = makeApi();
+  const { root } = mountInto({ store, api });
+  $(root, "#history-dropdown-toggle").click();
+  const [expired, plain] = Array.from(root.querySelectorAll(".notifications-history-row"));
+  assert.equal(expired!.querySelector(".expired-badge")!.textContent, "EXPIRED");
+  assert.equal(expired!.querySelector(".notifications-history-default")!.textContent, "[Default: no]");
+  assert.ok(plain!.querySelector(".expired-badge") === null);
+  assert.ok(plain!.querySelector(".notifications-history-default") === null);
+});
+
 test("an open history panel re-renders on a store change", () => {
   const s = makeStore({ active: [note("a")], history: [] });
   const { api } = makeApi();
