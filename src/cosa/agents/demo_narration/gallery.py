@@ -10,6 +10,8 @@ Usage:  python -m cosa.agents.demo_narration.gallery --release <name> [--base-ur
 
 import argparse
 import datetime
+import json
+import os
 
 import cosa.utils.util as cu
 from cosa.agents.demo_narration import video_folder as folders
@@ -18,12 +20,28 @@ PR_LISTED_NAME   = "pr-listed"      # one ISO time; the retention sweep keeps a 
 DEFAULT_BASE_URL = "http://localhost:7999"
 
 
+def row_id_of( directory ):
+    """
+    The full ticket id of a video folder, from the timeline its recording wrote.
+
+    Ensures:
+        - returns timeline.json's row_id when it is a full row id that starts with the folder's name
+        - returns None otherwise, so a hand-made folder gets no ticket link
+    """
+    try:
+        row_id = json.loads( ( directory / folders.TIMELINE ).read_text() )[ "row_id" ]
+        if folders.ROW_ID_RE.fullmatch( row_id ) and row_id[ :8 ] == directory.name: return row_id
+    except ( OSError, ValueError, KeyError, TypeError ):
+        pass
+    return None
+
+
 def list_videos( project_root=None ):
     """
     Every demo video, newest first.
 
     Ensures:
-        - returns one { release, name, narrated, narrating, recorded_at, video_link, narrated_link } for each
+        - returns one { release, name, narrated, narrating, recorded_at, video_link, narrated_link, row_link } for each
           <release>/<name> folder that holds video.webm or narrated.mp4
         - newest is by the recording's mtime, or the narrated file's where there is no recording
         - a folder that resolves outside io/demo-videos is left out
@@ -39,6 +57,7 @@ def list_videos( project_root=None ):
         if not ( video.is_file() or narrated.is_file() ): continue
         made    = ( video if video.is_file() else narrated ).stat().st_mtime
         current = folders.is_narrated( directory )
+        row_id  = row_id_of( directory )
         found.append( ( made, {
             "release"       : path.parent.name,
             "name"          : path.name,
@@ -47,8 +66,28 @@ def list_videos( project_root=None ):
             "recorded_at"   : datetime.datetime.fromtimestamp( made, datetime.timezone.utc ).isoformat(),
             "video_link"    : folders.view_link( directory, folders.VIDEO_NAME, "Silent video", project_root ) if video.is_file() else None,
             "narrated_link" : folders.view_link( directory, folders.NARRATED_NAME, "Narrated video", project_root ) if current else None,
+            "row_link"      : f"[{path.name}](/app/tasks/view?row={row_id})" if row_id else None,
         } ) )
     return [ entry for _made, entry in sorted( found, key=lambda pair: pair[ 0 ], reverse=True ) ]
+
+
+def _on_host( markdown, base_url ):
+    """Put the host in front of a markdown link's path."""
+    return markdown.replace( "](", f"]({base_url.rstrip( '/' )}", 1 )
+
+
+def _mark_listed( marker, now ):
+    """
+    Write the pr-listed file once, never through a link.
+
+    Ensures:
+        - creates marker holding now; leaves whatever is already at that name, a link included
+    """
+    try:
+        handle = os.open( marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o644 )
+    except FileExistsError:
+        return
+    with os.fdopen( handle, "w" ) as opened: opened.write( f"{now.isoformat()}\n" )
 
 
 def pr_list( release, base_url, project_root, now, mark=True ):
@@ -60,7 +99,7 @@ def pr_list( release, base_url, project_root, now, mark=True ):
 
     Ensures:
         - returns a "## Demo videos" section with one line for each of the release's videos, newest first, linking
-          the narrated video when it is current and the recording otherwise, and saying the links are dead elsewhere
+          the narrated video when it is current and the recording otherwise, then the ticket when known, and saying the links are dead elsewhere
         - with mark, writes PR_LISTED_NAME holding now into each listed folder that has none
         - a release with no videos gives a section saying so and naming the releases that have some
     """
@@ -72,9 +111,10 @@ def pr_list( release, base_url, project_root, now, mark=True ):
     lines = [ "## Demo videos", "", "Not published yet: these links do not work outside the dev host.", "" ]
     for video in videos:
         link = video[ "narrated_link" ] or video[ "video_link" ]
-        lines.append( f"- `{video[ 'name' ]}` ({'narrated' if video[ 'narrated' ] else 'silent'}): {link.replace( '](', f']({base_url.rstrip( chr( 47 ) )}', 1 )}" )
-        marker = folders.demo_root( project_root ) / release / video[ "name" ] / PR_LISTED_NAME
-        if mark and not marker.exists(): marker.write_text( f"{now.isoformat()}\n" )
+        line = f"- `{video[ 'name' ]}` ({'narrated' if video[ 'narrated' ] else 'silent'}): {_on_host( link, base_url )}"
+        if video[ "row_link" ]: line += f" · {_on_host( '[ticket](' + video[ 'row_link' ].split( '](', 1 )[ 1 ], base_url )}"
+        lines.append( line )
+        if mark: _mark_listed( folders.demo_root( project_root ) / release / video[ "name" ] / PR_LISTED_NAME, now )
     return "\n".join( lines ) + "\n"
 
 

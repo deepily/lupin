@@ -78,7 +78,7 @@
                 row.dataset.release = video.release;
                 cell( row, new Date( video.recorded_at ).toLocaleString() );
                 cell( row, video.release );
-                cell( row, video.name );
+                cell( row, video.row_link ? anchorOf( video.row_link ) : video.name );
                 cell( row, video.narrated ? "Narrated" : video.narrating ? "Being narrated" : "Silent" );
                 const links = cell( row, "" );
                 for ( const markdown of [ video.narrated_link, video.video_link ] ) {

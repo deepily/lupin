@@ -1,6 +1,7 @@
 """Unit tests for the demo video gallery: the list, its door, its page and the PR command."""
 
 import datetime
+import json
 import os
 from pathlib import Path
 
@@ -114,3 +115,30 @@ def test_the_gallery_page_is_served_and_reads_the_list_door():
     assert '"/api/demo-videos"' in resp.text
     landing = ( Path( pages._static_dir ) / "html/landing.html" ).read_text()
     assert 'href="/app/demo-videos"' in landing
+
+
+def test_a_pr_listed_link_to_a_missing_file_is_not_written_through( root, tmp_path_factory ):
+    target = tmp_path_factory.mktemp( "outside" ) / "created"
+    ( root / "io/demo-videos/v1/aaaaaaaa/pr-listed" ).symlink_to( target )
+    text = gallery.pr_list( "v1", "http://h", root, NOW )
+    assert "aaaaaaaa" in text and not target.exists()
+    assert ( root / "io/demo-videos/v1/bbbbbbbb/pr-listed" ).is_file()
+
+
+FULL = "bbbbbbbb-1111-4222-8333-444444444444"
+
+
+def test_each_video_links_its_ticket_from_the_timelines_row_id( root ):
+    ( root / "io/demo-videos/v1/bbbbbbbb/timeline.json" ).write_text( json.dumps( { "row_id" : FULL } ) )
+    links = { v[ "name" ] : v[ "row_link" ] for v in gallery.list_videos( root ) }
+    assert links[ "bbbbbbbb" ] == f"[bbbbbbbb](/app/tasks/view?row={FULL})" and links[ "aaaaaaaa" ] is None
+    text = gallery.pr_list( "v1", "http://h", root, NOW )
+    assert f"[ticket](http://h/app/tasks/view?row={FULL})" in text
+    assert text.count( "[ticket]" ) == 1, "a video with no full row id gets no ticket link"
+
+
+@pytest.mark.parametrize( "content", [ "not json", "[]", "{}", json.dumps( { "row_id" : 7 } ), json.dumps( { "row_id" : "bbbbbbbb" } ),
+                                       json.dumps( { "row_id" : "cccccccc-1111-4222-8333-444444444444" } ) ] )
+def test_a_timeline_that_names_no_row_of_this_folder_gives_no_ticket_link( root, content ):
+    ( root / "io/demo-videos/v1/bbbbbbbb/timeline.json" ).write_text( content )
+    assert { v[ "name" ] : v[ "row_link" ] for v in gallery.list_videos( root ) }[ "bbbbbbbb" ] is None
