@@ -216,7 +216,8 @@ export function createStores(opts: CreateStoresOptions): StoreSet {
   // the integration test assertion.
   // `actionRequired` is built two lines down, so this closure reads it at call time.
   const notifications  = createNotificationStore({ bus: opts.eventBus, storage: opts.storage, isAdmin: opts.isAdmin,
-    typedDefault: (idHash) => actionRequired.typedDefault(idHash) });
+    typedDefault: (idHash) => actionRequired.typedDefault(idHash),
+    submittedAtExpiry: (idHash) => actionRequired.submittedAtExpiry(idHash) });
   const senders        = createSenderStore       ({ bus: opts.eventBus, storage: opts.storage });
   // A-2 #2f — the ⏸️ pauses TTS with the countdown. `audio` is constructed on the next line (the
   // order above is pinned), so these closures read it at call time, never at construction.

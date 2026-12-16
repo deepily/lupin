@@ -291,6 +291,8 @@ export interface NotificationStoreOptions {
   isAdmin : () => boolean;
   /** Unsent text an expiry submits for this ask, or null. Omitted, the ask's default applies. */
   typedDefault ?: (idHash: string) => string | null;
+  /** True when an expiry here submitted this ask's unsent text. Omitted, no expiry did. */
+  submittedAtExpiry ?: (idHash: string) => boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -362,7 +364,9 @@ interface ServerNotificationFields {
 interface ResponsePayload {
   id_hash         ?: string;
   notification_id ?: string;            // legacy alt
-  response        ?: string;
+  response_value  ?: unknown;           // the answer as posted: a string, or { value }
+  responded_at    ?: string;            // sent only when no asker was waiting
+  timestamp       ?: string;
 }
 
 interface ExpiredPayload {
@@ -395,6 +399,7 @@ class NotificationStoreImpl implements NotificationStore {
   // payload, after the stores are built.
   private readonly isAdmin        : () => boolean;
   private readonly typedDefault   : (idHash: string) => string | null;
+  private readonly submittedAtExpiry : (idHash: string) => boolean;
 
   private active   : Notification[]                = [];
   private archived : Notification[]                = [];
@@ -435,6 +440,7 @@ class NotificationStoreImpl implements NotificationStore {
     this.nowFn          = opts.nowFn          ?? (() => Date.now());
     this.isAdmin        = opts.isAdmin;
     this.typedDefault   = opts.typedDefault   ?? (() => null);
+    this.submittedAtExpiry = opts.submittedAtExpiry ?? (() => false);
     /* c8 ignore next */ // production-default fallback: the browser's localStorage; tests inject sharedStorage.
     this.shared         = opts.sharedStorage !== undefined ? opts.sharedStorage : ( globalThis.localStorage ?? null );
     this.windowState    = parseStoredHistoryWindow(this.shared !== null ? this.shared.getItem(HISTORY_WINDOW_KEY) : null);
@@ -969,6 +975,7 @@ class NotificationStoreImpl implements NotificationStore {
     }
   }
 
+  // An answered ask stays on its sender card as a prompt and a reply, the shape a reload draws (row d0fbb53e).
   private onResponded(e: LupinEvent<ResponsePayload>): void {
     const id = e.payload.id_hash ?? e.payload.notification_id;
     if (!id) return;
@@ -979,8 +986,35 @@ class NotificationStoreImpl implements NotificationStore {
     const updated: Notification = { ...n, responded: true };
     this.byId.set(id, updated);
     const idx = this.active.findIndex(x => x.id_hash === id);
-    if (idx >= 0) this.active[idx] = updated;
-    this.emit("updated", id);
+    if (idx < 0) {
+      this.emit("updated", id);
+      return;
+    }
+    this.active[idx] = updated;
+
+    const raw   = e.payload.response_value;
+    const value = typeof raw === "string" ? raw : (raw as { value?: unknown } | null | undefined)?.value;
+    // Unsent text posted by an expiry is filed by the expiry, as the default that applied.
+    if (typeof value !== "string" || value === "" || this.byId.has(`${id}-response`) || this.submittedAtExpiry(id)) {
+      this.emit("updated", id);
+      return;
+    }
+    const prompt: Notification = { ...updated, action_required: false };
+    delete prompt.expires_at;
+    const answeredAt = Date.parse(e.payload.responded_at ?? e.payload.timestamp ?? "");
+    const reply: Notification = {
+      id_hash         : `${id}-response`,
+      ts              : Number.isNaN(answeredAt) ? this.nowFn() : answeredAt,
+      sender_id       : n.sender_id,
+      message         : value,
+      action_required : false,
+      direction       : "outgoing",
+    };
+    this.active.splice(idx, 1, prompt, reply);
+    this.byId.set(id, prompt);
+    this.byId.set(reply.id_hash, reply);
+    if (this.unreadIds.delete(id)) this.schedulePersist();
+    this.emit("added", reply.id_hash);
   }
 
   private onExpired(e: LupinEvent<ExpiredPayload>): void {
@@ -1030,6 +1064,8 @@ class NotificationStoreImpl implements NotificationStore {
     let n = this.active[idx] as Notification;
     // The prompt kept on the card is still in `active`, so a second expiry finds it here.
     if (this.archived.some(a => a.id_hash === idHash)) return;
+    // An ask already filed with its answer stays on the card.
+    if (this.byId.has(`${idHash}-response`)) return;
     // The typed text makes the server call the ask answered, possibly before this expiry arrives.
     const typed = this.typedDefault(idHash);
     if (tookDefault && n.action_required && (n.responded !== true || typed !== null)) {
