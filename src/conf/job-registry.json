@@ -1286,6 +1286,36 @@
       "cron_tag": "io-tmp-sweep"
     },
     {
+      "job": "demo-video-sweep",
+      "enabled_key": "cron job demo-video-sweep enabled",
+      "catalog": "L39",
+      "title": "Demo video sweep",
+      "description": "Each day this deletes silent demo videos that have not changed for 30 days. Narrated videos, and videos listed in a PR to main, are kept.",
+      "owner": "mr-radio",
+      "schedule": [
+        {
+          "cron": "0 19 * * *"
+        },
+        {
+          "after_boot_seconds": 0
+        }
+      ],
+      "summary_path": "{root}/io/jobs/demo-video-sweep/job-summary.json",
+      "run": {
+        "argv": [
+          "{python}",
+          "-m",
+          "lupin_mcp.demo_video.retention",
+          "--apply"
+        ],
+        "env": {}
+      },
+      "owner_confirmed": false,
+      "cron_managed": true,
+      "cron_log": "{home}/.lupin/logs/demo-video-sweep.log",
+      "cron_tag": "demo-video-sweep"
+    },
+    {
       "job": "host-snapshot",
       "enabled_key": "cron job host-snapshot enabled",
       "catalog": "L15",
