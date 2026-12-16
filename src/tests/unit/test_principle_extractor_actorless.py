@@ -4,12 +4,15 @@ The actor-less answers switch: which old screen answers count as the owner's.
 With the switch on, an answer with no recorded answerer counts, except one to a repeated prompt.
 
 The wordings below are the ones the run 2 archive holds. A timeout default is skipped with the switch on or off.
+An actor-less cancelled answer holds no words and is skipped.
 """
+from types import SimpleNamespace
+
 import pytest
 
 import cosa.agents.principle_learner.extractor_job as job_module
 from cosa.agents.principle_learner.extractor_prompt import ACTORLESS_KEY, ACTORLESS_TAG, PROMPT_VERSION
-from cosa.agents.principle_learner.extractor_rules import REPEATED_PROMPTS, repeated_prompt_family
+from cosa.agents.principle_learner.extractor_rules import REPEATED_PROMPTS, owners_own_answer, repeated_prompt_family
 from cosa.rest.postgres_models import PreferenceEvidence
 from tests.unit.test_principle_extractor_job import MODEL, Model, _ask, _hyp, _reply, _result, _run, db  # noqa: F401  (db is a fixture)
 
@@ -90,3 +93,25 @@ def test_a_question_that_only_mentions_a_family_is_not_in_it( message ):
 def test_every_wording_has_a_planted_message():
     patterns = sum( len( p ) for p in REPEATED_PROMPTS.values() )
     assert patterns == 12 and { family for family, _ in WORDINGS } == set( REPEATED_PROMPTS )
+
+
+CANCELLED = [ "[cancelled]", '{"cancelled":true,"answers":{}}' ]
+
+
+@pytest.mark.parametrize( "on", [ True, False ] )
+@pytest.mark.parametrize( "answer", CANCELLED )
+def test_an_actorless_cancelled_answer_is_skipped_with_the_switch_on_or_off( db, monkeypatch, on, answer ):
+    _switch( monkeypatch, on )
+    assert _extract( db, answered_by=None, answer=answer, response_type="open_ended" ) == ( "skipped_not_attributed", [] )
+
+
+@pytest.mark.parametrize( "on", [ True, False ] )
+def test_the_owners_attributed_cancelled_answer_is_judged_as_before_under_either_switch_state( on ):
+    row = SimpleNamespace( response_value={ "value": "[cancelled]", "source": "ui", "answered_by": { "user_id": "me" } }, recipient_id="me", message="Approve it?" )
+    assert owners_own_answer( row, actorless_ui=on ) is True
+
+
+@pytest.mark.parametrize( "value", [ "[cancelled] but go on", None, { "answers": {} } ] )
+def test_an_actorless_answer_that_is_not_exactly_cancelled_is_admitted( value ):
+    row = SimpleNamespace( response_value={ "value": value, "source": "ui" }, recipient_id="me", message="Approve it?" )
+    assert owners_own_answer( row, actorless_ui=True ) is True

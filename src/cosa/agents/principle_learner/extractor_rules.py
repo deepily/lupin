@@ -13,6 +13,7 @@ An answer given after a reveal with no draft is marked possibly influenced.
 
 import re
 
+from cosa.agents.answer_meaning.rules import is_cancelled
 from cosa.agents.prediction_engine.ask_family import PROJECT_PATTERN, UNKNOWN_PROJECT
 from cosa.agents.prediction_engine.episode_view import card_text as episode_card_text
 from cosa.agents.prediction_engine.exposure import revealed_before_answer
@@ -87,7 +88,8 @@ def owners_own_answer( row, actorless_ui=False ):
 
     Ensures:
         - returns True when the answering user is the recipient and the source is the screen
-        - with actorless_ui on, also returns True for a screen answer that names no user, unless its message is a repeated prompt
+        - with actorless_ui on, also returns True for a screen answer that names no user, unless its message is a repeated prompt or the
+          answer is cancelled (is_cancelled), which holds no words
         - a timeout default, a proxy answer and another account's answer are False either way
         - with actorless_ui off, an answer with no user is False
     """
@@ -95,7 +97,9 @@ def owners_own_answer( row, actorless_ui=False ):
     if not isinstance( value, dict ) or value.get( "source" ) != OWNER_SOURCE: return False
     tier  = attribution_tier( { "recipient_id": str( row.recipient_id ), "response_value": value } )
     if tier == "recipient": return True
-    return actorless_ui and tier == "unknown_actor" and repeated_prompt_family( row.message ) is None
+    if not actorless_ui or tier != "unknown_actor" or repeated_prompt_family( row.message ) is not None: return False
+    typed = value.get( "value" )
+    return not ( isinstance( typed, str ) and is_cancelled( typed ) )
 
 
 def project_names( sender_ids ):
