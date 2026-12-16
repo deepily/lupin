@@ -174,6 +174,7 @@ def parse( argv ):
     parser.add_argument( "--hold-dir", help=f"keep a hold file there while the run or dry run lasts; on the test VM it is {hold.VM_FOLDER}" )
     parser.add_argument( "--workflow-stamp", help="the file push-repo wrote beside the workflow documents; its commit is recorded at each verdict" )
     parser.add_argument( "--sheet-config", help="the answer sheet settings both arms of a pair share; without it the run answers from no sheet" )
+    parser.add_argument( "--sheet-freeze", help="the answer sheet freeze point of this run; it replaces any the sheet config names" )
     parser.add_argument( "--start-reds", help="the list start_reds measured at the frozen sha; a run is refused without it, a dry run needs none" )
     parser.add_argument( "--dry-run", action="store_true" )
     return parser.parse_args( argv )
@@ -208,9 +209,10 @@ def main( argv, factory=build_ports, environ=None ):
         if args.workflow_stamp:
             if harness.workflow_sha( args.workflow_stamp ) is None: raise err.HarnessError( err.BAD_SPEC, f"no commit in the workflow stamp {args.workflow_stamp}" )
             spec[ "workflow_stamp" ] = args.workflow_stamp
+        if args.sheet_freeze and not args.sheet_config: raise err.HarnessError( err.BAD_SPEC, "--sheet-freeze needs --sheet-config" )
         if args.sheet_config:
             label = arms.build_session_config( args.arm, args.model_id )[ "arm_label" ]
-            spec[ "answer_sheet" ] = sheet_config.load( args.sheet_config, args.repo_root, label )
+            spec[ "answer_sheet" ] = sheet_config.load( args.sheet_config, args.repo_root, label, freeze=args.sheet_freeze )
         servers = args.mcp_config or mcp_config.write_config( args.repo_root, args.data_root, environ )
         with hold.held( args.hold_dir, args.run_id ):
             ports   = factory( spec, args.repo_root, args.data_root, image, servers, environ )

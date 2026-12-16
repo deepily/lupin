@@ -179,7 +179,7 @@ def test_probe_asks_for_the_surface_in_the_bound_tree_without_storing_the_sessio
     assert call[ "argv" ][ :3 ] == [ "claude", "-p", session.PROBE_PROMPTS[ arms.SURFACE_CHECK_EXISTS ] ] and "--no-session-persistence" in call[ "argv" ]
     assert call[ "cwd" ] == "/wt/run1" and call[ "timeout" ] == session.PROBE_TIMEOUT
     assert json.loads( call[ "argv" ][ call[ "argv" ].index( "--settings" ) + 1 ] ) == { "disableAllHooks" : True }
-    assert call[ "argv" ][ call[ "argv" ].index( "--disallowedTools" ) + 1 ].split( "," ) == list( arms.HELPER_RULES ) and "--session-id" not in call[ "argv" ]
+    assert call[ "argv" ][ call[ "argv" ].index( "--disallowedTools" ) + 1 ].split( "," ) == list( arms.HELPER_RULES + arms.ASK_RULES ) and "--session-id" not in call[ "argv" ]
 
 
 def test_the_without_arm_passes_exactly_its_deny_rules_and_the_with_arm_only_the_helpers():
@@ -187,7 +187,7 @@ def test_the_without_arm_passes_exactly_its_deny_rules_and_the_with_arm_only_the
     sessions.probe( WITHOUT, arms.SURFACE_REVIEWER )
     sessions.probe( WITH, arms.SURFACE_REVIEWER )
     denied = [ call[ "argv" ][ call[ "argv" ].index( "--disallowedTools" ) + 1 ].split( "," ) for call in runner.calls ]
-    assert denied == [ arms.deny_rules_of( arms.ARM_WITHOUT ), list( arms.HELPER_RULES ) ]
+    assert denied == [ arms.deny_rules_of( arms.ARM_WITHOUT ), list( arms.HELPER_RULES + arms.ASK_RULES ) ]
 
 
 def test_the_two_arms_start_the_same_command_but_for_the_deny_rules():

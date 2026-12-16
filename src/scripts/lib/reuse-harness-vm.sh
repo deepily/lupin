@@ -1,15 +1,18 @@
-# The harness-run verb of lupin-vm.sh, which sources this file. It is not run on its own.
-# It uses lupin-vm.sh's log, die, remote_script and VM_ names.
+# The harness-run and harness-setup verbs of lupin-vm.sh, which sources this file. It is not run on its own.
+# It uses lupin-vm.sh's log, die, require_project, refuse_while_held, do_push_bundle, remote_script and VM_ names.
 
 # Where the clone, the run folders and the files harness-run names are on the VM.
 VM_EXPERIMENT_DIR="${LUPIN_VM_EXPERIMENT_DIR:-/mnt/lupin-data/reuse-experiment}"
+# The answer sheet freeze point harness-run names, the same for both arms of a pair.
+VM_SHEET_FREEZE="${LUPIN_VM_SHEET_FREEZE:-F1}"
 
 case "$SUBCMD" in
     harness-run)
-        # Start one run of the harness on the VM, as a detached user unit, so a dropped SSH session stops
+        # Start one run of the reuse experiment on the VM, as a detached user unit, so a dropped SSH session stops
         # nothing. The roots, the hold folder, the workflow stamp and the sheet config are added here, after the
         # caller's arguments, so the driver takes these values and a run cannot be started without them.
         #   harness-run <run-id> --arm <arm> --model-id <id> --frozen-sha <sha> (--pilot | --cap-working-days N) --start-reds <file>
+        [[ "$VM_SHEET_FREEZE" =~ ^F[0-9]+$ ]] || die "LUPIN_VM_SHEET_FREEZE is not a freeze point name such as F1: '$VM_SHEET_FREEZE'"
         HR_ID="${1:-}"
         [[ "$HR_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || die "harness-run needs a run id of 1 to 64 letters, digits, '.', '_' or '-' first, got '$HR_ID'"
         shift
@@ -17,7 +20,74 @@ case "$SUBCMD" in
         HR_ARGS=""
         [ "$#" -gt 0 ] && HR_ARGS="$( printf '%q ' "$@" )"
         remote_script "harness-run $HR_ID" "export XDG_RUNTIME_DIR=/run/user/\$(id -u)
-systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json"
+systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json --sheet-freeze $VM_SHEET_FREEZE"
+        ;;
+
+    harness-setup)
+        # Put what a run needs on the VM: the experiment clone at one commit, the sheet files, sheet-config.json
+        # and the owner-only variables.env. It builds no venv and no database. Secrets travel on ssh's stdin, so no
+        # command string holds one. It moves the clone, so it refuses while a run holds the VM.
+        #   harness-setup <branch>
+        HS_BRANCH="${1:-}"
+        [[ "$HS_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $# -eq 1 ]] \
+            || die "harness-setup needs:  lupin-vm.sh harness-setup <branch>"
+        [[ "$VM_SHEET_FREEZE" =~ ^F[0-9]+$ ]] || die "LUPIN_VM_SHEET_FREEZE is not a freeze point name such as F1: '$VM_SHEET_FREEZE'"
+        require_project
+        refuse_while_held harness-setup
+        HS_CLONE="$VM_EXPERIMENT_DIR/lupin"
+        HS_SHEET="$VM_EXPERIMENT_DIR/answer-sheet"
+        HS_SOURCE="${LUPIN_VM_SHEET_SOURCE:-$( git -C "$( dirname "${BASH_SOURCE[0]}" )" rev-parse --show-toplevel )/io/answer-sheet/sheet}"
+        HS_BLOCK="${LUPIN_MCP_CONFIG_BLOCK:-Lupin:+Development}"
+        HS_VARS=""
+        # One variables.env line. systemd reads the value inside double quotes, so a quote, backslash or newline is refused.
+        hs_line() {
+            case "$2" in *\"*|*\\*|*$'\n'*) die "harness-setup: $1 holds a quote, a backslash or a newline, which variables.env cannot carry" ;; esac
+            HS_VARS="$HS_VARS$1=\"$2\""$'\n'
+        }
+        if [ "$DRY_RUN" -eq 0 ]; then
+            # Everything is checked here, before anything is sent.
+            for hs_name in LUPIN_REUSE_JEV_PACK_SIZE LUPIN_REUSE_JEV_TOKEN_CEILING LUPIN_TEST_DB_USER LUPIN_TEST_DB_PASSWORD; do
+                [ -n "${!hs_name:-}" ] || die "harness-setup: set $hs_name first; nothing was sent"
+            done
+            for hs_name in freezes.jsonl qualification.jsonl boundary.json; do
+                [ -f "$HS_SOURCE/$hs_name" ] || die "harness-setup: no $HS_SOURCE/$hs_name; nothing was sent"
+            done
+            python3 -I -c 'import json, sys; sys.exit( 0 if any( json.loads( line ).get( "name" ) == sys.argv[ 2 ] for line in open( sys.argv[ 1 ] ) if line.strip() ) else 1 )' \
+                "$HS_SOURCE/freezes.jsonl" "$VM_SHEET_FREEZE" || die "harness-setup: no freeze point $VM_SHEET_FREEZE in $HS_SOURCE/freezes.jsonl; nothing was sent"
+            hs_line LUPIN_ROOT "$HS_CLONE"
+            hs_line PYTHONPATH "$HS_CLONE/src"
+            hs_line PLANNING_IS_PROMPTING_ROOT "$VM_PIP_ROOT"
+            hs_line DEEPILY_PROJECTS_DIR "$VM_DEEPILY_PROJECTS_DIR"
+            hs_line DEEPILY_DATA_DIR "$VM_DEEPILY_DATA_DIR"
+            hs_line LUPIN_MCP_CONFIG_BLOCK "$HS_BLOCK"
+            hs_line LUPIN_CONFIG_MGR_CLI_ARGS "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=$HS_BLOCK"
+            hs_line LUPIN_REUSE_JEV_PACK_SIZE "$LUPIN_REUSE_JEV_PACK_SIZE"
+            hs_line LUPIN_REUSE_JEV_TOKEN_CEILING "$LUPIN_REUSE_JEV_TOKEN_CEILING"
+            hs_line LUPIN_TEST_DB_USER "$LUPIN_TEST_DB_USER"
+            hs_line LUPIN_TEST_DB_PASSWORD "$LUPIN_TEST_DB_PASSWORD"
+            hs_line DB_HOST localhost
+            hs_line DB_PORT "${LUPIN_VM_EXPERIMENT_DB_PORT:-5433}"
+            hs_line JWT_SECRET_KEY "${JWT_SECRET_KEY:-$( python3 -I -c 'import secrets; print( secrets.token_urlsafe( 32 ) )' )}"
+        fi
+        do_push_bundle "$HS_BRANCH" ""
+        remote_script "harness-setup clone" "set -e
+sudo install -d -o \$(id -u) -g \$(id -g) $VM_EXPERIMENT_DIR $VM_EXPERIMENT_DIR/runs $HS_SHEET
+[ -d $HS_CLONE/.git ] || git init -q $HS_CLONE
+git -C $HS_CLONE fetch -q /mnt/lupin-data/lupin-wip.bundle $HS_BRANCH
+git -C $HS_CLONE checkout -q --detach $BUNDLED_SHA
+printf '%s\n' '{\"folder\": \"$HS_SHEET\", \"learning\": true}' > $VM_EXPERIMENT_DIR/sheet-config.json
+echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
+        if [ "$DRY_RUN" -eq 1 ]; then
+            log "(dry-run) would send freezes.jsonl, qualification.jsonl, boundary.json and sheet.jsonl if there is one, from $HS_SOURCE to $HS_SHEET, then variables.env (mode 600) on stdin to $VM_EXPERIMENT_DIR"
+        else
+            # A freeze point over no entries has no sheet.jsonl. One already on the VM is left, since verdicts are added there.
+            for hs_name in freezes.jsonl qualification.jsonl boundary.json sheet.jsonl; do
+                [ -f "$HS_SOURCE/$hs_name" ] || continue
+                remote_script "harness-setup $hs_name" "cat > $HS_SHEET/$hs_name" < "$HS_SOURCE/$hs_name"
+            done
+            printf '%s' "$HS_VARS" | remote_script "harness-setup variables.env" "umask 077; cat > $VM_EXPERIMENT_DIR/variables.env.new && mv -f $VM_EXPERIMENT_DIR/variables.env.new $VM_EXPERIMENT_DIR/variables.env"
+            unset HS_VARS
+        fi
         ;;
 
 esac

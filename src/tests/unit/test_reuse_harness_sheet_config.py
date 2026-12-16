@@ -43,8 +43,9 @@ def config( tmp_path, data ):
 
 
 def test_the_defaults_are_the_qualified_folder_and_the_inis_judge( tmp_path ):
-    folder = folder_with_a_freeze( tmp_path / "io/answer-sheet/sheet" )
-    sheet  = sheet_config.load( config( tmp_path, GIVEN ), str( tmp_path ), "arm-1", config_mgr=INI )
+    folder = folder_with_a_freeze( tmp_path / "answer-sheet" )
+    checkout = tmp_path / "lupin"
+    sheet  = sheet_config.load( config( tmp_path, GIVEN ), str( checkout ), "arm-1", config_mgr=INI )
     assert sheet == { "folder" : str( folder ), "judge_model" : "judge-from-ini", "mode" : "cumulative",
                       "freeze" : "F1", "learning" : True, "arm" : "arm-1", "phase" : "end-to-end" }
 
@@ -67,15 +68,15 @@ def test_the_file_may_name_its_own_folder_judge_and_mode( tmp_path ):
     ( dict( GIVEN, freeze="F9" ), "no freeze point named 'F9'" ),
 ] )
 def test_a_config_the_run_cannot_use_is_refused( tmp_path, data, why ):
-    folder_with_a_freeze( tmp_path / "io/answer-sheet/sheet" )
+    folder_with_a_freeze( tmp_path / "answer-sheet" )
     with pytest.raises( err.HarnessError ) as raised:
-        sheet_config.load( config( tmp_path, data ), str( tmp_path ), "arm-1", config_mgr=INI )
+        sheet_config.load( config( tmp_path, data ), str( tmp_path / "lupin" ), "arm-1", config_mgr=INI )
     assert raised.value.code == err.BAD_SPEC and why in str( raised.value )
 
 
 def test_a_config_file_that_is_not_there_is_refused( tmp_path ):
     with pytest.raises( err.HarnessError ) as raised:
-        sheet_config.load( str( tmp_path / "none.json" ), str( tmp_path ), "arm-1" )
+        sheet_config.load( str( tmp_path / "none.json" ), str( tmp_path / "lupin" ), "arm-1" )
     assert raised.value.code == err.BAD_SPEC
 
 
@@ -97,12 +98,18 @@ def test_a_stamp_that_cannot_be_read_has_no_commit( tmp_path ):
 
 
 def test_a_judge_the_ini_does_not_name_refuses_the_run( tmp_path ):
-    folder_with_a_freeze( tmp_path / "io/answer-sheet/sheet" )
+    folder_with_a_freeze( tmp_path / "answer-sheet" )
     with pytest.raises( err.HarnessError ) as raised:
-        sheet_config.load( config( tmp_path, GIVEN ), str( tmp_path ), "arm-1", config_mgr=StubConfig() )
+        sheet_config.load( config( tmp_path, GIVEN ), str( tmp_path / "lupin" ), "arm-1", config_mgr=StubConfig() )
     assert raised.value.code == err.BAD_SPEC and sheet_config.JUDGE_MODEL_KEY in str( raised.value )
 
 
 def test_the_shipped_ini_names_the_qualified_judge():
     text = ( pathlib.Path( cu.get_project_root() ) / "src/conf/lupin-app.ini" ).read_text()
     assert f"\n{sheet_config.JUDGE_MODEL_KEY}     = claude-opus-5-5\n" in text    # model-literal: pins the judge the row names
+
+
+def test_a_freeze_point_given_to_the_load_is_the_runs( tmp_path ):
+    folder_with_a_freeze( tmp_path / "answer-sheet" )
+    given = { "learning" : True, "judge_model" : "j" }
+    assert sheet_config.load( config( tmp_path, given ), str( tmp_path / "lupin" ), "arm-1", freeze="F1" )[ "freeze" ] == "F1"

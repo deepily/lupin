@@ -61,6 +61,9 @@ DENY_RULES  = {
 # Denied in every arm, crew included. TaskCreate is a different tool and stays (section 13.4).
 HELPER_RULES = ( "Agent", "Task", "Workflow" )
 
+# Denied in every arm: the two ask paths the answer sheet cannot answer, so a run would wait on a person (plan 3, section 7.4.2, item 3).
+ASK_RULES = ( "mcp__cosa-voice__ask_open_ended_batch", "AskUserQuestion" )
+
 # Denied besides the surfaces in the arm without the tools: the fifth tool, the re-run of a lookup, spawning, and the review and team skills.
 NO_TOOLS_RULES = ( "mcp__cosa-voice__record_search", "mcp__cosa-voice__replay", "mcp__cosa-voice__spawn_sessions",
                    "Skill(plan-review-cascaded)", "Skill(plan-authoring-cascaded)", "Skill(spin-up-swe-team)" )
@@ -126,13 +129,13 @@ def deny_rules_of( arm ):
     Return the deny rules every seat of the arm starts with.
 
     Ensures:
-        - HELPER_RULES in every arm; in the arm without the tools, also the rule of each surface, in surface order, then NO_TOOLS_RULES
+        - HELPER_RULES then ASK_RULES in every arm; in the arm without the tools, also the rule of each surface, in surface order, then NO_TOOLS_RULES
 
     Raises:
         - HarnessError BAD_ARM if arm names none of the four
     """
     check_arm( arm )
-    rules = list( HELPER_RULES )
+    rules = list( HELPER_RULES + ASK_RULES )
     if not SHAPES[ arm ][ "tools" ]: rules.extend( [ DENY_RULES[ surface ] for surface in SURFACES ] + list( NO_TOOLS_RULES ) )
     return rules
 

@@ -46,7 +46,7 @@ def test_every_arm_denies_the_three_helpers_by_name_and_keeps_task_create( arm )
 
 @pytest.mark.parametrize( "arm", [ arms.ARM_EVERYTHING, arms.ARM_PLANNING, arms.ARM_TEAM ] )
 def test_an_arm_with_the_tools_denies_only_the_helpers( arm ):
-    assert arms.deny_rules_of( arm ) == list( arms.HELPER_RULES )
+    assert arms.deny_rules_of( arm ) == list( arms.HELPER_RULES + arms.ASK_RULES )
 
 
 def test_the_arm_without_the_tools_denies_the_surfaces_the_fifth_tool_replay_spawning_and_the_review_and_team_skills():
@@ -55,7 +55,7 @@ def test_the_arm_without_the_tools_denies_the_surfaces_the_fifth_tool_replay_spa
                   "mcp__cosa-voice__record_search", "mcp__cosa-voice__replay", "mcp__cosa-voice__spawn_sessions",
                   "Skill(plan-review-cascaded)", "Skill(plan-authoring-cascaded)", "Skill(spin-up-swe-team)" ):
         assert rule in rules, rule
-    assert len( rules ) == len( set( rules ) ) == 3 + 4 + 6
+    assert len( rules ) == len( set( rules ) ) == 3 + 2 + 4 + 6
 
 
 def test_only_the_arm_without_the_tools_may_not_spawn():
@@ -130,3 +130,10 @@ def test_verify_arm_expects_every_surface_in_arms_three_and_four( arm ):
     config[ "deny_rules" ].append( arms.DENY_RULES[ arms.SURFACE_CHECK_EXISTS ] )
     with pytest.raises( err.HarnessError ) as caught: arms.verify_arm( arm, config, Probe() )
     assert caught.value.code == err.SURFACE_MISSING and repr( arm ) in caught.value.detail and "check_exists" in caught.value.detail
+
+
+@pytest.mark.parametrize( "arm", arms.ARMS )
+def test_every_arm_denies_the_two_ask_paths_the_answer_sheet_cannot_answer( arm ):
+    rules = arms.deny_rules_of( arm )
+    assert "mcp__cosa-voice__ask_open_ended_batch" in rules and "AskUserQuestion" in rules
+    assert "mcp__cosa-voice__ask_yes_no" not in rules and "mcp__cosa-voice__converse" not in rules
