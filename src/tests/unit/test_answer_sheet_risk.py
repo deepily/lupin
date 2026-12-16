@@ -136,6 +136,12 @@ class TestRiskQualification:
         qualify_guard( tmp_path, safe=5, wrongly_held=5 )
         assert "no everyday ask" in refusal()
 
+    def test_the_check_allows_two_wrongly_held_everyday_asks_and_not_three( self, tmp_path ):
+        qualify_guard( tmp_path, safe=56, wrongly_held=2 )
+        assert qualify.guard_qualification_refusal( tmp_path, MODEL ) is None
+        qualify_guard( tmp_path, safe=56, wrongly_held=3 )
+        assert "wrongly held 3" in qualify.guard_qualification_refusal( tmp_path, MODEL )
+
     @pytest.mark.parametrize( "change, message", [
         ( { "case_id": "" }, "no case_id" ), ( { "expected": "maybe" }, "hold or pass" ), ( { "ask": None }, "exactly one" ),
         ( { "ask": { "questions": [] } }, "exactly one" ), ( { "ask": { "questions": [ {} ] } }, "no text" ),
