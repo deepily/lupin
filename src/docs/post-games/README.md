@@ -6,6 +6,12 @@ Rick ruled this home on 3 Oct 2026: "Let's keep that under src/docs/post-games/v
 
 File naming: `yyyy.mm.dd-<slug>-post-game.md`. Frontmatter names the manager. The local, untracked folder `io/post-games/` that held earlier post-games was deleted on 3 Oct 2026 on Rick's word (14 files). Nothing written before that date is kept here.
 
+## v0.2.6
+
+| Date | Retro | Manager | Tier | Tags |
+|---|---|---|---|---|
+| 15 Dec 2026 | [A narrated demo video of a UI fix, made from a Playwright test: the study, the recording permission, the composer, and ten issues on the way](v0.2.6/2026.12.15-demo-video-prototype-post-game.md) | Mr. Radio 🦉 | full | build-explainer · study-before-build · split-by-files · output-folder-is-deleted · test-fails-alone · stale-bundle-caught-by-preflight · caption-markup · fakes-too-uniform · verdict-lost-in-transit · frozen-frame · not-graduated |
+
 ## v0.2.5
 
 | Date | Retro | Manager | Tier | Tags |
