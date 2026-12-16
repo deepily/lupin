@@ -7,13 +7,16 @@ environment variable `LUPIN_RUN_PROFILE`. The launcher forwards it into each sea
 server inherits it, and `session_spawner.spawn_sessions` reads it there. So a grandchild is bound
 by the same file as its parent.
 
-The file is a JSON object with five keys.
+The file is a JSON object with five keys, and one optional one.
 
 - `run_id`, text: the run's id. It goes into every seat name, so no leftover tree matches.
 - `run_tree`, an absolute path: the run's own working tree. Crew trees are cut from its head.
 - `model`, text: the one model id every seat runs on.
 - `deny_rules`, a list of text: the tool rules every seat is denied.
 - `may_spawn`, true or false: whether a seat of this run may start seats of its own.
+- `answer_sheet`, optional object: lets the ask tools answer from the run's answer sheet.
+  It holds `folder` (absolute path), `judge_model`, `arm`, `phase` and `learning` (true or
+  false), and may hold `freeze`, `mode`, `start_commit` and `manifest_hash`.
 
 Anything that cannot be honoured refuses the spawn. A file may be unreadable or not parse.
 A key may be missing or of the wrong type. A caller may ask for a model that is not the profile's.
@@ -25,6 +28,8 @@ denied them, whatever the file says (13.4). `TaskCreate` is a different tool and
 import json
 import os
 import re
+
+from cosa.agents.answer_sheet.freeze import MODES
 
 RUN_PROFILE_ENV = "LUPIN_RUN_PROFILE"
 
@@ -80,6 +85,31 @@ def _require( data, key, kind, path ):
     return value
 
 
+def _read_answer_sheet( data, path ):
+    """
+    Return the profile's answer_sheet object after checking it, or None when absent.
+
+    Raises:
+        - RunProfileError for a missing or mistyped key, a relative folder, an unknown
+          mode, or a measured run with no freeze point
+    """
+    if data.get( "answer_sheet" ) is None: return None
+    sheet = _require( data, "answer_sheet", dict, path )
+    for key in ( "folder", "judge_model", "arm", "phase" ):
+        if not _require( sheet, key, str, path ).strip():
+            raise RunProfileError( f"run profile {path}: answer_sheet {key!r} is blank" )
+    learning = _require( sheet, "learning", bool, path )
+    if not os.path.isabs( sheet[ "folder" ] ):
+        raise RunProfileError( f"run profile {path}: answer_sheet folder must be an absolute path" )
+    for key in ( "freeze", "mode", "start_commit", "manifest_hash" ):
+        if key in sheet: _require( sheet, key, str, path )
+    if "mode" in sheet and sheet[ "mode" ] not in MODES:
+        raise RunProfileError( f"run profile {path}: answer_sheet mode must be one of {MODES}" )
+    if not learning and not sheet.get( "freeze" ):
+        raise RunProfileError( f"run profile {path}: a measured run needs a freeze point" )
+    return dict( sheet )
+
+
 def read_run_profile( path ):
     """
     Read and check one run profile file.
@@ -90,6 +120,7 @@ def read_run_profile( path ):
     Ensures:
         - returns a dict with keys path (absolute), run_id, run_tree (absolute), model,
           deny_rules (a list of text) and may_spawn (bool)
+        - the dict also holds answer_sheet when, and only when, the file has that object
         - run_id is one to 64 letters, digits, dots, dashes or underscores, starting
           with a letter or digit
         - run_tree is an absolute path to an existing directory
@@ -122,32 +153,37 @@ def read_run_profile( path ):
     if not all( isinstance( rule, str ) and rule.strip() for rule in deny_rules ):
         raise RunProfileError( f"run profile {path}: every deny rule must be non-blank text, got {deny_rules!r}" )
 
-    return { "path"       : os.path.abspath( path ),
+    answer_sheet = _read_answer_sheet( data, path )
+    profile      = { "path"       : os.path.abspath( path ),
              "run_id"     : run_id,
              "run_tree"   : os.path.realpath( run_tree ),
              "model"      : model,
              "deny_rules" : [ rule.strip() for rule in deny_rules ],
              "may_spawn"  : may_spawn }
+    if answer_sheet is not None: profile[ "answer_sheet" ] = answer_sheet
+    return profile
 
 
-def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn ):
+def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn, answer_sheet=None ):
     """
     Write a run's profile once, then read it back as a seat would.
 
     Requires:
         - path is where the profile goes, outside every tree; no file is there yet
-        - the other arguments are the five keys of the module docstring
+        - the other arguments are the keys of the module docstring
 
     Ensures:
-        - the file holds the five keys as JSON
+        - the file holds the five keys as JSON, and answer_sheet when one is given
         - returns the profile as read_run_profile returns it, so a profile no seat could honour is refused here, before any seat starts
 
     Raises:
         - FileExistsError if a file is already at path, so one run never takes over another's profile
         - RunProfileError when the written profile cannot be honoured
     """
+    data = { "run_id": run_id, "run_tree": run_tree, "model": model, "deny_rules": list( deny_rules ), "may_spawn": may_spawn }
+    if answer_sheet is not None: data[ "answer_sheet" ] = dict( answer_sheet )
     with open( path, "x", encoding="utf-8" ) as handle:
-        json.dump( { "run_id": run_id, "run_tree": run_tree, "model": model, "deny_rules": list( deny_rules ), "may_spawn": may_spawn }, handle )
+        json.dump( data, handle )
     return read_run_profile( path )
 
 

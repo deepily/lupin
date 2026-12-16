@@ -62,6 +62,7 @@ from lupin_mcp.fleet_report_tools import mark_fleet_report_tool, publish_fleet_r
 from lupin_mcp import validation_alert_throttle
 from lupin_mcp import reuse_mcp_server
 from lupin_mcp.offloaded_tool import offloaded_tool as _offloaded_tool
+from lupin_mcp.answer_sheet_hook import sheet_answered
 
 # Import from lupin_cli.notifications (the notification library)
 from lupin_cli.notifications.notification_models import (
@@ -1449,6 +1450,7 @@ def _with_idempotency_key( request ):
 
 @mcp.tool
 @_offloaded_tool
+@sheet_answered( "converse" )
 def converse(
     message: str,
     response_type: str = "open_ended",
@@ -1920,6 +1922,7 @@ def _error_dict( response ) -> dict:
 
 @mcp.tool
 @_offloaded_tool
+@sheet_answered( "ask_yes_no" )
 def ask_yes_no(
     question: str,
     default: str = "no",
@@ -2020,6 +2023,7 @@ def ask_yes_no(
 
 @mcp.tool
 @_offloaded_tool
+@sheet_answered( "ask_multiple_choice" )
 def ask_multiple_choice(
     questions: list,
     timeout_seconds: int = 120,
