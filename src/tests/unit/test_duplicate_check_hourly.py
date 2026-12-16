@@ -534,6 +534,52 @@ def test_a_run_whose_new_calls_all_failed_without_a_limit_is_failed_not_carried_
     assert mixed[ "status" ] == "ok" and mixed[ "judge_failed" ] == 0
 
 
+class ScriptedBackend( FakeBackend ):
+    """A backend that raises the next of its scripted errors on each call, repeating the last."""
+
+    def __init__( self, *errors ):
+        super().__init__()
+        self.errors = list( errors )
+
+    async def complete( self, model, system_prompt, user_prompt ):
+        raise self.errors.pop( 0 ) if len( self.errors ) > 1 else self.errors[ 0 ]
+
+
+def test_the_counting_backend_keeps_the_first_three_distinct_errors_on_one_line_each_and_cut():
+    errors = [ mt.ModelCallError( "a\n  b" ), mt.ModelCallError( "a b" ), mt.ModelCallTimeout( "x" * 500 ), mt.ModelCallError( "c" ), mt.ModelCallError( "d" ) ]
+    count  = dd.Counting( ScriptedBackend( *errors ) )
+    for _ in errors:
+        with pytest.raises( mt.ModelCallError ): asyncio.run( count.complete( "m", "s", "u" ) )
+    cut = ( "ModelCallTimeout: " + "x" * 500 )[ :dd.ERROR_CHARS ]
+    assert count.errors == [ "ModelCallError: a b", cut, "ModelCallError: c" ] and count.failed == 5
+
+
+def test_a_run_whose_new_calls_all_failed_records_each_cause_and_ends_its_error_line_with_them( repo, tmp_path ):
+    history( repo )
+    backend = ScriptedBackend( mt.ModelCallError( "model call failed: boom" ), mt.ModelCallError( "model call returned no text" ) )
+    doc     = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts_of( tmp_path, backend=backend ) )
+    causes  = [ "ModelCallError: model call failed: boom", "ModelCallError: model call returned no text" ]
+    assert sorted( doc[ "judge_errors" ] ) == causes and doc[ "status" ] == "failed"
+    assert doc[ "error" ].endswith( f": {' | '.join( doc[ 'judge_errors' ] )}" ) and doc[ "error" ].startswith( f"all {doc[ 'judge_calls' ]} new judge calls failed" )
+    saved = json.loads( next( ( tmp_path / "io" / "duplicate-check-daily" ).glob( "*-cron.json" ) ).read_text() )
+    assert saved[ "judge_errors" ] == doc[ "judge_errors" ]
+    line = hist.read_lines( tmp_path / "io" / "duplicate-check-daily" )[ -1 ]
+    assert "model call failed: boom" in line[ "failure" ]
+
+
+def test_a_run_with_no_failed_call_records_an_empty_error_list( repo, tmp_path ):
+    history( repo )
+    doc = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts_of( tmp_path ) )
+    assert doc[ "status" ] == "ok" and doc[ "judge_errors" ] == [ ]
+
+
+def test_a_run_that_dies_after_a_failed_call_keeps_that_calls_error( repo, tmp_path ):
+    history( repo )
+    backend = ScriptedBackend( mt.ModelCallError( "first" ), RuntimeError( "backend gone" ) )
+    doc     = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts_of( tmp_path, backend=backend ), parallel=1 )
+    assert doc[ "error" ] == "RuntimeError: backend gone" and doc[ "judge_errors" ] == [ "ModelCallError: first" ]
+
+
 def test_a_limited_run_keeps_its_carried_status_because_the_backoff_and_the_alert_already_name_the_limit( repo, tmp_path ):
     history( repo )
     doc = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts_of( tmp_path, backend=LimitedBackend() ) )

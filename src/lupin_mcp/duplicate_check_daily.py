@@ -108,6 +108,8 @@ STAGE_SERVER      = "server_wait"     # the stage named in a result file when th
 REFUSED_EXIT      = 3                 # distinct from 0 ok, 1 failed and argparse's 2
 UNREACHED         = ( "window", "judged", "left_to_judge", "advanced_to", "clusters", "findings", "unreadable", "backlog_total", "usage", "rate_limited", "backoff_until", "pairs" )     # keys a run that stopped early never measured; filing and audit stay absent without a hook
 CARRIED           = behaviour.CARRIED     # names copied into the cron lines from the installer's environment
+ERRORS_KEPT       = 3                 # distinct judge call errors a run records
+ERROR_CHARS       = 200               # characters kept of each; the error line carries them into the alert
 
 
 class SpendRefused( Exception ):
@@ -115,11 +117,12 @@ class SpendRefused( Exception ):
 
 
 class Counting:
-    """A judge backend that counts the calls made through it."""
+    """A judge backend that counts its calls and keeps what the first failed ones said."""
 
     def __init__( self, backend ):
         self.backend, self.calls, self.limited, self.failed = backend, 0, 0, 0
         self.login_dead                        = False
+        self.errors                            = []
         self.server_label                      = backend.server_label
 
     async def complete( self, model, system_prompt, user_prompt ):
@@ -129,6 +132,7 @@ class Counting:
         Ensures:
             - a call the service refuses for a rate or usage limit is counted in limited and in failed, and raised again
             - any other call that raises a ModelCallError is counted in failed and raised again
+            - errors holds the first ERRORS_KEPT distinct "type: message" texts of the counted failures, each on one line and cut to ERROR_CHARS
             - a call that fails on an expired Claude login is counted in failed, not limited
             - every later call of the run raises at once without reaching the service, whether it was limited or the login was dead
         """
@@ -136,16 +140,12 @@ class Counting:
         if self.login_dead: raise model_transport.ModelLoginExpired( "the Claude login failed an earlier call of this run; no further call is made" )
         self.calls += 1
         try: return await self.backend.complete( model, system_prompt, user_prompt )
-        except model_transport.ModelRateLimited:
-            self.limited += 1
-            self.failed  += 1
-            raise
-        except model_transport.ModelLoginExpired:
-            self.login_dead = True
-            self.failed    += 1
-            raise
-        except model_transport.ModelCallError:
+        except model_transport.ModelCallError as e:
             self.failed += 1
+            if isinstance( e, model_transport.ModelRateLimited ): self.limited += 1
+            if isinstance( e, model_transport.ModelLoginExpired ): self.login_dead = True
+            text = " ".join( f"{type( e ).__name__}: {e}".split() )[ :ERROR_CHARS ]
+            if text not in self.errors and len( self.errors ) < ERRORS_KEPT: self.errors.append( text )
             raise
 
 
@@ -901,6 +901,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
         - a rate limit recorded by any registered repo's history holds this run back, and the result file is written in this repo's folder only
         - the target repo's `duplicate check same language only` key goes to the judging pipeline; a bad word fails the run at stage setup naming the key
         - after the frozen configuration is verified and before any pool, embedding or worktree work, calls_left checks the judge model's daily call budget and the repo's daily cap: a spent budget writes that file with status skipped, a note, judge_calls 0 and judge_model, and nothing else changes; a missing or malformed budget fails the run at stage setup naming the key; otherwise the run's cap is lowered to the calls left
+        - once judging has begun, the file holds judge_errors, Counting's errors; when every new call failed without a rate limit, the error line ends with them
         - an exception while building the pool, embedding or judging writes that file with status failed, stage judging and the error, and last-success does not move
         - an exception while reading the frozen configuration, choosing the window or making the worktree writes that file with status failed, stage setup and the error, removes a worktree it began, and moves nothing
         - the result holds backlog_total, the new definitions the run was given, and left_to_judge, the ids of those it did not reach (a result file before schema 3 called them owed and carried)
@@ -984,7 +985,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
             wiring = { **proof_cli.base_wiring( folder / VECTORS_DIR, parts[ "structural" ]( tree, cfg ), parallel, parts[ "client" ] ), "backend": count, "ledger": ledger, "redact_tools": True, "same_language_only": same_only }
             out    = pipeline.judge_all( fresh[ "defs" ], [ *fresh[ "defs" ], *pool ], cfg, wiring, 0, max_calls=cap, skip_breaching=True )
     except Exception as exc:               # the pool build, the embeddings or the judge failed: leave a record and change nothing else
-        doc.update( status="failed", stage=STAGE_JUDGING, error=f"{type( exc ).__name__}: {exc}", judge_calls=count.calls, usage=usage_since( used0, spend(), count.calls ), rate_limited=count.limited, elapsed_seconds=round( clock() - started, 3 ) )
+        doc.update( status="failed", stage=STAGE_JUDGING, error=f"{type( exc ).__name__}: {exc}", judge_calls=count.calls, judge_errors=count.errors, usage=usage_since( used0, spend(), count.calls ), rate_limited=count.limited, elapsed_seconds=round( clock() - started, 3 ) )
         return record( folder, stem, doc, now )
     finally:
         release( root, tree )
@@ -992,11 +993,11 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     groups = [ g for g in cluster.clusters( ids, cluster.join_pairs( out[ "verdicts" ] ) ) if len( g ) > 1 ]
     moved  = progress( fresh[ "defs" ], fresh[ "commit_of" ], out[ "unjudged" ], window )
     doc.update( usage=usage_since( used0, spend(), count.calls ), rate_limited=count.limited, backoff_until=( now + datetime.timedelta( seconds=BACKOFF_SECONDS ) ).isoformat() if count.limited else None )
-    doc.update( judge_failed=count.failed, status="carried" if moved[ "carried" ] else "ok", judged=len( fresh[ "defs" ] ) - len( moved[ "carried" ] ), judge_calls=count.calls,
+    doc.update( judge_failed=count.failed, judge_errors=count.errors, status="carried" if moved[ "carried" ] else "ok", judged=len( fresh[ "defs" ] ) - len( moved[ "carried" ] ), judge_calls=count.calls,
                 left_to_judge=moved[ "carried" ], advanced_to=moved[ "advanced_to" ], clusters=groups, pairs=pair_counts( out[ "verdicts" ] ), unreadable=[ u for u in out[ "unjudged" ] if u[ "code" ] not in CARRIED_CODES ],
                 elapsed_seconds=round( clock() - started, 3 ) )
     if count.calls and count.failed == count.calls and not count.limited:       # every new call failed without a limit to explain it (a limit already backs off and alerts): a ruling replayed from the ledger is not a judgment of this run, so judged cannot hide it
-        doc.update( status="failed", stage=STAGE_JUDGING, error=f"all {count.calls} new judge calls failed; the {doc[ 'judged' ]} judged were replayed from the ledger or earlier" )
+        doc.update( status="failed", stage=STAGE_JUDGING, error=f"all {count.calls} new judge calls failed; the {doc[ 'judged' ]} judged were replayed from the ledger or earlier: {' | '.join( count.errors )}" )
     unjudged_ids = { u[ "id" ] for u in out[ "unjudged" ] }
     append_manifest( folder, [ d for d in fresh[ "defs" ] if d[ "id" ] not in unjudged_ids ], cfg, f"{stem}.json", now, out.get( "reused" ) )
     try: settled = behaviour.settled_keys( folder )                    # a cluster the triage seat already ruled on, from either side, stays out of the record and the row until its code changes
