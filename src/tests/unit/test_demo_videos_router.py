@@ -67,7 +67,7 @@ def test_an_admins_click_queues_the_job( folder ):
     assert resp.json() == { "job_id": "dn-1", "status": "waiting", "queue_position": 1 }
     assert flow.calls == [ { "command": COMMAND, "args": { "folder": "v1/9cb4f3d7", "row_id": ROW }, "user_id": "u1",
                              "user_email": "rick@example.com", "session_id": "demo-narration-9cb4f3d7",
-                             "websocket_id": "demo-narration-9cb4f3d7", "speak": False } ]
+                             "websocket_id": "demo-narration-9cb4f3d7", "speak": False, "parent_id_hash": None } ]
 
 
 def test_a_click_from_anyone_but_an_admin_queues_nothing( folder ):
@@ -135,3 +135,11 @@ def test_the_factory_refuses_a_row_id_that_is_not_the_folders( folder, monkeypat
     monkeypatch.setattr( user_service, "get_user_by_email", lambda email: { "roles": [ "admin" ] } )
     with pytest.raises( factory.SubmitRefused, match="does not belong" ):
         _build( { "folder": "v1/9cb4f3d7", "row_id": row } )
+
+
+@pytest.mark.parametrize( "body,parent", [ ( None, None ), ( { }, None ), ( { "parent_id_hash": "ts-1" }, "ts-1" ) ] )
+def test_narrate_passes_a_suite_lineage_to_the_job( folder, body, parent ):
+    flow     = _Flow()
+    response = _client( flow ).post( f"/api/demo-videos/{ROW}/narrate", **( { } if body is None else { "json": body } ) )
+    assert response.status_code == 200, response.text
+    assert flow.calls[ 0 ][ "parent_id_hash" ] == parent

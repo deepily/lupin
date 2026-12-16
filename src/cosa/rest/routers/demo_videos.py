@@ -6,9 +6,9 @@ takes an admin's login and nothing else.
 """
 
 import uuid
-from typing import Annotated, Dict
+from typing import Annotated, Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.rest.routers.approved_jobs import _refuse
@@ -49,6 +49,8 @@ def narrate_demo_video(
     row_id: uuid.UUID,
     user: Annotated[ Dict, Depends( require_admin ) ],
     flow = Depends( get_ask_flow ),
+    parent_id_hash: Annotated[ Optional[ str ], Body( embed=True, description="id_hash of the monopolize job whose own request this is, "
+                                                                               "so the queue does not hold the narration behind it" ) ] = None,
 ):
     """
     Check the folder and queue its narration.
@@ -58,6 +60,7 @@ def narrate_demo_video(
 
     Ensures:
         - returns { job_id, status, queue_position } for the queued job
+        - parent_id_hash reaches the job unvetted: an admin's lineage claim is always honoured
         - 404 no_video when the row has no recording; 409 no_narration, already_narrated or narrating
           when there is nothing to buy; 502 queue_failed when the queue refuses
         - every refusal has the body { detail: { code, message } }
@@ -74,13 +77,14 @@ def narrate_demo_video(
 
     session_id = f"demo-narration-{str( row_id )[ :8 ]}"
     result     = flow.submit(
-        command      = COMMAND,
-        args         = { "folder": state[ "folder" ], "row_id": str( row_id ) },
-        user_id      = user[ "uid" ],
-        user_email   = user[ "email" ],
-        session_id   = session_id,
-        websocket_id = session_id,
-        speak        = False,
+        command        = COMMAND,
+        args           = { "folder": state[ "folder" ], "row_id": str( row_id ) },
+        user_id        = user[ "uid" ],
+        user_email     = user[ "email" ],
+        session_id     = session_id,
+        websocket_id   = session_id,
+        speak          = False,
+        parent_id_hash = parent_id_hash,
     )
     if result.get( "status" ) != "waiting" or not result.get( "job_id" ):
         print( f"[demo-videos] narrate {row_id} not queued: {result.get( 'status' )!r} {result.get( 'error' ) or result.get( 'route_reason' )}" )

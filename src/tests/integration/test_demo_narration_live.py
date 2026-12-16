@@ -16,6 +16,7 @@ import pytest
 import requests
 
 import cosa.utils.util as cu
+from tests.helpers.suite_lineage import lineage_request
 from tests.integration.conftest import BASE_URL, get_auth_header
 
 RELEASE_PREFIX = "itest-"
@@ -41,7 +42,8 @@ def _status( row, headers ):
 
 
 def _narrate( row, headers ):
-    return requests.post( f"{BASE_URL}/api/demo-videos/{row}/narrate", headers=headers )
+    # Inside a suite the queue holds every job but the suite's own children, so say whose this is.
+    return requests.post( f"{BASE_URL}/api/demo-videos/{row}/narrate", **lineage_request( { }, headers ) )
 
 
 def test_the_status_door_reads_the_folder_the_server_sees( recording, create_test_user ):
