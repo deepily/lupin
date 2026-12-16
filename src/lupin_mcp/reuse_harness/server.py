@@ -23,6 +23,8 @@ INNER_PORT      = 7999
 BOOT_TIMEOUT    = 180
 POLL_SECONDS    = 1
 LOG_TAIL        = 20
+# The container's own cgroup counters (cgroup v2): max counts the times it reached its limit, oom_kill the processes killed for it.
+MEMORY_EVENTS   = "/sys/fs/cgroup/memory.events"
 MOUNT_AT        = "/var/lupin"
 # Host Postgres is published on the host's loopback only, so a container reaches it by name on the compose network, as the test service does.
 NETWORK         = "lupin-dev-network"
@@ -136,6 +138,24 @@ class Servers:
         """
         code, output = self.runner( [ "docker", "stats", "--no-stream", "--format", "{{.MemUsage}}|{{.CPUPerc}}", handle[ "container" ] ], None )
         return measure.parse_stats( output ) if code == 0 else None
+
+    def hit_memory_limit( self, handle ):
+        """
+        Say whether the run's container has reached its memory limit at any time so far.
+
+        Requires:
+            - handle is the result of start
+
+        Ensures:
+            - returns True or False from the container's own counters
+            - with no counters, returns True when docker says a process was killed for memory, else None, never a guess
+        """
+        code, output = self.runner( [ "docker", "exec", handle[ "container" ], "cat", MEMORY_EVENTS ], None )
+        if code == 0:
+            counts = dict( line.split() for line in output.splitlines() if len( line.split() ) == 2 )
+            if "max" in counts and "oom_kill" in counts: return counts[ "max" ] != "0" or counts[ "oom_kill" ] != "0"
+        code, output = self.runner( [ "docker", "inspect", "-f", "{{.State.OOMKilled}}", handle[ "container" ] ], None )
+        return True if code == 0 and output == "true" else None
 
     def stop( self, handle ):
         """

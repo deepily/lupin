@@ -74,6 +74,7 @@ class Docker:
             if self.run_code == 0: self.containers.add( argv[ argv.index( "--name" ) + 1 ] )
             return self.run_code, "container-id" if self.run_code == 0 else "port is already allocated"
         if verb == "inspect": return 0, self.running
+        if verb == "exec": return 0, "max 0\noom_kill 0"
         if verb == "stats":
             if self.stats_needs_container and argv[ -1 ] not in self.containers: return 1, f"Error: No such container: {argv[ -1 ]}"
             return self.stats_code, self.stats_text
@@ -435,3 +436,27 @@ def test_the_settings_block_is_a_setting_and_is_the_one_the_test_service_names()
 def test_further_mounts_are_a_setting():
     argv = started( { server.MOUNTS_VARIABLE : "/keys:/var/lupin/src/conf/keys:ro;;/data:/data" } )
     assert values_of( argv, "-v" )[ 2: ] == [ "/keys:/var/lupin/src/conf/keys:ro", "/data:/data" ]
+
+
+def answering( **answers ):
+    """Return a server port whose docker answers exec and inspect as given."""
+    servers, _, _ = make()
+    servers.runner = lambda argv, env: answers[ argv[ 1 ] ]
+    return servers
+
+
+def events( reached=0, killed=0 ):
+    """Return the text of a memory.events file."""
+    return f"low 0\nhigh 0\nmax {reached}\noom {killed}\noom_kill {killed}"
+
+
+@pytest.mark.parametrize( "answers, expected", [
+    ( { "exec" : ( 0, events() ) }, False ),
+    ( { "exec" : ( 0, events( reached=7 ) ) }, True ),
+    ( { "exec" : ( 0, events( killed=1 ) ) }, True ),
+    ( { "exec" : ( 1, "no such container" ), "inspect" : ( 0, "true" ) }, True ),
+    ( { "exec" : ( 1, "no such file" ), "inspect" : ( 0, "false" ) }, None ),
+    ( { "exec" : ( 0, "unreadable" ), "inspect" : ( 1, "" ) }, None ),
+] )
+def test_the_memory_limit_is_read_from_the_containers_counters_and_never_guessed( answers, expected ):
+    assert answering( **answers ).hit_memory_limit( { "container" : "c" } ) is expected

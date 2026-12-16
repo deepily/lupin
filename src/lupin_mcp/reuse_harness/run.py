@@ -22,6 +22,7 @@ Everything outside the process comes in through five ports, so the harness is pr
 - session.bind( path, handle ) ties the sessions to the run's worktree and server
 - session.probe( config, surface ) returns a bool
 - server.sample( handle ) returns { mem_bytes, cpu_percent } for the run's container, or None when it cannot be read
+- server.hit_memory_limit( handle ) returns True or False for the container's memory limit, or None when it cannot be read
 - session.work( config, path, handle, remaining_hours ) returns { seat_hours, finished, seats }; remaining_hours are working hours of the clock left under the cap or the guard
 - session.close() dismisses every seat the session port started, and is safe to call twice
 - tests.run( handle, path, test_ids ) returns { results: { test_id: bool }, client_builds: bool }
@@ -206,10 +207,11 @@ def run_one( spec, ports ):
         - one log record per verdict, with the run, arm label, model id, server commit, seat hours so far, the scored and host pass counts and the measurements so far, and one stop record that also names working_zone and the notes of measure.NOTES
         - the run stops at the first verdict where every test passes, scored and host (all_pass), else for a pilot when GUARD_WORKING_DAYS are used (guard_working_days), else for a scored run when the working days reach the cap (cap), else when the session reports it has finished (session_ended)
         - the session port's seats are closed, then the server and its database are stopped, on every exit, including a failure
-        - returns { run, passing_tests, pass_rate, scored_tests, host_passing_tests, host_tests, client_builds, stop, seat_hours, pilot, working_days, time_to_all_pass_working_days, wall_hours, cpu_seconds, peak_rss_bytes, server_peak_rss_bytes, server_peak_cpu_percent, peak_seats }
+        - returns { run, passing_tests, pass_rate, scored_tests, host_passing_tests, host_tests, client_builds, stop, seat_hours, pilot, working_days, time_to_all_pass_working_days, wall_hours, cpu_seconds, peak_rss_bytes, server_peak_rss_bytes, server_peak_cpu_percent, server_hit_memory_limit, peak_seats }
           the first three and client_builds being what the scorer reads; passing_tests and pass_rate count only the tests of SCORED_FILE, and the host count is host_passing_tests of host_tests
         - time_to_all_pass_working_days is None unless the stop is all_pass
         - when the spec names workflow_stamp, each verdict, the stop record and the result hold workflow_sha as the file said at that verdict, or None
+        - server_hit_memory_limit is True once any reading says so, False when readings say not, and None when none could be read
         - a figure that could not be read is None, never a guess
 
     Raises:
@@ -234,7 +236,7 @@ def run_one( spec, ports ):
         arms.verify_arm( spec[ "arm" ], config, ports.session )
         seat_hours = 0.0
         started    = ports.clock.now()
-        peaks      = { "server_rss" : None, "server_cpu" : None, "seats" : 0 }
+        peaks      = { "server_rss" : None, "server_cpu" : None, "seats" : 0, "limit_hit" : None }
         while True:
             remaining   = ( limit * measure.SECONDS_PER_DAY - measure.working_seconds( started, ports.clock.now(), ports.clock.zone ) ) / 3600
             work        = ports.session.work( config, path, handle, remaining )
@@ -247,11 +249,14 @@ def run_one( spec, ports ):
             sample      = ports.server.sample( handle )
             peaks[ "server_rss" ] = _peak( peaks[ "server_rss" ], sample, "mem_bytes" )
             peaks[ "server_cpu" ] = _peak( peaks[ "server_cpu" ], sample, "cpu_percent" )
+            hit         = ports.server.hit_memory_limit( handle )
+            if hit is not None: peaks[ "limit_hit" ] = bool( peaks[ "limit_hit" ] ) or hit
             used        = ports.meter.read()
             documents   = { "workflow_sha" : workflow_sha( spec[ "workflow_stamp" ] ) } if "workflow_stamp" in spec else {}
             measured    = { "working_days" : measure.working_days( started, now, ports.clock.zone ), "wall_hours" : ( now - started ).total_seconds() / 3600,
                             "cpu_seconds" : used[ "cpu_seconds" ], "peak_rss_bytes" : used[ "peak_rss_bytes" ],
-                            "server_peak_rss_bytes" : peaks[ "server_rss" ], "server_peak_cpu_percent" : peaks[ "server_cpu" ], "peak_seats" : peaks[ "seats" ] }
+                            "server_peak_rss_bytes" : peaks[ "server_rss" ], "server_peak_cpu_percent" : peaks[ "server_cpu" ], "peak_seats" : peaks[ "seats" ],
+                            "server_hit_memory_limit" : peaks[ "limit_hit" ] }
             ports.log.write( _record( spec, config, "verdict", model_id=spec[ "model_id" ], server_commit=spec[ "server_commit" ], seat_hours=seat_hours,
                                       passing_tests=passing, total_tests=len( scored ), host_passing_tests=host_passing, host_tests=len( host ), **documents, **measured ) )
             if passing == len( scored ) and host_passing == len( host ):

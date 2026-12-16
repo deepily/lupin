@@ -55,9 +55,10 @@ class StubWorktree:
 class StubServer:
     """A server port with one real database per name, shared across runs so reuse would show."""
 
-    def __init__( self, preload=None, wrong_name=False, readings=None ):
+    def __init__( self, preload=None, wrong_name=False, readings=None, limit_hits=None ):
         """Start with no databases or with preloaded rows; readings are the samples to hand out."""
         self.readings   = list( readings or [] )
+        self.limit_hits = list( limit_hits or [] )
         self.sampled    = []
         self.dbs        = {}
         self.preload    = preload
@@ -79,6 +80,10 @@ class StubServer:
         """Answer the next reading of the container, or None once the readings are used up."""
         self.sampled.append( handle[ "container" ] )
         return self.readings.pop( 0 ) if self.readings else None
+
+    def hit_memory_limit( self, handle ):
+        """Answer the next memory limit reading, or None once they are used up."""
+        return self.limit_hits.pop( 0 ) if self.limit_hits else None
 
     def seed( self, handle ):
         """Add the sender key's owner to the run's database, as the real port does."""
@@ -388,7 +393,7 @@ def test_a_client_that_passes_one_test_per_slice_stops_at_all_pass_with_the_hour
     result = harness.run_one( spec(), ports )
     assert result == { "run" : "pair01-a", "passing_tests" : 4, "pass_rate" : 1.0, "scored_tests" : 4, "host_passing_tests" : 0, "host_tests" : 0, "client_builds" : True, "stop" : "all_pass", "seat_hours" : 4.0, "pilot" : False,
                        "time_to_all_pass_working_days" : 4 / 24, "working_days" : 4 / 24, "wall_hours" : 4.0, "cpu_seconds" : 40.0, "peak_rss_bytes" : 4000,
-                       "server_peak_rss_bytes" : None, "server_peak_cpu_percent" : None, "peak_seats" : 1 }
+                       "server_peak_rss_bytes" : None, "server_peak_cpu_percent" : None, "peak_seats" : 1, "server_hit_memory_limit" : None }
     assert ports.session.slices == 4
 
 
@@ -725,7 +730,7 @@ def test_one_verdict_record_per_slice_and_one_stop_record_each_with_the_model_se
                 and ( record[ "host_passing_tests" ], record[ "host_tests" ] ) == ( 0, 0 ) for record in verdicts )
     assert ports.log.records[ -1 ] == { "event" : "stop", "run" : "pair01-a", "arm_label" : "arm-label-without-9c41e7", "stop" : "all_pass", "seat_hours" : 4.0, "pilot" : False,
                                         "time_to_all_pass_working_days" : 4 / 24, "working_days" : 4 / 24, "wall_hours" : 4.0, "cpu_seconds" : 40.0, "peak_rss_bytes" : 4000,
-                                        "server_peak_rss_bytes" : None, "server_peak_cpu_percent" : None, "peak_seats" : 1,
+                                        "server_peak_rss_bytes" : None, "server_peak_cpu_percent" : None, "peak_seats" : 1, "server_hit_memory_limit" : None,
                                         "working_zone" : "America/New_York", "notes" : list( measure.NOTES ) }
     assert len( ports.log.records ) == 5
 
@@ -923,3 +928,11 @@ def test_the_stop_record_names_the_zone_and_the_notes_on_how_the_figures_were_me
     assert stop[ "working_zone" ] == "America/New_York" and stop[ "notes" ] == list( measure.NOTES )
     assert any( "Monday to Friday" in note for note in measure.NOTES ) and any( "lower bound" in note for note in measure.NOTES )
     assert all( "notes" not in record for record in ports.log.records[ :-1 ] )
+
+
+@pytest.mark.parametrize( "readings, expected", [ ( [], None ), ( [ False ] * 4, False ), ( [ False, True, None, False ], True ) ] )
+def test_the_record_says_whether_the_server_ever_reached_its_memory_limit( readings, expected ):
+    ports  = Ports( server=StubServer( limit_hits=readings ) )
+    result = harness.run_one( spec(), ports )
+    assert result[ "server_hit_memory_limit" ] is expected
+    assert [ record for record in ports.log.records if record[ "event" ] == "stop" ][ 0 ][ "server_hit_memory_limit" ] is expected
