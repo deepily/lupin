@@ -401,6 +401,7 @@ class NotificationStoreImpl implements NotificationStore {
   private byId     : Map<string, Notification>     = new Map();
   // The unread ids, saved across page loads; the count is their number. Only a live arrival adds one (row 550855ec).
   private unreadIds : Set<string>                  = new Set();
+  private readonly refusedText = new Map<string, string>();   // unsent text the server refused, by ask id
   // Row 98305d96 — the admin Mine switch mode (legacy's raw key, via `shared`).
   private filterModeState : NotificationFilterMode = DEFAULT_FILTER_MODE;
 
@@ -818,7 +819,7 @@ class NotificationStoreImpl implements NotificationStore {
     );
     this.unsubscribers.push(
       this.bus.on<ExpiredPayload>("notification_expired", (e) => this.onExpired(e)),
-      this.bus.on<{ id_hash: string }>("store_typed_default_refused", (e) => this.onTypedDefaultRefused(e.payload.id_hash)),
+      this.bus.on<{ id_hash: string; text: string }>("store_typed_default_refused", (e) => this.onTypedDefaultRefused(e.payload.id_hash, e.payload.text)),
     );
     this.unsubscribers.push(
       this.bus.on<{ ts?: number }>("sys_time_update", () => this.sweepExpired()),
@@ -988,14 +989,24 @@ class NotificationStoreImpl implements NotificationStore {
     this.expireToHistory(id, undefined, e.payload.dismissed !== true);
   }
 
-  // The reply already on the sender card says text was applied that the server refused.
-  private onTypedDefaultRefused(idHash: string): void {
+  // The server applied the ask's own default, so the reply and the history entry say that one.
+  private onTypedDefaultRefused(idHash: string, text: string): void {
+    this.refusedText.set(idHash, text);   // the reply may not be filed yet
     const idx = this.active.findIndex(n => n.id_hash === `${idHash}-response`);
     if (idx < 0) return;
-    const reply: Notification = { ...(this.active[idx] as Notification), not_delivered: true };
+    const applied = (this.byId.get(idHash) as Notification).default_value || "none";
+    const reply: Notification = { ...(this.active[idx] as Notification), message: this.expiredReplyText(idHash, applied) };
     this.active[idx] = reply;
     this.byId.set(reply.id_hash, reply);
+    const filed = this.archived.findIndex(n => n.id_hash === idHash);
+    this.archived[filed] = { ...(this.archived[filed] as Notification), expired_default: applied };
     this.emit("updated", reply.id_hash);
+  }
+
+  private expiredReplyText(idHash: string, applied: string): string {
+    const refused = this.refusedText.get(idHash);
+    const note    = refused === undefined || refused === applied ? "" : ` (typed text not delivered: ${refused})`;
+    return `[Default: ${applied}]${note}`;
   }
 
   private sweepExpired(): void {
@@ -1029,7 +1040,7 @@ class NotificationStoreImpl implements NotificationStore {
         id_hash         : `${idHash}-response`,
         ts              : this.nowFn(),
         sender_id       : n.sender_id,
-        message         : `[Default: ${applied}]`,
+        message         : this.expiredReplyText(idHash, applied),
         action_required : false,
         direction       : "outgoing",
         was_expired     : true,

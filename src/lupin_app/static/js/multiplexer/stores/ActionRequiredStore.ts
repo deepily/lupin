@@ -772,7 +772,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
       .catch((err: unknown) => {
         console.warn(`ActionRequiredStore: the typed default for ${idHash} was not accepted`, err);
         this.typedText.delete(idHash);   // a sender card filed later shows the ask's own default
-        this.bus.emit({ type: "store_typed_default_refused", payload: { id_hash: idHash }, source: "ActionRequiredStore", ts: this.nowFn() });
+        this.bus.emit({ type: "store_typed_default_refused", payload: { id_hash: idHash, text }, source: "ActionRequiredStore", ts: this.nowFn() });
       });
   }
 

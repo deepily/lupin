@@ -877,7 +877,7 @@ test("bcf15f08: the store's surface is UNCHANGED — a new member must be classi
   // submitAndAwait is the one POST behind respondAndAwait and dismissAndAwait. It is the answer
   // path and it keeps their guard: a rejection marks the card failed and re-throws.
   // Row 431fa814 added: recordTypedText, typedDefault and typedText only keep text. submitTyped is an
-  // answer path: a refusal warns and marks the card's reply not delivered, since the card has expired.
+  // answer path: a refusal warns and the card's reply names the text, since the card has expired.
   const EXPECTED = [
     "activateHead", "api", "applyContextForecast", "audioControl", "audioPausedByPrompt", "bus", "clearIntervalFn",
     "clearTimeoutFn", "clockOffset",
@@ -1363,6 +1363,6 @@ test("431fa814: a refused late submission is warned about and does not throw", a
   ctx.expire();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(warn.mock.callCount(), 1);
-  assert.deepEqual(refused, [ { id_hash: "t1" } ]);
+  assert.deepEqual(refused, [ { id_hash: "t1", text: "Ada" } ]);
   assert.equal(ctx.store.typedDefault("t1"), null);
 });

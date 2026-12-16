@@ -92,7 +92,53 @@ test( "a dismissed ask is not filed on the card and nothing is submitted", async
   assert.deepEqual( ui.posts, [] );
 } );
 
-test( "typed text the server refuses is marked not delivered on the card", async ( t ) => {
+async function typeAndExpire( ui: ReturnType<typeof assemble>, value: string | null ) {
+  ui.ask( { response_type : "open_ended", response_default : "red" } );
+  if ( value !== null ) {
+    const input = ui.pane.querySelector<HTMLInputElement>( "[data-draft='response']" )!;
+    input.value = value;
+    input.dispatchEvent( new Event( "input", { bubbles : true } ) );
+  }
+  ui.expire();
+  await tick();
+  await tick();
+}
+
+// The reply's words without the expired badge that sits in the same span.
+const replyText = ( ui: ReturnType<typeof assemble> ) => {
+  const text = ui.bubble( "ask-1-response" )!.querySelector( ".message-text" )!.cloneNode( true ) as Element;
+  text.querySelector( ".expired-badge" )!.remove();
+  return text.textContent!.trim();
+};
+
+test( "a refused submit of the untouched default shows that default as applied", async ( t ) => {
+  t.mock.method( console, "warn", () => {} );
+  const ui = assemble( true );
+  await typeAndExpire( ui, null );
+  assert.equal( replyText( ui ), "[Default: red]" );
+  assert.equal( ui.bubble( "ask-1-response" )!.querySelector( ".not-delivered-badge" ), null );
+  assert.equal( ui.stores.notifications.history()[ 0 ]?.expired_default, "red" );
+} );
+
+test( "refused typed text shows the default the server applied, and names the text", async ( t ) => {
+  t.mock.method( console, "warn", () => {} );
+  const ui = assemble( true );
+  await typeAndExpire( ui, "blue" );
+  assert.equal( replyText( ui ), "[Default: red] (typed text not delivered: blue)" );
+  assert.equal( ui.stores.notifications.history()[ 0 ]?.expired_default, "red" );
+  assert.equal( ui.stores.notifications.list().length, 2 );
+} );
+
+test( "a refusal that lands before the card is filed still names the text", async () => {
+  const ui = assemble();
+  ui.ask( { response_type : "open_ended" } );
+  ui.bus.emit( { type : "store_typed_default_refused", source : "test", ts : 2, payload : { id_hash : "ask-1", text : "blue" } } );
+  ui.expire();
+  await tick();
+  assert.equal( replyText( ui ), "[Default: none] (typed text not delivered: blue)" );
+} );
+
+test( "refused typed text on an ask with no default says none applied", async ( t ) => {
   t.mock.method( console, "warn", () => {} );
   const ui = assemble( true );
   ui.ask( { response_type : "open_ended" } );
@@ -102,9 +148,5 @@ test( "typed text the server refuses is marked not delivered on the card", async
   ui.expire();
   await tick();
   await tick();
-  assert.equal( ui.stores.notifications.list()[ 1 ]?.not_delivered, true );
-  assert.ok( ui.bubble( "ask-1-response" )!.textContent!.includes( "[Default: blue]" ) );
-  assert.ok( ui.bubble( "ask-1-response" )!.querySelector( ".not-delivered-badge" ), "the card does not say the text was not delivered" );
-  ui.bus.emit( { type : "store_typed_default_refused", source : "test", ts : 3, payload : { id_hash : "unknown" } } );
-  assert.equal( ui.stores.notifications.list().length, 2 );
+  assert.equal( replyText( ui ), "[Default: none] (typed text not delivered: blue)" );
 } );
