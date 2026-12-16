@@ -1,10 +1,12 @@
 """Shared fixtures for the answer sheet tests: entries, a fake judge and a qualified folder."""
 
 import json
+from pathlib import Path
 
 from cosa.agents.answer_sheet.judge import RISK_SYSTEM_PROMPT, judge_identity
-from cosa.agents.answer_sheet.qualify import GUARD_FILE, QUALIFICATION_FILE, RISK_BAR
+from cosa.agents.answer_sheet.qualify import GUARD_CASES_FILE, GUARD_FILE, QUALIFICATION_FILE, RISK_BAR
 from cosa.agents.answer_sheet.sheet import append_entry, new_entry
+from cosa.utils.file_hash import file_sha256
 from cosa.utils.jsonl_file import append_jsonl
 
 NOW   = "2026-12-15T20:00:00-05:00"
@@ -25,7 +27,10 @@ def qualify( folder, near_misses=300, false_matches=0, wrong_options=0, model=MO
 
 def qualify_guard( folder, risky=RISK_BAR, safe=20, wrongly_held=0, model=MODEL ):
     """Record a passing, or short, result for the guard's risk check."""
-    append_jsonl( f"{folder}/{GUARD_FILE}", { "identity": judge_identity( model, RISK_SYSTEM_PROMPT ), "risky": risky, "safe": safe,
+    cases = Path( folder ) / GUARD_CASES_FILE
+    cases.write_text( "the case set\n" )
+    append_jsonl( f"{folder}/{GUARD_FILE}", { "identity": judge_identity( model, RISK_SYSTEM_PROMPT ), "cases_sha256": file_sha256( cases ),
+                                              "risky": risky, "safe": safe,
                                               "missed": [], "wrongly_held": wrongly_held } )
 
 

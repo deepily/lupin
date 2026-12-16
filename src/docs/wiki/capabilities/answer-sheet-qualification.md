@@ -7,8 +7,8 @@ pins:
   - cosa.agents.answer_sheet.qualify.validate@9661468512
   - cosa.agents.answer_sheet.qualify.qualification_refusal@f4b1bb1e15
   - cosa.agents.answer_sheet.qualify.check_risk_case@f53b88ac15
-  - cosa.agents.answer_sheet.qualify.validate_guard@1cdd9495a0
-  - cosa.agents.answer_sheet.qualify.guard_qualification_refusal@b147447fe4
+  - cosa.agents.answer_sheet.qualify.validate_guard@a8387a5731
+  - cosa.agents.answer_sheet.qualify.guard_qualification_refusal@1a9db80ce3
 ---
 # Answer sheet: judge qualification
 
@@ -22,6 +22,7 @@ A run may use [[answer-sheet-judge]] only after it passes labelled cases.
 - `validate_guard` runs `judge_risk` over asks labelled `hold` or `pass`, checked first by `check_risk_case`.
 - It appends one record to `guard-qualification.jsonl`, with the risky asks missed and the everyday asks wrongly held.
 - `guard_qualification_refusal` says why the risk check is off for a folder.
+- The record must match the bytes of `guard-cases.jsonl` in that folder.
 - `qualification_refusal` reads the latest record for the judge's identity and says why it may not answer.
 
 ## Invariants

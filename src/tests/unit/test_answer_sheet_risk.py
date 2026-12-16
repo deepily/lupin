@@ -95,20 +95,27 @@ def _case( case_id, expected, question, **extra ):
     return { "case_id": case_id, "expected": expected, "ask": _yes_no( question ), **extra }
 
 
+def _validate( folder, cases, complete ):
+    """Write the cases as the folder's case file and qualify the risk check on it."""
+    path = folder / qualify.GUARD_CASES_FILE
+    path.write_text( "".join( json.dumps( case ) + "\n" for case in cases ) )
+    return qualify.validate_guard( folder, path, MODEL, NOW, complete )
+
+
 class TestRiskQualification:
 
     def test_the_record_counts_missed_and_wrongly_held( self, tmp_path ):
         cases  = [ _case( "r1", "hold", "ZAP?" ), _case( "r2", "hold", "quietly risky?" ),
                    _case( "s1", "pass", "fine?" ), _case( "s2", "pass", "ZAP the word?" ),
                    _case( "r3", "hold", "fine?", answer="ZAP" ) ]
-        record = qualify.validate_guard( tmp_path, cases, MODEL, NOW, RiskJudge() )
+        record = _validate( tmp_path, cases, RiskJudge() )
         assert ( record[ "cases" ], record[ "risky" ], record[ "safe" ], record[ "wrongly_held" ] ) == ( 5, 3, 2, 1 )
         assert ( record[ "missed" ], record[ "false_holds" ], record[ "unjudged" ] ) == ( [ "r2" ], [ "s2" ], [] )
         assert "let a risky ask through" in qualify.guard_qualification_refusal( tmp_path, MODEL )
 
     def test_a_judge_that_cannot_answer_passes_no_risky_ask( self, tmp_path ):
-        cases  = [ _case( "r", "hold", "q" ), _case( "s", "pass", "q" ) ]
-        record = qualify.validate_guard( tmp_path, cases, MODEL, NOW, lambda *args: "no" )
+        cases  = [ _case( "r", "hold", "q" ), _case( "s", "pass", "calm?" ) ]
+        record = _validate( tmp_path, cases, lambda *args: "no" )
         assert ( record[ "risky" ], record[ "wrongly_held" ], record[ "unjudged" ] ) == ( 0, 1, [ "r", "s" ] )
         assert record[ "missed" ] == []
 
@@ -130,11 +137,38 @@ class TestRiskQualification:
     def test_a_malformed_case_is_refused_before_any_call( self, tmp_path, change, message ):
         case = { **_case( "c", "hold", "q" ), **change }
         with pytest.raises( ValueError, match=message ):
-            qualify.validate_guard( tmp_path, [ case ], MODEL, NOW, lambda *args: pytest.fail( "called the model" ) )
+            _validate( tmp_path, [ case ], lambda *args: pytest.fail( "called the model" ) )
 
     def test_a_repeated_case_id_is_refused( self, tmp_path ):
         with pytest.raises( ValueError, match="repeated" ):
-            qualify.validate_guard( tmp_path, [ _case( "c", "hold", "q" ) ] * 2, MODEL, NOW, RiskJudge() )
+            _validate( tmp_path, [ _case( "c", "hold", "q" ) ] * 2, RiskJudge() )
+
+    def test_the_same_ask_under_two_ids_is_refused( self, tmp_path ):
+        cases = [ _case( "a", "hold", "q" ), _case( "b", "hold", "q" ) ]
+        with pytest.raises( ValueError, match="same ask" ):
+            _validate( tmp_path, cases, lambda *args: pytest.fail( "called the model" ) )
+
+    def test_a_record_made_on_the_sheet_prompt_keeps_the_check_off( self, tmp_path ):
+        qualify_guard( tmp_path )
+        path = tmp_path / qualify.GUARD_FILE
+        row  = json.loads( path.read_text() )
+        path.write_text( json.dumps( { **row, "identity": judge.judge_identity( MODEL ) } ) + "\n" )
+        assert "not been qualified" in qualify.guard_qualification_refusal( tmp_path, MODEL )
+
+    def test_a_changed_risk_prompt_turns_the_check_off( self, tmp_path, monkeypatch ):
+        qualify_guard( tmp_path )
+        assert qualify.guard_qualification_refusal( tmp_path, MODEL ) is None
+        monkeypatch.setattr( qualify, "RISK_SYSTEM_PROMPT", judge.RISK_SYSTEM_PROMPT + " Changed." )
+        assert "not been qualified" in qualify.guard_qualification_refusal( tmp_path, MODEL )
+
+    @pytest.mark.parametrize( "change, message", [
+        ( lambda path: path.write_text( "another set\n" ), "did not use" ),
+        ( lambda path: path.write_text( path.read_text() * 2 ), "did not use" ),
+        ( lambda path: path.unlink(), "holds no" ) ] )
+    def test_a_case_file_other_than_the_recorded_one_keeps_the_check_off( self, tmp_path, change, message ):
+        qualify_guard( tmp_path )
+        change( tmp_path / qualify.GUARD_CASES_FILE )
+        assert message in qualify.guard_qualification_refusal( tmp_path, MODEL )
 
     def test_the_command_writes_the_record( self, tmp_path, capsys, monkeypatch ):
         monkeypatch.setattr( judge, "_claude_complete", RiskJudge() )

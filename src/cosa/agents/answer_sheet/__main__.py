@@ -109,7 +109,7 @@ def main( argv=None ):
             record = validate( args.folder, read_jsonl( args.cases ), args.model, now )
             print( json.dumps( record, indent=2 ) )
         elif args.command == "validate-guard":
-            record = validate_guard( args.folder, read_jsonl( args.cases ), args.model, now )
+            record = validate_guard( args.folder, args.cases, args.model, now )
             print( json.dumps( record, indent=2 ) )
         elif args.command == "outcome":
             record_outcome( args.folder, args.run, args.outcome, now )

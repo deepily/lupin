@@ -7,7 +7,7 @@ pins:
   - cosa.agents.answer_sheet.register.record_outcome@fc46766004
   - cosa.agents.answer_sheet.register.record_boundary@27cd24b19c
   - cosa.agents.answer_sheet.__main__.review_text@cf10b6c4d7
-  - cosa.agents.answer_sheet.__main__.main@02e22b7196
+  - cosa.agents.answer_sheet.__main__.main@fffb5b5723
 ---
 # Answer sheet: the run register and command line
 
