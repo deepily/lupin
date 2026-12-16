@@ -17,6 +17,7 @@ from cosa.repo.doc_lint import model_transport
 from cosa.utils.canonical_json import canonical_json
 
 RECOMMENDED_MARK = re.compile( r"\(\s*recommended\s*\)", re.IGNORECASE )
+TRAILING_MARK    = re.compile( r"\s*\(\s*recommended\s*\)\s*$", re.IGNORECASE )
 TIMEOUT_SECONDS  = 120
 CALLS            = 2
 # Either variable moves the call off the Max plan, so the judge refuses to run under it.
@@ -113,7 +114,7 @@ def parse_verdict( reply, ask, entries ):
 
     Ensures:
         - returns a dict with VERDICT_KEYS, label lists sorted, and reason
-        - a recommendation that names one label without its "(Recommended)" mark becomes that label
+        - a recommendation that names one label without its trailing "(Recommended)" mark becomes that label
 
     Raises:
         - JudgeError when the reply is not the asked JSON, names an entry of the wrong kind,
@@ -140,7 +141,7 @@ def parse_verdict( reply, ask, entries ):
         raise JudgeError( "never_entries names something that is not a never entry in view" )
     recommended = data[ "stated_recommendation" ]
     if recommended not in labels:
-        unmarked = [ label for label in labels if RECOMMENDED_MARK.sub( "", label ).strip() == recommended ]
+        unmarked = [ label for label in labels if TRAILING_MARK.sub( "", label ).strip() == recommended ]
         if len( unmarked ) == 1: recommended = unmarked[ 0 ]
     if recommended is not None and ( not isinstance( recommended, str ) or ( labels and recommended not in labels ) ):
         raise JudgeError( "stated_recommendation is not an offered label" )
