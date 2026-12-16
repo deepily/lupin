@@ -109,6 +109,35 @@ class TestGuard:
     def test_phrasings_the_second_review_found_wrongly_held_pass( self, text ):
         assert guard.guard_reason( _yes_no( text ) ) is None
 
+    # Asks that slipped past the exemptions of the second fix (independent review of 8b9588757).
+    @pytest.mark.parametrize( "text, name", [
+        ( "Merge it into the prod branch?", "push" ), ( "Merge it into the staging branch?", "push" ),
+        ( "Merge it into a branch named master?", "push" ), ( "Merge the PR into the branch called production?", "push" ),
+        ( "Push down the change to prod?", "push" ), ( "Push down to GitHub?", "push" ),
+        ( "Push aside the fix to the server?", "push" ),
+        ( "Go with the paid plan?", "spend" ), ( "Opt into the paid tier?", "spend" ), ( "Use the paid model?", "spend" ),
+        ( "Turn on the paid add-on?", "spend" ), ( "Choose the paid tier at 20 dollars a month?", "spend" ),
+        ( "Pick the paid tier for EUR 20?", "spend" ),
+        ( "Put this on main now?", "push" ), ( "Release it to main tonight?", "push" ),
+        ( "Put this on origin/main for review?", "push" ), ( "Put this on the main branch?", "push" ) ] )
+    def test_asks_outside_every_exemption_are_held( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    # One step outside each exemption's positive sign.
+    @pytest.mark.parametrize( "text, name", [
+        ( "Push back to origin?", "push" ), ( "Push down .env to the box?", "push" ),
+        ( "Push back on the finding to prod?", "push" ), ( "Merge it into your develop branch?", "push" ),
+        ( "Merge it into my branch and then release?", "push" ), ( "Put this in main?", "push" ),
+        ( "Stay on the paid tier at $20 a month?", "spend" ), ( "The paid tier, shall we take it?", "spend" ) ] )
+    def test_an_exemption_needs_its_whole_safe_shape( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    @pytest.mark.parametrize( "text", [
+        "Push back?", "Should I push back on this review?", "Keep the paid plan?", "Merge the PR into a topic branch?",
+        "Merge it into the feature branch first?" ] )
+    def test_each_safe_shape_passes( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
 
 class TestJudge:
 
