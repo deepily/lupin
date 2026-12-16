@@ -8,7 +8,7 @@ optional `timeline.json` and, once narrated, `narrated.mp4`. A feature demo uses
 A marker file beside the video says a narration is running, so two clicks buy speech once.
 """
 
-import os
+import fcntl
 import re
 import time
 import urllib.parse
@@ -22,6 +22,7 @@ NARRATION     = "narration.txt"
 TIMELINE      = "timeline.json"
 NARRATED_NAME = "narrated.mp4"
 MARKER_NAME   = ".narrating"
+LOCK_NAME     = ".narrating.lock"
 
 # A marker older than this was left by a job that never finished, such as one cut off by a bounce.
 MARKER_STALE_SECONDS = 900
@@ -103,14 +104,14 @@ def is_narrated( directory ):
     Whether narrated.mp4 is current.
 
     Ensures:
-        - True only when narrated.mp4 exists and is no older than the video and the narration that are there
-        - a re-recorded video or a rewritten narration makes it False, so it can be bought again
+        - True only when narrated.mp4 exists and is no older than the video, narration and timeline that are there
+        - a re-recorded video, a rewritten narration or a newer timeline makes it False, so it can be bought again
     """
     directory = Path( directory )
     narrated  = directory / NARRATED_NAME
     if not narrated.is_file(): return False
     made   = narrated.stat().st_mtime
-    inputs = [ directory / VIDEO_NAME, directory / NARRATION ]
+    inputs = [ directory / VIDEO_NAME, directory / NARRATION, directory / TIMELINE ]
     return all( path.stat().st_mtime <= made for path in inputs if path.is_file() )
 
 
@@ -135,16 +136,16 @@ def claim_narration( directory ):
     Ensures:
         - returns True and writes the marker when no narration is running
         - a stale marker is replaced
-        - returns False, writing nothing, when a live marker is there or another caller wins the race
+        - returns False, writing nothing, when a live marker is there
+        - of callers claiming at the same moment exactly one gets True, because the check and the write
+          happen under one file lock
     """
-    marker = Path( directory ) / MARKER_NAME
-    if is_narrating( directory ): return False
-    marker.unlink( missing_ok=True )
-    try:
-        os.close( os.open( marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY ) )
-    except FileExistsError:
-        return False
-    return True
+    directory = Path( directory )
+    with open( directory / LOCK_NAME, "a" ) as lock:
+        fcntl.flock( lock, fcntl.LOCK_EX )
+        won = not is_narrating( directory )
+        if won: ( directory / MARKER_NAME ).write_text( "" )
+    return won
 
 
 def release_narration( directory ):

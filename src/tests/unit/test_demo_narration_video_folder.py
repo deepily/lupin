@@ -1,6 +1,7 @@
 """Unit tests for the demo video folder module, over real files in a temporary root."""
 
 import os
+import threading
 from pathlib import Path
 
 import pytest
@@ -90,13 +91,6 @@ def test_a_claim_holds_until_released_or_stale( tmp_path ):
     assert not ( directory / ".narrating" ).exists()
 
 
-def test_a_claim_lost_to_another_caller_is_false( tmp_path, monkeypatch ):
-    directory = _folder( tmp_path )
-    def taken( *args ): raise FileExistsError
-    monkeypatch.setattr( folders.os, "open", taken )
-    assert folders.claim_narration( directory ) is False
-
-
 def test_view_link_quotes_the_path_under_the_lupin_scope( tmp_path ):
     directory = _folder( tmp_path, "v 1/demo" )
     assert folders.view_link( directory, "video.webm", "Silent video", tmp_path ) == "[Silent video](/app/docs?path=lupin/io/demo-videos/v%201/demo/video.webm)"
@@ -123,3 +117,27 @@ def test_describe_row_follows_the_files( tmp_path ):
     assert state[ "has_narration" ] is True and state[ "narrated" ] is True
     assert state[ "narrated_link" ].endswith( "v1/9cb4f3d7/narrated.mp4)" )
     assert state[ "video_link" ].endswith( "v1/9cb4f3d7/video.webm)" )
+
+
+def test_of_many_simultaneous_claims_exactly_one_wins( tmp_path ):
+    barrier, won = threading.Barrier( 16 ), []
+
+    def claim():
+        barrier.wait()
+        won.append( folders.claim_narration( tmp_path ) )
+
+    for _ in range( 20 ):
+        folders.release_narration( tmp_path )
+        won.clear()
+        threads = [ threading.Thread( target=claim ) for _ in range( 16 ) ]
+        for thread in threads: thread.start()
+        for thread in threads: thread.join()
+        assert won.count( True ) == 1
+
+
+def test_a_timeline_newer_than_the_narrated_video_makes_it_stale( tmp_path ):
+    directory = _folder( tmp_path, files=( "video.webm", "narration.txt", "narrated.mp4" ) )
+    assert folders.is_narrated( directory ) is True
+    ( directory / "timeline.json" ).write_text( "{}" )
+    os.utime( directory / "timeline.json", ( 2000, 2000 ) )
+    assert folders.is_narrated( directory ) is False

@@ -128,3 +128,10 @@ def test_the_narrate_page_is_served_and_buys_nothing_on_load():
     assert resp.status_code == 200 and resp.headers[ "cache-control" ] == "no-cache"
     html = ( pages_dir / "html/task-narrate.html" ).read_text()
     assert html.count( '"POST" )' ) == 1 and 'button.addEventListener( "click"' in html
+
+
+@pytest.mark.parametrize( "row", [ "11111111-b075-4cf5-a9c5-5cc2dd657fd6", "9cb4f3d7", "9cb4f3d7-not-a-row" ] )
+def test_the_factory_refuses_a_row_id_that_is_not_the_folders( folder, monkeypatch, row ):
+    monkeypatch.setattr( user_service, "get_user_by_email", lambda email: { "roles": [ "admin" ] } )
+    with pytest.raises( factory.SubmitRefused, match="does not belong" ):
+        _build( { "folder": "v1/9cb4f3d7", "row_id": row } )

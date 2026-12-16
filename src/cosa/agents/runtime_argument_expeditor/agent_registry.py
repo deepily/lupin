@@ -513,11 +513,6 @@ JOB_ARG_CONTRACTS = {
         "fallback_defaults"  : {},
     },
 
-    # Server-enqueued, not an agent a person asks for (principle learner, phase 1 step 5). The
-    # extractor runs after an attributed human answer and the server enqueues it. This command
-    # exists so the :8000 test run can submit the model-door probe through /api/v2/submit
-    # (`probe` true), and so one answered notification can be extracted by hand. Not speakable,
-    # not user-initiable, not in the router prompt or corpus (see INITIAL_DETECTION_EXEMPTIONS).
     # CLICK-STARTED, not an agent a person asks for by voice (demo videos, row 9cb4f3d7). It buys
     # text-to-speech, so only an admin's Narrate click queues it: the builder refuses every other
     # account. Not speakable, not user-initiable, not in the router prompt or corpus
@@ -538,6 +533,12 @@ JOB_ARG_CONTRACTS = {
         },
         "fallback_defaults"  : {},
     },
+
+    # Server-enqueued, not an agent a person asks for (principle learner, phase 1 step 5). The
+    # extractor runs after an attributed human answer and the server enqueues it. This command
+    # exists so the :8000 test run can submit the model-door probe through /api/v2/submit
+    # (`probe` true), and so one answered notification can be extracted by hand. Not speakable,
+    # not user-initiable, not in the router prompt or corpus (see INITIAL_DETECTION_EXEMPTIONS).
 
     "agent router go to principle extractor" : {
         "job_prefix"         : "pe",

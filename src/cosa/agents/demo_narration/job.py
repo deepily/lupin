@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from cosa.agents.agentic_job_base import AgenticJobBase
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.utils.agent_notification_dispatcher import set_dispatch_context
+from cosa.config.configuration_manager import ConfigurationManager
 from lupin_mcp.demo_video.compose import compose
 
 ROW_ACTOR = "demo narration job"
@@ -36,6 +37,36 @@ def amend_row( row_id, note ):
         if item is None:
             raise ValueError( f"no task row {row_id}" )
         repo.apply_amendment( item=item, note=note, actor=ROW_ACTOR, authority="standing", now=datetime.now( timezone.utc ) )
+
+
+def confine_file( directory, name ):
+    """
+    Name a file of a demo video folder, refusing one that leads outside the folder.
+
+    Requires:
+        - directory is a resolved demo video folder
+
+    Ensures:
+        - returns directory / name, whether or not the file exists
+
+    Raises:
+        - ValueError when the name is a link whose target is outside the folder
+    """
+    path = directory / name
+    if not path.resolve().is_relative_to( directory ):
+        raise ValueError( f"{name} leads outside its demo video folder" )
+    return path
+
+
+def narration_limit():
+    """
+    The most characters of narration one job may voice.
+
+    Ensures:
+        - returns the INI key `demo narration max characters`, 5000 when it is not set
+    """
+    config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    return config.get( "demo narration max characters", default=5000, return_type="int" )
 
 
 class DemoNarrationJob( AgenticJobBase ):
@@ -112,27 +143,32 @@ class DemoNarrationJob( AgenticJobBase ):
             - releases the marker however the run ends
 
         Raises:
-            - ValueError when the folder, its video or its narration is missing
+            - ValueError when the folder, its video or its narration is missing, or a file in it links outside
+            - ValueError when the narration is longer than narration_limit(), after a high-priority card
             - ComposeError when a speech, stitch or ffmpeg step fails, after a high-priority card
         """
         directory = folders.resolve_folder( self.folder )
-        video     = directory / folders.VIDEO_NAME
-        narration = directory / folders.NARRATION
+        names     = ( folders.VIDEO_NAME, folders.NARRATION, folders.TIMELINE, folders.NARRATED_NAME )
+        video, narration, timeline, narrated = [ confine_file( directory, name ) for name in names ]
         for needed in ( video, narration ):
             if not needed.is_file():
                 raise ValueError( f"{self.folder} has no {needed.name}" )
 
         if self._cancel_requested: return "Narration cancelled before any speech was bought."
         if folders.is_narrated( directory ): return f"{self.folder} is already narrated; no speech was bought."
+        length, limit = len( narration.read_text( encoding="utf-8" ) ), narration_limit()
+        if length > limit:
+            refusal = f"{self.folder} has {length} characters of narration; the limit is {limit}, so no speech was bought."
+            await self._notify( "The demo video narration is too long.", "high", abstract=refusal )
+            raise ValueError( refusal )
         if not folders.claim_narration( directory ): return f"{self.folder} is already being narrated; no speech was bought."
 
         try:
             await self._notify( "Narrating the demo video.", "low" )
-            timeline = directory / folders.TIMELINE
             options  = { "timeline_path": timeline } if timeline.is_file() else { }
             try:
                 # compose runs its own event loop, so it needs a thread of its own.
-                await asyncio.to_thread( self.compose_fn or compose, video, narration, directory / folders.NARRATED_NAME, **options )
+                await asyncio.to_thread( self.compose_fn or compose, video, narration, narrated, **options )
             except Exception as failure:
                 await self._notify( "The demo video narration failed.", "high", abstract=str( failure ) )
                 raise
@@ -140,7 +176,7 @@ class DemoNarrationJob( AgenticJobBase ):
             folders.release_narration( directory )
 
         link = folders.view_link( directory, folders.NARRATED_NAME, "Narrated video" )
-        self.artifacts[ "video_path" ] = str( directory / folders.NARRATED_NAME )
+        self.artifacts[ "video_path" ] = str( narrated )
         note = f"Narrated demo video: {link}"
         if self.row_id is not None:
             try:

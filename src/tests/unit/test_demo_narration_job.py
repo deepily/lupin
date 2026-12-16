@@ -164,3 +164,35 @@ def test_amend_row_refuses_an_unknown_row( store ):
 def test_the_notification_binding_sends_as_the_demo_narration_job():
     assert cosa_interface.SENDER_ID.startswith( "demo.narration.job@" )
     assert cosa_interface.TARGET_USER is None or isinstance( cosa_interface.TARGET_USER, str )
+
+
+@pytest.mark.parametrize( "name", [ "video.webm", "narration.txt", "timeline.json", "narrated.mp4" ] )
+def test_a_file_linking_outside_the_folder_is_refused_before_speech( folder, cards, tmp_path, name ):
+    outside = tmp_path / "secret"
+    outside.write_text( "do not read this aloud" )
+    ( folder / name ).unlink( missing_ok=True )
+    ( folder / name ).symlink_to( outside )
+    calls = [ ]
+    with pytest.raises( ValueError, match="leads outside" ):
+        _job( compose_fn=_compose( calls ) ).do_all()
+    assert calls == [ ] and cards == [ ]
+
+
+def test_narration_over_the_limit_is_refused_before_speech( folder, cards, monkeypatch ):
+    monkeypatch.setattr( mod, "narration_limit", lambda: 5 )
+    calls = [ ]
+    with pytest.raises( ValueError, match="6 characters of narration; the limit is 5" ):
+        _job( compose_fn=_compose( calls ) ).do_all()
+    assert calls == [ ] and not ( folder / ".narrating" ).exists()
+    assert [ ( message, kwargs[ "priority" ] ) for message, kwargs, _, _ in cards ] == [ ( "The demo video narration is too long.", "high" ) ]
+
+
+def test_narration_at_the_limit_is_voiced( folder, cards, monkeypatch ):
+    monkeypatch.setattr( mod, "narration_limit", lambda: 6 )
+    calls = [ ]
+    _job( compose_fn=_compose( calls ) ).do_all()
+    assert len( calls ) == 1
+
+
+def test_the_narration_limit_is_the_ini_key():
+    assert mod.narration_limit() == 5000

@@ -743,23 +743,28 @@ def _build_demo_narration( command, args_dict, user_id, user_email, session_id, 
 
     Requires:
         - args_dict carries folder, relative to io/demo-videos, and may carry row_id
+        - a row_id is a full row id whose first eight characters name the folder
 
     Ensures:
         - the job is built only for an admin person
         - `_finish` records this command on the job
 
     Raises:
-        - ValueError when the submitter is not an admin person, or folder is not a demo video folder
+        - ValueError when the submitter is not an admin person, folder is not a demo video folder, or
+          row_id does not belong to it
     """
     from cosa.agents.demo_narration.job import DemoNarrationJob
-    from cosa.agents.demo_narration.video_folder import resolve_folder
+    from cosa.agents.demo_narration.video_folder import ROW_ID_RE, resolve_folder
 
     _require_admin_person( user_email )
     folder = args_dict.get( "folder" )
-    resolve_folder( folder )
+    directory = resolve_folder( folder )
+    row_id    = args_dict.get( "row_id" ) or None
+    if row_id is not None and ( not ROW_ID_RE.fullmatch( str( row_id ) ) or directory.name != row_id[ :8 ] ):
+        raise ValueError( f"row {row_id!r} does not belong to the demo video folder {folder!r}" )
     job = DemoNarrationJob(
         folder     = folder,
-        row_id     = args_dict.get( "row_id" ) or None,
+        row_id     = row_id,
         user_id    = user_id,
         user_email = user_email,
         session_id = session_id,
