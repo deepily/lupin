@@ -379,3 +379,5 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**An unlisted agy version (2026-12-14)**](v0.2.6/2026.12.14-agy-unknown-version-reuse-review.md) — row `44d9c75d`. The outcome line for the one new definition.
 
 **Code reuse review**: [**The recording flags in the pytest args policy (2026-12-15)**](v0.2.6/2026.12.15-pytest-args-recording-flags-reuse-review.md) — row `08a8aa8e`. Rulings and outcome lines for the two new helpers.
+
+**Code reuse review**: [**The podcast job's interactive flag (2026-12-15)**](v0.2.6/2026.12.15-interactive-flag-reuse-review.md) — row `ae40d7a0`. Ruling and outcome line for `effective_review_request`.
