@@ -31,7 +31,7 @@ SUDO    = '#!/bin/bash\nexec "$@"\n'
 INSTALL = '#!/bin/bash\nfor a in "$@"; do case "$a" in /*) mkdir -p "$a" ;; esac; done\n'
 SETTINGS = { "LUPIN_REUSE_JEV_PACK_SIZE": "50", "LUPIN_REUSE_JEV_TOKEN_CEILING": "1000" }
 # This host's own login and the VM's shared one. Neither may reach the experiment folder.
-HOST_LOGIN  = { "LUPIN_TEST_DB_USER": "host-user-zz", "LUPIN_TEST_DB_PASSWORD": "host-password-zz" }
+HOST_LOGIN  = { "LUPIN_TEST_DB_USER": "host-user-zz", "LUPIN_TEST_DB_PASSWORD": "host-password-zz", "JWT_SECRET_KEY": "host-signing-secret-zz" }
 SHARED      = "shared-secret-zz"
 ROLES       = ( "admin", "app", "host", "test" )
 
@@ -96,7 +96,9 @@ def test_the_verb_puts_the_clone_the_sheet_and_both_settings_files_on_the_vm( ho
     assert values[ "LUPIN_CONFIG_MGR_CLI_ARGS" ].endswith( "config_block_id=Lupin:+Development" ) and len( values[ "JWT_SECRET_KEY" ] ) >= 32
     assert { name: values[ name ] for name in SETTINGS } == SETTINGS
     assert values[ "LUPIN_TEST_DB_USER" ] == "lupin_test" and values[ "LUPIN_TEST_DB_PASSWORD" ] == passwords( host )[ "test" ]
-    assert passwords( host )[ "test" ] not in host.calls.read_text() + done.stdout + done.stderr
+    signing = ( host.experiment / "secrets/jwt_secret" ).read_text().strip()
+    assert values[ "JWT_SECRET_KEY" ] == signing and len( signing ) == 64
+    assert not [ value for value in ( signing, passwords( host )[ "test" ] ) if value in host.calls.read_text() + done.stdout + done.stderr ]
 
 
 def passwords( host ):
@@ -130,11 +132,12 @@ def test_a_second_setup_moves_the_clone_and_keeps_a_sheet_the_vm_added_to( host 
     ( host.experiment / "answer-sheet/sheet.jsonl" ).write_text( "added on the VM\n" )
     ( host.repo / "new.txt" ).write_text( "" )
     git( host.repo, "add", "new.txt" ); git( host.repo, "commit", "-qm", "two" )
-    done = host( "pilot", JWT_SECRET_KEY="mine" )
+    signing = variables( host.experiment / "variables.env" )[ "JWT_SECRET_KEY" ]
+    done = host( "pilot" )
     assert done.returncode == 0, done.stdout + done.stderr
     assert ( host.experiment / "lupin/new.txt" ).exists()
     assert ( host.experiment / "answer-sheet/sheet.jsonl" ).read_text() == "added on the VM\n"
-    assert variables( host.experiment / "variables.env" )[ "JWT_SECRET_KEY" ] == "mine"
+    assert variables( host.experiment / "variables.env" )[ "JWT_SECRET_KEY" ] == signing
 
 
 def test_a_sheet_with_entries_is_copied( host ):
