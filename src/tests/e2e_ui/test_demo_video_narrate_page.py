@@ -4,6 +4,7 @@ E2E test of the Narrate page and the demo video link on the ticket view page.
 
 A recording and its narration are written under io/demo-videos on the server's disk. The page must
 link the silent video, send nothing until the button is pressed, and send one request when it is.
+A finished narration's done card must link the narrated video, and the link must open a player.
 The narrate request is answered by the test, so no speech is bought. The ticket row is answered
 by the test too, so no row is seeded. The status door is the real server's.
 
@@ -17,6 +18,7 @@ import json
 import os
 import re
 import shutil
+from urllib.parse import quote
 
 import pytest
 import requests
@@ -90,3 +92,31 @@ def test_demo_video_narrate_link_shows_on_the_ticket_view( page, recording ):
 
     link = page.get_by_test_id( "task-view-demo" ).locator( "a" )
     expect( link ).to_have_attribute( "href", f"/app/tasks/narrate?row={ROW}", timeout=TIMEOUT_MS )
+
+
+def test_demo_video_narrate_done_card_link_opens_the_video( page, recording ):
+    """A finished narration's done card links the mp4, and the link opens a video player."""
+    folder = f"demo-videos/{RELEASE}/{ROW[ :8 ]}"
+    with open( os.path.join( recording, "narrated.mp4" ), "wb" ) as handle:
+        handle.write( b"e2e" )
+    # The queue's listing is answered here: a real done job would have to buy speech.
+    card = {
+        "job_id"        : "dn-e2e00001",
+        "agent_type"    : "demo_narration",
+        "question_text" : "[Narrate demo video] e2e",
+        "status"        : "completed",
+        "timestamp"     : "2026-12-16T12:00:00-05:00",
+        "report_path"   : f"{folder}/narrated.mp4",
+        "abstract"      : f"Narrated demo video: [Narrated video](/app/docs?path=lupin/io/{folder}/narrated.mp4)",
+    }
+    _login( page )
+    page.route( "**/api/get-queue/done*", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps( { "done_jobs_metadata": [ card ] } ) ) )
+    page.goto( f"{BASE_URL}/app/notifications?classic=1", wait_until="networkidle", timeout=TIMEOUT_MS )
+    page.get_by_test_id( "notifications-queue-done" ).locator( ".queue-header" ).click()
+
+    link = page.locator( "#done-jobs-container a.report-link-btn" )
+    expect( link ).to_have_attribute( "href", f"/app/docs?path={quote( card[ 'report_path' ], safe='' )}", timeout=TIMEOUT_MS )
+
+    page.goto( f"{BASE_URL}{link.get_attribute( 'href' )}", wait_until="networkidle", timeout=TIMEOUT_MS )
+    expect( page.locator( ".doc-viewer-media video" ) ).to_be_attached( timeout=TIMEOUT_MS )
