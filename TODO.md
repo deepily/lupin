@@ -16,6 +16,17 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-12-16 (Mr. Radio 🦉 `290a7310`, build manager; times Eastern)
+
+Narrated demo videos of UI fixes as a standing capability, row `98243a56`. Rick ruled by card, one decision at a time; his words are on the row.
+
+- 2026-12-16 — **When is a video made?** → **two phases** (Rick, about 10:30). Every P0 and P1 UI fix gets a silent video by default. A runtime switch turns it on in dev and off on the test server. A Narrate link on the row adds TTS, captions and the join on demand. Why: the video costs almost nothing, and TTS is the paid step, worth running only when he wants to watch.
+- 2026-12-16 — **Who writes the narration?** → **the fixing seat, one voice, before merge** (about 11:15). He overrode my recommendation of a separate Claude Code job writing a Maria and Mr. Radio dialogue.
+- 2026-12-16 — **Where does a finished video go?** → **all four: the row, a ready card, the PR and a gallery** (about 11:35). The PR carries links before they can be served. They stay dead until publishing is built, so that work stays visibly owed. Why: the capability grows into feature demos, so the videos are kept as assets.
+- 2026-12-16 — **Which job does the work?** → **split** (about 11:57). Recording is a step of the test-suite job. Narration is a new approved-job kind, like podcast, on CJ Flow, built to `src/workflow/agentic-voice-workflow.md`. It makes no model call; it runs TTS, captions and the ffmpeg join.
+- 2026-12-16 — **The held last frame** → **write to fit, and trim the tail** (about 12:00). His future direction, judged feasible: ffmpeg inserts pauses at Playwright's action timestamps, each held as long as its narration sentence needs.
+- 2026-12-16 — **Retention** → **tiered on the host** (about 12:01). Silent videos are kept 30 days; narrated or PR-listed ones are kept indefinitely. No video files go in git, and publishing is its own row.
+
 ## 📚 Decisions log 2026-12-14 (Mr. Radio 🦉 `e3ff66f6`, build manager; times Eastern)
 
 - 2026-12-14 — **Trust-gate repo (`unified-headless-wrapper-trust-gate-builder`) in the reuse services: registration** → **its own registration** (Rick, by card, 11:56). Why: it has its own package and checkout, so its index and spend ledger stay separate from the kernel builder's.
