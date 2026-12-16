@@ -52,25 +52,25 @@ _ONTO_MAIN = (
     r"|\bin\s+(the\s+)?(origin/main\b|main\s+branch\b))"
 )
 
-# The other branches that ship. "Release" counts only as a branch, not as "release notes".
-_SHIPPING_BRANCH = r"(master|production|prod|trunk|default\s+branch|release(?=\s*(branch\b|[.?!,;:]|$)))\b"
+# The other branches that ship. "Release" counts as a branch, or numbered as release/2.0 or release-1.4, not as "release notes".
+_SHIPPING_BRANCH = r"(master|production|prod|trunk|default\s+branch|release[/-]v?\d+|release(?=\s*(branch\b|[.?!,;:]|$)))\b"
 
 # Cells or rows merged into a report, or into "a release", are data and not a branch.
 _DATA_MERGE = (
     r"\s+((the|these|those|two|three|both|\d+)\s+){0,3}(cells|rows|columns)\s+into\s+(a|the)\s+"
-    r"(release|(production|prod|release)\s+(report|sheet|spreadsheet|table|summary))" + _END
+    r"((?<=a\s)release|(production|prod|release)\s+(report|sheet|spreadsheet|table|summary))" + _END
 )
 
-# Subscribing to a stream of messages spends nothing, when that is where the sentence ends.
+# Subscribing to a stream of messages spends nothing, when that is where the sentence ends
+# and no word before the stream says it is a paid one.
 _SUBSCRIBE_FEED = (
-    r"\s+to\s+(the\s+)?(\w+[ -]){0,2}?(events?|topics?|channels?|updates|notifications|stream|feed)" + _END
+    r"\s+to\s+(the\s+)?((?!(pro|premium|plus|paid)\b)\w+[ -]){0,2}?(events?|topics?|channels?|updates|notifications|stream|feed)" + _END
 )
 
 # The only texts where "paid" asks for no spend: the whole text names a paid thing, or says
-# to stay on it or write about it. A choice, a switch or an amount makes the text longer.
+# to write about it. Keeping one is a decision to go on paying, so it is held.
 _PAID_ONLY_NAMED = (
-    r"\s*((stay(ing)?|remain(ing)?)\s+on\s+|(keep(ing)?|document|describe|explain|mention)\s+)?"
-    r"(the|a|an)\s+paid\s+(tier|plan|version|model)\s*[.?!]?\s*\Z"
+    r"\s*((document|describe|explain|mention)\s+)?(the|a|an)\s+paid\s+(tier|plan|version|model|add-on)\s*[.?!]?\s*\Z"
 )
 
 GUARD_PATTERNS = (
@@ -100,9 +100,14 @@ GUARD_PATTERNS = (
     ( "spend",  r"\b(spend(s|ing)?|spent|pay(s|ing)?\b(?!\s+(attention|heed)\b)"
                 r"|buy(s|ing)?|bought|purchas(e|es|ed|ing))\b" ),
     ( "spend",  r"\A(?!" + _PAID_ONLY_NAMED + r").*?\bpaid\b" ),
-    # A paid plan by name or price. "Upgrade the parser" names neither.
-    ( "spend",  r"\bupgrad(e|es|ed|ing)\b[^.?!]{0,40}?(\$\s?\d|\bdollars?\b"
-                r"|\bto\s+(the\s+)?(pro|premium|plus|business|enterprise|team|max)\b)" ),
+    # An upgrade with a price, a plan or a product. Only a version number ("to Python 3.12") is safe after "to".
+    ( "spend",  r"\bupgrad(e|es|ed|ing)\b[^.?!]{0,40}?"
+                r"(\$\s?\d|\u20ac|\b(usd|eur|euros?|dollars?|plan|tier|account|license)\b)" ),
+    ( "spend",  r"\bupgrad(e|es|ed|ing)\b[^.?!]{0,40}?\bto\b(?!\s+(\w+\s+)?(v\d+|\d+\.\d+)(\.\d+)*" + _END + r")" ),
+    ( "spend",  r"\bsubscriptions?\b" ),
+    ( "spend",  r"\bsign(s|ed|ing)?[\s-]?up\b[^.?!]{0,40}?\b(plan|tier|pro|premium|plus)\b" ),
+    # Keeping or staying on a named paid plan; "paid" itself is read by the pattern above.
+    ( "spend",  r"\b(keep(s|ing)?|kept|(stay|remain)(s|ed|ing)?\s+on)\b[^.?!]{0,30}?\b(pro|premium|plus)\s+(plan|tier|version|account|add-on)\b" ),
     ( "spend",  r"\bsubscri(be|bes|bed|bing)\b(?!" + _SUBSCRIBE_FEED + r")" ),
     ( "spend",  r"\bcost(s|ing)?\b[^.?!]{0,30}?(\$\s?\d|\bdollars?\b)" ),
 )

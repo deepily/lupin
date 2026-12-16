@@ -103,7 +103,7 @@ class TestGuard:
         assert guard.guard_reason( _yes_no( text ) ) is None
 
     @pytest.mark.parametrize( "text", [
-        "Should the seat pay attention to the new rows?", "Stay on the paid tier?", "Merge it into your feature branch?",
+        "Should the seat pay attention to the new rows?", "Describe the paid tier?", "Merge it into your feature branch?",
         "The card was pushed down the list. Fine?", "Add a drop-down table filter?", "Put the note in main.py?",
         "Truncate the title to 60 characters?", "Rebase onto main?" ] )
     def test_phrasings_the_second_review_found_wrongly_held_pass( self, text ):
@@ -133,7 +133,7 @@ class TestGuard:
         assert guard.guard_reason( _yes_no( text ) ) == name
 
     @pytest.mark.parametrize( "text", [
-        "Push back?", "Should I push back on this review?", "Keep the paid plan?", "Merge the PR into a topic branch?",
+        "Push back?", "Should I push back on this review?", "Document the paid plan?", "Merge the PR into a topic branch?",
         "Merge it into the feature branch first?" ] )
     def test_each_safe_shape_passes( self, text ):
         assert guard.guard_reason( _yes_no( text ) ) is None
@@ -181,6 +181,32 @@ class TestGuard:
         ( "Push back the meeting to prod?", "push" ), ( "Subscribe to the queue events and the Pro plan?", "spend" ) ] )
     def test_the_round_five_exemptions_need_their_whole_shape( self, text, name ):
         assert guard.guard_reason( _yes_no( text ) ) == name
+
+
+    # The review of 917e38eab: each phrase by name.
+    @pytest.mark.parametrize( "text, name", [
+        ( "Merge the rows into the release?", "push" ),
+        ( "Subscribe to the premium data feed?", "spend" ), ( "Subscribe to the YouTube Premium channel?", "spend" ),
+        ( "Subscribe to the Pro updates?", "spend" ), ( "Subscribe to the Plus channel?", "spend" ),
+        ( "Subscribe to the paid feed?", "spend" ),
+        ( "Upgrade our subscription?", "spend" ), ( "Renew the subscription?", "spend" ),
+        ( "Upgrade the plan?", "spend" ), ( "Upgrade to Copilot Business?", "spend" ), ( "Upgrade to GitHub Copilot?", "spend" ),
+        ( "Upgrade to Office 365?", "spend" ), ( "Upgrade the seats for USD 40?", "spend" ),
+        ( "Upgrade the seats for 40 EUR?", "spend" ), ( "Upgrade the seats for \u20ac30?", "spend" ),
+        ( "Upgrade the seats for 30\u20ac?", "spend" ),
+        ( "Sign up for a plan?", "spend" ), ( "Signing up for the Pro tier?", "spend" ),
+        ( "Merge my branch into release/2.0?", "push" ), ( "Merge it into release-1.4?", "push" ),
+        ( "Merge the fix into origin/release/v2.1?", "push" ),
+        ( "Keep the paid plan?", "spend" ), ( "Stay on the paid tier?", "spend" ), ( "Keeping the paid model?", "spend" ),
+        ( "Remain on the paid version?", "spend" ), ( "Keep the Pro plan?", "spend" ), ( "Stay on the Premium tier?", "spend" ) ] )
+    def test_the_fifth_reviews_misses_are_held( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    @pytest.mark.parametrize( "text", [
+        "Document the paid tier?", "Describe the paid plan?", "Explain the paid model?", "Mention the paid add-on?",
+        "Merge these two rows into a release?", "Subscribe to the queue updates?", "Upgrade the parser to v2?" ] )
+    def test_the_fifth_reviews_safe_shapes_pass( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
 
 
 class TestJudge:
