@@ -491,7 +491,7 @@ STAMPED = "a1" * 20
 
 def sheet_file( tmp_path, repo, **over ):
     """Cut a freeze point in the repo's default sheet folder and write a config naming it."""
-    folder = repo[ "root" ] / sheet_config.DEFAULT_FOLDER
+    folder = repo[ "root" ].parent / "answer-sheet"
     folder.mkdir( parents=True, exist_ok=True )
     name = freeze_points.cut( str( folder ), { "model" : "j" }, "2026-12-16T00:00:00+00:00" )[ "name" ]
     path = tmp_path / "sheet-config.json"
@@ -519,7 +519,7 @@ def test_main_gives_the_factory_the_answer_sheet_of_the_run( repo, tmp_path ):
         seen.update( spec[ "answer_sheet" ] )
         return wire( repo, spec, StubSession(), tmp_path )[ 0 ]
     assert driver.main( argv_of( repo, "--sheet-config", sheet_file( tmp_path, repo ) ), factory=factory ) == driver.EXIT_DONE
-    assert seen == { "folder" : str( repo[ "root" ] / "io/answer-sheet/sheet" ), "judge_model" : "j", "mode" : "cumulative",
+    assert seen == { "folder" : str( repo[ "root" ].parent / "answer-sheet" ), "judge_model" : "j", "mode" : "cumulative",
                      "freeze" : "F1", "learning" : True, "arm" : arms.ARM_LABELS[ arms.ARM_EVERYTHING ], "phase" : "end-to-end" }
 
 
@@ -537,3 +537,18 @@ def test_build_ports_gives_the_fleet_port_the_specs_answer_sheet( repo, monkeypa
     spec  = dict( make_spec( repo ), answer_sheet={ "freeze" : "F1" } )
     ports = driver.build_ports( spec, str( repo[ "root" ] ), str( repo[ "data" ] ), "i", environ={ "PATH" : "/bin" }, zone="America/New_York" )
     assert ports.session.answer_sheet == { "freeze" : "F1" }
+
+
+def test_main_takes_the_freeze_point_of_the_command_line_over_the_files( repo, tmp_path, capsys ):
+    seen = {}
+    def factory( spec, repo_root, data_root, image, mcp_config, environ ):
+        seen.update( spec[ "answer_sheet" ] )
+        return wire( repo, spec, StubSession(), tmp_path )[ 0 ]
+    path = sheet_file( tmp_path, repo, freeze="F9" )
+    assert driver.main( argv_of( repo, "--sheet-config", path, "--sheet-freeze", "F1" ), factory=factory ) == driver.EXIT_DONE
+    assert seen[ "freeze" ] == "F1"
+
+
+def test_main_refuses_a_freeze_point_without_a_sheet_config( repo, capsys ):
+    assert driver.main( argv_of( repo, "--sheet-freeze", "F1" ), factory=None ) == driver.EXIT_REFUSED
+    assert capsys.readouterr().out.startswith( f"REFUSED {err.BAD_SPEC}" )

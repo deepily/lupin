@@ -300,10 +300,17 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           Ends by printing the cron status. A person runs it, never a Claude seat.
 
 Harness runs:
+  harness-setup <branch>
+                         put the clone (at the branch's committed tip), the sheet files, sheet-config.json and
+                         variables.env in the experiment folder on the VM. Set LUPIN_REUSE_JEV_PACK_SIZE,
+                         LUPIN_REUSE_JEV_TOKEN_CEILING, LUPIN_TEST_DB_USER and LUPIN_TEST_DB_PASSWORD first. It builds
+                         no venv and no database. It refuses while a hold file is there. It checks that the freeze
+                         point of LUPIN_VM_SHEET_FREEZE (default F1) is in the sheet folder it sends.
   harness-run <run-id> <driver args>
                          start one run on the VM as the unit reuse-run-<run-id>, from the clone in /mnt/lupin-data/reuse-experiment
                          with its variables.env and sheet-config.json. It adds --run-id, --repo-root, --data-root,
-                         --hold-dir, --workflow-stamp and --sheet-config itself. Follow it on the VM with
+                         --hold-dir, --workflow-stamp, --sheet-config and
+                         --sheet-freeze (LUPIN_VM_SHEET_FREEZE, default F1) itself. Follow it on the VM with
                          journalctl --user -u reuse-run-<run-id> -f
 
 Hold files: while any file is in $VM_HOLD_DIR on the VM, deploy, push-bundle --checkout, push-repo,
@@ -1691,8 +1698,8 @@ echo \"hooks: every template hook command is in settings.json\""
                 --command "$RCMD_VOICE"
         fi
         ;;
-    harness-run)
-        # The harness verbs live in a library of their own. The arm trees leave it out, so a seat there cannot read it.
+    harness-run|harness-setup)
+        # The two verbs of the harness live in a library of their own. The arm trees leave it out, so a seat there cannot read it.
         HARNESS_VERBS="$( dirname "${BASH_SOURCE[0]}" )/lib/reuse-harness-vm.sh"
         [ -f "$HARNESS_VERBS" ] || die "$SUBCMD is not in this checkout: no $HARNESS_VERBS"
         . "$HARNESS_VERBS"
