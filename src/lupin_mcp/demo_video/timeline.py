@@ -27,6 +27,9 @@ ACTION_METHODS = {
     "Mouse"    : ( "click", "dblclick", "wheel" ),
 }
 ASSERTION_CLASSES  = ( "LocatorAssertions", "PageAssertions" )
+# While recording, the picture is held before each of these so a viewer sees what is about to be clicked.
+CLICK_METHODS       = ( "click", "dblclick", "tap" )
+CLICK_PAUSE_SECONDS = 1.0
 # Methods whose first argument is a selector or an address, never typed text.
 PAGE_TARGET_METHODS = ( "goto", "click", "dblclick", "fill", "type", "press", "check", "uncheck", "select_option",
                         "hover", "tap", "set_input_files", "drag_and_drop", "wait_for_selector", "wait_for_url" )
@@ -48,6 +51,7 @@ class ActionTimeline:
         self.clock   = clock
         self.started = clock()
         self.actions = []
+        self.holding = False
 
     def record( self, action, target, began ):
         """
@@ -87,12 +91,16 @@ def describe_target( class_name, method_name, instance, args ):
     Ensures:
         - a locator is named by its selector
         - a page call is named by its selector or address, with any query and fragment removed from an address
+        - a page call given a function, such as a wait_for_url check, is named "function <its name>"
         - every other call is named by an empty string
     """
     if class_name == "Locator":
         text = str( instance )
         return text.partition( "selector=" )[ 2 ].rstrip( ">" ).strip( "'\"" )
     if class_name == "Page" and method_name in PAGE_TARGET_METHODS and args:
+        if callable( args[ 0 ] ):
+            # A functools.partial or a callable object has no __name__ of its own.
+            return f"function {args[ 0 ].__name__ if hasattr( args[ 0 ], '__name__' ) else type( args[ 0 ] ).__name__}"
         target = str( args[ 0 ] )
         if method_name in ( "goto", "wait_for_url" ):
             target = target.partition( "#" )[ 0 ].partition( "?" )[ 0 ]
@@ -120,16 +128,44 @@ def action_targets( api=None ):
     return pairs
 
 
-def _watched( timeline, class_name, name, original ):
+def hold_before_click( class_name, instance, seconds ):
+    """
+    Keep the picture still before a click.
+
+    Requires:
+        - instance is a Page, a Locator or a Mouse, named by class_name
+
+    Ensures:
+        - waits on the instance's page, so routes the test answers itself are still served
+        - a mouse has no page, so the wait is a plain sleep
+    """
+    if class_name == "Mouse":
+        time.sleep( seconds )
+        return
+    page = instance if class_name == "Page" else instance.page
+    page.wait_for_timeout( seconds * 1000 )
+
+
+def _watched( timeline, class_name, name, original, hold ):
     """
     Wrap one method so that each call is noted.
 
     Ensures:
         - the call's arguments, result and exception pass through unchanged
         - the action is noted whether the call returns or raises
+        - a click is held for CLICK_PAUSE_SECONDS first, and its start time is read after the hold
+        - calls the hold itself makes are passed through and not noted
     """
     @functools.wraps( original )
     def wrapper( self, *args, **kwargs ):
+        if timeline.holding:
+            return original( self, *args, **kwargs )
+        if name in CLICK_METHODS:
+            timeline.holding = True
+            try:
+                hold( class_name, self, CLICK_PAUSE_SECONDS )
+            finally:
+                timeline.holding = False
         began = timeline.clock()
         try:
             return original( self, *args, **kwargs )
@@ -139,7 +175,7 @@ def _watched( timeline, class_name, name, original ):
 
 
 @contextlib.contextmanager
-def recording_actions( timeline, targets=None ):
+def recording_actions( timeline, targets=None, hold=hold_before_click ):
     """
     Watch the Playwright methods for the length of a with block.
 
@@ -148,6 +184,7 @@ def recording_actions( timeline, targets=None ):
 
     Ensures:
         - every listed method notes its calls on timeline
+        - every click, double click and tap is held first by hold( class_name, instance, seconds )
         - the original methods are back on exit, also after an exception
 
     Raises:
@@ -158,7 +195,7 @@ def recording_actions( timeline, targets=None ):
         for cls, name in ( action_targets() if targets is None else targets ):
             original = getattr( cls, name )
             replaced.append( ( cls, name, original ) )
-            setattr( cls, name, _watched( timeline, cls.__name__, name, original ) )
+            setattr( cls, name, _watched( timeline, cls.__name__, name, original, hold ) )
         yield timeline
     finally:
         for cls, name, original in reversed( replaced ):

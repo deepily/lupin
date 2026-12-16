@@ -65,7 +65,7 @@ def test_recording_notes_calls_that_return_or_raise_and_restores_the_methods():
     timeline        = mod.ActionTimeline( clock=Clock() )
     goto, fill      = Page.goto, Locator.fill
     targets         = [ ( Page, "goto" ), ( Page, "click" ), ( Locator, "fill" ) ]
-    with mod.recording_actions( timeline, targets ):
+    with mod.recording_actions( timeline, targets, hold=lambda *held: None ):
         assert Page().goto( "/a" ) == "went /a"
         with pytest.raises( RuntimeError, match="#gone" ):
             Page().click( "#gone" )
@@ -126,3 +126,63 @@ def test_action_targets_lists_the_methods_of_the_classes_it_is_given():
     pairs = mod.action_targets( api )
     assert ( api.Page, "goto" ) in pairs
     assert [ name for cls, name in pairs if cls.__name__ in mod.ASSERTION_CLASSES ] == [ "to_be", "not_to_be" ] * len( mod.ASSERTION_CLASSES )
+
+
+class AnyCheck:
+    def __call__( self, url ): return True
+
+
+def left_the_auth_pages( url ): return True
+
+
+@pytest.mark.parametrize( "check, expected", [
+    ( left_the_auth_pages, "function left_the_auth_pages" ),
+    ( AnyCheck(), "function AnyCheck" ),
+] )
+def test_a_function_target_is_named_and_not_printed_as_an_address( check, expected ):
+    assert mod.describe_target( "Page", "wait_for_url", None, ( check, ) ) == expected
+
+
+class HeldPage:
+    """A page whose waits and clicks are written to one log."""
+
+    def __init__( self, log ): self.log = log
+
+    def wait_for_timeout( self, milliseconds ): self.log.append( ( "wait", milliseconds ) )
+
+    def click( self, selector ): self.log.append( ( "click", selector ) )
+
+    def goto( self, url ): self.log.append( ( "goto", url ) )
+
+
+def test_only_a_click_is_held_first_and_the_hold_is_not_noted():
+    log, timeline = [], mod.ActionTimeline( clock=Clock() )
+    targets       = [ ( HeldPage, name ) for name in ( "wait_for_timeout", "click", "goto" ) ]
+    # The class is not named "Page", so tell the default hold which kind of instance it holds.
+    hold          = lambda class_name, instance, seconds: mod.hold_before_click( "Page", instance, seconds )
+    with mod.recording_actions( timeline, targets, hold=hold ):
+        page = HeldPage( log )
+        page.goto( "/a" )
+        page.click( "#save" )
+    assert log == [ ( "goto", "/a" ), ( "wait", 1000.0 ), ( "click", "#save" ) ]
+    assert [ a[ "action" ] for a in timeline.actions ] == [ "HeldPage.goto", "HeldPage.click" ]
+    assert timeline.holding is False
+
+
+def test_a_locator_is_held_on_its_page_and_a_mouse_by_sleeping( monkeypatch ):
+    log, slept = [], []
+    monkeypatch.setattr( mod.time, "sleep", slept.append )
+    mod.hold_before_click( "Locator", types.SimpleNamespace( page=HeldPage( log ) ), 0.5 )
+    mod.hold_before_click( "Mouse", object(), 0.25 )
+    assert log == [ ( "wait", 500.0 ) ] and slept == [ 0.25 ]
+
+
+def test_a_hold_that_raises_leaves_the_timeline_noting():
+    timeline = mod.ActionTimeline( clock=Clock() )
+
+    def closed( *held ): raise RuntimeError( "page closed" )
+
+    with mod.recording_actions( timeline, [ ( HeldPage, "click" ) ], hold=closed ):
+        with pytest.raises( RuntimeError, match="page closed" ):
+            HeldPage( [] ).click( "#save" )
+    assert timeline.holding is False and timeline.actions == []
