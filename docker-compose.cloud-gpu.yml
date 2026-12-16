@@ -218,32 +218,7 @@ services:
       # from /mnt/lupin-data/google/, which is exactly what stopped the container
       # starting (create_host_path: false, working as designed). Bind removed; the
       # scope is recorded in KNOWN_ABSENT instead. Restore both together if it is
-      # ever cloned there. The two weil-* repos below WERE measured present.
-      - type: bind
-        source: /mnt/lupin-data/google/weil-parallel-search
-        target: /var/external-projects/google/weil-parallel-search
-        read_only: false
-        bind: { create_host_path: false }
-      - type: bind
-        source: /mnt/lupin-data/google/weil-nda-drafting-suite
-        target: /var/external-projects/google/weil-nda-drafting-suite
-        read_only: false
-        bind: { create_host_path: false }
-      - type: bind
-        source: /mnt/lupin-data/google/parallel-search
-        target: /var/external-projects/google/parallel-search
-        read_only: false
-        bind: { create_host_path: false }
-      - type: bind
-        source: /mnt/lupin-data/google/mcp-and-a2ui-apps
-        target: /var/external-projects/google/mcp-and-a2ui-apps
-        read_only: false
-        bind: { create_host_path: false }
-      - type: bind
-        source: /mnt/lupin-data/google/weil-ge-mcp-server
-        target: /var/external-projects/google/weil-ge-mcp-server
-        read_only: false
-        bind: { create_host_path: false }
+      # ever cloned there.
       - type: bind
         source: /mnt/lupin-data/unified-headless-wrapper
         target: /var/external-projects/unified-headless-wrapper
@@ -341,29 +316,19 @@ services:
       # git's env config, which — unlike `git config --global` run in the container —
       # survives a recreate. KEEP IN STEP with the external-projects binds above (a unit
       # test compares the two). ⚠️ Env resolves at container CREATE: --force-recreate.
-      GIT_CONFIG_COUNT: "11"
+      GIT_CONFIG_COUNT: "6"
       GIT_CONFIG_KEY_0: safe.directory
       GIT_CONFIG_VALUE_0: /var/external-projects/lupin
       GIT_CONFIG_KEY_1: safe.directory
       GIT_CONFIG_VALUE_1: /var/external-projects/planning-is-prompting
       GIT_CONFIG_KEY_2: safe.directory
-      GIT_CONFIG_VALUE_2: /var/external-projects/google/weil-parallel-search
+      GIT_CONFIG_VALUE_2: /var/external-projects/unified-headless-wrapper
       GIT_CONFIG_KEY_3: safe.directory
-      GIT_CONFIG_VALUE_3: /var/external-projects/google/weil-nda-drafting-suite
+      GIT_CONFIG_VALUE_3: /var/external-projects/unified-headless-wrapper-builder
       GIT_CONFIG_KEY_4: safe.directory
-      GIT_CONFIG_VALUE_4: /var/external-projects/google/parallel-search
+      GIT_CONFIG_VALUE_4: /var/external-projects/lupin-workbench
       GIT_CONFIG_KEY_5: safe.directory
-      GIT_CONFIG_VALUE_5: /var/external-projects/google/mcp-and-a2ui-apps
-      GIT_CONFIG_KEY_6: safe.directory
-      GIT_CONFIG_VALUE_6: /var/external-projects/google/weil-ge-mcp-server
-      GIT_CONFIG_KEY_7: safe.directory
-      GIT_CONFIG_VALUE_7: /var/external-projects/unified-headless-wrapper
-      GIT_CONFIG_KEY_8: safe.directory
-      GIT_CONFIG_VALUE_8: /var/external-projects/unified-headless-wrapper-builder
-      GIT_CONFIG_KEY_9: safe.directory
-      GIT_CONFIG_VALUE_9: /var/external-projects/lupin-workbench
-      GIT_CONFIG_KEY_10: safe.directory
-      GIT_CONFIG_VALUE_10: /var/external-projects/unified-headless-wrapper-trust-gate-builder
+      GIT_CONFIG_VALUE_5: /var/external-projects/unified-headless-wrapper-trust-gate-builder
       # ── THE ENV SWITCH ─────────────────────────────────────────────────────
       # Cloud Run model-server URL. The provider resolvers read this env var
       # FIRST (before the INI `model server url` key), so flipping local→cloud
