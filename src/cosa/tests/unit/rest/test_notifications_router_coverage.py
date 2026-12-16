@@ -1063,7 +1063,7 @@ class TestSubmitResponse( unittest.IsolatedAsyncioTestCase ):
     async def test_expired_within_grace_accepted( self ):
         notif = Mock(); notif.state = "expired"; notif.recipient_id = UID_STR
         notif.expires_at = datetime.now( timezone.utc ) - timedelta( seconds=5 )
-        notif.recipient_id = UID_STR; notif.job_id = "dr-a1b2c3d4"
+        notif.recipient_id = UID_STR; notif.job_id = None     # a seat's card: its late answer is handed back
         notif.sender_id = None; notif.sender_persona = None
         repo = Mock(); repo.get_by_id.return_value = notif; repo.update_response.return_value = True
         with patch.object( N, "get_db", _ctx_db( Mock() ) ), \
@@ -1075,6 +1075,22 @@ class TestSubmitResponse( unittest.IsolatedAsyncioTestCase ):
                 request_body={ "notification_id": UID_STR, "response_value": "yes" },
                 ws_manager=_ws_manager() )
         self.assertEqual( out[ "status" ], "success" )
+
+    async def test_expired_job_card_within_grace_refused_400( self ):
+        N.pending_responses.pop( UID_STR, None )
+        notif = Mock(); notif.state = "expired"; notif.recipient_id = UID_STR; notif.job_id = "dr-a1b2c3d4"
+        notif.expires_at = datetime.now( timezone.utc ) - timedelta( seconds=5 ); notif.response_default = "no"
+        repo = Mock(); repo.get_by_id.return_value = notif
+        with patch.object( N, "get_db", _ctx_db( Mock() ) ), \
+             patch.object( N, "NotificationRepository", return_value=repo ), \
+             _patch_fastapi_main( self._main_cfg() ), patch( "builtins.print" ):
+            with self.assertRaises( HTTPException ) as ctx:
+                await submit_notification_response( authenticated_user_id=UID_STR,
+                    request_body={ "notification_id": UID_STR, "response_value": "yes" },
+                    ws_manager=_ws_manager() )
+        self.assertEqual( ctx.exception.status_code, 400 )
+        self.assertIn( "already decided by its default (no)", ctx.exception.detail )
+        repo.update_response.assert_not_called()
 
     async def test_update_response_false_500( self ):
         notif = Mock(); notif.state = "delivered"; notif.recipient_id = UID_STR; notif.job_id = None
@@ -1217,6 +1233,7 @@ class TestLateAnswerHandback( unittest.IsolatedAsyncioTestCase ):
     def _delivered_notif( self, sender_id, job_id=None ):
         notif = Mock(); notif.state = "delivered"; notif.recipient_id = UID_STR
         notif.job_id = job_id; notif.sender_id = sender_id; notif.sender_persona = "tiberius"
+        notif.expires_at = datetime.now( timezone.utc ) + timedelta( minutes=5 )     # still open, so a job's card is not refused
         return notif
 
     async def _submit( self, notif, ws, repo ):
