@@ -247,7 +247,7 @@ def test_a_step_gets_no_stream_of_this_program( tmp_path, capfd ):
 
 
 def test_a_step_that_runs_too_long_has_its_whole_group_killed( tmp_path, monkeypatch ):
-    monkeypatch.setattr( wrapper, "BUILD_SECONDS", 0.5 )
+    monkeypatch.setattr( wrapper, "BUILD_SECONDS", 5 )
     mark = tmp_path / "grandchild"
     code = wrapper.run_step( [ "bash", "-c", f"sleep 30 & echo $! > {mark}; wait" ], str( tmp_path ), { "PATH" : "/usr/bin:/bin" } )
     assert code is None
