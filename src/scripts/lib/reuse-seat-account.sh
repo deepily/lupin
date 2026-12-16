@@ -2,6 +2,7 @@
 # Make the separate account the reuse experiment's seats run as. Run it once, as root, on the test VM, and again
 # after a reboot, which drops the firewall rule. It may be run again at any time.
 #   sudo bash src/scripts/lib/reuse-seat-account.sh <admin home>
+# It needs harness-provision to have run, and it changes rights on the live checkout: run it only when that is agreed.
 # It installs Claude Code for the account. Signing it in is left to a person.
 # The account gets no sudo and no docker. It cannot reach the metadata server, which hands out the VM account's
 # token. Name lookups stay, because the same address answers them. reuse-seat-rights.sh then proves the rights.
@@ -11,6 +12,7 @@ die() { echo "$*" >&2; exit 3; }
 
 SEAT_USER="${LUPIN_SEAT_USER:-lupin-seat}"
 ADMIN_HOME="${1:-}"
+VM_ROOT="${LUPIN_VM_ROOT:-/mnt/lupin-data/lupin}"
 [[ "$SEAT_USER" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || die "LUPIN_SEAT_USER is not an account name: '$SEAT_USER'"
 [ "$( id -u )" = 0 ] || die "run this as root"
 [ -d "$ADMIN_HOME" ] || die "give the admin home folder, which the account must not read"
@@ -23,7 +25,8 @@ done
 
 rule="-d 169.254.169.254 -p tcp ! --dport 53 -m owner --uid-owner $( id -u "$SEAT_USER" ) -j DROP"
 iptables -C OUTPUT $rule 2>/dev/null || iptables -I OUTPUT $rule
-chmod o-rwx "$ADMIN_HOME"
+# The admin home and the checkout's secret files are closed to other accounts, with a record to undo it by.
+bash "$( dirname "${BASH_SOURCE[0]}" )/reuse-seat-close.sh" "$VM_ROOT" "$ADMIN_HOME"
 
 # The same install as lupin-vm.sh install-cli: the claude that the Agent SDK ships, linked onto the PATH.
 as_seat() { runuser -l "$SEAT_USER" -c "$1"; }
