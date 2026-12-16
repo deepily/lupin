@@ -133,7 +133,17 @@ echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
 rest_value() { printf '%s\\n' \"\$rest_env\" | sed -n \"s/^\$1=//p\" | head -1; }"
         HP_EXTRA_KEYS="${LUPIN_VM_RUN_KEYS:-}"
         [[ "$HP_EXTRA_KEYS" =~ ^[A-Za-z0-9._\ -]*$ ]] || die "LUPIN_VM_RUN_KEYS is not a list of key names: '$HP_EXTRA_KEYS'"
+        # Gigabytes that must be free before anything is built. The venv alone is about 7 GB, and the database and the
+        # runs grow beside it. The system root gets only Chromium's libraries, and it holds the live server.
+        HP_NEED_GB=20
+        HP_ROOT_NEED_GB=2
         remote_script "harness-provision check" "set -e
+for want in $VM_EXPERIMENT_DIR:$HP_NEED_GB /:$HP_ROOT_NEED_GB; do
+    at=\${want%:*} need=\${want##*:}
+    [ -d \$at ] || { echo \"no \$at: run harness-setup first\" >&2; exit 3; }
+    free=\$( df -Pk \$at | awk 'NR == 2 { print int( \$4 / 1048576 ) }' )
+    [ \"\${free:-0}\" -ge \$need ] || { echo \"not enough free space on the disk of \$at: \${free:-unknown} GB free, \$need GB needed\" >&2; exit 3; }
+done
 for f in $HP_CLONE/$HP_COMPOSE $VM_EXPERIMENT_DIR/variables.env; do
     [ -f \$f ] || { echo \"no \$f: run harness-setup first\" >&2; exit 3; }
 done

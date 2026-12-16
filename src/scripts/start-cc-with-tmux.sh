@@ -284,6 +284,10 @@ fi
 if [[ -n "${LUPIN_CONFIG_MGR_CLI_ARGS:-}" ]]; then
     INNER+="export LUPIN_CONFIG_MGR_CLI_ARGS=$(printf '%q' "$LUPIN_CONFIG_MGR_CLI_ARGS"); "
 fi
+# A host that keeps Playwright's browsers off its root disk names the folder here; a seat must look there too.
+if [[ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ]]; then
+    INNER+="export PLAYWRIGHT_BROWSERS_PATH=$(printf '%q' "$PLAYWRIGHT_BROWSERS_PATH"); "
+fi
 if [[ -f "$VENV_ACTIVATE" ]]; then
     INNER+="source $(printf '%q' "$VENV_ACTIVATE"); "
 fi
