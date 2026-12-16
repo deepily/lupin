@@ -1448,9 +1448,15 @@ def _with_idempotency_key( request ):
 
 
 
+def _announce_taken( message, abstract ):
+    """Tell Rick what a sheet run took for an unsettled ask, without waiting for a reply."""
+    _notify_impl( message=message, abstract=abstract, notification_type="custom", priority="medium",
+                  suppress_ding=True, _internal_call=True )
+
+
 @mcp.tool
 @_offloaded_tool
-@sheet_answered( "converse" )
+@sheet_answered( "converse", announce=_announce_taken )
 def converse(
     message: str,
     response_type: str = "open_ended",
@@ -1922,7 +1928,7 @@ def _error_dict( response ) -> dict:
 
 @mcp.tool
 @_offloaded_tool
-@sheet_answered( "ask_yes_no" )
+@sheet_answered( "ask_yes_no", announce=_announce_taken )
 def ask_yes_no(
     question: str,
     default: str = "no",
@@ -2023,7 +2029,7 @@ def ask_yes_no(
 
 @mcp.tool
 @_offloaded_tool
-@sheet_answered( "ask_multiple_choice" )
+@sheet_answered( "ask_multiple_choice", announce=_announce_taken )
 def ask_multiple_choice(
     questions: list,
     timeout_seconds: int = 120,

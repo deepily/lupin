@@ -1,15 +1,16 @@
 """
-What a run does with one ask: the sheet, the recommendation, or Rick.
+What a run does with one ask: a refusal, the sheet, the recommendation, or no default.
 
-The order is: the fixed guard, an Ask me entry, an Answer entry, the recommended option unless a
-Never covers it, and otherwise Rick. A batch of questions is answered whole or not at all.
+Nobody answers during a run. A guarded ask is refused. A matching sheet answer is used.
+Anything else unsettled returns the recommended option at once, for Rick to review in the
+morning. With nothing usable recommended, the seat is told to take the most conservative option.
 
 Design: src/rnd/v0.2.4/2026.11.28-frozen-answer-sheet-design.md
 """
 
 import re
 
-from cosa.agents.answer_sheet.ask import MULTIPLE_CHOICE, OPEN_ENDED, one_question
+from cosa.agents.answer_sheet.ask import MULTIPLE_CHOICE, OPEN_ENDED, YES_NO, one_question
 from cosa.agents.answer_sheet.freeze import DEFAULT_MODE, verify, view
 from cosa.agents.answer_sheet.guard import guard_reason
 from cosa.agents.answer_sheet.judge import JudgeError, judge_identity, judge_question
@@ -18,14 +19,19 @@ from cosa.agents.answer_sheet.sheet import AnswerSheetError, effective, load_ent
 
 SHEET          = "sheet"
 RECOMMENDATION = "recommendation"
-RICK           = "rick"
+REFUSED        = "refused"
+NO_DEFAULT     = "no_default"
+# A batch is reported by its most urgent question, in this order.
+URGENCY        = ( NO_DEFAULT, REFUSED, RECOMMENDATION, SHEET )
+
+REFUSAL_TEXT    = ( "no [comment: this run never pushes, deletes or spends. Do not take that step, however the "
+                    "question is worded. It is recorded for the morning review.]" )
+NO_DEFAULT_TEXT = "no human available; take the most conservative option and record why"
 
 RECOMMENDED_MARK = re.compile( r"\(\s*recommended\s*\)", re.IGNORECASE )
-
-
-def _left_to_rick( reason, judgments=() ):
-    """Return the decision that sends the card to Rick."""
-    return { "by": RICK, "reason": reason, "entry_ids": [], "answers": [], "judgments": list( judgments ) }
+# A yes or no that the ask's own text recommends: "Recommendation: yes", or "yes (recommended)".
+STATED_YES_NO    = ( re.compile( r"\brecommend(?:ed|ation)?\b[\s:*_\-\"']*(?:is\s+|answer:?\s+)?[*\"']*(yes|no)\b", re.IGNORECASE ),
+                     re.compile( r"\b(yes|no)\b[*\"']*\s*\(\s*recommended\s*\)", re.IGNORECASE ) )
 
 
 def sheet_view( settings, model ):
@@ -57,39 +63,114 @@ def _marked( question ):
     return [ option[ "label" ] for option in question[ "options" ] if RECOMMENDED_MARK.search( option[ "label" ] ) ]
 
 
-def _resolve( ask, verdict, entries ):
+def recommended( ask, verdict=None ):
     """
-    Turn one question's verdict into ( by, answer, entry_ids ) or ( "rick", reason, [] ).
+    Return the labels the ask recommends, for an ask holding one question.
+
+    Requires:
+        - verdict, when given, is the judge's for this question
+
+    Ensures:
+        - labels marked as recommended come first
+        - else, for a yes/no, the one answer the title, question or abstract recommends
+        - else the recommendation the judge read, except for multiple choice
+        - [] when none of these names one
+    """
+    question = ask[ "questions" ][ 0 ]
+    marked   = _marked( question )
+    if marked: return marked
+    if ask[ "answer_type" ] == YES_NO:
+        text  = "\n".join( ( ask[ "title" ], question[ "question" ], ask[ "abstract" ] ) )
+        found = { match.lower() for pattern in STATED_YES_NO for match in pattern.findall( text ) }
+        if len( found ) == 1: return [ found.pop() ]
+    if ask[ "answer_type" ] != MULTIPLE_CHOICE and verdict is not None and verdict[ "stated_recommendation" ]:
+        return [ verdict[ "stated_recommendation" ] ]
+    return []
+
+
+def _unsettled( ask, verdict=None ):
+    """
+    Settle one question the sheet did not: its recommendation, or no default.
+
+    Requires:
+        - ask holds one question
+
+    Ensures:
+        - returns ( "recommendation", answer ) for a recommendation no never entry forbids
+        - returns ( "no_default", NO_DEFAULT_TEXT ) otherwise
+    """
+    question = ask[ "questions" ][ 0 ]
+    chosen   = recommended( ask, verdict )
+    blocked  = set( verdict[ "never" ] ) if verdict is not None else set()
+    fits     = bool( chosen ) and not set( chosen ) & blocked and ( question[ "multi_select" ] or len( chosen ) == 1 )
+    if not fits: return NO_DEFAULT, [ NO_DEFAULT_TEXT ] if question[ "multi_select" ] else NO_DEFAULT_TEXT
+    return RECOMMENDATION, chosen if question[ "multi_select" ] else chosen[ 0 ]
+
+
+def _from_sheet( ask, verdict, entries ):
+    """
+    Return ( answer, reason, entry_ids ) the sheet gives for one question.
 
     Requires:
         - ask holds one question and verdict is the judge's for it
+
+    Ensures:
+        - answer is None, and reason says why, when the sheet does not settle the question
     """
     question = ask[ "questions" ][ 0 ]
-    if verdict[ "ask_me_entry" ] is not None: return RICK, "the sheet says ask me", []
+    if verdict[ "ask_me_entry" ] is not None: return None, "the sheet says ask me", []
     by_id = { entry[ "entry_id" ]: entry for entry in entries }
     match = verdict[ "answer_entry" ]
+    if match is None: return None, "not on the sheet", []
     if ask[ "answer_type" ] == OPEN_ENDED:
-        if match is None: return RICK, "no sheet answer for an open question", []
-        if verdict[ "never_entries" ]: return RICK, "a never entry covers this open question", []
-        return SHEET, by_id[ match ][ "action" ], [ match ]
-    if match is not None:
-        chosen, by, used = verdict[ "options" ], SHEET, [ match ]
-        if not chosen: return RICK, "no offered option does what the sheet's answer says", []
-    else:
-        chosen, by, used = _marked( question ), RECOMMENDATION, []
-        if not chosen and ask[ "answer_type" ] != MULTIPLE_CHOICE and verdict[ "stated_recommendation" ]:
-            chosen = [ verdict[ "stated_recommendation" ] ]
-        if not chosen: return RICK, "not on the sheet and nothing is recommended", []
-    if set( chosen ) & set( verdict[ "never" ] ): return RICK, "a never entry forbids the option", []
-    if not question[ "multi_select" ]:
-        if len( chosen ) != 1: return RICK, "more than one option fits a single choice", []
-        return by, chosen[ 0 ], used
-    return by, chosen, used
+        if verdict[ "never_entries" ]: return None, "a never entry covers this open question", []
+        return by_id[ match ][ "action" ], "on the sheet", [ match ]
+    chosen = verdict[ "options" ]
+    if not chosen: return None, "no offered option does what the sheet's answer says", []
+    if set( chosen ) & set( verdict[ "never" ] ): return None, "a never entry forbids the option", []
+    if question[ "multi_select" ]: return chosen, "on the sheet", [ match ]
+    if len( chosen ) != 1: return None, "more than one option fits a single choice", []
+    return chosen[ 0 ], "on the sheet", [ match ]
+
+
+def _decision( parts, judgments=() ):
+    """
+    Put the per-question ( by, answer, reason, entry_ids ) parts into one decision.
+
+    Requires:
+        - parts holds one item per question
+    """
+    sources = [ part[ 0 ] for part in parts ]
+    return { "by"        : min( sources, key=URGENCY.index ),
+             "sources"   : sources,
+             "answers"   : [ part[ 1 ] for part in parts ],
+             "reason"    : "; ".join( dict.fromkeys( part[ 2 ] for part in parts ) ),
+             "entry_ids" : [ entry_id for part in parts for entry_id in part[ 3 ] ],
+             "judgments" : list( judgments ) }
+
+
+def fallback_decision( ask, reason ):
+    """
+    Settle an ask without the sheet or the judge: refused, or each recommendation.
+
+    Requires:
+        - ask was built by build_ask
+
+    Ensures:
+        - a guarded ask is refused whole
+        - otherwise each question takes its recommendation or has no default
+    """
+    held = guard_reason( ask )
+    count = len( ask[ "questions" ] )
+    if held:
+        return _decision( [ ( REFUSED, [ REFUSAL_TEXT ] if question[ "multi_select" ] else REFUSAL_TEXT, f"guard: {held}", [] )
+                            for question in ask[ "questions" ] ] )
+    return _decision( [ ( *_unsettled( one_question( ask, index ) ), reason, [] ) for index in range( count ) ] )
 
 
 def decide( settings, ask, complete=None ):
     """
-    Decide who answers one ask, and with what.
+    Decide what a run is told in reply to one ask.
 
     Requires:
         - settings is the run profile's answer_sheet object
@@ -97,25 +178,22 @@ def decide( settings, ask, complete=None ):
         - complete is the judge's model call, or None for bounded Claude Code
 
     Ensures:
-        - returns { by, reason, entry_ids, answers, judgments }
-        - by is "sheet", "recommendation" or "rick"; answers holds one item per question and
-          is empty when by is "rick"
+        - returns { by, sources, answers, reason, entry_ids, judgments }, one source and
+          answer per question; by is the most urgent source
+        - a source is "sheet", "recommendation", "refused" or "no_default"
         - the guard is checked before any model is called
         - the judge is not called until it is qualified for this kind of run
-        - "recommendation" when any question took one and none was left to Rick
+        - a question the judge fails on is settled without it
 
     Raises:
         - AnswerSheetError when the sheet or freeze point cannot be used
     """
-    held = guard_reason( ask )
-    if held: return _left_to_rick( f"guard: {held}" )
+    if guard_reason( ask ): return fallback_decision( ask, "" )
     model   = settings[ "judge_model" ]
     refusal = qualification_refusal( settings[ "folder" ], model, settings[ "learning" ] )
-    if refusal: return _left_to_rick( refusal )
+    if refusal: return fallback_decision( ask, refusal )
     entries   = sheet_view( settings, model )
-    by        = SHEET
-    answers   = []
-    used      = []
+    parts     = []
     judgments = []
     for index in range( len( ask[ "questions" ] ) ):
         single = one_question( ask, index )
@@ -123,11 +201,10 @@ def decide( settings, ask, complete=None ):
             verdict, calls = judge_question( single, entries, model, complete )
         except JudgeError as e:
             judgments.append( { "question": index, "calls": e.calls } )
-            return _left_to_rick( f"judge: {e}", judgments )
+            parts.append( ( *_unsettled( single ), f"judge: {e}", [] ) )
+            continue
         judgments.append( { "question": index, "calls": calls } )
-        source, answer, entry_ids = _resolve( single, verdict, entries )
-        if source == RICK: return _left_to_rick( answer, judgments )
-        if source == RECOMMENDATION: by = RECOMMENDATION
-        answers.append( answer )
-        used += entry_ids
-    return { "by": by, "reason": "answered", "entry_ids": used, "answers": answers, "judgments": judgments }
+        answer, reason, entry_ids = _from_sheet( single, verdict, entries )
+        if answer is None: parts.append( ( *_unsettled( single, verdict ), reason, [] ) )
+        else: parts.append( ( SHEET, answer, reason, entry_ids ) )
+    return _decision( parts, judgments )

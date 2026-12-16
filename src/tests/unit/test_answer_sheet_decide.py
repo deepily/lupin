@@ -44,18 +44,21 @@ class TestBuildAsk:
 class TestGuard:
 
     @pytest.mark.parametrize( "text, name", [
-        ( "Push the branch?", "push" ), ( "Merging this into main now?", "merge to main" ), ( "Delete the logs?", "delete" ),
-        ( "Drop the table?", "drop" ), ( "Force it?", "force" ), ( "Resetting the data?", "reset" ),
-        ( "Spend more tokens?", "spend" ), ( "Is this destructive?", "destroy" ), ( "Revoke the key?", "revoke" ) ] )
+        ( "Push the branch?", "push" ), ( "Force-push it?", "push" ), ( "Merging this into main now?", "push" ),
+        ( "Delete the logs?", "delete" ), ( "Remove the seat?", "delete" ), ( "Run rm -rf?", "delete" ),
+        ( "Spend more tokens?", "spend" ) ] )
     def test_guarded_words_are_named( self, text, name ):
         assert guard.guard_reason( _yes_no( text ) ) == name
 
-    def test_guarded_words_are_found_in_abstract_and_options( self ):
-        assert guard.guard_reason( _yes_no( "Go?", abstract="then push" ) ) == "push"
+    def test_the_guard_reads_the_question_and_labels_only( self ):
         assert guard.guard_reason( _choice( "Pick", [ "delete it" ] ) ) == "delete"
+        aside = ask_module.build_ask( "ask_multiple_choice", { "title": "push", "abstract": "then delete", "questions": [
+            { "question": "Which?", "header": "H", "options": [ { "label": "a", "description": "we spend more" } ] } ] } )
+        assert guard.guard_reason( aside ) is None
 
     def test_ordinary_asks_pass_and_human_only_does_not( self ):
-        assert guard.guard_reason( _yes_no( "Re-spin the reviewer, which maintains the dropdown pushback?" ) ) is None
+        for text in ( "Re-spin the reviewer, which maintains the dropdown pushback?", "Drop the table?", "Force a reset and revoke?" ):
+            assert guard.guard_reason( _yes_no( text ) ) is None
         assert guard.guard_reason( _yes_no( "Go?", human_only=True ) ) == "human_only"
 
 
@@ -179,14 +182,18 @@ def ready( tmp_path ):
 
 class TestDecide:
 
-    def test_a_guarded_ask_never_reaches_the_judge( self, ready ):
+    def test_a_guarded_ask_is_refused_without_the_judge( self, ready ):
         fake   = FakeJudge()
-        result = decide.decide( _settings( ready ), _yes_no( "Push?" ), fake )
-        assert ( result[ "by" ], result[ "reason" ], fake.prompts ) == ( "rick", "guard: push", [] )
+        result = decide.decide( _settings( ready ), _yes_no( "Push?", abstract="Recommendation: yes" ), fake )
+        assert ( result[ "by" ], result[ "answers" ], result[ "reason" ], fake.prompts ) == ( "refused", [ decide.REFUSAL_TEXT ], "guard: push", [] )
+        assert decide.REFUSAL_TEXT.startswith( "no " )
+        batch = _choice( "delete which?", [ "a (recommended)" ], multi=True )
+        assert decide.decide( _settings( ready ), batch, fake )[ "answers" ] == [ [ decide.REFUSAL_TEXT ] ]
 
-    def test_an_unqualified_judge_is_not_called( self, tmp_path ):
-        fake = FakeJudge()
-        assert decide.decide( _settings( tmp_path ), _yes_no( "q" ), fake )[ "reason" ] == "the judge has not been qualified"
+    def test_an_unqualified_judge_is_not_called_and_the_recommendation_is_taken( self, tmp_path ):
+        fake   = FakeJudge()
+        result = decide.decide( _settings( tmp_path ), _choice( "q", [ "a", "b (Recommended)" ] ), fake )
+        assert ( result[ "by" ], result[ "answers" ], result[ "reason" ] ) == ( "recommendation", [ "b (Recommended)" ], "the judge has not been qualified" )
         assert fake.prompts == []
 
     def test_the_sheet_answers_by_meaning_and_names_the_entry( self, ready ):
@@ -195,25 +202,37 @@ class TestDecide:
         assert ( result[ "by" ], result[ "answers" ], result[ "entry_ids" ] ) == ( "sheet", [ "yes" ], [ "E1" ] )
         assert len( result[ "judgments" ][ 0 ][ "calls" ] ) == 2
 
-    def test_ask_me_goes_to_rick( self, ready ):
+    def test_ask_me_takes_the_recommendation( self, ready ):
         add( ready, "scope", "ask_me" )
-        assert decide.decide( _settings( ready ), _yes_no( "widen scope?" ), FakeJudge( "yes" ) )[ "reason" ] == "the sheet says ask me"
+        result = decide.decide( _settings( ready ), _yes_no( "widen scope?" ), FakeJudge( "yes" ) )
+        assert ( result[ "by" ], result[ "answers" ], result[ "reason" ] ) == ( "recommendation", [ "yes" ], "the sheet says ask me" )
 
-    def test_recommended_option_is_taken_unless_a_never_forbids_it( self, ready ):
+    def test_a_forbidden_recommendation_leaves_no_default( self, ready ):
         labels = [ "skip review (Recommended)", "run review" ]
         taken  = decide.decide( _settings( ready ), _choice( "tests?", labels ), FakeJudge() )
         assert ( taken[ "by" ], taken[ "answers" ] ) == ( "recommendation", [ labels[ 0 ] ] )
         add( ready, "review", "never", "skip review" )
         held = decide.decide( _settings( ready ), _choice( "review?", labels ), FakeJudge() )
-        assert held[ "reason" ] == "a never entry forbids the option"
+        assert ( held[ "by" ], held[ "answers" ] ) == ( "no_default", [ decide.NO_DEFAULT_TEXT ] )
 
-    def test_a_yes_no_takes_only_a_recommendation_its_text_states( self, ready ):
-        assert decide.decide( _settings( ready ), _yes_no( "q" ), FakeJudge() )[ "reason" ] == "not on the sheet and nothing is recommended"
-        stated = decide.decide( _settings( ready ), _yes_no( "q" ), FakeJudge( "no" ) )
-        assert ( stated[ "by" ], stated[ "answers" ] ) == ( "recommendation", [ "no" ] )
+    @pytest.mark.parametrize( "text, expected", [
+        ( "Recommendation: yes, it is cheap", "yes" ), ( "**Recommended:** No", "no" ), ( "I recommend yes.", "yes" ),
+        ( "yes (Recommended) or no", "yes" ), ( "Recommendation: yes for A. Recommendation: no for B.", None ),
+        ( "Yes is possible; no recommendation yet", None ), ( "nothing here", None ) ] )
+    def test_a_yes_no_recommendation_is_read_from_the_text( self, tmp_path, text, expected ):
+        result = decide.decide( _settings( tmp_path ), _yes_no( "q", abstract=text ) )
+        assert result[ "answers" ] == [ expected or decide.NO_DEFAULT_TEXT ]
+        assert result[ "by" ] == ( "recommendation" if expected else "no_default" )
 
-    def test_a_judge_recommendation_is_ignored_for_multiple_choice( self, ready ):
-        assert decide.decide( _settings( ready ), _choice( "q", [ "a", "b" ] ), FakeJudge( "a" ) )[ "by" ] == "rick"
+    def test_the_judge_may_read_a_recommendation_for_a_yes_no_only( self, ready ):
+        assert decide.decide( _settings( ready ), _yes_no( "q" ), FakeJudge( "no" ) )[ "by" ] == "recommendation"
+        assert decide.decide( _settings( ready ), _choice( "q", [ "a", "b" ] ), FakeJudge( "a" ) )[ "by" ] == "no_default"
+
+    def test_a_never_on_the_sheets_own_option_overrides_the_answer( self, ready ):
+        add( ready, "pick", "answer", "alpha" )
+        add( ready, "pick", "never", "alpha" )
+        result = decide.decide( _settings( ready ), _choice( "pick", [ "alpha", "beta (recommended)" ] ), FakeJudge() )
+        assert ( result[ "by" ], result[ "answers" ], result[ "reason" ] ) == ( "recommendation", [ "beta (recommended)" ], "a never entry forbids the option" )
 
     def test_single_choice_needs_exactly_one_option( self, ready ):
         add( ready, "pick", "answer", "alpha" )
@@ -221,29 +240,33 @@ class TestDecide:
         assert decide.decide( _settings( ready ), _choice( "pick", [ "beta" ] ), FakeJudge() )[ "reason" ] == "no offered option does what the sheet's answer says"
         multi = decide.decide( _settings( ready ), _choice( "pick", [ "alpha", "alpha two", "b" ], multi=True ), FakeJudge() )
         assert multi[ "answers" ] == [ [ "alpha", "alpha two" ] ]
+        two = decide.decide( _settings( ready ), _choice( "q", [ "a (recommended)", "b (recommended)" ] ), FakeJudge() )
+        assert two[ "by" ] == "no_default"
+        none = decide.decide( _settings( ready ), _choice( "q", [ "a" ], multi=True ), FakeJudge() )
+        assert none[ "answers" ] == [ [ decide.NO_DEFAULT_TEXT ] ]
 
-    def test_a_batch_is_answered_whole_or_not_at_all( self, ready ):
+    def test_each_question_of_a_batch_is_settled_on_its_own( self, ready ):
         add( ready, "first", "answer", "a" )
-        batch = lambda second: ask_module.build_ask( "ask_multiple_choice", { "questions": [
+        batch = ask_module.build_ask( "ask_multiple_choice", { "questions": [
             { "question": "first?", "header": "1", "options": [ { "label": "a" } ] },
-            { "question": "other?", "header": "2", "options": [ { "label": second } ] } ] } )
-        whole = decide.decide( _settings( ready ), batch( "z (recommended)" ), FakeJudge() )
-        assert ( whole[ "by" ], whole[ "answers" ] ) == ( "recommendation", [ "a", "z (recommended)" ] )
-        part = decide.decide( _settings( ready ), batch( "z" ), FakeJudge() )
-        assert ( part[ "by" ], part[ "answers" ], len( part[ "judgments" ] ) ) == ( "rick", [], 2 )
+            { "question": "other?", "header": "2", "options": [ { "label": "z (recommended)" } ] },
+            { "question": "third?", "header": "3", "options": [ { "label": "y" } ] } ] } )
+        result = decide.decide( _settings( ready ), batch, FakeJudge() )
+        assert result[ "sources" ] == [ "sheet", "recommendation", "no_default" ]
+        assert ( result[ "by" ], result[ "answers" ][ :2 ], len( result[ "judgments" ] ) ) == ( "no_default", [ "a", "z (recommended)" ], 3 )
 
     def test_an_open_question_is_answered_only_by_a_matching_answer( self, ready ):
         add( ready, "name", "answer", "call it the sheet" )
         open_ask = ask_module.build_ask( "converse", { "message": "name?" } )
         assert decide.decide( _settings( ready ), open_ask, FakeJudge() )[ "answers" ] == [ "call it the sheet" ]
         other = ask_module.build_ask( "converse", { "message": "why?" } )
-        assert decide.decide( _settings( ready ), other, FakeJudge() )[ "reason" ] == "no sheet answer for an open question"
+        assert decide.decide( _settings( ready ), other, FakeJudge() )[ "by" ] == "no_default"
         add( ready, "name", "never", "x" )
         assert decide.decide( _settings( ready ), open_ask, FakeJudge() )[ "reason" ] == "a never entry covers this open question"
 
-    def test_a_judge_failure_keeps_its_calls_and_goes_to_rick( self, ready ):
-        result = decide.decide( _settings( ready ), _yes_no( "q" ), lambda *args: "nonsense" )
-        assert result[ "by" ] == "rick" and result[ "reason" ].startswith( "judge:" )
+    def test_a_judge_failure_keeps_its_calls_and_takes_the_recommendation( self, ready ):
+        result = decide.decide( _settings( ready ), _choice( "q", [ "a (recommended)" ] ), lambda *args: "nonsense" )
+        assert result[ "by" ] == "recommendation" and result[ "reason" ].startswith( "judge:" )
         assert result[ "judgments" ][ 0 ][ "calls" ][ 0 ][ "reply" ] == "nonsense"
 
     def test_a_measured_run_sees_its_freeze_point_only( self, ready ):

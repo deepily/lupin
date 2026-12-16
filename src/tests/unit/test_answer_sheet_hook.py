@@ -31,6 +31,14 @@ def cards( monkeypatch ):
     return sent
 
 
+@pytest.fixture( autouse=True )
+def told( monkeypatch ):
+    """Record every non-blocking notification the tools send."""
+    sent = []
+    monkeypatch.setattr( cosa_voice_mcp, "_notify_impl", lambda **kwargs: sent.append( kwargs ) )
+    return sent
+
+
 @pytest.fixture
 def run( tmp_path, monkeypatch, cards ):
     """A learning run with a qualified judge and one sheet answer."""
@@ -101,19 +109,33 @@ class TestInARun:
         assert result == { "answers": { "H": "a (Recommended)" }, "default_used": False, "answered": True, "answer_source": "sheet" }
         assert cards == []
 
-    def test_a_guard_hit_reaches_rick_and_his_answer_is_recorded( self, run, cards ):
+    def test_a_guard_hit_is_answered_no_without_a_card( self, run, cards ):
         sheet = run()
-        assert _yes_no( "Push and respin?" ) == "yes"
-        assert len( cards ) == 1
+        reply = _yes_no( "Push and respin?" )
+        assert reply.startswith( "[sheet] no [comment: this run never pushes" ) and cards == []
         row = _asks( sheet )[ 0 ]
-        assert ( row[ "by" ], row[ "reason" ], row[ "answer" ] ) == ( "rick", "guard: push", "yes" )
+        assert ( row[ "by" ], row[ "reason" ], row[ "answer" ] ) == ( "refused", "guard: push", reply )
 
-    def test_a_hook_error_reaches_rick( self, run, cards, monkeypatch ):
+    def test_an_unsettled_ask_returns_the_recommendation_without_a_card( self, run, cards ):
+        sheet = run()
+        assert _yes_no( "widen it?", abstract="Recommendation: yes" ) == "[sheet] yes"
+        assert _choice( "pick", [ "a", "b (Recommended)" ] )[ "answers" ] == { "H": "b (Recommended)" }
+        assert cards == []
+        assert [ row[ "by" ] for row in _asks( sheet ) ] == [ "recommendation", "recommendation" ]
+
+    def test_with_nothing_recommended_the_seat_is_told_not_to( self, run, cards ):
+        sheet = run()
+        assert _yes_no( "widen it?" ) == "[sheet] no human available; take the most conservative option and record why"
+        assert cards == [] and _asks( sheet )[ 0 ][ "by" ] == "no_default"
+
+    def test_a_hook_error_still_refuses_a_push_and_takes_a_recommendation( self, run, cards, monkeypatch ):
         sheet = run()
         from cosa.agents.answer_sheet import decide
         monkeypatch.setattr( decide, "decide", lambda settings, ask: 1 / 0 )
-        assert _yes_no( "respin?" ) == "yes" and len( cards ) == 1
-        assert _asks( sheet )[ 0 ][ "reason" ].startswith( "error: ZeroDivisionError" )
+        assert _yes_no( "Push?", abstract="Recommendation: yes" ).startswith( "[sheet] no [comment: this run never" )
+        assert _yes_no( "respin?", abstract="Recommendation: yes" ) == "[sheet] yes"
+        assert cards == []
+        assert _asks( sheet )[ 1 ][ "reason" ].startswith( "error: ZeroDivisionError" )
 
     def test_arguments_the_hook_cannot_read_reach_the_tool_unchanged( self, run, cards ):
         sheet = run()
@@ -128,7 +150,7 @@ class TestInARun:
 
     def test_a_bad_freeze_point_still_records_the_question( self, run, cards ):
         sheet = run( learning=False, freeze="F7" )
-        assert _yes_no( "respin?" ) == "yes" and len( cards ) == 1
+        assert _yes_no( "respin?" ).startswith( "[sheet] no human available" ) and cards == []
         assert register.load_register( sheet, row_type="run" )[ 0 ][ "sheet_hash" ].startswith( "unverified" )
 
     def test_the_run_row_carries_the_freeze_hash( self, run, cards ):
@@ -138,20 +160,36 @@ class TestInARun:
         assert _yes_no( "respin?" ) == "[sheet] yes"
         assert register.load_register( sheet, row_type="run" )[ 0 ][ "sheet_hash" ] == record[ "hash" ]
 
-    def test_every_unanswered_ask_goes_through_one_function( self, run, cards, monkeypatch ):
-        run()
-        seen = []
-        monkeypatch.setattr( answer_sheet_hook, "_unanswered", lambda send_card, decision, record=None: seen.append( decision[ "reason" ] ) or "held" )
-        from cosa.agents.answer_sheet import decide
-        assert _yes_no( "Push?" ) == "held"
-        monkeypatch.setattr( decide, "decide", lambda settings, ask: 1 / 0 )
-        assert _yes_no( "respin?" ) == "held"
-        assert [ reason.split( ":" )[ 0 ] for reason in seen ] == [ "guard", "error" ]
-        assert cards == []
-
     def test_the_wrapper_keeps_the_functions_name_and_docstring( self ):
         wrapped = answer_sheet_hook.sheet_answered( "converse" )( _asks )
         assert ( wrapped.__name__, wrapped.__doc__ ) == ( "_asks", _asks.__doc__ )
+
+
+class TestNotification:
+
+    def test_an_unsettled_ask_tells_rick_what_was_taken( self, run, cards, told ):
+        run()
+        _yes_no( "widen it?", abstract="Recommendation: yes" )
+        _choice( "pick", [ "a (Recommended)" ] )
+        cosa_voice_mcp.converse.fn.sync( "why?" )
+        assert [ sent[ "message" ] for sent in told ] == [
+            "Taken: yes", 'Taken: {"H": "a (Recommended)"}', "Taken: no human available; take the most conservative option and record why" ]
+        assert "Q: pick" in told[ 1 ][ "abstract" ] and "- a (Recommended): d" in told[ 1 ][ "abstract" ]
+        assert "Recommendation: yes" in told[ 0 ][ "abstract" ] and "Run r1:" in told[ 0 ][ "abstract" ]
+        assert cards == []
+
+    def test_a_refusal_a_sheet_answer_and_no_run_tell_nothing( self, run, told ):
+        assert _yes_no( "respin?" ) == "yes"
+        run()
+        _yes_no( "Push?" )
+        _yes_no( "respin?" )
+        assert told == []
+
+    def test_a_failed_notification_does_not_hold_up_the_seat( self, run, monkeypatch ):
+        run()
+        def fail( **kwargs ): raise OSError( "server down" )
+        monkeypatch.setattr( cosa_voice_mcp, "_notify_impl", fail )
+        assert _yes_no( "widen it?", abstract="Recommendation: yes" ) == "[sheet] yes"
 
 
 class TestProfileKey:
@@ -175,17 +213,19 @@ class TestProfileKey:
 
 class TestCommandLine:
 
-    def test_each_command_writes_and_review_shows_only_what_rick_did_not_answer( self, run, cards, tmp_path, capsys, monkeypatch ):
+    def test_each_command_writes_and_review_lists_the_flagged_questions_first( self, run, cards, tmp_path, capsys, monkeypatch ):
         sheet = run()
         _yes_no( "respin?" )
         _yes_no( "Push?" )
         cosa_voice_mcp.converse.fn.sync( "why?" )
         _choice( "pick", [ "a (recommended)" ] )
+        cosa_voice_mcp.ask_multiple_choice.fn.sync( [] )
         folder = str( sheet )
         assert cli.main( [ "review", "--folder", folder, "--run", "r1" ] ) == 0
         out = capsys.readouterr().out
-        assert "4 questions: 2 answered without Rick, 2 sent to him." in out
-        assert "options: a (recommended)" in out and "Push?" not in out and "entries E1" in out and "entries none" in out
+        assert "5 questions." in out and "options: a (recommended)" in out and "entries E1" in out and "entries none" in out
+        order = [ out.index( heading ) for heading in ( "## Flagged", "## Recommendation taken", "## Refused", "## Sent to you", "## Answered from the sheet" ) ]
+        assert order == sorted( order )
 
         entry = tmp_path / "entry.json"
         entry.write_text( json.dumps( { "decision_id": "d", "kind": "ask_me", "decision": "x", "wordings": [ "w" ], "verdict_ref": "card" } ) )
@@ -203,10 +243,10 @@ class TestCommandLine:
     def test_review_of_a_question_with_no_options( self, run, cards, capsys ):
         sheet = run()
         add( sheet, "name", "answer", "the sheet" )
-        cosa_voice_mcp.converse.fn.sync( "name?" )
+        cosa_voice_mcp.converse.fn.sync( "name?", abstract="pros and cons here" )
         assert cli.main( [ "review", "--folder", str( sheet ) ] ) == 0
         out = capsys.readouterr().out
-        assert '"[sheet] the sheet"' in out and "options:" not in out
+        assert '"[sheet] the sheet"' in out and "options:" not in out and "pros and cons here" in out and "## Flagged" not in out
 
     def test_a_refused_command_says_why_and_returns_one( self, tmp_path, capsys ):
         assert cli.main( [ "outcome", "--folder", str( tmp_path ), "--run", "r9", "--outcome", "x" ] ) == 1

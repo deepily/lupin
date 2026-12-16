@@ -41,23 +41,39 @@ def _parser():
     return parser
 
 
+REVIEW_SECTIONS = ( ( "no_default",     "Flagged: nothing was recommended, so the seat was told not to" ),
+                    ( "recommendation", "Recommendation taken" ),
+                    ( "refused",        "Refused: push, delete or spend" ),
+                    ( "rick",           "Sent to you as a card" ),
+                    ( "sheet",          "Answered from the sheet" ) )
+
+
 def review_text( rows ):
     """
-    Return the morning review: each question answered without Rick, and a count of the rest.
+    Return the morning review: every question a run asked, the flagged ones first.
 
     Requires:
         - rows are register rows
+
+    Ensures:
+        - each question shows its options, abstract and the reply the run was given
     """
     asks  = [ row for row in rows if row[ "type" ] == "ask" ]
-    auto  = [ row for row in asks if row[ "by" ] != "rick" ]
-    lines = [ f"{len( asks )} questions: {len( auto )} answered without Rick, {len( asks ) - len( auto )} sent to him." ]
-    for row in auto:
-        lines.append( "" )
-        lines.append( f"{row[ 'ask_id' ]}  run {row[ 'run_id' ]}  by {row[ 'by' ]}  entries {', '.join( row[ 'entry_ids' ] ) or 'none'}" )
-        for question in row[ "ask" ][ "questions" ]:
-            lines.append( f"  Q: {question[ 'question' ]}" )
-            if question[ "options" ]: lines.append( f"     options: {' | '.join( option[ 'label' ] for option in question[ 'options' ] )}" )
-        lines.append( f"  A: {json.dumps( row[ 'answer' ], ensure_ascii=False )}" )
+    lines = [ f"{len( asks )} questions. Approve each reply, or add the answer you want with the add command." ]
+    for source, heading in REVIEW_SECTIONS:
+        group = [ row for row in asks if row[ "by" ] == source ]
+        if not group: continue
+        lines += [ "", f"## {heading} ({len( group )})" ]
+        for row in group:
+            lines.append( "" )
+            lines.append( f"{row[ 'ask_id' ]}  run {row[ 'run_id' ]}  entries {', '.join( row[ 'entry_ids' ] ) or 'none'}  {row[ 'reason' ]}" )
+            ask = row[ "ask" ]
+            if ask is not None:
+                for question in ask[ "questions" ]:
+                    lines.append( f"  Q: {question[ 'question' ]}" )
+                    if question[ "options" ]: lines.append( f"     options: {' | '.join( option[ 'label' ] for option in question[ 'options' ] )}" )
+                if ask[ "abstract" ]: lines.append( f"     {ask[ 'abstract' ]}" )
+            lines.append( f"  A: {json.dumps( row[ 'answer' ], ensure_ascii=False )}" )
     return "\n".join( lines )
 
 
