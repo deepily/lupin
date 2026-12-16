@@ -88,7 +88,7 @@ test( "a dismissed ask is not filed on the card and nothing is submitted", async
   ui.ask( { response_type : "open_ended", response_default : "red" } );
   ui.expire( { dismissed : true } );
   await tick();
-  assert.equal( ui.bubble( "ask-1-response" ), null );
+  assert.ok( ui.bubble( "ask-1-response" ) === null, "a dismissed ask drew a reply" );
   assert.deepEqual( ui.posts, [] );
 } );
 
@@ -116,7 +116,7 @@ test( "a refused submit of the untouched default shows that default as applied",
   const ui = assemble( true );
   await typeAndExpire( ui, null );
   assert.equal( replyText( ui ), "[Default: red]" );
-  assert.equal( ui.bubble( "ask-1-response" )!.querySelector( ".not-delivered-badge" ), null );
+  assert.ok( ui.bubble( "ask-1-response" )!.querySelector( ".not-delivered-badge" ) === null );
   assert.equal( ui.stores.notifications.history()[ 0 ]?.expired_default, "red" );
 } );
 
