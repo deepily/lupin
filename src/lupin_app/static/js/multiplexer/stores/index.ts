@@ -214,7 +214,9 @@ export interface CreateStoresOptions {
 export function createStores(opts: CreateStoresOptions): StoreSet {
   // ORDER MATTERS — see file header. Do not reorder without also updating
   // the integration test assertion.
-  const notifications  = createNotificationStore({ bus: opts.eventBus, storage: opts.storage, isAdmin: opts.isAdmin });
+  // `actionRequired` is built two lines down, so this closure reads it at call time.
+  const notifications  = createNotificationStore({ bus: opts.eventBus, storage: opts.storage, isAdmin: opts.isAdmin,
+    typedDefault: (idHash) => actionRequired.typedDefault(idHash) });
   const senders        = createSenderStore       ({ bus: opts.eventBus, storage: opts.storage });
   // A-2 #2f — the ⏸️ pauses TTS with the countdown. `audio` is constructed on the next line (the
   // order above is pinned), so these closures read it at call time, never at construction.

@@ -346,7 +346,8 @@ test("sys_time_update local sweep: items past expires_at move to history with so
   ctx.setNow(1_001_500);     // advance past expiry
   const beforeLen = ctx.events.length;
   ctx.bus.emit({ type: "sys_time_update", payload: { ts: ctx.getNow() }, source: "test", ts: 0 });
-  assert.equal(ctx.store.list().length, 0);
+  // Row 431fa814 — the prompt and the applied default stay on the sender card.
+  assert.deepEqual(ctx.store.list().map(n => n.id_hash), [ "ar1", "ar1-response" ]);
   assert.equal(ctx.store.history().length, 1);
   const sweepEvent = ctx.events.slice(beforeLen).find(e =>
     (e.payload as StoreNotificationsChangedPayload).changeKind === "expired" &&
@@ -379,7 +380,8 @@ test("double-expire race: local sweep + server notification_expired produces sin
   // …then server tells us the same.
   ctx.bus.emit({ type: "notification_expired", payload: { id_hash: "ar1" }, source: "test", ts: 0 });
   assert.equal(ctx.store.history().length, 1);
-  assert.equal(ctx.store.list().length, 0);
+  // Row 431fa814 — the prompt and the applied default stay on the sender card.
+  assert.deepEqual(ctx.store.list().map(n => n.id_hash), [ "ar1", "ar1-response" ]);
 });
 
 // An expired action-required entry says so and names the default that applied (row 7e02303e).

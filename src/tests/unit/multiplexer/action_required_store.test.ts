@@ -876,12 +876,14 @@ test("bcf15f08: the store's surface is UNCHANGED — a new member must be classi
   // Also here: dismissAndAwait posts a dismissal and no answer. The cancel tests guard its rejection.
   // submitAndAwait is the one POST behind respondAndAwait and dismissAndAwait. It is the answer
   // path and it keeps their guard: a rejection marks the card failed and re-throws.
+  // Row 431fa814 added: recordTypedText, typedDefault and typedText only keep text. submitTyped is an
+  // answer path: a refusal warns and the card's reply names the text, since the card has expired.
   const EXPECTED = [
     "activateHead", "api", "applyContextForecast", "audioControl", "audioPausedByPrompt", "bus", "clearIntervalFn",
     "clearTimeoutFn", "clockOffset",
     "constructor", "dismissAndAwait", "disposeForTesting", "emit", "emitCountdown", "emitWithDetails", "entries",
     "expireEntry", "freezeAll", "getById", "hydrateAwaiting", "ingest", "list", "nowFn", "onConnectionState",
-    "onExpired", "onQueueUpdate", "onResponded", "onSysTimeUpdate", "persist", "recordStep",
+    "onExpired", "onQueueUpdate", "onResponded", "onSysTimeUpdate", "persist", "recordStep", "recordTypedText", "reportRefusedText", "submitTyped", "typedDefault", "typedText",
     "removeEntry", "respondAndAwait", "restore", "retire", "setIntervalFn", "setTimeoutFn",
     "startInterval", "stopInterval", "storage", "submitAndAwait", "subscribe", "thawAll", "tick", "togglePause",
     "ttsHoldsHead", "ttsSlot", "unsubscribers",
@@ -1285,4 +1287,82 @@ test("respondAndAwait sends the input route beside the answer, and nothing when 
     { notification_id: "ar1", response_value: "yes", input_route: "click" },
     { notification_id: "ar2", response_value: "no" },
   ]);
+});
+
+// ===========================================================================
+// Row 431fa814 — typed-but-unsent text is submitted when an open-ended card expires
+// ===========================================================================
+
+function typedCard(response_type: "open_ended" | "yes_no" = "open_ended") {
+  const ctx = setup({ now: 1_000_000 });
+  emitArPrompt(ctx.bus, { id_hash: "t1", message: "Name?", response_requested: true, response_type, timeout_seconds: 30 });
+  const expire = (): void => ctx.bus.emit({ type: "notification_expired", payload: { notification_id: "t1" }, source: "test", ts: 0 });
+  const sent   = (): unknown[] => ctx.postCalls.map((c) => (c.body as { response_value?: unknown }).response_value);
+  return { ...ctx, expire, sent };
+}
+
+test("431fa814: the local countdown submits the typed text once, and the server event adds no second POST", () => {
+  const ctx = typedCard();
+  ctx.store.recordTypedText("t1", " Ada ");
+  ctx.setNow(1_000_000 + 30_000);
+  ctx.timers.fireAll();
+  ctx.expire();
+  assert.deepEqual(ctx.sent(), ["Ada"]);
+  assert.equal(ctx.store.getById("t1")!.response, "Ada");
+  assert.equal(ctx.store.typedDefault("t1"), "Ada", "kept for the sender card, which may expire later");
+});
+
+test("431fa814: blank text, another card type and an unknown id submit nothing", () => {
+  const blank = typedCard();
+  blank.store.recordTypedText("t1", "   ");
+  blank.store.recordTypedText("nope", "x");
+  blank.expire();
+  assert.deepEqual(blank.sent(), []);
+  assert.equal(blank.store.typedDefault("nope"), null);
+  const yesNo = typedCard("yes_no");
+  yesNo.store.recordTypedText("t1", "maybe");
+  yesNo.expire();
+  assert.deepEqual(yesNo.sent(), []);
+});
+
+test("431fa814: a sent answer, or an answer elsewhere, forgets the typed text", async () => {
+  const own = typedCard();
+  own.store.recordTypedText("t1", "Ada");
+  await own.store.respondAndAwait("t1", "Ada");
+  assert.equal(own.store.typedDefault("t1"), null);
+  const other = typedCard();
+  other.store.recordTypedText("t1", "Ada");
+  other.bus.emit({ type: "notification_responded", payload: { notification_id: "t1" }, source: "test", ts: 0 });
+  assert.equal(other.store.typedDefault("t1"), null);
+});
+
+test("431fa814: an expiry while the answer is in flight posts nothing more; a failed answer is submitted again", async () => {
+  const flying = typedCard();
+  flying.store.recordTypedText("t1", "Ada");
+  const release = flying.holdPosts();
+  const answer  = flying.store.respondAndAwait("t1", "Ada");
+  flying.expire();
+  release();
+  await answer;
+  assert.equal(flying.postCalls.length, 1);
+  const failed = typedCard();
+  failed.store.recordTypedText("t1", "Ada");
+  failed.setPostRejects(true);
+  await assert.rejects(failed.store.respondAndAwait("t1", "Ada"));
+  failed.expire();
+  assert.deepEqual(failed.sent(), ["Ada", "Ada"]);
+});
+
+test("431fa814: a refused late submission is warned about and does not throw", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const ctx  = typedCard();
+  ctx.store.recordTypedText("t1", "Ada");
+  ctx.setPostRejects(true);
+  const refused: unknown[] = [];
+  ctx.bus.on("store_typed_default_refused", (e) => refused.push(e.payload));
+  ctx.expire();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(warn.mock.callCount(), 1);
+  assert.deepEqual(refused, [ { id_hash: "t1", text: "Ada" } ]);
+  assert.equal(ctx.store.typedDefault("t1"), null);
 });

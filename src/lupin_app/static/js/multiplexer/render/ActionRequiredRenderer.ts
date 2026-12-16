@@ -95,6 +95,8 @@ export interface ActionRequiredStoreLike {
   togglePause(idHash: string): boolean;
   /** A-1c2 — the stepper position lives on the store's item, so a repaint and a reload keep it. */
   recordStep(idHash: string, step: MultipleChoiceStep): void;
+  /** Absent in harnesses that never expire a card. */
+  recordTypedText?(idHash: string, text: string): void;
 }
 
 /**
@@ -512,6 +514,15 @@ class ActionRequiredRendererImpl implements ActionRequiredRenderer {
     }
   }
 
+  // Row 431fa814 — tell the store what an open-ended card's field holds, so an expiry can submit it.
+  private trackTypedText(item: ActionRequiredItem, widget: HTMLElement): void {
+    const field = widget.querySelector<HTMLInputElement>("[data-draft='response']");
+    if (field === null) return;
+    const record = (): void => { this.stores.actionRequired.recordTypedText?.(item.id_hash, field.value); };
+    record();
+    field.addEventListener("input", record);
+  }
+
   private buildInteractiveWidget(item: ActionRequiredItem): HTMLElement {
     const widget = renderActionRequiredInteractive(item, {
       onSubmit : (response, route) => { void this.handleSubmit(item.id_hash, response, route); },
@@ -519,6 +530,7 @@ class ActionRequiredRendererImpl implements ActionRequiredRenderer {
       onMic    : this.onMic,
     }, item.step);
     this.restoreDrafts(item.id_hash, widget);
+    this.trackTypedText(item, widget);
     // A-2 #2f — the header legacy's card opens with: the ✕, then the ⏸️ and the timer
     // right-aligned in `.action-required-timer-controls`. The chrome badges (A-2 #2m) join it.
     const header   = document.createElement("div");
