@@ -207,7 +207,22 @@ def test_a_missing_precondition_stops_before_anything_is_built( host, gone, why 
     assert not host.ran.exists()
 
 
-@pytest.mark.parametrize( "gone", [ "LUPIN_MODEL_SERVER_URL", "LUPIN_MODEL_SERVER_API_KEY_NAME", "LUPIN_GCP_PROJECT_ID" ] )
+def test_an_app_server_that_names_no_project_id_of_its_own_is_accepted( host ):
+    """The test VM's app server sets the Vertex project variable and not LUPIN_GCP_PROJECT_ID."""
+    ( host.tmp / "rest.env" ).write_text( "".join( line + "\n" for line in REST_ENV.splitlines() if not line.startswith( "LUPIN_GCP_PROJECT_ID" ) ) )
+    done = host()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "LUPIN_GCP_PROJECT_ID" not in ( host.experiment / "run-container.env" ).read_text()
+
+
+def test_the_venv_step_keeps_its_downloads_off_the_root_disk( host ):
+    executable( host.clone / "src/scripts/build-local-venv.sh", '#!/bin/bash\necho "dirs $UV_CACHE_DIR $UV_PYTHON_INSTALL_DIR $PLAYWRIGHT_BROWSERS_PATH" >> "$STUB_RAN"\n' )
+    assert host().returncode == 0
+    expected = " ".join( f"{host.experiment}/{folder}" for folder in ( "uv-cache", "uv-python", "browsers" ) )
+    assert f"dirs {expected}" in host.ran.read_text().splitlines()
+
+
+@pytest.mark.parametrize( "gone", [ "LUPIN_MODEL_SERVER_URL", "LUPIN_MODEL_SERVER_API_KEY_NAME" ] )
 def test_an_app_server_without_a_needed_setting_stops_before_anything_is_built( host, gone ):
     ( host.tmp / "rest.env" ).write_text( "".join( line + "\n" for line in REST_ENV.splitlines() if not line.startswith( gone ) ) )
     done = host()
