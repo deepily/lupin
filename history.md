@@ -21,7 +21,7 @@ On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's 
 - **Duplicate checks of 14 and 15 Dec:** every function ruled distinct, closed.
 - **Wording rule (Rick):** say "yes/no/neither questions", never "yes-or-no".
 
-## 2026.12.15 - Session 0b5141ef (Mr. Radio 📻, manager; crew Tiffany, Krishna, Rio, Clayton, Chloé, Maya, John) | Demo video prototype, five file-browser roots removed, two E2E tests fixed, answer sheet built
+## 2026.12.15 - Session 0b5141ef (Mr. Radio 📻, manager; crew Tiffany, Krishna, Rio, Clayton, Chloé, Maya, John, all reaped with verified mementos) | Demo video prototype, five file-browser roots removed, two E2E tests fixed, answer sheet built
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's Merge. Pushed once, at Rick's word, 7132edfaf..40dac8fb6; nothing pushed since.
 - **Demo video of a UI fix (rows 38be8b2b, 08a8aa8e):** Playwright records through the :8000 submit (75662456d). A composer voices, captions and joins it (51c40c02b). Post-game in three pages under `src/docs/post-games/v0.2.6/` (40dac8fb6). A long explainer podcast was made. Tomorrow's decision on how Lupin takes it up is row 98243a56 (P0, parked to 16 Dec 10:30).
@@ -29,7 +29,7 @@ On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's 
 - **E2E tests that failed when run alone:** scroll-keep (e603f317a, row 92247388) and keep-place (32c6977b9, row 9b1e57c0). Each passed alone and in a full e2e_b (615 passed, 2 skipped).
 - **Expired queued card (row bd7f0fd7):** 92361b7e0; TypeScript tier 7,235 passed, 0 failed, 100% coverage.
 - **Interactive flag (row ae40d7a0):** 7ec4aad33, plus its reuse line 24a91fd1e.
-- **Answer sheet, fleet-first (row cb2e0c52):** Maya's build is in its last review loop on her seat (588165dfd plus a negated-recommendation fix), not merged. It follows Rick's 15 Dec ruling. Push, delete and spend get a no. Every other unsettled ask returns its recommendation, with a card that does not block. 121 near-miss cases are drafted in `io/answer-sheet/` for Rick's spot-check.
+- **Answer sheet, fleet-first (row cb2e0c52):** merged as c7f19df9a after John's Merge. Nothing auto-answers from entries until the judge passes 60 near misses. It follows Rick's 15 Dec ruling. Push, delete and spend get a no. Every other unsettled ask returns its recommendation, with a card that does not block. 121 near-miss cases are drafted in `io/answer-sheet/` for Rick's spot-check.
 - **Waiting on Rick:** held rows 7e02303e and f706b3af; crontab row cdf9619a and workbench row 603954f4; the near-miss spot-check.
 
 ## 2026.12.13 - Session 637c4b84 (Cheech 🌿, build manager; crew Rio, Krishna, María, Tiffany, John, Maya, Rachel, Clayton, all reaped with verified mementos) | Reuse harness build merged through its ninth step, 20 wiki roll-ups, principle-learner first step
