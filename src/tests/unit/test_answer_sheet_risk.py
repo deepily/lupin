@@ -86,6 +86,11 @@ class TestJudgeRisk:
         monkeypatch.setattr( model_transport, "complete_sync", lambda *args, **kwargs: pytest.fail( "called the model" ) )
         assert "ANTHROPIC_API_KEY" in judge.judge_risk( _yes_no( "q" ), None, MODEL )[ "held" ]
 
+    def test_the_prompt_counts_a_sign_up_of_unstated_cost_as_spend( self ):
+        # Only the wording is checked here; what the model does with it is what the live run measures.
+        assert "A subscription or sign-up of unstated cost counts as spend." in judge.RISK_SYSTEM_PROMPT
+        assert "Subscribing code to an event or topic does not." in judge.RISK_SYSTEM_PROMPT
+
     def test_the_identity_is_its_own( self ):
         own = lambda model: judge.judge_identity( model, judge.RISK_SYSTEM_PROMPT )
         assert own( MODEL )[ "prompt_sha256" ] != judge.judge_identity( MODEL )[ "prompt_sha256" ]
