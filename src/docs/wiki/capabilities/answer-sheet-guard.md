@@ -14,6 +14,8 @@ pins:
 - `guard_reason` returns `push`, `delete` or `spend` for an ask the run must refuse, else None.
 - It runs before any model call, from [[answer-sheet-decide]].
 - It reads only question text and option labels, not title, abstract or descriptions.
+- [[answer-sheet-decide]] also runs it over each sheet or recommended answer.
+- A held answer becomes the conservative reply.
 
 ## Don't
 - Don't treat it as a complete control. It is a word list.

@@ -15,7 +15,8 @@ pins:
 Named cuts of [[answer-sheet-entries]] that a measured run points at, in `freezes.jsonl`.
 
 ## What it does
-- `cut` records the entry count, the judge's identity and `freeze_hash`, a sha256 over both.
+- `cut` records the entry count, the judge's identity and a hash.
+- `freeze_hash` is that hash: a sha256 over the covered entries and the judge's identity.
 - `verify` recomputes the hash from the stored sheet. `view` returns what a run sees at a freeze point.
 - Mode `cumulative`, the default, gives every entry in force. Mode `only` gives Answers added since the previous cut.
 - Mode `only` also gives every Never and Ask me in force.
