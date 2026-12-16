@@ -74,7 +74,7 @@ def pending_keys( draft ):
     return [ key for key, field in draft[ "fields" ].items() if field[ "relation" ] is None ]
 
 
-def _is_cancelled( value ):
+def is_cancelled( value ):
     """Ensures: returns True for the cancelled marker, as text or as a json cancelled flag."""
     if value.strip() == CANCELLED_TEXT: return True
     try:
@@ -230,7 +230,7 @@ def draft_of( notification ):
     if not isinstance( value, str ) or ( source != TIMEOUT_SOURCE and answer_source_of( stored ) != "human" ):
         draft[ "unknowns" ].append( "unreadable_payload" )
         return draft
-    silent = source == TIMEOUT_SOURCE or _is_cancelled( value )
+    silent = source == TIMEOUT_SOURCE or is_cancelled( value )
     if silent: draft[ "unknowns" ].append( "cancellation" )
     card_fields = fields_of( notification.response_options, notification.response_default )
     if response_type == "yes_no":
