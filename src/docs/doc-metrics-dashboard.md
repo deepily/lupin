@@ -17,8 +17,8 @@ The last row, `total`, sums every swept file on each side. It is shown and not c
 ## What was measured
 
 - Before: commit `456422492f308a60dafa36325102229947c44147`
-- Rows: 102 (89 packages, 13 loose directories), 17 new
-- Swept files: 730 before, 1213 after
+- Rows: 103 (90 packages, 13 loose directories), 18 new
+- Swept files: 730 before, 1226 after
 - Compared by the check: `em_dash`, `caps_words`, `section_refs`, `id_refs`, `tics`, `emphasis_glyphs`
 - Rows where a compared value rose: 0
 
@@ -49,7 +49,7 @@ src/code_health/doc_lint                         | package | - -> 1      | - -> 
 src/cosa                                         | package | 1 -> 1      | 0 -> 0           | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents                                  | package | 31 -> 32    | 13662 -> 14642   | 3.7 -> 0.8   | 4.8 -> 0.0  | 0.9 -> 0.0   | 0.7 -> 0.0 | 0.4 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/answer_meaning                   | package | - -> 5      | - -> 2169        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
-src/cosa/agents/answer_sheet                     | package | - -> 4      | - -> 923         | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
+src/cosa/agents/answer_sheet                     | package | - -> 11     | - -> 2667        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/cosa/agents/bug_fix_expediter                | package | 11 -> 11    | 3662 -> 3490     | 2.2 -> 1.1   | 2.2 -> 0.0  | 0.5 -> 0.0   | 0.0 -> 0.0 | 0.3 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/bug_fix_expediter/prompts        | package | 4 -> 4      | 458 -> 458       | 0.0 -> 0.0   | 2.2 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/calculator                       | package | 6 -> 6      | 2065 -> 2012     | 8.7 -> 7.5   | 0.5 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
@@ -60,6 +60,7 @@ src/cosa/agents/deep_research/prompts            | package | 5 -> 5      | 772 -
 src/cosa/agents/deep_research/tools              | package | 1 -> 1      | 59 -> 57         | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/deep_research_to_podcast         | package | 5 -> 5      | 1243 -> 1494     | 0.0 -> 0.0   | 1.6 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/deep_research_to_presentation    | package | 5 -> 5      | 1243 -> 1433     | 0.0 -> 0.0   | 1.6 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
+src/cosa/agents/demo_narration                   | package | - -> 4      | - -> 835         | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/cosa/agents/dm_compression                   | package | 5 -> 6      | 3083 -> 2712     | 10.1 -> 1.8  | 19.5 -> 0.0 | 1.6 -> 0.0   | 0.0 -> 0.0 | 1.6 -> 0.0 | 1.3 -> 0.0      | ok
 src/cosa/agents/dm_quality_judge                 | package | 5 -> 5      | 5957 -> 5640     | 14.3 -> 6.0  | 30.6 -> 0.0 | 0.2 -> 0.0   | 2.0 -> 0.0 | 1.5 -> 0.0 | 0.7 -> 0.0      | ok
 src/cosa/agents/dm_tutor                         | package | 5 -> 5      | 4703 -> 4001     | 12.3 -> 1.0  | 41.9 -> 0.0 | 0.6 -> 0.0   | 1.9 -> 0.0 | 1.3 -> 0.0 | 2.3 -> 0.0      | ok
@@ -74,7 +75,7 @@ src/cosa/agents/prediction_engine                | package | 7 -> 40     | 2832 
 src/cosa/agents/presentation_generator           | package | 11 -> 11    | 6608 -> 5703     | 8.2 -> 3.0   | 17.4 -> 0.0 | 0.0 -> 0.0   | 0.9 -> 0.0 | 0.8 -> 0.0 | 0.8 -> 0.0      | ok
 src/cosa/agents/presentation_generator/prompts   | package | 10 -> 10    | 1772 -> 1812     | 1.1 -> 0.6   | 2.8 -> 0.0  | 0.0 -> 0.0   | 0.6 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/presentation_generator/renderers | package | 10 -> 11    | 3028 -> 3180     | 6.6 -> 4.7   | 2.0 -> 0.0  | 0.0 -> 0.0   | 0.3 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
-src/cosa/agents/principle_learner                | package | - -> 11     | - -> 7575        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
+src/cosa/agents/principle_learner                | package | - -> 11     | - -> 7585        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/cosa/agents/runtime_argument_expeditor       | package | 5 -> 5      | 4667 -> 4528     | 6.4 -> 1.1   | 12.0 -> 0.0 | 0.4 -> 0.0   | 3.0 -> 0.0 | 0.6 -> 0.0 | 0.4 -> 0.0      | ok
 src/cosa/agents/shared                           | package | 8 -> 20     | 4248 -> 13012    | 11.3 -> 2.0  | 14.8 -> 0.0 | 0.7 -> 0.1   | 0.5 -> 0.0 | 0.7 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/swe_team                         | package | 14 -> 14    | 5153 -> 4667     | 0.8 -> 0.6   | 2.1 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
@@ -90,7 +91,7 @@ src/cosa/config                                  | package | 4 -> 6      | 2158 
 src/cosa/crud_for_dataframes                     | package | 10 -> 10    | 3165 -> 3227     | 2.5 -> 1.9   | 0.3 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/memory                                  | package | 20 -> 20    | 12794 -> 13512   | 4.7 -> 1.6   | 11.6 -> 0.0 | 0.1 -> 0.0   | 0.6 -> 0.0 | 0.7 -> 0.0 | 0.2 -> 0.0      | ok
 src/cosa/orchestration                           | package | 1 -> 1      | 96 -> 109        | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
-src/cosa/orchestration/agy                       | package | - -> 2      | - -> 1563        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
+src/cosa/orchestration/agy                       | package | - -> 2      | - -> 1569        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/cosa/orchestration/claude_code               | package | 3 -> 3      | 1146 -> 1036     | 0.0 -> 0.0   | 4.4 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/repo                                    | package | 7 -> 12     | 4663 -> 7825     | 12.4 -> 0.8  | 26.8 -> 0.0 | 0.0 -> 0.0   | 1.9 -> 0.0 | 1.5 -> 0.0 | 0.2 -> 0.0      | ok
 src/cosa/repo/branch_analyzer                    | package | 9 -> 9      | 3260 -> 3299     | 0.0 -> 0.0   | 0.6 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
@@ -106,19 +107,19 @@ src/cosa/research                                | package | 1 -> 1      | 11 ->
 src/cosa/research/judge_validation               | package | - -> 8      | - -> 6127        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/cosa/research/phi4_flash_lite_study          | package | 7 -> 7      | 7543 -> 6444     | 11.4 -> 3.1  | 43.1 -> 0.0 | 0.9 -> 0.0   | 0.1 -> 0.0 | 1.3 -> 0.0 | 2.9 -> 0.0      | ok
 src/cosa/research/preference_replay              | package | - -> 27     | - -> 20704       | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
-src/cosa/rest                                    | package | 57 -> 87    | 52571 -> 91602   | 9.6 -> 2.3   | 29.6 -> 0.0 | 0.8 -> 0.0   | 1.1 -> 0.0 | 1.2 -> 0.0 | 0.9 -> 0.0      | ok
+src/cosa/rest                                    | package | 57 -> 87    | 52571 -> 91706   | 9.6 -> 2.3   | 29.6 -> 0.0 | 0.8 -> 0.0   | 1.1 -> 0.0 | 1.2 -> 0.0 | 0.9 -> 0.0      | ok
 src/cosa/rest/core                               | package | 1 -> 1      | 3 -> 3           | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/rest/db                                 | package | 6 -> 7      | 5893 -> 5253     | 9.8 -> 2.3   | 17.8 -> 0.0 | 0.3 -> 0.0   | 1.0 -> 0.0 | 1.2 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/rest/db/repositories                    | package | 23 -> 28    | 15377 -> 18924   | 9.5 -> 1.1   | 29.3 -> 0.0 | 1.1 -> 0.0   | 0.6 -> 0.0 | 1.0 -> 0.0 | 0.6 -> 0.0      | ok
 src/cosa/rest/dependencies                       | package | 2 -> 2      | 228 -> 213       | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 4.4 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/rest/middleware                         | package | 2 -> 3      | 549 -> 941       | 5.5 -> 1.1   | 9.1 -> 0.0  | 0.0 -> 0.0   | 1.8 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
-src/cosa/rest/routers                            | package | 39 -> 50    | 39237 -> 57196   | 9.1 -> 1.5   | 23.9 -> 0.0 | 0.9 -> 0.0   | 1.0 -> 0.0 | 0.7 -> 0.0 | 0.7 -> 0.0      | ok
+src/cosa/rest/routers                            | package | 39 -> 51    | 39237 -> 57388   | 9.1 -> 1.5   | 23.9 -> 0.0 | 0.9 -> 0.0   | 1.0 -> 0.0 | 0.7 -> 0.0 | 0.7 -> 0.0      | ok
 src/cosa/rest/services                           | package | 1 -> 1      | 3 -> 3           | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/rest/v2                                 | package | 9 -> 13     | 9822 -> 11237    | 13.5 -> 0.7  | 31.9 -> 0.0 | 3.7 -> 0.0   | 1.0 -> 0.0 | 1.6 -> 0.0 | 0.2 -> 0.0      | ok
 src/cosa/tools                                   | package | 4 -> 3      | 739 -> 563       | 5.4 -> 5.3   | 9.5 -> 0.0  | 0.0 -> 0.0   | 1.4 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/training                                | package | 8 -> 8      | 7026 -> 6743     | 1.6 -> 0.1   | 6.0 -> 0.0  | 0.3 -> 0.0   | 0.3 -> 0.0 | 1.3 -> 0.0 | 0.9 -> 0.0      | ok
 src/cosa/training/conf                           | package | 7 -> 7      | 1520 -> 1514     | 0.0 -> 0.0   | 0.7 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
-src/cosa/utils                                   | package | 29 -> 73    | 24315 -> 45672   | 10.2 -> 0.6  | 41.9 -> 0.0 | 1.0 -> 0.0   | 0.8 -> 0.0 | 1.6 -> 0.0 | 0.7 -> 0.0      | ok
+src/cosa/utils                                   | package | 29 -> 74    | 24315 -> 45791   | 10.2 -> 0.6  | 41.9 -> 0.0 | 1.0 -> 0.0   | 0.8 -> 0.0 | 1.6 -> 0.0 | 0.7 -> 0.0      | ok
 src/ephemera                                     | package | 1 -> 1      | 0 -> 0           | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/ephemera/notebooks                           | package | 1 -> 1      | 0 -> 0           | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/ephemera/notebooks/cosa                      | loose   | 1 -> 1      | 0 -> 0           | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
@@ -144,5 +145,5 @@ src/scripts/dm-experiment                        | loose   | 2 -> 2      | 2385 
 src/scripts/lib                                  | loose   | 1 -> 4      | 792 -> 1884      | 7.6 -> 0.5   | 77.0 -> 0.0 | 0.0 -> 0.0   | 2.5 -> 0.0 | 2.5 -> 0.0 | 1.3 -> 0.0      | ok
 src/scripts/loc-analysis                         | loose   | 3 -> 3      | 184 -> 366       | 10.9 -> 5.5  | 16.3 -> 0.0 | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/scripts/presentation-gate-silence-proof      | loose   | 1 -> 1      | 893 -> 860       | 15.7 -> 0.0  | 61.6 -> 0.0 | 1.1 -> 0.0   | 4.5 -> 0.0 | 1.1 -> 0.0 | 1.1 -> 0.0      | ok
-total                                            | -       | 730 -> 1213 | 477587 -> 840233 | 9.5 -> 1.2   | 27.0 -> 0.0 | 1.1 -> 0.0   | 1.1 -> 0.0 | 1.1 -> 0.0 | 1.1 -> 0.0      | -
+total                                            | -       | 730 -> 1226 | 477587 -> 843243 | 9.5 -> 1.2   | 27.0 -> 0.0 | 1.1 -> 0.0   | 1.1 -> 0.0 | 1.1 -> 0.0 | 1.1 -> 0.0      | -
 ```
