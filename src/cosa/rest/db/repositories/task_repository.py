@@ -1622,3 +1622,27 @@ class TaskRepository( BaseRepository[TaskItem] ):
         self.session.flush()
         change_notifier.record_appended_event( self.session, event )
         return event
+
+
+def amend_in_own_session( row_id, note, actor, reason=None, skip_statuses=() ):
+    """
+    Append a note to one task row in its own database session, for a caller in the server.
+
+    Requires:
+        - row_id is a full row id; note is non-blank; actor is non-empty
+
+    Ensures:
+        - the row is locked, amended with standing authority and committed, and the answer is True
+        - a missing row, or one whose status is in skip_statuses, is left alone and the answer is False
+
+    Raises:
+        - ValueError when row_id is not a UUID
+    """
+    from cosa.rest.db.database import get_db
+    with get_db() as session:
+        repo = TaskRepository( session )
+        item = repo.get_by_id_for_update( uuid.UUID( row_id ) )
+        if item is None or ( skip_statuses and item.status in skip_statuses ):
+            return False
+        repo.apply_amendment( item=item, note=note, actor=actor, authority="standing", now=datetime.now( timezone.utc ), reason=reason )
+        return True
