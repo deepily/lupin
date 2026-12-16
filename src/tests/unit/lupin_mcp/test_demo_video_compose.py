@@ -12,7 +12,7 @@ ONE_SECOND = b"\x00\x00" * 24000
 
 
 class FakeTTS:
-    """Return canned speech and record what was asked."""
+    """Return canned speech that grows with each sentence, and record what was asked."""
 
     def __init__( self, pcm=ONE_SECOND, success=True ):
         self.pcm, self.success, self.calls = pcm, success, []
@@ -21,18 +21,18 @@ class FakeTTS:
         self.calls.append( ( segment.speaker, index, segment.text ) )
         return TTSSegmentResult(
             segment_index=index, speaker=segment.speaker, role=segment.role,
-            pcm_audio=self.pcm, success=self.success, error_message=None if self.success else "quota"
+            pcm_audio=self.pcm * ( index + 1 ), success=self.success, error_message=None if self.success else "quota"
         )
 
 
 class FakeStitcher:
-    """Stand in for the stitcher; the class attribute sets the outcome."""
+    """Stand in for the stitcher and add up the speech lengths."""
 
     success = True
 
     def stitch_segments( self, results, output_path ):
         return StitchingResult(
-            output_path=output_path, total_duration_seconds=len( results ) * 1.0, segments_stitched=len( results ),
+            output_path=output_path, total_duration_seconds=sum( result.duration_seconds for result in results ), segments_stitched=len( results ),
             file_size_bytes=1, success=self.success, error_message=None if self.success else "disk full"
         )
 
@@ -61,8 +61,8 @@ def inputs( tmp_path ):
     return tmp_path
 
 
-def run_compose( root, tts, output="io/write-ups/demo.mp4", video="video.webm", script="script.txt" ):
-    return mod.compose( root / video, root / script, output, tts_client=tts, project_root=str( root ) )
+def run_compose( root, tts, output="io/write-ups/demo.mp4", video="video.webm", script="script.txt", **kwargs ):
+    return mod.compose( root / video, root / script, output, tts_client=tts, project_root=str( root ), **kwargs )
 
 
 @pytest.mark.parametrize( "text, expected", [
@@ -79,6 +79,12 @@ def test_split_sentences( text, expected ):
 
 def test_caption_text_removes_markup_and_braces():
     assert mod.caption_text( 'Wait *[pause]* here <break time="1.0s"/> {now}.' ) == "Wait here (now)."
+
+
+def test_caption_text_keeps_typed_brackets_and_backslashes_visible():
+    typed = "The <b>tag</b> and a <Yes> button, path C:\\New\\next, a -> c."
+    shown = "The \u2039b\u203atag\u2039/b\u203a and a \u2039Yes\u203a button, path C:\u2216New\u2216next, a -\u203a c."
+    assert mod.caption_text( typed ) == shown
 
 
 @pytest.mark.parametrize( "seconds, expected", [
@@ -132,8 +138,9 @@ def test_compose_writes_the_mp4_and_voices_each_sentence( inputs, ffmpeg ):
     assert written == inputs.resolve() / "io/write-ups/demo.mp4"
     assert written.read_bytes() == b"mp4"
     assert tts.calls == [ ( "Maria", 0, "First we open the page." ), ( "Maria", 1, "Then we click." ) ]
-    assert "00:00:01,000 --> 00:00:02,000\nThen we click." in ffmpeg[ "captions" ]
-    assert ffmpeg[ "command" ][ ffmpeg[ "command" ].index( "-t" ) + 1 ] == "2.000"
+    assert "00:00:00,000 --> 00:00:01,000\nFirst we open the page." in ffmpeg[ "captions" ]
+    assert "00:00:01,000 --> 00:00:03,000\nThen we click." in ffmpeg[ "captions" ]
+    assert ffmpeg[ "command" ][ ffmpeg[ "command" ].index( "-t" ) + 1 ] == "3.000"
     assert list( written.parent.iterdir() ) == [ written ]
 
 
@@ -183,6 +190,12 @@ def test_compose_defaults_to_the_project_root_and_podcast_voice( inputs, ffmpeg,
     written = mod.compose( inputs / "video.webm", inputs / "script.txt", "io/write-ups/d.mp4" )
     assert written.is_file()
     assert len( tts.calls ) == 2
+
+
+def test_compose_voices_with_the_speaker_it_was_given( inputs, ffmpeg ):
+    tts = FakeTTS()
+    run_compose( inputs, tts, speaker="Mr. Radio" )
+    assert [ speaker for speaker, _, _ in tts.calls ] == [ "Mr. Radio", "Mr. Radio" ]
 
 
 def test_main_prints_the_path( monkeypatch, capsys ):

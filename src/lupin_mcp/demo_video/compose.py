@@ -27,6 +27,7 @@ OUTPUT_DIR      = "io/write-ups"
 DEFAULT_SPEAKER = "Maria"
 FRAME_RATE      = 25
 BREAK_TAG_RE    = re.compile( r"<break\b[^>]*>" )
+LOOK_ALIKES     = str.maketrans( { "{": "(", "}": ")", "<": "\u2039", ">": "\u203a", "\\": "\u2216" } )
 PARAGRAPH_RE    = re.compile( r"\n\s*\n" )
 
 
@@ -58,10 +59,11 @@ def caption_text( sentence ):
 
     Ensures:
         - prosody markers and <break> tags are removed
-        - braces become parentheses, because libass reads braces as style commands
+        - braces, angle brackets and backslashes become look-alike characters
+        - libass would otherwise read them as style commands, markup or line breaks
     """
     shown = BREAK_TAG_RE.sub( " ", strip_prosody_markers( sentence ) )
-    return " ".join( shown.replace( "{", "(" ).replace( "}", ")" ).split() )
+    return " ".join( shown.translate( LOOK_ALIKES ).split() )
 
 
 def format_timestamp( seconds ):
