@@ -16,7 +16,10 @@ SERVER_NAME     = "cosa-voice"
 # Without both, every reuse lookup of a session is refused as unledgered, so the with arm would hold tools that never answer.
 REQUIRED        = ( "LUPIN_REUSE_JEV_PACK_SIZE", "LUPIN_REUSE_JEV_TOKEN_CEILING" )
 OPTIONAL        = ( "LUPIN_APP_SERVER_URL", )
-CONFIG_MGR_ARGS = "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Development"
+# The settings block is a setting, under the name install-voice and the plugin's server already read, so the VM can pass its own.
+BLOCK_VARIABLE       = "LUPIN_MCP_CONFIG_BLOCK"
+DEFAULT_CONFIG_BLOCK = "Lupin:+Development"
+CONFIG_MGR_ARGS      = "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id={block}"
 
 
 def write_config( repo_root, out_dir, environ=None ):
@@ -31,6 +34,7 @@ def write_config( repo_root, out_dir, environ=None ):
         - out_dir exists and holds FILE_NAME, which names one server, SERVER_NAME, run from repo_root
         - the server's variables are its roots, its config block, every required lookup variable and each optional one that is set
         - the file is replaced whole, so two runs writing at once leave one complete file
+        - the config block is BLOCK_VARIABLE, or DEFAULT_CONFIG_BLOCK when that is unset or empty
 
     Raises:
         - HarnessError BAD_SPEC naming each required lookup variable that is unset or empty; nothing is written
@@ -39,7 +43,7 @@ def write_config( repo_root, out_dir, environ=None ):
     missing = [ name for name in REQUIRED if not environ.get( name ) ]
     if missing: raise err.HarnessError( err.BAD_SPEC, f"set {' and '.join( missing )} as the registered cosa-voice server does, or pass --mcp-config" )
     root      = os.path.abspath( repo_root )
-    variables = { "LUPIN_ROOT" : root, "PYTHONPATH" : os.path.join( root, "src" ), "LUPIN_CONFIG_MGR_CLI_ARGS" : CONFIG_MGR_ARGS }
+    variables = { "LUPIN_ROOT" : root, "PYTHONPATH" : os.path.join( root, "src" ), "LUPIN_CONFIG_MGR_CLI_ARGS" : CONFIG_MGR_ARGS.format( block=environ.get( BLOCK_VARIABLE ) or DEFAULT_CONFIG_BLOCK ) }
     variables.update( { name : environ[ name ] for name in REQUIRED + OPTIONAL if environ.get( name ) } )
     server    = { "type" : "stdio", "command" : os.path.join( root, ".venv", "bin", "python" ),
                   "args" : [ os.path.join( root, "src", "lupin_mcp", "cosa_voice_mcp.py" ) ], "env" : variables }

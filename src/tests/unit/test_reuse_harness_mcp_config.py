@@ -15,7 +15,7 @@ def test_it_names_one_cosa_voice_server_run_from_the_harness_checkout_with_no_ot
     server = json.loads( open( path ).read() )[ "mcpServers" ]
     assert path == str( tmp_path / "data" / "mcp.json" ) and list( server ) == [ "cosa-voice" ]
     assert server[ "cosa-voice" ] == { "type" : "stdio", "command" : "/srv/lupin/.venv/bin/python", "args" : [ "/srv/lupin/src/lupin_mcp/cosa_voice_mcp.py" ],
-        "env" : { "LUPIN_ROOT" : "/srv/lupin", "PYTHONPATH" : "/srv/lupin/src", "LUPIN_CONFIG_MGR_CLI_ARGS" : mcp_config.CONFIG_MGR_ARGS,
+        "env" : { "LUPIN_ROOT" : "/srv/lupin", "PYTHONPATH" : "/srv/lupin/src", "LUPIN_CONFIG_MGR_CLI_ARGS" : "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Development",
                   "LUPIN_REUSE_JEV_PACK_SIZE" : "50", "LUPIN_REUSE_JEV_TOKEN_CEILING" : "1000" } }
     assert os.listdir( tmp_path / "data" ) == [ "mcp.json" ]
 
@@ -37,3 +37,11 @@ def test_it_refuses_a_missing_or_empty_lookup_variable_and_writes_nothing( tmp_p
     with pytest.raises( err.HarnessError ) as caught: mcp_config.write_config( "/srv/lupin", str( tmp_path / "data" ), environ )
     assert caught.value.code == err.BAD_SPEC and named in caught.value.detail
     assert not ( tmp_path / "data" ).exists()
+
+
+@pytest.mark.parametrize( "value, block", [ ( "Lupin:+Testing-GCS", "Lupin:+Testing-GCS" ), ( "", "Lupin:+Development" ) ] )
+def test_the_settings_block_is_the_named_variable_and_development_when_it_is_empty( tmp_path, value, block ):
+    path = mcp_config.write_config( "/srv/lupin", str( tmp_path ), { **SET, "LUPIN_MCP_CONFIG_BLOCK" : value } )
+    env  = json.loads( open( path ).read() )[ "mcpServers" ][ "cosa-voice" ][ "env" ]
+    assert env[ "LUPIN_CONFIG_MGR_CLI_ARGS" ].endswith( f" config_block_id={block}" )
+    assert "LUPIN_MCP_CONFIG_BLOCK" not in env

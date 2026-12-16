@@ -22,6 +22,7 @@ from lupin_mcp.reuse_harness import databases
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import freeze
 from lupin_mcp.reuse_harness import gitrepo
+from lupin_mcp.reuse_harness import hold
 from lupin_mcp.reuse_harness import log
 from lupin_mcp.reuse_harness import mcp_config
 from lupin_mcp.reuse_harness import measure
@@ -167,6 +168,7 @@ def parse( argv ):
     cap.add_argument( "--cap-working-days", type=float, help="the cap of a scored run, in working days of the clock whatever the number of seats" )
     cap.add_argument( "--pilot", action="store_true", help="the unscored pilot: no cap, stopped by the 10-working-day guard" )
     parser.add_argument( "--mcp-config" )
+    parser.add_argument( "--hold-dir", help=f"keep a hold file there while the run or dry run lasts; on the test VM it is {hold.VM_FOLDER}" )
     parser.add_argument( "--start-reds", help="the list start_reds measured at the frozen sha; a run is refused without it, a dry run needs none" )
     parser.add_argument( "--dry-run", action="store_true" )
     return parser.parse_args( argv )
@@ -183,6 +185,7 @@ def main( argv, factory=build_ports, environ=None ):
         - returns 0 for a run that reached a stop or a dry run that proved the arm, and 2 for a refusal, printing its code
         - a dry run prints the answers per surface; a run prints its result
         - without --mcp-config the sessions get the file mcp_config.write_config puts in the data root, whichever the arm
+        - with --hold-dir a hold file named by the run id is there from before the ports are built until the run or dry run ends
 
     Raises:
         - nothing for a HarnessError, which becomes exit code 2
@@ -196,8 +199,9 @@ def main( argv, factory=build_ports, environ=None ):
             if not args.start_reds: raise err.HarnessError( err.NO_START_REDS, "a run needs --start-reds, the list start_reds measured at the frozen sha" )
             spec[ "deselect" ] = start_reds.load( args.start_reds, spec[ "server_commit" ] )
         servers = args.mcp_config or mcp_config.write_config( args.repo_root, args.data_root, environ )
-        ports   = factory( spec, args.repo_root, args.data_root, image, servers, environ )
-        outcome = dry_run( spec, ports ) if args.dry_run else execute( spec, ports, run_dir_of( args.data_root, spec ) )
+        with hold.held( args.hold_dir, args.run_id ):
+            ports   = factory( spec, args.repo_root, args.data_root, image, servers, environ )
+            outcome = dry_run( spec, ports ) if args.dry_run else execute( spec, ports, run_dir_of( args.data_root, spec ) )
     except err.HarnessError as error:
         print( f"REFUSED {error}" )
         return EXIT_REFUSED

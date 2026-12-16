@@ -390,6 +390,28 @@ def test_main_writes_the_mcp_config_in_the_data_root_when_none_is_given_whicheve
     with open( seen[ "path" ], encoding="utf-8" ) as f: assert list( json.load( f )[ "mcpServers" ] ) == [ "cosa-voice" ]
 
 
+@pytest.mark.parametrize( "extra", [ (), ( "--dry-run", ) ], ids=[ "run", "dry-run" ] )
+def test_main_keeps_a_hold_file_from_before_the_ports_until_the_run_ends( repo, tmp_path, extra ):
+    folder, seen = tmp_path / "HOLD.d", []
+    def factory( spec, repo_root, data_root, image, mcp_config, environ ):
+        seen.append( os.listdir( folder ) )
+        return wire( repo, spec, StubSession(), tmp_path )[ 0 ]
+    driver.main( argv_of( repo, "--hold-dir", str( folder ), *extra ), factory=factory )
+    assert seen == [ [ "run1" ] ] and os.listdir( folder ) == []
+
+
+def test_main_refuses_a_run_whose_hold_file_cannot_be_written_before_anything_is_built( repo, tmp_path, capsys ):
+    ( tmp_path / "taken" ).write_text( "" )
+    assert driver.main( argv_of( repo, "--hold-dir", str( tmp_path / "taken" ) ), factory=None ) == driver.EXIT_REFUSED
+    assert capsys.readouterr().out.startswith( f"REFUSED {err.HOLD_FAILED}" )
+
+
+def test_main_removes_the_hold_file_of_a_run_that_is_refused_while_it_holds( repo, tmp_path ):
+    def factory( *given ): raise err.HarnessError( err.DB_UNAVAILABLE, "no login" )
+    assert driver.main( argv_of( repo, "--hold-dir", str( tmp_path / "HOLD.d" ) ), factory=factory ) == driver.EXIT_REFUSED
+    assert os.listdir( tmp_path / "HOLD.d" ) == []
+
+
 def test_the_module_entry_point_exits_with_the_drivers_code( monkeypatch ):
     monkeypatch.setattr( sys, "argv", [ "reuse_harness" ] )
     monkeypatch.setattr( driver, "main", lambda argv: 7 )
