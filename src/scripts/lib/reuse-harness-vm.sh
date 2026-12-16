@@ -7,6 +7,18 @@ VM_EXPERIMENT_DIR="${LUPIN_VM_EXPERIMENT_DIR:-/mnt/lupin-data/reuse-experiment}"
 # The answer sheet freeze point harness-run names, the same for both arms of a pair.
 VM_SHEET_FREEZE="${LUPIN_VM_SHEET_FREEZE:-F1}"
 
+# Gigabytes that must be free before anything is built or run. The venv alone is about 7 GB, and the database and
+# the runs grow beside it. The system root gets only Chromium's libraries, and it holds the live server.
+VM_EXPERIMENT_NEED_GB=20
+VM_ROOT_NEED_GB=2
+# The remote lines that refuse, naming the free and the needed figure.
+VM_SPACE_CHECK="for want in $VM_EXPERIMENT_DIR:$VM_EXPERIMENT_NEED_GB /:$VM_ROOT_NEED_GB; do
+    at=\${want%:*} need=\${want##*:}
+    [ -d \$at ] || { echo \"no \$at: run harness-setup first\" >&2; exit 3; }
+    free=\$( df -Pk \$at | awk 'NR == 2 { print int( \$4 / 1048576 ) }' )
+    [ \"\${free:-0}\" -ge \$need ] || { echo \"not enough free space on the disk of \$at: \${free:-unknown} GB free, \$need GB needed\" >&2; exit 3; }
+done"
+
 case "$SUBCMD" in
     harness-run)
         # Start one run of the reuse experiment on the VM, as a detached user unit, so a dropped SSH session stops
@@ -20,7 +32,9 @@ case "$SUBCMD" in
         HR_CLONE="$VM_EXPERIMENT_DIR/lupin"
         HR_ARGS=""
         [ "$#" -gt 0 ] && HR_ARGS="$( printf '%q ' "$@" )"
-        remote_script "harness-run $HR_ID" "export XDG_RUNTIME_DIR=/run/user/\$(id -u)
+        # The disks are looked at again here: a run can follow provisioning by days.
+        remote_script "harness-run $HR_ID" "$VM_SPACE_CHECK
+export XDG_RUNTIME_DIR=/run/user/\$(id -u)
 systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --property=EnvironmentFile=$VM_EXPERIMENT_DIR/run-container.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json --sheet-freeze $VM_SHEET_FREEZE --require-metadata-blocked"
         ;;
 
@@ -145,17 +159,8 @@ echo METADATA_BLOCKED \$subnet"
         # no run network yet there is nothing to cut off, and the rule is added once the database step has made it.
         remote_script "harness-provision block again" "sudo docker network inspect $HP_NETWORK >/dev/null 2>&1 || exit 0
 $HP_DROP"
-        # Gigabytes that must be free before anything is built. The venv alone is about 7 GB, and the database and the
-        # runs grow beside it. The system root gets only Chromium's libraries, and it holds the live server.
-        HP_NEED_GB=20
-        HP_ROOT_NEED_GB=2
         remote_script "harness-provision check" "set -e
-for want in $VM_EXPERIMENT_DIR:$HP_NEED_GB /:$HP_ROOT_NEED_GB; do
-    at=\${want%:*} need=\${want##*:}
-    [ -d \$at ] || { echo \"no \$at: run harness-setup first\" >&2; exit 3; }
-    free=\$( df -Pk \$at | awk 'NR == 2 { print int( \$4 / 1048576 ) }' )
-    [ \"\${free:-0}\" -ge \$need ] || { echo \"not enough free space on the disk of \$at: \${free:-unknown} GB free, \$need GB needed\" >&2; exit 3; }
-done
+$VM_SPACE_CHECK
 for f in $HP_CLONE/$HP_COMPOSE $VM_EXPERIMENT_DIR/variables.env; do
     [ -f \$f ] || { echo \"no \$f: run harness-setup first\" >&2; exit 3; }
 done
