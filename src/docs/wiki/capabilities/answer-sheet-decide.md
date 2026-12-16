@@ -14,7 +14,8 @@ pins:
 ## What it does
 - A guarded ask ([[answer-sheet-guard]]) is refused whole.
 - An unqualified judge is not called; `fallback_decision` then takes each recommendation.
-- `sheet_view` gives the profile's freeze point, or all entries for a learning run with none.
+- `sheet_view` gives the profile's freeze point, or every entry in force for a learning run with none.
+- It refuses a measured run with no freeze point, and a freeze point cut for another judge.
 - An unsettled question takes the recommendation. With none, the seat is told to be conservative and record why.
 - `recommended` reads marked labels, then a batch default, then text for yes/no and open questions, then the judge.
 - The judge's reading is not used for multiple choice. Negated, hedged or double text advice gives none.
