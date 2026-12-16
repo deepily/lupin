@@ -18,7 +18,7 @@ The last row, `total`, sums every swept file on each side. It is shown and not c
 
 - Before: commit `456422492f308a60dafa36325102229947c44147`
 - Rows: 103 (90 packages, 13 loose directories), 18 new
-- Swept files: 730 before, 1226 after
+- Swept files: 730 before, 1227 after
 - Compared by the check: `em_dash`, `caps_words`, `section_refs`, `id_refs`, `tics`, `emphasis_glyphs`
 - Rows where a compared value rose: 0
 
@@ -60,7 +60,7 @@ src/cosa/agents/deep_research/prompts            | package | 5 -> 5      | 772 -
 src/cosa/agents/deep_research/tools              | package | 1 -> 1      | 59 -> 57         | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/deep_research_to_podcast         | package | 5 -> 5      | 1243 -> 1494     | 0.0 -> 0.0   | 1.6 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/deep_research_to_presentation    | package | 5 -> 5      | 1243 -> 1433     | 0.0 -> 0.0   | 1.6 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
-src/cosa/agents/demo_narration                   | package | - -> 4      | - -> 876         | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
+src/cosa/agents/demo_narration                   | package | - -> 4      | - -> 903         | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/cosa/agents/dm_compression                   | package | 5 -> 6      | 3083 -> 2712     | 10.1 -> 1.8  | 19.5 -> 0.0 | 1.6 -> 0.0   | 0.0 -> 0.0 | 1.6 -> 0.0 | 1.3 -> 0.0      | ok
 src/cosa/agents/dm_quality_judge                 | package | 5 -> 5      | 5957 -> 5640     | 14.3 -> 6.0  | 30.6 -> 0.0 | 0.2 -> 0.0   | 2.0 -> 0.0 | 1.5 -> 0.0 | 0.7 -> 0.0      | ok
 src/cosa/agents/dm_tutor                         | package | 5 -> 5      | 4703 -> 4001     | 12.3 -> 1.0  | 41.9 -> 0.0 | 0.6 -> 0.0   | 1.9 -> 0.0 | 1.3 -> 0.0 | 2.3 -> 0.0      | ok
@@ -82,7 +82,7 @@ src/cosa/agents/swe_team                         | package | 14 -> 14    | 5153 
 src/cosa/agents/test_fix_expediter               | package | 11 -> 11    | 5285 -> 5070     | 7.8 -> 2.4   | 4.2 -> 0.0  | 0.4 -> 0.0   | 0.4 -> 0.0 | 0.2 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/test_fix_expediter/prompts       | package | 5 -> 5      | 897 -> 884       | 1.1 -> 0.0   | 1.1 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 1.1 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/test_harness                     | package | 2 -> 3      | 468 -> 1012      | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
-src/cosa/agents/test_suite                       | package | 5 -> 7      | 4270 -> 6431     | 9.4 -> 0.3   | 24.6 -> 0.0 | 0.0 -> 0.0   | 3.7 -> 0.0 | 2.1 -> 0.0 | 1.4 -> 0.0      | ok
+src/cosa/agents/test_suite                       | package | 5 -> 8      | 4270 -> 6876     | 9.4 -> 0.3   | 24.6 -> 0.0 | 0.0 -> 0.0   | 3.7 -> 0.0 | 2.1 -> 0.0 | 1.4 -> 0.0      | ok
 src/cosa/agents/tfe_to_cc                        | package | 1 -> 1      | 71 -> 99         | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/tfe_to_cc/prompts                | package | 4 -> 4      | 783 -> 838       | 2.6 -> 2.4   | 2.6 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/utils                            | package | 6 -> 8      | 4494 -> 6727     | 5.3 -> 1.3   | 8.5 -> 0.0  | 0.0 -> 0.0   | 1.8 -> 0.0 | 0.4 -> 0.0 | 0.0 -> 0.0      | ok
@@ -132,18 +132,18 @@ src/lupin_cli                                    | package | 1 -> 1      | 33 ->
 src/lupin_cli/agy_inbox                          | package | - -> 3      | - -> 775         | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/lupin_cli/claude_code                        | package | 1 -> 1      | 17 -> 17         | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/lupin_cli/claude_code/hooks                  | package | 9 -> 9      | 11094 -> 9921    | 10.5 -> 1.5  | 29.0 -> 0.0 | 2.0 -> 0.0   | 0.8 -> 0.0 | 1.4 -> 0.0 | 2.0 -> 0.0      | ok
-src/lupin_cli/claude_code/hooks/lib              | package | 41 -> 51    | 60235 -> 63721   | 13.6 -> 1.2  | 40.1 -> 0.0 | 1.9 -> 0.0   | 1.5 -> 0.0 | 1.4 -> 0.0 | 2.9 -> 0.0      | ok
+src/lupin_cli/claude_code/hooks/lib              | package | 41 -> 51    | 60235 -> 63747   | 13.6 -> 1.3  | 40.1 -> 0.0 | 1.9 -> 0.0   | 1.5 -> 0.0 | 1.4 -> 0.0 | 2.9 -> 0.0      | ok
 src/lupin_cli/notifications                      | package | 6 -> 6      | 2976 -> 3563     | 1.3 -> 0.6   | 5.7 -> 0.0  | 1.0 -> 0.0   | 0.0 -> 0.0 | 1.0 -> 0.0 | 2.0 -> 0.0      | ok
 src/lupin_mcp/reuse_needset                      | package | - -> 45     | - -> 38889       | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/lupin_model_server                           | package | 2 -> 2      | 846 -> 1106      | 26.0 -> 15.4 | 10.6 -> 0.0 | 0.0 -> 0.0   | 1.2 -> 0.0 | 3.5 -> 0.0 | 1.2 -> 0.0      | ok
 src/migrations                                   | loose   | 1 -> 1      | 73 -> 73         | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/migrations/versions                          | loose   | 20 -> 48    | 8394 -> 13505    | 13.2 -> 2.1  | 61.8 -> 0.0 | 2.1 -> 0.1   | 0.8 -> 0.0 | 2.0 -> 0.0 | 2.0 -> 0.0      | ok
-src/scripts                                      | loose   | 57 -> 95    | 32644 -> 60010   | 10.6 -> 1.6  | 39.7 -> 0.0 | 1.2 -> 0.0   | 1.9 -> 0.0 | 1.4 -> 0.0 | 1.7 -> 0.0      | ok
+src/scripts                                      | loose   | 57 -> 95    | 32644 -> 60138   | 10.6 -> 1.6  | 39.7 -> 0.0 | 1.2 -> 0.0   | 1.9 -> 0.0 | 1.4 -> 0.0 | 1.7 -> 0.0      | ok
 src/scripts/auth_migration                       | loose   | 3 -> 2      | 260 -> 227       | 0.0 -> 0.0   | 3.8 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/scripts/debug                                | loose   | 6 -> 6      | 239 -> 246       | 16.7 -> 16.3 | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/scripts/dm-experiment                        | loose   | 2 -> 2      | 2385 -> 2480     | 9.6 -> 3.2   | 10.9 -> 0.0 | 0.0 -> 0.0   | 0.4 -> 0.0 | 1.3 -> 0.0 | 0.0 -> 0.0      | ok
 src/scripts/lib                                  | loose   | 1 -> 4      | 792 -> 1884      | 7.6 -> 0.5   | 77.0 -> 0.0 | 0.0 -> 0.0   | 2.5 -> 0.0 | 2.5 -> 0.0 | 1.3 -> 0.0      | ok
 src/scripts/loc-analysis                         | loose   | 3 -> 3      | 184 -> 366       | 10.9 -> 5.5  | 16.3 -> 0.0 | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/scripts/presentation-gate-silence-proof      | loose   | 1 -> 1      | 893 -> 860       | 15.7 -> 0.0  | 61.6 -> 0.0 | 1.1 -> 0.0   | 4.5 -> 0.0 | 1.1 -> 0.0 | 1.1 -> 0.0      | ok
-total                                            | -       | 730 -> 1226 | 477587 -> 843288 | 9.5 -> 1.2   | 27.0 -> 0.0 | 1.1 -> 0.0   | 1.1 -> 0.0 | 1.1 -> 0.0 | 1.1 -> 0.0      | -
+total                                            | -       | 730 -> 1227 | 477587 -> 843914 | 9.5 -> 1.2   | 27.0 -> 0.0 | 1.1 -> 0.0   | 1.1 -> 0.0 | 1.1 -> 0.0 | 1.1 -> 0.0      | -
 ```
