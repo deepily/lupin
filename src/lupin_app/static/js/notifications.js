@@ -28345,22 +28345,7 @@ class NotificationsUI {
      *   - Returns raw input if parsing fails
      */
     formatMultipleChoiceResponse( responseJson ) {
-        try {
-            const parsed = typeof responseJson === 'string' ? JSON.parse( responseJson ) : responseJson;
-            const answers = parsed.answers || {};
-
-            const parts = [];
-            for ( const [ header, value ] of Object.entries( answers ) ) {
-                if ( Array.isArray( value ) ) {
-                    parts.push( value.join( ', ' ) );
-                } else {
-                    parts.push( value );
-                }
-            }
-            return parts.join( ' • ' ) || responseJson;
-        } catch ( e ) {
-            return responseJson;  // Return raw if parsing fails
-        }
+        return window.LUPIN_REPLY_FORMAT.formatMultipleChoiceResponse( responseJson );
     }
 
     /**
