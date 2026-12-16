@@ -19,7 +19,7 @@ Times are seconds from the moment the page opened. Typed values are never noted.
 
 `src/scripts/submit-test-suite.py --test-types e2e_a --pytest-args "-k <test name>" --demo-video-row <row id>`
 
-The script reads the row's priority from the task store and sends both as `env_vars`. The job records only when all of these hold.
+The script reads the row's priority from the task store and sends both as `env_vars`. `--env` refuses these demo names. A hand-built API submit can still send them, because the test server cannot read the task store. The job records only when all of these hold.
 
 - `demo video record enabled` is true. It is on in Development and Testing and off in Testing-GCS and by default.
 - The priority is P0 or P1.

@@ -293,3 +293,20 @@ def test_the_submit_refuses_a_row_it_cannot_record( store, capsys, answer, messa
     sts = load_submit_script()
     assert sts.main( [ "--test-types", "e2e", "--demo-video-row", ROW ] ) == 1
     assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize( "junk", [ "/../x", "0", "\n", " " ] )
+def test_a_full_uuid_with_junk_after_it_is_not_a_row_id( tmp_path, junk ):
+    plan, said = demo.plan_recording( { **ENV, demo.ROW_ENV: ROW + junk }, Config(), "ts-1", str( tmp_path ) )
+    assert plan is None and "full id" in said
+
+
+@pytest.mark.parametrize( "name", [ demo.ROW_ENV, demo.PRIORITY_ENV, demo.TIMELINE_ENV, "LUPIN_TEST_DEMO_NEW" ] )
+def test_the_env_option_cannot_set_a_demo_recording_name( capsys, name ):
+    sts = load_submit_script()
+    assert sts.main( [ "--test-types", "e2e", "--env", f"{name}=P0" ] ) == 1
+    assert "use --demo-video-row" in capsys.readouterr().err
+
+
+def test_a_caller_cannot_turn_the_action_timeline_on():
+    assert job_mod.TestSuiteJob._filter_env_vars( { demo.TIMELINE_ENV: "1", **ENV } ) == ENV

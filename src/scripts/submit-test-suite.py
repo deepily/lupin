@@ -92,12 +92,15 @@ def parse_env( pairs ):
     Raises:
         - ValueError naming the pair when it has no "=", has an empty name, or has a name
           the suite job's own filter would drop. The filter is asked, not restated
+        - ValueError for a demo recording name: only --demo-video-row sets those, from the store
     """
     env_vars = {}
     for pair in pairs:
         name, sep, value = pair.partition( "=" )
         if not sep or not name:
             raise ValueError( f"--env takes KEY=VALUE, got {pair!r}" )
+        if name.startswith( demo_recording.ENV_PREFIX ):
+            raise ValueError( f"--env {name}: use --demo-video-row, which reads the row's priority from the task store" )
         if name not in TestSuiteJob._filter_env_vars( { name: value } ):
             raise ValueError( f"--env {name}: the server keeps only names starting with one of "
                               f"{', '.join( TestSuiteJob._ENV_VAR_ALLOWED_PREFIXES )} and would drop this one" )

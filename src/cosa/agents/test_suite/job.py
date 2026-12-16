@@ -573,7 +573,7 @@ class TestSuiteJob( AgenticJobBase ):
 
     # Names only the runner may set. A caller's value is dropped, not overridden later, so a
     # run with no token issued shows its children no token at all.
-    _ENV_VAR_RESERVED = ( suite_run_token.TOKEN_ENV_NAME, )
+    _ENV_VAR_RESERVED = ( suite_run_token.TOKEN_ENV_NAME, demo_recording.TIMELINE_ENV )
 
     @classmethod
     def _filter_env_vars( cls, raw: Dict[ str, str ] ) -> Dict[ str, str ]:

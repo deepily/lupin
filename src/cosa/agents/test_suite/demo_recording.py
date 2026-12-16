@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from lupin_mcp.demo_video.timeline import TIMELINE_ENV, TIMELINE_NAME
 
+ENV_PREFIX       = "LUPIN_TEST_DEMO_"
 ROW_ENV          = "LUPIN_TEST_DEMO_VIDEO_ROW"
 PRIORITY_ENV     = "LUPIN_TEST_DEMO_VIDEO_PRIORITY"
 RECORDED_PRIORITIES = ( "P0", "P1" )
