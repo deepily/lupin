@@ -30,6 +30,7 @@ Everything outside the process comes in through five ports, so the harness is pr
 - log.write( record ) keeps one record
 """
 import hashlib
+import re
 
 from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import errors as err
@@ -70,6 +71,23 @@ def container_name( run_id ):
         - the name carries the database name's hash, so a container and its database name the same run
     """
     return "rrun-server-" + db_name( run_id )[ len( "rrun_" ): ]
+
+
+def workflow_sha( path ):
+    """
+    Read the commit that push-repo stamped beside the workflow documents, or None.
+
+    Requires:
+        - path names the stamp file, "<commit> <utc time> push-repo"
+
+    Ensures:
+        - returns the full commit id when the file's first word is one, else None, also when it cannot be read
+    """
+    try:
+        with open( path, encoding="utf-8" ) as f: words = f.read().split()
+    except ( OSError, UnicodeDecodeError ):
+        return None
+    return words[ 0 ] if words and re.fullmatch( r"[0-9a-f]{40,64}", words[ 0 ] ) else None
 
 
 def check_spec( spec ):
@@ -191,6 +209,7 @@ def run_one( spec, ports ):
         - returns { run, passing_tests, pass_rate, scored_tests, host_passing_tests, host_tests, client_builds, stop, seat_hours, pilot, working_days, time_to_all_pass_working_days, wall_hours, cpu_seconds, peak_rss_bytes, server_peak_rss_bytes, server_peak_cpu_percent, peak_seats }
           the first three and client_builds being what the scorer reads; passing_tests and pass_rate count only the tests of SCORED_FILE, and the host count is host_passing_tests of host_tests
         - time_to_all_pass_working_days is None unless the stop is all_pass
+        - when the spec names workflow_stamp, each verdict, the stop record and the result hold workflow_sha as the file said at that verdict, or None
         - a figure that could not be read is None, never a guess
 
     Raises:
@@ -229,11 +248,12 @@ def run_one( spec, ports ):
             peaks[ "server_rss" ] = _peak( peaks[ "server_rss" ], sample, "mem_bytes" )
             peaks[ "server_cpu" ] = _peak( peaks[ "server_cpu" ], sample, "cpu_percent" )
             used        = ports.meter.read()
+            documents   = { "workflow_sha" : workflow_sha( spec[ "workflow_stamp" ] ) } if "workflow_stamp" in spec else {}
             measured    = { "working_days" : measure.working_days( started, now, ports.clock.zone ), "wall_hours" : ( now - started ).total_seconds() / 3600,
                             "cpu_seconds" : used[ "cpu_seconds" ], "peak_rss_bytes" : used[ "peak_rss_bytes" ],
                             "server_peak_rss_bytes" : peaks[ "server_rss" ], "server_peak_cpu_percent" : peaks[ "server_cpu" ], "peak_seats" : peaks[ "seats" ] }
             ports.log.write( _record( spec, config, "verdict", model_id=spec[ "model_id" ], server_commit=spec[ "server_commit" ], seat_hours=seat_hours,
-                                      passing_tests=passing, total_tests=len( scored ), host_passing_tests=host_passing, host_tests=len( host ), **measured ) )
+                                      passing_tests=passing, total_tests=len( scored ), host_passing_tests=host_passing, host_tests=len( host ), **documents, **measured ) )
             if passing == len( scored ) and host_passing == len( host ):
                 stop = STOP_ALL_PASS
             elif pilot and measure.guard_reached( started, now, ports.clock.zone ):
@@ -247,10 +267,10 @@ def run_one( spec, ports ):
             break
         to_pass = measured[ "working_days" ] if stop == STOP_ALL_PASS else None
         ports.log.write( _record( spec, config, "stop", stop=stop, seat_hours=seat_hours, pilot=pilot, time_to_all_pass_working_days=to_pass,
-                                  working_zone=ports.clock.zone, notes=list( measure.NOTES ), **measured ) )
+                                  working_zone=ports.clock.zone, notes=list( measure.NOTES ), **documents, **measured ) )
         return { "run" : spec[ "run_id" ], "passing_tests" : passing, "pass_rate" : passing / len( scored ), "scored_tests" : len( scored ),
                  "host_passing_tests" : host_passing, "host_tests" : len( host ), "client_builds" : outcome[ "client_builds" ],
-                 "stop" : stop, "seat_hours" : seat_hours, "pilot" : pilot, "time_to_all_pass_working_days" : to_pass, **measured }
+                 "stop" : stop, "seat_hours" : seat_hours, "pilot" : pilot, "time_to_all_pass_working_days" : to_pass, **documents, **measured }
     finally:
         try:
             ports.session.close()

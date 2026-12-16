@@ -18,6 +18,7 @@ import types
 
 import pytest
 
+from cosa.agents.answer_sheet import freeze as freeze_points
 from lupin_mcp.reuse_harness import acceptance
 from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import driver
@@ -28,6 +29,7 @@ from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import run as harness
 from lupin_mcp.reuse_harness import server
 from lupin_mcp.reuse_harness import session
+from lupin_mcp.reuse_harness import sheet_config
 from lupin_mcp.reuse_harness import start_tree
 from lupin_mcp.reuse_harness import worktree
 from tests.unit.test_reuse_harness_server import Clock, Databases, Docker
@@ -482,3 +484,56 @@ def test_build_ports_reads_the_clocks_zone_from_the_app_timezone_key_when_none_i
     monkeypatch.setattr( driver.app_timezone, "get_app_timezone", lambda config_mgr: f"zone-from-{config_mgr}" )
     ports = driver.build_ports( make_spec( repo, run_id="run8" ), str( repo[ "root" ] ), str( repo[ "data" ] ), "i", environ={ "JWT_SECRET_KEY" : "k" } )
     assert ports.clock.zone == "zone-from-the-config"
+
+
+STAMPED = "a1" * 20
+
+
+def sheet_file( tmp_path, repo, **over ):
+    """Cut a freeze point in the repo's default sheet folder and write a config naming it."""
+    folder = repo[ "root" ] / sheet_config.DEFAULT_FOLDER
+    folder.mkdir( parents=True, exist_ok=True )
+    name = freeze_points.cut( str( folder ), { "model" : "j" }, "2026-12-16T00:00:00+00:00" )[ "name" ]
+    path = tmp_path / "sheet-config.json"
+    path.write_text( json.dumps( { "freeze" : name, "learning" : True, "judge_model" : "j", **over } ) )
+    return str( path )
+
+
+def test_main_records_the_workflow_commit_of_each_verdict_in_the_log_and_the_result( repo, tmp_path, capsys ):
+    stamp = tmp_path / "docs.source-ref"
+    stamp.write_text( f"{STAMPED} 2026-12-16T00:00:00Z push-repo\n" )
+    made = {}
+    def factory( spec, repo_root, data_root, image, mcp_config, environ ):
+        made[ "ports" ] = wire( repo, spec, StubSession(), tmp_path )
+        return made[ "ports" ][ 0 ]
+    assert driver.main( argv_of( repo, "--workflow-stamp", str( stamp ) ), factory=factory ) == driver.EXIT_DONE
+    assert json.loads( capsys.readouterr().out )[ "workflow_sha" ] == STAMPED
+    records = [ json.loads( line ) for line in open( os.path.join( made[ "ports" ][ 3 ], log.LOG_FILE ) ) ]
+    stamped = [ record for record in records if record[ "event" ] in ( "verdict", "stop" ) ]
+    assert stamped and all( record[ "workflow_sha" ] == STAMPED for record in stamped )
+
+
+def test_main_gives_the_factory_the_answer_sheet_of_the_run( repo, tmp_path ):
+    seen = {}
+    def factory( spec, repo_root, data_root, image, mcp_config, environ ):
+        seen.update( spec[ "answer_sheet" ] )
+        return wire( repo, spec, StubSession(), tmp_path )[ 0 ]
+    assert driver.main( argv_of( repo, "--sheet-config", sheet_file( tmp_path, repo ) ), factory=factory ) == driver.EXIT_DONE
+    assert seen == { "folder" : str( repo[ "root" ] / "io/answer-sheet/sheet" ), "judge_model" : "j", "mode" : "cumulative",
+                     "freeze" : "F1", "learning" : True, "arm" : arms.ARM_LABELS[ arms.ARM_EVERYTHING ], "phase" : "end-to-end" }
+
+
+@pytest.mark.parametrize( "flag, text", [ ( "--workflow-stamp", "unknown\n" ), ( "--workflow-stamp", None ), ( "--sheet-config", "{}" ) ] )
+def test_main_refuses_a_stamp_or_a_sheet_config_it_cannot_use_before_anything_is_made( repo, tmp_path, capsys, flag, text ):
+    path = tmp_path / "given"
+    if text is not None: path.write_text( text )
+    assert driver.main( argv_of( repo, flag, str( path ) ), factory=None ) == driver.EXIT_REFUSED
+    assert capsys.readouterr().out.startswith( f"REFUSED {err.BAD_SPEC}" )
+
+
+def test_build_ports_gives_the_fleet_port_the_specs_answer_sheet( repo, monkeypatch ):
+    monkeypatch.setenv( "LUPIN_TEST_DB_USER", "tester" )
+    monkeypatch.setenv( "LUPIN_TEST_DB_PASSWORD", "pw" )
+    spec  = dict( make_spec( repo ), answer_sheet={ "freeze" : "F1" } )
+    ports = driver.build_ports( spec, str( repo[ "root" ] ), str( repo[ "data" ] ), "i", environ={ "PATH" : "/bin" }, zone="America/New_York" )
+    assert ports.session.answer_sheet == { "freeze" : "F1" }

@@ -94,7 +94,6 @@ ARBITER_PORT=8001                                # in-VM arbiter port (host syst
 
 # A harness run on the VM keeps a file here; see refuse_while_held. A test points it elsewhere.
 VM_HOLD_DIR="${LUPIN_VM_HOLD_DIR:-/mnt/lupin-data/reuse-experiment/HOLD.d}"
-
 DRY_RUN=0
 
 log()  { echo "[lupin-vm] $*"; }
@@ -299,6 +298,13 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           refuses, writing nothing, if no Python on the host can import the job. Warns
                           if ~/.lupin/reuse-vector-refresh.env is absent (push-test-mock-login writes it).
                           Ends by printing the cron status. A person runs it, never a Claude seat.
+
+Harness runs:
+  harness-run <run-id> <driver args>
+                         start one run on the VM as the unit reuse-run-<run-id>, from the clone in /mnt/lupin-data/reuse-experiment
+                         with its variables.env and sheet-config.json. It adds --run-id, --repo-root, --data-root,
+                         --hold-dir, --workflow-stamp and --sheet-config itself. Follow it on the VM with
+                         journalctl --user -u reuse-run-<run-id> -f
 
 Hold files: while any file is in $VM_HOLD_DIR on the VM, deploy, push-bundle --checkout, push-repo,
 push-env, install-voice, svc up|down|restart, vm-stop and vm-suspend refuse and name it. A harness run writes
@@ -1685,6 +1691,13 @@ echo \"hooks: every template hook command is in settings.json\""
                 --command "$RCMD_VOICE"
         fi
         ;;
+    harness-run)
+        # The harness verbs live in a library of their own. The arm trees leave it out, so a seat there cannot read it.
+        HARNESS_VERBS="$( dirname "${BASH_SOURCE[0]}" )/lib/reuse-harness-vm.sh"
+        [ -f "$HARNESS_VERBS" ] || die "$SUBCMD is not in this checkout: no $HARNESS_VERBS"
+        . "$HARNESS_VERBS"
+        ;;
+
     push-env)
         # Sync your dev-box shell environment to the VM host so both feel identical. SCPs your alias
         # file + the uppercase generator, REGENERATES the uppercase aliases ON the VM (from the just-
