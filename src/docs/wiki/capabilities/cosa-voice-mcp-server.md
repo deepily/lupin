@@ -33,7 +33,7 @@ pins:
 - **`converse` returns a string.** A substituted default carries the same prefix. A timeout returns `[timeout - using default] ...` or `[timeout - no response received]`, and other failures return `[error: <status>]`.
 - **`ask_multiple_choice` returns a dict.** A non-empty `questions` list is required, and a bad `default` returns `{"error": ...}` before anything is sent. A real answer carries `default_used: False` and `answered: True`; an offline default arrives through the same path stamped `default_used: True, answered: False`. A timeout with `default` returns `{"answers": default, "default_used": True, "answered": False}`; without one it returns `{"error": "timeout - no response received", "timeout": True}`.
 - **`request_persona`.** A seat whose identity was guessed from the working directory returns `status: "error"` with `reason: "borrowed_identity"`, and a blank name returns `status: "error"`. Both return without any HTTP call. HTTP 422 returns `not_in_pool`, 409 returns `occupied`, and there is no bridge-file fallback.
-- **Answer-sheet runs.** `sheet_answered` wraps the four ask verbs. It acts only when `LUPIN_RUN_PROFILE` names a profile with an `answer_sheet`. Then no ask waits for a person, and replies go to the run register.
+- **Answer-sheet runs.** `sheet_answered` wraps the four ask verbs. It acts only when `LUPIN_RUN_PROFILE` names a profile with an `answer_sheet`. Then replies go to the run register and no ask waits, unless the profile or arguments cannot be read or the register written.
 
 ## When not to use it
 - To send a message to a peer session use `dm_send` ([[mcp-commons-and-dm]]), not `notify`. For fleet work records use the task-store tools ([[mcp-task-store-tools]]).
