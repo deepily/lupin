@@ -30,6 +30,15 @@ DB_HOST         = "lupin-postgres"
 # A host with another network names it, and its database server there, in these variables of the harness. Unset or empty keeps the two above.
 NETWORK_VARIABLE = "LUPIN_REUSE_RUN_NETWORK"
 DB_HOST_VARIABLE = "LUPIN_REUSE_RUN_DB_HOST"
+# The rest of what another host may set. Unset or empty keeps the image given, the user below, no memory limit, the image's own
+# settings block and no further mount. MOUNTS_VARIABLE holds docker -v values separated by semicolons.
+USER             = "1001:1001"
+CONFIG_ARGS      = "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id={}"
+IMAGE_VARIABLE   = "LUPIN_REUSE_RUN_IMAGE"
+USER_VARIABLE    = "LUPIN_REUSE_RUN_USER"
+MEMORY_VARIABLE  = "LUPIN_REUSE_RUN_MEMORY"
+BLOCK_VARIABLE   = "LUPIN_REUSE_RUN_CONFIG_BLOCK"
+MOUNTS_VARIABLE  = "LUPIN_REUSE_RUN_MOUNTS"
 # Variables the container receives from the harness's own environment, by name only. DB_USER and DB_PASSWORD come from the test login.
 PASSED_THROUGH  = ( "JWT_SECRET_KEY", )
 LOGIN_VARIABLES = ( "DB_USER", "DB_PASSWORD" )
@@ -167,12 +176,19 @@ class Servers:
         """Build the docker run command of one run's server; secrets are named, never valued."""
         network = self.environ.get( NETWORK_VARIABLE ) or NETWORK
         db_host = self.environ.get( DB_HOST_VARIABLE ) or DB_HOST
-        argv = [ "docker", "run", "-d", "--init", "--name", container, "--user", "1001:1001", "-p", f"127.0.0.1:{port}:{INNER_PORT}",
+        user    = self.environ.get( USER_VARIABLE ) or USER
+        memory  = self.environ.get( MEMORY_VARIABLE )
+        block   = self.environ.get( BLOCK_VARIABLE )
+        argv = [ "docker", "run", "-d", "--init", "--name", container, "--user", user, "-p", f"127.0.0.1:{port}:{INNER_PORT}",
                  "--network", network,
                  "--add-host", "host.docker.internal:host-gateway", "-v", f"{path}:{MOUNT_AT}", "-v", f"/dev/null:{MOUNT_AT}/.env:ro",
                  "-e", f"LUPIN_ROOT={MOUNT_AT}", "-e", "LUPIN_ENV=testing", "-e", f"DB_NAME={db_name}", "-e", f"DB_HOST={db_host}", "-e", "DB_PORT=5432" ]
         for key in ( *PASSED_THROUGH, *LOGIN_VARIABLES ): argv += [ "-e", key ]
-        return argv + [ self.image, "bash", "-c", COMMAND ]
+        if memory: argv += [ "--memory", memory ]
+        if block: argv += [ "-e", f"LUPIN_CONFIG_MGR_CLI_ARGS={CONFIG_ARGS.format( block )}" ]
+        for mount in ( self.environ.get( MOUNTS_VARIABLE ) or "" ).split( ";" ):
+            if mount: argv += [ "-v", mount ]
+        return argv + [ self.environ.get( IMAGE_VARIABLE ) or self.image, "bash", "-c", COMMAND ]
 
     def _wait_until_healthy( self, url, container ):
         """Poll /health until it answers, the container stops, or the boot timeout passes."""

@@ -390,3 +390,48 @@ def test_the_network_and_database_host_are_the_dev_ones_unless_the_environment_n
     argv = next( argv for argv, _ in docker.calls if argv[ 1 ] == "run" )
     assert argv[ argv.index( "--network" ) + 1 ] == network
     assert [ part for part in argv if part.startswith( "DB_HOST=" ) ] == [ f"DB_HOST={db_host}" ]
+
+
+def started( extra ):
+    """Return the docker run command of one start under the given further variables."""
+    servers, _, docker = make( environ={ **ENVIRON, **extra } )
+    servers.start( "run-1", "/trees/run-1" )
+    return next( argv for argv, _ in docker.calls if argv[ 1 ] == "run" )
+
+
+def values_of( argv, flag ):
+    """Return what each use of a docker flag was given."""
+    return [ argv[ index + 1 ] for index, part in enumerate( argv ) if part == flag ]
+
+
+@pytest.mark.parametrize( "extra", [ {}, { name : "" for name in ( server.IMAGE_VARIABLE, server.USER_VARIABLE, server.MEMORY_VARIABLE,
+                                                                     server.BLOCK_VARIABLE, server.MOUNTS_VARIABLE ) } ] )
+def test_the_image_user_memory_settings_block_and_mounts_keep_todays_values_when_unset_or_empty( extra ):
+    argv = started( extra )
+    assert argv[ -4 ] == "lupin:test-image" and values_of( argv, "--user" ) == [ "1001:1001" ] and "--memory" not in argv
+    assert not [ value for value in values_of( argv, "-e" ) if value.startswith( "LUPIN_CONFIG_MGR_CLI_ARGS" ) ]
+    assert values_of( argv, "-v" ) == [ "/trees/run-1:/var/lupin", "/dev/null:/var/lupin/.env:ro" ]
+
+
+def test_the_image_is_a_setting():
+    assert started( { server.IMAGE_VARIABLE : "registry/other:2" } )[ -4 ] == "registry/other:2"
+
+
+def test_the_container_user_is_a_setting():
+    assert values_of( started( { server.USER_VARIABLE : "1721:1722" } ), "--user" ) == [ "1721:1722" ]
+
+
+def test_a_memory_limit_is_a_setting():
+    assert values_of( started( { server.MEMORY_VARIABLE : "12g" } ), "--memory" ) == [ "12g" ]
+
+
+def test_the_settings_block_is_a_setting_and_is_the_one_the_test_service_names():
+    argv    = started( { server.BLOCK_VARIABLE : "Lupin:+Testing" } )
+    compose = yaml.safe_load( open( cu.get_project_root() + "/docker-compose.yml" ) )
+    wanted  = compose[ "services" ][ "lupin-rest-test" ][ "environment" ][ "LUPIN_CONFIG_MGR_CLI_ARGS" ]
+    assert f"LUPIN_CONFIG_MGR_CLI_ARGS={wanted}" in values_of( argv, "-e" )
+
+
+def test_further_mounts_are_a_setting():
+    argv = started( { server.MOUNTS_VARIABLE : "/keys:/var/lupin/src/conf/keys:ro;;/data:/data" } )
+    assert values_of( argv, "-v" )[ 2: ] == [ "/keys:/var/lupin/src/conf/keys:ro", "/data:/data" ]
