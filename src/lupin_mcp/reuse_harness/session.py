@@ -407,7 +407,7 @@ class FleetSessions:
 
     def __init__( self, arm, run_id, profile_path, fleet, probes, head=tree_head, clock=time.monotonic, sleep=time.sleep,
                   read_events=transcript_reader.read_transcript, stamp=transcript_stamp, slice_hours=SLICE_HOURS, poll_seconds=POLL_SECONDS,
-                  quiet_seconds=QUIET_SECONDS, boot_seconds=BOOT_SECONDS ):
+                  quiet_seconds=QUIET_SECONDS, boot_seconds=BOOT_SECONDS, answer_sheet=None ):
         """
         Remember the run and its ports.
 
@@ -426,6 +426,7 @@ class FleetSessions:
             - HarnessError BAD_ARM if arm names none of the four
         """
         arms.check_arm( arm )
+        self.answer_sheet  = answer_sheet
         self.brief         = BRIEFS[ arm ]
         self.run_id        = run_id
         self.profile_path  = profile_path
@@ -474,7 +475,7 @@ class FleetSessions:
 
         Ensures:
             - the first slice writes the run profile from config, for the run's tree, then starts the first seat in path with the arm's
-              brief; a slice after a ready commit first wakes it once. Both prompts name the run server's address
+              brief; an answer_sheet given to the port goes into the profile with start_commit, the tree's head before that seat starts; a slice after a ready commit first wakes it once. Both prompts name the run server's address
             - the crew is sampled every poll: seat_hours are the seat-hours since the last sample of the previous slice, and seats the most seats seen
             - a new commit at the head of path whose message holds READY_WORD ends the slice; the same commit never ends a second one
             - a first seat whose transcript has not changed for quiet_seconds, with no ready commit, is a quiet stop. It is woken with
@@ -496,8 +497,9 @@ class FleetSessions:
         before   = self.meter.seat_hours
         peak     = 0
         if self.manager is None:
+            sheet = None if self.answer_sheet is None else dict( self.answer_sheet, start_commit=self.head( path )[ 0 ] )
             try:
-                run_profile.write_run_profile( self.profile_path, self.run_id, path, config[ "model" ], config[ "deny_rules" ], config[ "may_spawn" ] )
+                run_profile.write_run_profile( self.profile_path, self.run_id, path, config[ "model" ], config[ "deny_rules" ], config[ "may_spawn" ], answer_sheet=sheet )
             except ( OSError, run_profile.RunProfileError ) as error:
                 raise err.HarnessError( err.BAD_SPEC, f"run {self.run_id}: the run profile cannot be written: {error}" ) from error
             self.manager    = self.fleet.start( self.run_id, path, self._named( self.brief ), self.profile_path )

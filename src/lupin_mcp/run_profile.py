@@ -85,7 +85,7 @@ def _require( data, key, kind, path ):
     return value
 
 
-def _read_answer_sheet( data, path ):
+def read_answer_sheet( data, path ):
     """
     Return the profile's answer_sheet object after checking it, or None when absent.
 
@@ -153,7 +153,7 @@ def read_run_profile( path ):
     if not all( isinstance( rule, str ) and rule.strip() for rule in deny_rules ):
         raise RunProfileError( f"run profile {path}: every deny rule must be non-blank text, got {deny_rules!r}" )
 
-    answer_sheet = _read_answer_sheet( data, path )
+    answer_sheet = read_answer_sheet( data, path )
     profile      = { "path"       : os.path.abspath( path ),
              "run_id"     : run_id,
              "run_tree"   : os.path.realpath( run_tree ),

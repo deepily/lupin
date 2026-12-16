@@ -685,3 +685,18 @@ def test_the_port_reads_transcripts_with_the_hooks_reader_and_checks_a_real_file
     with pytest.raises( err.HarnessError ) as raised:
         drive( ports, 5.0 )
     assert raised.value.code == err.MODEL_MISMATCH
+
+
+def test_the_first_slice_puts_the_answer_sheet_in_the_profile_with_the_trees_starting_commit( make ):
+    sheet = { "folder" : "/sheet", "judge_model" : "j", "arm" : "a", "phase" : "end-to-end", "learning" : True }
+    ports = make( answer_sheet=sheet )
+    head  = ports.fleet.read_head( ports.tree )[ 0 ]
+    drive( ports, 1.0 )
+    assert run_profile.read_run_profile( ports.profile )[ "answer_sheet" ] == dict( sheet, start_commit=head )
+    assert "start_commit" not in sheet
+
+
+def test_a_run_without_an_answer_sheet_writes_a_profile_without_one( make ):
+    ports = make()
+    drive( ports, 1.0 )
+    assert "answer_sheet" not in run_profile.read_run_profile( ports.profile )
