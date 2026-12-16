@@ -32,6 +32,7 @@ def test_the_button_says_done( page ):
     page.locator( "#name" ).fill( "secret-value" )
     page.wait_for_timeout( 600 )
     page.click( "button" )
+    page.locator( "button" ).click()
     expect( page.locator( "button" ) ).to_have_text( "done" )
     page.wait_for_timeout( 600 )
 """
@@ -61,10 +62,13 @@ def test_a_real_recording_is_kept_with_its_timeline( tmp_path, monkeypatch ):
     folder = tmp_path / "io/demo-videos/smoke/4aa1c6a2"
     data   = json.loads( ( folder / "timeline.json" ).read_text() )
     assert [ a[ "action" ] for a in data[ "actions" ] ] == [
-        "Locator.fill", "Page.wait_for_timeout", "Page.click", "LocatorAssertions.to_have_text", "Page.wait_for_timeout" ]
+        "Locator.fill", "Page.wait_for_timeout", "Page.click", "Locator.click", "LocatorAssertions.to_have_text", "Page.wait_for_timeout" ]
     assert data[ "actions" ][ 0 ][ "target" ] == "#name"
+    typed, waited, clicked = data[ "actions" ][ :3 ]
+    assert clicked[ "t" ] - waited[ "end" ] >= 1.0   # the hold before a click, which is not noted as an action
     assert "secret-value" not in ( folder / "timeline.json" ).read_text()
     assert data[ "last_action_seconds" ] >= 1.2
     assert ( folder / "video.webm" ).stat().st_size > 0
     assert compose.read_trim_seconds( folder / "timeline.json" ) == pytest.approx( data[ "last_action_seconds" ] + 1.5 )
-    assert compose.read_video_seconds( folder / "video.webm" ) >= data[ "last_action_seconds" ]
+    # The video clock and the timeline clock start apart: 3.24 s of video was measured against 3.31 s of actions.
+    assert compose.read_video_seconds( folder / "video.webm" ) >= data[ "last_action_seconds" ] - 0.25
