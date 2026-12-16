@@ -108,6 +108,7 @@ DEFERRED       = "deferred"
 CAUGHT_UP      = "already-run-this-slot"      # a boot that finds the slot served records a skipped attempt (mode caught-up), so the silence rule sees the boot ran; a failed last_attempt stays as it was, so the job still reads failing; state.json stays as it was
 ROLLED_BACK    = "rolled-back"
 ROLLBACK_FAIL  = "rollback-failed"
+SMOKE_OWED     = "smoke_owed"                  # state key: a rollback failed and no smoke has passed on the VM since
 VM_FAILED      = "vm-unreachable"
 NO_STAMP       = "vm-no-stamp"      # the VM answered and holds no readable sha stamp: nothing is deployed and the run is not retried
 LOGIN_EXPIRED  = "gcloud-login-expired"      # not retried by the watcher: gcloud_login_check starts it again once the login works
@@ -534,6 +535,9 @@ def settle( root, vm, sha, state, found ):
 
     Ensures:
         - returns ( result, stage, detail ); updates state with last_promoted_sha when the VM ends on sha
+        - a VM already on sha is up to date with no smoke, unless SMOKE_OWED is set: then it is smoked first, a failure is rollback-failed
+          and stores no sha, and a pass clears the key
+        - a promoted or rolled-back result clears SMOKE_OWED, since each passed a smoke
         - a deploy that saved a patch of the VM's local changes names its path in detail, which the job summary and the printed line carry
         - the switch flips a deploy re-applied, warned about or failed on are named in detail too
         - a job running on the VM's app server defers the run before anything is sent or changed
@@ -542,8 +546,15 @@ def settle( root, vm, sha, state, found ):
     if found != RUNNING and not vm.start(): return VM_FAILED, "vm-start", f"the instance was {found} and could not be started"
     current = vm.deployed_sha()
     if current == sha:
+        note = f"the VM already runs {sha[ :12 ]} (read)"
+        if state.get( SMOKE_OWED ):
+            failed = vm.smoke()
+            if failed is not None:
+                return ROLLBACK_FAIL, failed, f"{failed} failed on {sha[ :12 ]}, which the VM runs after a failed rollback; it is not recorded as promoted"
+            state.pop( SMOKE_OWED )
+            note = f"{note}; its smoke passed after a failed rollback"
         state[ "last_promoted_sha" ] = sha
-        return UP_TO_DATE, None, f"the VM already runs {sha[ :12 ]} (read)"
+        return UP_TO_DATE, None, note
     if current is None: return VM_FAILED, "vm-sha", "the sha the VM runs could not be read"
     if current == "": return NO_STAMP, "vm-sha", ( f"the VM answered but {VM_DEPLOYED} holds no sha, so nothing was deployed; "
                                                    f"restore it with {VM_SCRIPT} deploy <branch>" )
@@ -555,6 +566,7 @@ def settle( root, vm, sha, state, found ):
     if vm.patches: detail = f"{detail}; the VM had local changes, saved as a patch before the reset: {', '.join( vm.patches )}"
     if vm.flips: detail = f"{detail}; switch flips on the VM: {' | '.join( vm.flips )}"
     if result in ( PROMOTED, PROMOTED_STEP_FAILED ): state[ "last_promoted_sha" ] = sha
+    if result in ( PROMOTED, PROMOTED_STEP_FAILED, ROLLED_BACK ): state.pop( SMOKE_OWED, None )
     return result, stage, detail
 
 
@@ -586,13 +598,15 @@ def decide( root, vm, sha, state ):
 
     Ensures:
         - returns ( result, stage, detail ), touching the VM only when the stored sha cannot settle the run
-        - a stored last_promoted_sha equal to sha settles the run with no VM contact
+        - a stored last_promoted_sha equal to sha settles the run with no VM contact, unless a smoke is owed
+        - a stored last_result of rollback-failed sets SMOKE_OWED, so a later run that overwrites that result still owes the smoke
         - any other case starts the VM when needed, reads the sha it runs and settles the run when equal
         - a busy or unknown test server defers the run, and so does a job running on the app server
         - the VM's power state is restored before returning, in every case that started it
         - a run stopped by a lapsed gcloud login is named so, by `name_login`
     """
-    if state.get( "last_promoted_sha" ) == sha: return UP_TO_DATE, None, f"the VM already runs {sha[ :12 ]} (stored)"
+    if state.get( "last_result" ) == ROLLBACK_FAIL: state[ SMOKE_OWED ] = True
+    if not state.get( SMOKE_OWED ) and state.get( "last_promoted_sha" ) == sha: return UP_TO_DATE, None, f"the VM already runs {sha[ :12 ]} (stored)"
     vm.sha = sha
     found  = vm.power()
     if found is None: return name_login( vm, VM_FAILED, "vm-status", "the instance state could not be read" )

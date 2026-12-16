@@ -369,6 +369,69 @@ def test_a_vm_already_on_the_pick_is_up_to_date_and_its_sha_is_stored( repo ):
     assert state == { "last_promoted_sha": repo.new} and runner.calls == [ "vm-status", "run" ]
 
 
+def _after_failed_rollback( repo ):
+    """The state a failed rollback leaves: new sha on the VM, old sha stored as promoted."""
+    return { "last_result" : dtp.ROLLBACK_FAIL, "last_promoted_sha" : repo.old }
+
+
+def _stamped( repo, **more ):
+    """A running VM whose stamp names the new sha, with any extra replies."""
+    return Runner( **{ "vm-status" : ( 0, "RUNNING" ), "run" : ( 0, f"{repo.new} 2026-12-16T15:01:55Z x\n" ), **more } )
+
+
+def test_after_a_failed_rollback_the_build_the_vm_runs_is_smoked_before_it_is_called_up_to_date( repo ):
+    runner, state = _stamped( repo ), _after_failed_rollback( repo )
+    result, stage, detail = dtp.decide( str( repo ), vm_of( runner ), repo.new, state )
+    assert ( result, stage ) == ( dtp.UP_TO_DATE, None ) and "its smoke passed" in detail
+    assert "preflight post" in runner.calls and "deploy" not in runner.calls
+    assert state[ "last_promoted_sha" ] == repo.new and dtp.SMOKE_OWED not in state
+
+
+def test_after_a_failed_rollback_a_failing_smoke_records_no_promotion_and_is_tried_again( repo ):
+    runner, state = _stamped( repo, **{ "preflight post" : ( 1, "" ) } ), _after_failed_rollback( repo )
+    result, stage, detail = dtp.decide( str( repo ), vm_of( runner ), repo.new, state )
+    assert ( result, stage ) == ( dtp.ROLLBACK_FAIL, "post preflight" ) and "not recorded as promoted" in detail
+    assert "deploy" not in runner.calls
+    assert state[ "last_promoted_sha" ] == repo.old and state[ dtp.SMOKE_OWED ] is True
+
+
+def test_a_smoke_still_owed_survives_a_run_that_overwrote_the_rollback_failure( repo ):
+    state = _after_failed_rollback( repo )
+    assert dtp.decide( str( repo ), vm_of( Runner( **{ "vm-status" : ( 1, "" ) } ) ), repo.new, state )[ 0 ] == dtp.VM_FAILED
+    state[ "last_result" ] = dtp.VM_FAILED
+    runner = _stamped( repo )
+    assert dtp.decide( str( repo ), vm_of( runner ), repo.new, state )[ 0 ] == dtp.UP_TO_DATE
+    assert "preflight post" in runner.calls and dtp.SMOKE_OWED not in state
+
+
+def test_a_smoke_owed_stops_the_stored_sha_from_settling_the_run_unread( repo ):
+    runner, state = _stamped( repo ), { "last_result" : dtp.ROLLBACK_FAIL, "last_promoted_sha" : repo.new }
+    assert dtp.decide( str( repo ), vm_of( runner ), repo.new, state )[ 0 ] == dtp.UP_TO_DATE
+    assert "preflight post" in runner.calls
+
+
+@pytest.mark.parametrize( "script, result", [ ( { }, dtp.PROMOTED ), ( { "preflight post" : [ ( 1, "" ), ( 0, "" ) ] }, dtp.ROLLED_BACK ) ] )
+def test_a_deploy_that_ends_on_a_smoked_build_clears_the_owed_smoke( repo, script, result ):
+    runner = Runner( **{ "vm-status" : ( 0, "RUNNING" ), "run" : ( 0, f"{repo.old} 2026-12-16T15:01:55Z x\n" ), **script } )
+    state  = _after_failed_rollback( repo )
+    assert dtp.decide( str( repo ), vm_of( runner ), repo.new, state )[ 0 ] == result
+    assert dtp.SMOKE_OWED not in state
+
+
+def test_a_whole_run_after_a_failed_rollback_keeps_the_job_failing_until_the_smoke_passes( repo ):
+    folder = _folder( repo )
+    folder.mkdir( parents=True, exist_ok=True )
+    ( folder / "state.json" ).write_text( json.dumps( _after_failed_rollback( repo ) ) )
+    _run( repo, _stamped( repo, **{ "preflight post" : ( 1, "" ) } ), Store() )
+    state = load_json_dict( folder / "state.json" )
+    assert ( state[ "last_result" ], state[ "last_promoted_sha" ] ) == ( dtp.ROLLBACK_FAIL, repo.old )
+    assert load_json_dict( folder / "job-summary.json" )[ "last_attempt" ][ "outcome" ] == "failed"
+    _run( repo, _stamped( repo ), Store(), now=SLOT )
+    state = load_json_dict( folder / "state.json" )
+    assert ( state[ "last_result" ], state[ "last_promoted_sha" ] ) == ( dtp.UP_TO_DATE, repo.new )
+    assert load_json_dict( folder / "job-summary.json" )[ "last_attempt" ][ "outcome" ] == "clean"
+
+
 def test_a_sha_that_cannot_be_read_from_the_vm_is_a_failure_and_the_vm_is_put_back( repo ):
     runner = Runner( **{ "vm-status": ( 0, "SUSPENDED" ), "run": ( 1, "" ) } )
     assert dtp.decide( str( repo ), vm_of( runner ), repo.new, { } )[ :2 ] == ( dtp.VM_FAILED, "vm-sha" )
