@@ -85,32 +85,19 @@ class JudgeError( RuntimeError ):
         self.calls = list( calls )
 
 
-def judge_identity( model ):
+def judge_identity( model, system_prompt=SYSTEM_PROMPT ):
     """
     Return the identity a freeze point and a qualification record are tied to.
 
     Requires:
         - model is a non-empty model id
+        - system_prompt is the matching prompt, or RISK_SYSTEM_PROMPT for the guard's risk check
 
     Ensures:
         - returns { model, prompt_sha256 }; the provider serving the model is not part of it
         - the digest covers the system prompt and the call's isolation profile
     """
-    digest = hashlib.sha256( ( SYSTEM_PROMPT + model_transport.CALL_PROFILE ).encode( "utf-8" ) ).hexdigest()
-    return { "model": model, "prompt_sha256": digest }
-
-
-def risk_identity( model ):
-    """
-    Return the identity a risk qualification record is tied to.
-
-    Requires:
-        - model is a non-empty model id
-
-    Ensures:
-        - returns { model, prompt_sha256 } over the risk prompt and the call's isolation profile
-    """
-    digest = hashlib.sha256( ( RISK_SYSTEM_PROMPT + model_transport.CALL_PROFILE ).encode( "utf-8" ) ).hexdigest()
+    digest = hashlib.sha256( ( system_prompt + model_transport.CALL_PROFILE ).encode( "utf-8" ) ).hexdigest()
     return { "model": model, "prompt_sha256": digest }
 
 

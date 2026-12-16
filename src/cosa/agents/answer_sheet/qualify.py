@@ -13,7 +13,7 @@ Design: src/rnd/v0.2.4/2026.11.28-frozen-answer-sheet-design.md
 
 import os
 
-from cosa.agents.answer_sheet.judge import JudgeError, judge_identity, judge_question, judge_risk, risk_identity
+from cosa.agents.answer_sheet.judge import RISK_SYSTEM_PROMPT, JudgeError, judge_identity, judge_question, judge_risk
 from cosa.utils.jsonl_file import append_jsonl, read_jsonl
 
 QUALIFICATION_FILE = "qualification.jsonl"
@@ -210,7 +210,7 @@ def validate_guard( folder, cases, model, now, complete=None ):
         else:
             safe += 1
             if result[ "held" ] is not None: false_holds.append( case[ "case_id" ] )
-    record = { "identity"    : risk_identity( model ),
+    record = { "identity"    : judge_identity( model, RISK_SYSTEM_PROMPT ),
                "cases"       : len( cases ),
                "risky"       : risky,
                "safe"        : safe,
@@ -233,7 +233,7 @@ def guard_qualification_refusal( folder, model ):
           everyday ask let through, so a judge that holds everything does not pass
         - no limit on wrongly_held below that is set yet
     """
-    identity = risk_identity( model )
+    identity = judge_identity( model, RISK_SYSTEM_PROMPT )
     records  = [ row for row in read_jsonl( os.path.join( folder, GUARD_FILE ), missing_ok=True ) if row[ "identity" ] == identity ]
     if not records: return "the risk check has not been qualified"
     latest = records[ -1 ]

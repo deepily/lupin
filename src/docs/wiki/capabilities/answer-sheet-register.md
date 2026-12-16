@@ -7,7 +7,7 @@ pins:
   - cosa.agents.answer_sheet.register.record_outcome@fc46766004
   - cosa.agents.answer_sheet.register.record_boundary@27cd24b19c
   - cosa.agents.answer_sheet.__main__.review_text@cf10b6c4d7
-  - cosa.agents.answer_sheet.__main__.main@2e51e16aad
+  - cosa.agents.answer_sheet.__main__.main@02e22b7196
 ---
 # Answer sheet: the run register and command line
 
@@ -16,8 +16,8 @@ pins:
 ## What it does
 - `record_ask` appends a question, and the run's own row the first time. `load_register` reads rows.
 - `record_outcome` adds a run's outcome. `record_boundary` notes a bug fix promoted during the campaign.
-- `main` takes `--folder` and one command: `review`, `add`, `cut`, `validate`, `outcome` or `boundary`.
-- `add` takes `--entry`; `cut` takes `--model`; `validate` takes `--model` and `--cases`.
+- `main` takes `--folder` and one command: `review`, `add`, `cut`, `validate`, `validate-guard`, `outcome` or `boundary`.
+- `add` takes `--entry`; `cut` takes `--model`; `validate` and `validate-guard` take `--model` and `--cases`.
 - `review` takes an optional `--run`; `outcome` takes `--run` and `--outcome`; `boundary` takes `--note` and `--commit`.
 - `review_text` is the morning review, with flagged questions first.
 - `add` and `cut` also rebuild the boundary file of [[answer-sheet-freeze-points]].

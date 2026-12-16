@@ -86,8 +86,9 @@ class TestJudgeRisk:
         assert "ANTHROPIC_API_KEY" in judge.judge_risk( _yes_no( "q" ), None, MODEL )[ "held" ]
 
     def test_the_identity_is_its_own( self ):
-        assert judge.risk_identity( MODEL )[ "prompt_sha256" ] != judge.judge_identity( MODEL )[ "prompt_sha256" ]
-        assert judge.risk_identity( "a" ) != judge.risk_identity( "b" )
+        own = lambda model: judge.judge_identity( model, judge.RISK_SYSTEM_PROMPT )
+        assert own( MODEL )[ "prompt_sha256" ] != judge.judge_identity( MODEL )[ "prompt_sha256" ]
+        assert own( "a" ) != own( "b" )
 
 
 def _case( case_id, expected, question, **extra ):
