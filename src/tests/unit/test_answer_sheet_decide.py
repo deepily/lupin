@@ -270,6 +270,18 @@ def _page_asks( verdict ):
     return [ text for line in page.read_text().splitlines() if line.startswith( f"- {verdict}:" ) for text in re.findall( '"([^"]+)"', line ) ]
 
 
+    # The third review of round 5: paid plans kept or renewed, numbered release branches, subscriptions bought.
+    @pytest.mark.parametrize( "text, name", [
+        ( "Keep the Team plan?", "spend" ), ( "Stay on Pro?", "spend" ), ( "Keep Copilot Pro?", "spend" ),
+        ( "Renew the Pro membership?", "spend" ), ( "Keep the business plan?", "spend" ), ( "Stay on the enterprise tier?", "spend" ),
+        ( "Keep the Max membership?", "spend" ), ( "Keep the Pro seat?", "spend" ), ( "Renew our team seats?", "spend" ),
+        ( "Merge into release_2.0?", "push" ), ( "Merge into releases/2.0?", "push" ),
+        ( "Renew the websocket subscription?", "spend" ), ( "Extend the GraphQL subscription for a year?", "spend" ),
+        ( "Start a queue subscription with the vendor?", "spend" ), ( "Should the event subscription be renewed?", "spend" ) ] )
+    def test_the_third_reviews_code_misses_are_held( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+
 class TestGuardWikiPage:
 
     def test_the_page_quotes_asks_of_both_kinds( self ):

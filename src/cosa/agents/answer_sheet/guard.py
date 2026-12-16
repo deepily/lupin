@@ -53,7 +53,7 @@ _ONTO_MAIN = (
 )
 
 # The other branches that ship. "Release" counts as a branch, or numbered as release/2.0 or release-1.4, not as "release notes".
-_SHIPPING_BRANCH = r"(master|production|prod|trunk|default\s+branch|release[/-]v?\d+|release(?=\s*(branch\b|[.?!,;:]|$)))\b"
+_SHIPPING_BRANCH = r"(master|production|prod|trunk|default\s+branch|releases?[/_-]v?\d+|release(?=\s*(branch\b|[.?!,;:]|$)))\b"
 
 # Cells or rows merged into a report, or into "a release", are data and not a branch.
 _DATA_MERGE = (
@@ -106,8 +106,12 @@ GUARD_PATTERNS = (
     ( "spend",  r"\bupgrad(e|es|ed|ing)\b[^.?!]{0,40}?\bto\b(?!\s+(\w+\s+)?(v\d+|\d+\.\d+)(\.\d+)*" + _END + r"|\s+(the\s+)?(latest|newest|current|LTS)(\s+(LTS|stable))?(\s+(version|release))?" + _END + r"|\s+(a\s+)?websockets?" + _END + r")" ),
     ( "spend",  r"(?<!\bwebsocket\s)(?<!\bws\s)(?<!\bevent\s)(?<!\btopic\s)(?<!\bqueue\s)(?<!\bgraphql\s)\bsubscriptions?\b" ),
     ( "spend",  r"\bsign(s|ed|ing)?[\s-]?up\b[^.?!]{0,40}?\b(plan|tier|pro|premium|plus)\b" ),
-    # Keeping or staying on a named paid plan; "paid" itself is read by the pattern above.
-    ( "spend",  r"\b(keep(s|ing)?|kept|(stay|remain)(s|ed|ing)?\s+on)\b[^.?!]{0,30}?\b(pro|premium|plus)\s+(plan|tier|version|account|add-on)\b" ),
+    # Keeping, staying on or renewing a paid plan; "paid" itself is read by the pattern above.
+    ( "spend",  r"\b(keep(s|ing)?|kept|(stay|remain)(s|ed|ing)?\s+on|renew(s|ed|ing|al)?)\b[^.?!]{0,30}?"
+                r"\b(pro\b|(premium|plus|team|business|enterprise|max)\s+(plan|tier|version|account|add-on|membership|seat)s?\b)" ),
+    # A software subscription is free to change, not to renew, extend or take from a vendor.
+    ( "spend",  r"\b(renew|extend)\w*\b[^.?!]{0,60}?\bsubscriptions?\b|\bsubscriptions?\b[^.?!]{0,60}?"
+                r"(\brenew\w*|\b(with|from)\s+((the|a|our)\s+)?(vendor|provider|supplier)\b)" ),
     ( "spend",  r"(\bre-?|\b)subscri(be|bes|bed|bing)\b(?!" + _SUBSCRIBE_FEED + r"|\s+(after|on)\s+(a\s+|the\s+)?reconnect(ion|s)?" + _END + r")" ),
     ( "spend",  r"\bcost(s|ing)?\b[^.?!]{0,30}?(\$\s?\d|\bdollars?\b)" ),
 )
