@@ -554,8 +554,9 @@ def promote( root, vm, sha, previous ):
         - previous is the sha the VM ran before the deploy, or None
 
     Ensures:
-        - returns ( result, stage, detail ) where result is promoted, promoted-step-failed, rolled-back, rollback-failed or refused-vm-tree-dirty
+        - returns ( result, stage, detail ) where result is promoted, promoted-step-failed, rolled-back, rollback-failed, smoke-failed or refused-vm-tree-dirty
         - a deploy whose required step failed after the restart, and whose smoke passed, is promoted-step-failed and not rolled back
+        - a failure when previous is sha is smoke-failed with no second deploy, since a rollback would repeat the same build
         - a deploy refused for local changes on the VM is not rolled back, since nothing changed there, and the detail names the fix
         - a failure rolls back to previous and smokes again; with no previous or a previous this checkout does not hold, the rollback fails and says why
         - labels the VM's failure files with the sha being deployed, and the rollback's with a rollback- step
@@ -569,6 +570,8 @@ def promote( root, vm, sha, previous ):
         return DIRTY_REFUSED, failed, ( f"refused: VM tree has local changes, so {sha[ :12 ]} was not deployed and nothing changed on the VM; "
                                         f"the promotion already passes {DISCARD_FLAG}, so a refusal means the wrapper did not take it; "
                                         "commit or discard the files the output names on the VM" )
+    if previous == sha:
+        return SMOKE_FAILED, failed, f"{failed} failed on {sha[ :12 ]}, which the VM was already stamped with, so there is nothing to roll back to"
     if previous is None or not holds_commit( root, previous ):
         return ROLLBACK_FAIL, failed, f"{failed} failed on {sha[ :12 ]}; the sha the VM ran before ({previous}) is unknown here, so no rollback was possible"
     vm.sha, vm.phase = previous, "rollback-"

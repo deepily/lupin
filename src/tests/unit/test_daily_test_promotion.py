@@ -528,6 +528,15 @@ def test_a_stale_server_after_a_failed_rollback_is_deployed_to_and_the_debt_is_p
     assert "deploy" in runner.calls and dtp.SMOKE_OWED not in state
 
 
+@pytest.mark.parametrize( "failing, stage", [ ( { "preflight post" : ( 1, "" ) }, "post preflight" ), ( { "deploy" : ( 5, "" ) }, "deploy" ) ] )
+def test_a_redeploy_of_the_stamped_build_that_fails_is_not_rolled_back_to_itself( repo, failing, stage ):
+    runner = _stamped( repo, identity=_identity( git_sha="0" * 9 ), **failing )
+    state  = { "last_promoted_sha" : repo.new }
+    result, got, detail = dtp.decide( str( repo ), vm_of( runner ), repo.new, state )
+    assert ( result, got ) == ( dtp.SMOKE_FAILED, stage ) and "nothing to roll back to" in detail
+    assert runner.calls.count( "deploy" ) == 1 and "last_promoted_sha" not in state
+
+
 def test_a_stale_server_on_a_busy_vm_defers_and_records_nothing( repo ):
     runner = _stamped( repo, identity=_identity( git_sha="0" * 9 ), **{ "test-server idle" : ( 1, "" ) } )
     state  = { "last_promoted_sha" : repo.new }
