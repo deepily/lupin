@@ -69,6 +69,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[utils-atomic-json]] — the whole-file atomic JSON write and the never-raising section read. `cosa.utils` (atomic_json)
 - [[utils-http-json]] — the one urllib JSON request that returns the status, body and headers for any HTTP answer. `cosa.utils` (http_json)
 - [[utils-polling]] — waiting for something that is not ready: the poll loop and the wait for a server's health address. `cosa.utils` (polling)
+- [[utils-canonical-json]] — the one stable JSON text for a value, so equal values hash equally. `cosa.utils` (canonical_json)
 - [[utils-file-hash]] — the one sha256 of a file's bytes, read in chunks. `cosa.utils` (file_hash)
 - [[utils-expect-raises]] — the one "this guard must raise" check for smoke tests. `cosa.utils` (expect_raises)
 - [[utils-iso-timestamp]] — the one never-raising ISO-8601 reader, with a naive-UTC option, shared by three arbiter modules. `cosa.utils` (iso_timestamp)
@@ -152,6 +153,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[presentation-visual-renderers]] — the seventh pipeline phase, which replaces each `VISUAL` marker in the Marp file with renderer output. `cosa.agents.presentation_generator.renderers`
 - [[podcast-generation]] — turning a research document into a two-host script and one MP3 per language. `cosa.agents.podcast_generator` (orchestrator)
 - [[podcast-length-tiers]] — the short, medium and long word bands, the spoken-word count and the one-cut rule texts. `cosa.agents.podcast_generator` (length)
+- [[demo-video]] — joins a voiced, captioned narration to a Playwright recording and writes an mp4. `lupin_mcp.demo_video` (compose)
 - [[podcast-drive-phone-api]] — the phone's list and Range-capable stream of the podcasts in the owner's Drive folder. `cosa.rest` (routers/podcast_drive)
 - [[podcast-card-links]] — the Play Here, Listen and Download links on a podcast card, with the script, original document and clean title. `cosa.agents.podcast_generator` (play_links)
 - [[fix-expediter-bfe]] — the bug-fix expediter: takes one dead queue job and tries to fix the code that killed it. `cosa.agents.bug_fix_expediter`

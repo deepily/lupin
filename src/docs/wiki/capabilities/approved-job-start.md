@@ -6,8 +6,8 @@ pins:
   - cosa.rest.approved_jobs.start_after_answer@e5982eaed5
   - cosa.rest.approved_jobs.approved_start_refusal@67666f35bb
   - cosa.rest.approved_jobs.StartAs@38c825cf88
-  - cosa.rest.approved_jobs.start_approved_card@12e79233bf
-  - cosa.rest.approved_jobs.queue_claimed_job@0921c91543
+  - cosa.rest.approved_jobs.start_approved_card@6b0efad745
+  - cosa.rest.approved_jobs.queue_claimed_job@2660eac52c
   - cosa.rest.approved_jobs.copy_directory@1e0fec326a
   - cosa.rest.approved_jobs.run_start_pass@f7d45a5c41
   - cosa.rest.approved_jobs.startable_cards@0111b841e8
@@ -32,7 +32,7 @@ How a yes on an approved-job card becomes a job, at most once. The door and its 
 - `start_approved_card( card_id )` returns `{ card_id, started, code, job_id }` and never raises for a refusal. A card with a spent row answers `spent`.
 - A judge refusal writes nothing, so a later pass may judge again. Otherwise it claims the card first, and a loser answers `spent`.
 - After the claim, a refusal keeps it and records `refused:<code>`: the file check's code, `hash_mismatch`, or `queue_failed`. The claim is never released, since a release racing a slow queue could start two jobs.
-- `queue_claimed_job` copies the bytes and submits the registry command as the `StartAs` account, with the card's options. It records the job id, and returns `( outcome, None )` or `( None, failure )`. The copies go to `copy_directory`, `io/podcast-proxy` under the project root.
+- `queue_claimed_job` copies the bytes and submits the registry command as the `StartAs` account, with the card's options. A card's job is submitted with `interactive: False` and asks the user nothing. So a podcast gets no Script Review card. `queue_claimed_job` defaults to `interactive=True`, which leaves the key out. It records the job id, and returns `( outcome, None )` or `( None, failure )`. The copies go to `copy_directory`, `io/podcast-proxy` under the project root.
 - A failed copy or queue removes only its own copy. With `podcast proxy dry run` on it queues nothing and records a `dry-run-` job id. The viewer door uses it too.
 
 ## The timed pass

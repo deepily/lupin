@@ -2,9 +2,9 @@
 capability: cosa-voice-mcp-server
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.cosa_voice_mcp.converse@e80eac9a7e
-  - lupin_mcp.cosa_voice_mcp.ask_yes_no@557c12ffdb
-  - lupin_mcp.cosa_voice_mcp.ask_multiple_choice@7035439097
+  - lupin_mcp.cosa_voice_mcp.converse@0e99b55d50
+  - lupin_mcp.cosa_voice_mcp.ask_yes_no@30f7dddb0c
+  - lupin_mcp.cosa_voice_mcp.ask_multiple_choice@fc9501c1ca
   - lupin_mcp.cosa_voice_mcp.request_persona@e0e76c751e
   - lupin_mcp.cosa_voice_mcp.install_sigterm_handler@0d07116470
   - lupin_mcp.offloaded_tool.offloaded_tool@cd8cac2bb1
@@ -33,8 +33,8 @@ pins:
 - **`converse` returns a string.** A substituted default carries the same prefix. A timeout returns `[timeout - using default] ...` or `[timeout - no response received]`, and other failures return `[error: <status>]`.
 - **`ask_multiple_choice` returns a dict.** A non-empty `questions` list is required, and a bad `default` returns `{"error": ...}` before anything is sent. A real answer carries `default_used: False` and `answered: True`; an offline default arrives through the same path stamped `default_used: True, answered: False`. A timeout with `default` returns `{"answers": default, "default_used": True, "answered": False}`; without one it returns `{"error": "timeout - no response received", "timeout": True}`.
 - **`request_persona`.** A seat whose identity was guessed from the working directory returns `status: "error"` with `reason: "borrowed_identity"`, and a blank name returns `status: "error"`. Both return without any HTTP call. HTTP 422 returns `not_in_pool`, 409 returns `occupied`, and there is no bridge-file fallback.
+- **Answer-sheet runs.** `sheet_answered` wraps the four ask verbs. It acts only when `LUPIN_RUN_PROFILE` names a profile with an `answer_sheet`. Then replies go to the run register and no ask waits, unless the profile or arguments cannot be read or the register written.
 
 ## When not to use it
-- To send a message to a peer session use `dm_send` ([[mcp-commons-and-dm]]), not `notify`.
-- For fleet work records use the task-store tools ([[mcp-task-store-tools]]).
+- To send a message to a peer session use `dm_send` ([[mcp-commons-and-dm]]), not `notify`. For fleet work records use the task-store tools ([[mcp-task-store-tools]]).
 - The delivery path behind `/api/notify` is [[notification-delivery]]; persona allocation is [[voice-persona-allocation]].
