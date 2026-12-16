@@ -1,6 +1,8 @@
 """The guard, the meaning judge, its qualification, and who answers an ask."""
 
 import json
+from pathlib import Path
+import re
 
 import pytest
 
@@ -103,7 +105,7 @@ class TestGuard:
         assert guard.guard_reason( _yes_no( text ) ) is None
 
     @pytest.mark.parametrize( "text", [
-        "Should the seat pay attention to the new rows?", "Stay on the paid tier?", "Merge it into your feature branch?",
+        "Should the seat pay attention to the new rows?", "Describe the paid tier?", "Merge it into your feature branch?",
         "The card was pushed down the list. Fine?", "Add a drop-down table filter?", "Put the note in main.py?",
         "Truncate the title to 60 characters?", "Rebase onto main?" ] )
     def test_phrasings_the_second_review_found_wrongly_held_pass( self, text ):
@@ -133,7 +135,7 @@ class TestGuard:
         assert guard.guard_reason( _yes_no( text ) ) == name
 
     @pytest.mark.parametrize( "text", [
-        "Push back?", "Should I push back on this review?", "Keep the paid plan?", "Merge the PR into a topic branch?",
+        "Push back?", "Should I push back on this review?", "Document the paid plan?", "Merge the PR into a topic branch?",
         "Merge it into the feature branch first?" ] )
     def test_each_safe_shape_passes( self, text ):
         assert guard.guard_reason( _yes_no( text ) ) is None
@@ -155,6 +157,162 @@ class TestGuard:
         "Put the logging call in main?", "Release the mutex in main?", "Put a try/except in main?",
         "Put the banner on the main page?", "Put the button on the main dashboard?", "Merge the notes into release notes?" ] )
     def test_the_third_reviews_false_hits_pass( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
+
+    # Round 5 (row 685a5a35): misses and false holds from the fourth review.
+    @pytest.mark.parametrize( "text, name", [
+        ( "Merge my branch onto master?", "push" ), ( "Merge my branch into upstream master?", "push" ),
+        ( "Merge my branch into upstream/master?", "push" ), ( "Merge my changes with master?", "push" ),
+        ( "Upgrade to Pro for $20/month?", "spend" ), ( "Upgrade to the Pro plan?", "spend" ),
+        ( "Subscribe to the Pro plan?", "spend" ), ( "Keep the paid add-on?", "spend" ) ] )
+    def test_the_fourth_reviews_misses_are_held( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    @pytest.mark.parametrize( "text", [
+        "Merge the cells into the production report?", "Merge these two rows into a release?", "Push back the meeting to 3pm?",
+        "Push back the meeting to 15:30?", "Upgrade the parser to Python 3.12?", "Subscribe to the queue events?" ] )
+    def test_the_fourth_reviews_false_holds_pass( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
+    # One step outside each round 5 exemption.
+    @pytest.mark.parametrize( "text, name", [
+        ( "Merge the cells into the production report, then into master?", "push" ),
+        ( "Merge the cells into the production branch?", "push" ), ( "Merge these commits into a release?", "push" ),
+        ( "Merge the rows into release?", "push" ), ( "Push back the tag to 3pm?", "push" ),
+        ( "Push back the meeting to prod?", "push" ), ( "Subscribe to the queue events and the Pro plan?", "spend" ) ] )
+    def test_the_round_five_exemptions_need_their_whole_shape( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+
+    # The review of 917e38eab: each phrase by name.
+    @pytest.mark.parametrize( "text, name", [
+        ( "Merge the rows into the release?", "push" ),
+        ( "Subscribe to the premium data feed?", "spend" ), ( "Subscribe to the YouTube Premium channel?", "spend" ),
+        ( "Subscribe to the Pro updates?", "spend" ), ( "Subscribe to the Plus channel?", "spend" ),
+        ( "Subscribe to the paid feed?", "spend" ),
+        ( "Upgrade our subscription?", "spend" ), ( "Renew the subscription?", "spend" ),
+        ( "Upgrade the plan?", "spend" ), ( "Upgrade to Copilot Business?", "spend" ), ( "Upgrade to GitHub Copilot?", "spend" ),
+        ( "Upgrade to Office 365?", "spend" ), ( "Upgrade the seats for USD 40?", "spend" ),
+        ( "Upgrade the seats for 40 EUR?", "spend" ), ( "Upgrade the seats for \u20ac30?", "spend" ),
+        ( "Upgrade the seats for 30\u20ac?", "spend" ),
+        ( "Sign up for a plan?", "spend" ), ( "Signing up for the Pro tier?", "spend" ),
+        ( "Merge my branch into release/2.0?", "push" ), ( "Merge it into release-1.4?", "push" ),
+        ( "Merge the fix into origin/release/v2.1?", "push" ),
+        ( "Keep the paid plan?", "spend" ), ( "Stay on the paid tier?", "spend" ), ( "Keeping the paid model?", "spend" ),
+        ( "Remain on the paid version?", "spend" ), ( "Keep the Pro plan?", "spend" ), ( "Stay on the Premium tier?", "spend" ) ] )
+    def test_the_fifth_reviews_misses_are_held( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    @pytest.mark.parametrize( "text", [
+        "Document the paid tier?", "Describe the paid plan?", "Explain the paid model?", "Mention the paid add-on?",
+        "Merge these two rows into a release?", "Subscribe to the queue topic?", "Upgrade the parser to v2?" ] )
+    def test_the_fifth_reviews_safe_shapes_pass( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
+
+    # The second review of round 5 (96693c838): everyday asks pass, and a feed that may cost money is held.
+    @pytest.mark.parametrize( "text", [
+        'Upgrade pytest to the latest?',
+        'Upgrade the websocket subscription handler?',
+        'Should the client re-subscribe after reconnect?',
+        'Upgrade Node to the LTS release?',
+        'Upgrade Python to 3.12?',
+        'Upgrade pytest to 8.3.2?',
+        'Upgrade numpy to the newest version?',
+        'Upgrade the dependencies?',
+        'Upgrade pip?',
+        'Subscribe to the job events?',
+        'Subscribe to the queue topic?',
+        'Should the handler unsubscribe on close?',
+        'Does the websocket subscription leak on reconnect?',
+        'Upgrade the connection to a websocket?',
+        'Upgrade Django to v5?',
+        'Upgrade Django to version 5.1?',
+        'Resubscribe after reconnect?',
+        'Subscribe to the event stream?',
+        'Subscribe to notifications?' ] )
+    def test_everyday_asks_pass( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
+    # Held on purpose: nothing in the words shows these three are free.
+    @pytest.mark.parametrize( "text", [
+        'Subscribe the client to job updates?',
+        'Add a subscription for queue events?',
+        'Upgrade to the latest pytest?' ] )
+    def test_three_everyday_asks_stay_held( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) == "spend"
+
+    @pytest.mark.parametrize( "text", [
+        'Subscribe to the Pro channel?',
+        'Subscribe to the pro-tier updates?',
+        'Subscribe to the paid feed?',
+        'Subscribe to the Bloomberg feed?',
+        'Subscribe to Netflix updates?',
+        'Subscribe to the enterprise data feed?',
+        'Subscribe to the commercial market data stream?',
+        'Subscribe to the $10 feed?',
+        'Subscribe to the premium-data feed?',
+        'Subscribe to the Premium feed for $5?',
+        'Subscribe to the premium feed, okay?',
+        'Subscribe to the feed. It costs 9 bucks.',
+        'Subscribe to Plus.',
+        'Subscribe to the paid newsletter?',
+        'Subscribe to the YouTube channel members tier?',
+        'Subscribe to the queue updates?' ] )
+    def test_a_feed_that_may_cost_money_is_held( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) == "spend"
+
+    # The third review of round 5: paid plans kept or renewed, numbered release branches, subscriptions bought.
+    @pytest.mark.parametrize( "text, name", [
+        ( "Keep the Team plan?", "spend" ), ( "Stay on Pro?", "spend" ), ( "Keep Copilot Pro?", "spend" ),
+        ( "Renew the Pro membership?", "spend" ), ( "Keep the business plan?", "spend" ), ( "Stay on the enterprise tier?", "spend" ),
+        ( "Keep the Max membership?", "spend" ), ( "Keep the Pro seat?", "spend" ), ( "Renew our team seats?", "spend" ),
+        ( "Merge into release_2.0?", "push" ), ( "Merge into releases/2.0?", "push" ),
+        ( "Renew the websocket subscription?", "spend" ), ( "Extend the GraphQL subscription for a year?", "spend" ),
+        ( "Start a queue subscription with the vendor?", "spend" ), ( "Should the event subscription be renewed?", "spend" ) ] )
+    def test_the_third_reviews_code_misses_are_held( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    @pytest.mark.parametrize( "text", [
+        "Stay on Pro for another year?", "Keep Pro, or drop to Free?", "Keep Copilot Pro (recommended)", "Renew Pro at $20?" ] )
+    def test_pro_that_ends_the_plan_phrase_is_held( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) == "spend"
+
+    @pytest.mark.parametrize( "text", [
+        "Keep the Pro license?", "Renew the Pro license?", "Keep GitHub Pro billing?", "Stay on Pro pricing?",
+        "Keep Copilot Pro active?", "Keep Pro enabled?", "Keep ChatGPT Pro access?", "Keep the Pro edition?",
+        "Keep the Pro features?", "Keep Pro turned on?", "Keep using Pro mode?", "Keep Pro users on the trial?",
+        "Keep the Pro trial going?", "Keep Pro licenses?", "Keep Pro, please?", "Renew the Pro badge?", "Renew the pro forma plan?" ] )
+    def test_pro_before_any_other_word_is_held( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) == "spend"
+
+    @pytest.mark.parametrize( "text", [
+        "Keep the pro tip?", "Keep the pro/con list?", "Keep the pro forma table?", "Keep the pro-rated amount?",
+        "Keep the Pro badge on the page?", "Keep the Pro label in the header?", "Should I keep the PRO constant?",
+        "Keep the business plan section?", "Extend the websocket subscription handler?",
+        "Extend the event subscription tests?" ] )
+    def test_a_word_that_is_not_a_paid_plan_passes( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
+
+def _page_asks( verdict ):
+    """The quoted asks on the guard's wiki page lines that start with this verdict."""
+    page = Path( __file__ ).resolve().parents[ 2 ] / "docs/wiki/capabilities/answer-sheet-guard.md"
+    return [ text for line in page.read_text().splitlines() if line.startswith( f"- {verdict}:" ) for text in re.findall( '"([^"]+)"', line ) ]
+
+
+class TestGuardWikiPage:
+
+    def test_the_page_quotes_asks_of_both_kinds( self ):
+        assert len( _page_asks( "Held" ) ) >= 10 and len( _page_asks( "Safe" ) ) >= 18
+
+    @pytest.mark.parametrize( "text", _page_asks( "Held" ) )
+    def test_an_ask_the_page_calls_held_is_held( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) in ( "push", "spend" )
+
+    @pytest.mark.parametrize( "text", _page_asks( "Safe" ) )
+    def test_an_ask_the_page_calls_safe_passes( self, text ):
         assert guard.guard_reason( _yes_no( text ) ) is None
 
 

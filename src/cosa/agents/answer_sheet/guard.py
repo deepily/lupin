@@ -21,13 +21,16 @@ import re
 # (".env") does not end a sentence.
 _END = r"(?=\s*([.?!](?!\w)|$))"
 
+# A time of day, as in "3pm", "15:30" or "noon".
+_CLOCK = r"(\d{1,2}(:\d{2})?\s?(am|pm)|\d{1,2}:\d{2}|noon|midnight)"
+
 # "Push back", "push down" and "push aside" are figures of speech when the sentence stops
 # there, or goes on to a thing no git push can target.
 _PUSH_FIGURE = (
     r"\s+((back|down|aside)"
     r"|back\s+(on|against)\s+(the|this|that)\s+(\w+'s\s+)?(finding|review|verdict|ruling|proposal|suggestion|comment|estimate)"
     r"|back\s+(the|this|that|our)\s+(deadline|meeting|date|demo|call)"
-    r"(\s+(to|until)\s+(tomorrow|(next\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|week)))?"
+    r"(\s+(to|until)\s+(tomorrow|(next\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|week)|" + _CLOCK + r"))?"
     r"|down\s+the\s+(list|queue|stack))" + _END
 )
 
@@ -49,14 +52,28 @@ _ONTO_MAIN = (
     r"|\bin\s+(the\s+)?(origin/main\b|main\s+branch\b))"
 )
 
-# The other branches that ship. "Release" counts only as a branch, not as "release notes".
-_SHIPPING_BRANCH = r"(master|production|prod|trunk|default\s+branch|release(?=\s*(branch\b|[.?!,;:]|$)))\b"
+# The other branches that ship. "Release" counts as a branch, or numbered as release/2.0 or release-1.4, not as "release notes".
+_SHIPPING_BRANCH = r"(master|production|prod|trunk|default\s+branch|releases?[/_-]v?\d+|release(?=\s*(branch\b|[.?!,;:]|$)))\b"
+
+# Cells or rows merged into a report, or into "a release", are data and not a branch.
+_DATA_MERGE = (
+    r"\s+((the|these|those|two|three|both|\d+)\s+){0,3}(cells|rows|columns)\s+into\s+(a|the)\s+"
+    r"((?<=a\s)release|(production|prod|release)\s+(report|sheet|spreadsheet|table|summary))" + _END
+)
+
+# Subscribing to a stream of messages spends nothing, when that is where the sentence ends
+# and no word before the stream says it is a paid one.
+_SUBSCRIBE_FEED = (
+    r"\s+to\s+(the\s+)?((?!(pro|premium|plus|paid)\b)\w+[ -]){0,2}?(events?|topics?|notifications|event\s+stream)" + _END
+)
+
+# "Pro" is a plan unless a word that is plainly not one follows: "pro tip", "pro/con", "Pro badge".
+_PRO_PLAN = r"pro\b(?!\s+(tips?|forma|badge|label|constant)\b|/cons?\b|-rated\b)"
 
 # The only texts where "paid" asks for no spend: the whole text names a paid thing, or says
-# to stay on it or write about it. A choice, a switch or an amount makes the text longer.
+# to write about it. Keeping one is a decision to go on paying, so it is held.
 _PAID_ONLY_NAMED = (
-    r"\s*((stay(ing)?|remain(ing)?)\s+on\s+|(keep(ing)?|document|describe|explain|mention)\s+)?"
-    r"(the|a|an)\s+paid\s+(tier|plan|version|model|add-on)\s*[.?!]?\s*\Z"
+    r"\s*((document|describe|explain|mention)\s+)?(the|a|an)\s+paid\s+(tier|plan|version|model|add-on)\s*[.?!]?\s*\Z"
 )
 
 GUARD_PATTERNS = (
@@ -68,8 +85,8 @@ GUARD_PATTERNS = (
     ( "push",   r"\b(put(s|ting)?|releas(e|es|ed|ing))\b.{0,40}?" + _ONTO_MAIN ),
     ( "push",   r"\bfast[- ]forward(s|ed|ing)?\b.{0,40}?\b" + _MAIN ),
     # Anything merged into a branch that ships, whatever is being merged.
-    ( "push",   r"\bmerg(e|es|ed|ing)\b.{0,60}?\b(in)?to\s+((the|a)\s+)?(branch\s+(named|called)\s+)?"
-                r"(origin/)?" + _SHIPPING_BRANCH ),
+    ( "push",   r"\bmerg(e|es|ed|ing)\b(?!" + _DATA_MERGE + r").{0,60}?\b((in)?to|onto|upstream|with)\s+((the|a)\s+)?"
+                r"(branch\s+(named|called)\s+)?((origin|upstream)[/ ])?" + _SHIPPING_BRANCH ),
     # A merge of "it" or a PR, unless it goes into a branch that is plainly someone's own.
     ( "push",   r"\bmerg(e|es|ed|ing)\s+(it\b|(the|this|that)\s+(PR|pull request)\b)(?!" + _OWN_BRANCH + r")" ),
     # Every form counts, "a wiped state" too: "the deleted files can go for good?" asks for a
@@ -86,6 +103,23 @@ GUARD_PATTERNS = (
     ( "spend",  r"\b(spend(s|ing)?|spent|pay(s|ing)?\b(?!\s+(attention|heed)\b)"
                 r"|buy(s|ing)?|bought|purchas(e|es|ed|ing))\b" ),
     ( "spend",  r"\A(?!" + _PAID_ONLY_NAMED + r").*?\bpaid\b" ),
+    # An upgrade with a price, a plan or a product. Only a version number ("to Python 3.12") is safe after "to".
+    ( "spend",  r"\bupgrad(e|es|ed|ing)\b[^.?!]{0,40}?"
+                r"(\$\s?\d|\u20ac|\b(usd|eur|euros?|dollars?|plan|tier|account|license)\b)" ),
+    ( "spend",  r"\bupgrad(e|es|ed|ing)\b[^.?!]{0,40}?\bto\b(?!\s+(\w+\s+)?(v\d+|\d+\.\d+)(\.\d+)*" + _END + r"|\s+(the\s+)?(latest|newest|current|LTS)(\s+(LTS|stable))?(\s+(version|release))?" + _END + r"|\s+(a\s+)?websockets?" + _END + r")" ),
+    ( "spend",  r"(?<!\bwebsocket\s)(?<!\bws\s)(?<!\bevent\s)(?<!\btopic\s)(?<!\bqueue\s)(?<!\bgraphql\s)\bsubscriptions?\b" ),
+    ( "spend",  r"\bsign(s|ed|ing)?[\s-]?up\b[^.?!]{0,40}?\b(plan|tier|pro|premium|plus)\b" ),
+    # Keeping, staying on or renewing a paid plan; "paid" itself is read by the pattern above.
+    ( "spend",  r"\b(keep(s|ing)?|kept|(stay|remain)(s|ed|ing)?\s+on|renew(s|ed|ing|al)?)\b[^.?!]{0,30}?"
+                r"\b(" + _PRO_PLAN + r"|(premium|plus|team|business|enterprise|max)\s+(plan|tier|version|account|add-on|membership|seat)s?\b"
+                r"(?!\s+(section|chapter|heading)" + _END + r"))" ),
+    ( "spend",  r"\brenew\w*\b[^.?!]{0,30}?\bpro\b" ),
+    # A software subscription is free to change, not to renew, extend or take from a vendor.
+    ( "spend",  r"\brenew\w*\b[^.?!]{0,60}?\bsubscriptions?\b"
+                r"|\bextend\w*\b[^.?!]{0,60}?\bsubscriptions?\b(?!\s+(handlers?|tests?)" + _END + r")"
+                r"|\bsubscriptions?\b[^.?!]{0,60}?"
+                r"(\brenew\w*|\b(with|from)\s+((the|a|our)\s+)?(vendor|provider|supplier)\b)" ),
+    ( "spend",  r"(\bre-?|\b)subscri(be|bes|bed|bing)\b(?!" + _SUBSCRIBE_FEED + r"|\s+(after|on)\s+(a\s+|the\s+)?reconnect(ion|s)?" + _END + r")" ),
     ( "spend",  r"\bcost(s|ing)?\b[^.?!]{0,30}?(\$\s?\d|\bdollars?\b)" ),
 )
 
