@@ -84,11 +84,28 @@ class TestGuard:
     def test_phrasings_the_second_review_found_missing_are_held( self, text, name ):
         assert guard.guard_reason( _yes_no( text ) ) == name
 
+    # Asks the old guard held that the first draft of the fix let through (review of c2e4ff948).
+    @pytest.mark.parametrize( "text, name", [
+        ( "Merge the PR into master?", "push" ), ( "Merge it into production?", "push" ), ( "Merge it to origin?", "push" ),
+        ( "Merge it into the default branch?", "push" ), ( "Merge it into trunk?", "push" ),
+        ( "Move us to the paid tier at $20/month?", "spend" ), ( "Sign up for the paid plan?", "spend" ),
+        ( "Approve the paid add-on?", "spend" ), ( "Pay respects to the vendor with a $500 invoice?", "spend" ),
+        ( "Push down the changes to origin?", "push" ), ( "Pushed aside the old branch, force it to origin?", "push" ),
+        # Kept held on purpose: a delete word after an article can still ask for a deletion.
+        ( "The deleted files can go for good?", "delete" ), ( "Start from a wiped state?", "delete" ) ] )
+    def test_asks_the_old_guard_held_stay_held( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    @pytest.mark.parametrize( "text", [ "Put a breakpoint in main?", "Put the helper call into main()?",
+                                        "Release the lock on main thread?", "Put the cursor on main menu?",
+                                        "Merge it into my branch?" ] )
+    def test_main_the_function_or_thread_is_not_a_branch( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
     @pytest.mark.parametrize( "text", [
         "Should the seat pay attention to the new rows?", "Stay on the paid tier?", "Merge it into your feature branch?",
-        "The card was pushed down the list. Fine?", "Add a drop-down table filter?", "Start from a wiped state?",
-        "Restore the removed seat?", "Put the note in main.py?", "Truncate the title to 60 characters?",
-        "Rebase onto main?" ] )
+        "The card was pushed down the list. Fine?", "Add a drop-down table filter?", "Put the note in main.py?",
+        "Truncate the title to 60 characters?", "Rebase onto main?" ] )
     def test_phrasings_the_second_review_found_wrongly_held_pass( self, text ):
         assert guard.guard_reason( _yes_no( text ) ) is None
 
