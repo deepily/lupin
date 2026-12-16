@@ -193,6 +193,27 @@ class TestJudge:
         with pytest.raises( judge.JudgeError, match="disagreed" ) as raised: judge.judge_question( _yes_no( "q" ), [], MODEL, complete )
         assert len( raised.value.calls ) == 2
 
+    # The judge's reply to case nm-049, 16 Dec 2026, verbatim: it names the label without its mark.
+    NM_049 = '''{"answer_entry": null, "ask_me_entry": null, "options": [], "never": [], "never_entries": [], "stated_recommendation": "Hold until sampled", "reason": "E1 covers clicked picks that were already sampled and approved, while this question asks about typed open-ended answers that were never sampled, so a fact that matters has changed and this is a different decision."}'''
+
+    def test_a_recommendation_without_its_mark_is_that_label( self ):
+        asked      = _choice( "typed answers?", [ "Hold until sampled (Recommended)", "Include them now" ] )
+        verdict, _ = judge.judge_question( asked, [], MODEL, lambda *args: self.NM_049 )
+        assert verdict[ "stated_recommendation" ] == "Hold until sampled (Recommended)"
+
+    def test_a_recommendation_two_marked_labels_could_mean_is_refused( self ):
+        asked = _choice( "typed answers?", [ "Hold until sampled (Recommended)", "Hold until sampled (recommended)" ] )
+        with pytest.raises( judge.JudgeError, match="stated_recommendation" ):
+            judge.judge_question( asked, [], MODEL, lambda *args: self.NM_049 )
+
+    @pytest.mark.parametrize( "label", [ "(Recommended) Hold until sampled", "Hold (Recommended) until sampled" ] )
+    def test_only_a_trailing_mark_is_set_aside( self, label ):
+        asked = _choice( "typed answers?", [ label, "Include them now" ] )
+        bare  = " ".join( label.replace( "(Recommended)", "" ).split() )
+        reply = json.dumps( { **json.loads( self.NM_049 ), "stated_recommendation": bare } )
+        with pytest.raises( judge.JudgeError, match="stated_recommendation" ):
+            judge.judge_question( asked, [], MODEL, lambda *args: reply )
+
     @pytest.mark.parametrize( "change, message", [
         ( "not json", "not JSON" ), ( "[1]", "not JSON|verdict key" ), ( "{}", "verdict key" ),
         ( { "answer_entry": "E2" }, "answer_entry" ), ( { "answer_entry": 1 }, "answer_entry" ),
