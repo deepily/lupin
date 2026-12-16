@@ -179,6 +179,7 @@ def parse( argv ):
     parser.add_argument( "--start-reds", help="the list start_reds measured at the frozen sha; a run is refused without it, a dry run needs none" )
     parser.add_argument( "--model-route", choices=run_profile.MODEL_ROUTES, default=run_profile.MODEL_ROUTES[ 0 ],
                          help="how the run's server calls a model; only vertex gives its container the Vertex variables, and seats are not moved" )
+    parser.add_argument( "--require-metadata-blocked", action="store_true", help="refuse the run unless a container on its network cannot reach the metadata server; harness-run always sets it" )
     parser.add_argument( "--dry-run", action="store_true" )
     return parser.parse_args( argv )
 
@@ -193,7 +194,8 @@ def main( argv, factory=build_ports, environ=None ):
     Ensures:
         - returns 0 for a run that reached a stop or a dry run that proved the arm, and 2 for a refusal, printing its code
         - a dry run prints the answers per surface and whether a container on the run's network reaches the VM's metadata server; a run prints its result
-        - the run's profile, records and result name the model route, max unless --model-route says vertex
+        - the run's profile, records and result name the model route; vertex is refused with exit 2 before anything is made
+        - with --require-metadata-blocked a run starts only when a probe container on its network cannot reach the metadata server
         - without --mcp-config the sessions get the file mcp_config.write_config puts in the data root, whichever the arm
         - with --workflow-stamp the run's records hold the stamped commit; with --sheet-config the run profile holds the answer_sheet key
         - a stamp with no commit, or a sheet config sheet_config.load refuses, exits 2 before anything is made
@@ -213,6 +215,8 @@ def main( argv, factory=build_ports, environ=None ):
         if args.workflow_stamp:
             if harness.workflow_sha( args.workflow_stamp ) is None: raise err.HarnessError( err.BAD_SPEC, f"no commit in the workflow stamp {args.workflow_stamp}" )
             spec[ "workflow_stamp" ] = args.workflow_stamp
+        if args.model_route in run_profile.REFUSED_ROUTES:
+            raise err.HarnessError( err.BAD_SPEC, f"model route {args.model_route} is refused: {run_profile.REFUSED_ROUTES[ args.model_route ]}" )
         spec[ "model_route" ] = args.model_route
         if args.sheet_freeze and not args.sheet_config: raise err.HarnessError( err.BAD_SPEC, "--sheet-freeze needs --sheet-config" )
         if args.sheet_config:
@@ -222,7 +226,11 @@ def main( argv, factory=build_ports, environ=None ):
         with hold.held( args.hold_dir, args.run_id ):
             ports   = factory( spec, args.repo_root, args.data_root, image, servers, environ )
             if args.dry_run: outcome = { **dry_run( spec, ports ), "metadata_server_reachable": ports.server.reaches_metadata( args.run_id ) }
-            else: outcome = execute( spec, ports, run_dir_of( args.data_root, spec ) )
+            else:
+                # Only a container that answered and could not connect is proof. No answer is not.
+                if args.require_metadata_blocked and ports.server.reaches_metadata( args.run_id ) is not False:
+                    raise err.HarnessError( err.METADATA_OPEN, "a container on the run's network was not shown to be cut off from the metadata server; run harness-provision again" )
+                outcome = execute( spec, ports, run_dir_of( args.data_root, spec ) )
     except err.HarnessError as error:
         print( f"REFUSED {error}" )
         return EXIT_REFUSED

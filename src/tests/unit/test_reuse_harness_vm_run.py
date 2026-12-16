@@ -47,6 +47,7 @@ def test_the_unit_gets_the_callers_arguments_and_the_verbs_own( tmp_path ):
     assert args.workflow_stamp == "/mnt/lupin-data/planning-is-prompting.source-ref"
     assert args.sheet_config == "/mnt/lupin-data/reuse-experiment/sheet-config.json"
     assert args.sheet_freeze == "F1"
+    assert args.require_metadata_blocked is True
 
 
 def test_a_dry_run_prints_the_command_and_starts_nothing( tmp_path ):

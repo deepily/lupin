@@ -17,7 +17,7 @@ from lupin_mcp.reuse_harness import server
 
 ROOT    = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) )
 OVERLAY = "docker-compose.vm-experiment-overlay.yml"
-STEPS   = [ "check", "venv", "database", "roles", "login", "settings" ]
+STEPS   = [ "check", "venv", "database", "block", "roles", "login", "settings" ]
 
 GCLOUD = r'''#!/bin/bash
 while [ $# -gt 0 ]; do [ "$1" = "--command" ] && { cmd="$2"; break; }; shift; done
@@ -32,10 +32,15 @@ exec "$@"
 '''
 DOCKER = r'''#!/bin/bash
 echo "docker $* [pw=${PGPASSWORD:-}]" >> "$STUB_RAN"
+[ "$1 $2" = "network inspect" ] && { echo "${STUB_SUBNET-172.30.0.0/16}"; exit 0; }
 if [ "$1" = inspect ]; then
     case "$*" in *Config.Env*) cat "$STUB_REST_ENV" ;; *) echo registry/lupin:9 ;; esac
 fi
 [[ "$*" != *psql* || "$PGPASSWORD" == "right-pw" ]]
+'''
+IPTABLES = r'''#!/bin/bash
+echo "iptables $*" >> "$STUB_RAN"
+[ "$1" != -C ] || [ -e "$0.has-rule" ]
 '''
 REST_ENV = "\n".join( [ "DB_PASSWORD=not-for-a-run", "LUPIN_MODEL_SERVER_URL=https://model.example", "LUPIN_MODEL_SERVER_API_KEY_NAME=model-key",
                        "LUPIN_GCP_PROJECT_ID=proj-x", "CLOUD_ML_REGION=global" ] ) + "\n"
@@ -50,7 +55,7 @@ def executable( path, text ):
 @pytest.fixture
 def host( tmp_path ):
     """A script copy, the clone harness-setup left, the secret files, uv and a runner."""
-    for name, text in ( ( "gcloud", GCLOUD ), ( "sudo", SUDO ), ( "docker", DOCKER ) ):
+    for name, text in ( ( "gcloud", GCLOUD ), ( "sudo", SUDO ), ( "docker", DOCKER ), ( "iptables", IPTABLES ) ):
         executable( tmp_path / name, text )
     secrets = tmp_path / "secrets"
     for name in ( "admin", "app", "host", "test" ):
@@ -88,7 +93,7 @@ def test_the_verb_builds_the_venv_then_the_database_then_tries_the_login( host )
     done = host()
     assert done.returncode == 0, done.stdout + done.stderr
     assert "DATABASE_READY" in done.stdout
-    ran = [ line for line in host.ran.read_text().splitlines() if not line.startswith( "docker inspect" ) ]
+    ran = [ line for line in host.ran.read_text().splitlines() if not line.startswith( ( "docker inspect", "docker network", "iptables" ) ) ]
     assert [ line.split()[ :3 ] for line in ran[ :4 ] ] == [ [ "build-local-venv.sh" ], [ "python", "docker/lupin/scripts/patch-pytest-playwright-visual-snapshot.py" ],
                                                           [ "python", "-m", "playwright" ], [ "python", "-m", "playwright" ] ]
     assert ran[ 2 ].endswith( "install chromium" ) and ran[ 3 ].endswith( "install-deps chromium" )
@@ -143,6 +148,23 @@ def test_a_further_key_is_seen_only_when_it_is_listed_by_name( host ):
 def test_a_listed_key_that_cannot_be_mounted_is_refused( host, listed, why ):
     done = host( LUPIN_VM_RUN_KEYS=listed )
     assert done.returncode != 0 and why in done.stderr and not ( host.experiment / "run-container.env" ).exists()
+
+
+RULE = "DOCKER-USER -s 172.30.0.0/16 -d 169.254.169.254 -p tcp ! --dport 53 -j DROP"
+
+
+@pytest.mark.parametrize( "present, added", [ ( False, [ f"iptables -I {RULE}" ] ), ( True, [] ) ], ids=[ "absent", "present" ] )
+def test_the_run_networks_subnet_alone_is_cut_off_from_the_metadata_server_once( host, present, added ):
+    if present: ( host.tmp / "iptables.has-rule" ).write_text( "" )
+    done = host()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert [ line for line in host.ran.read_text().splitlines() if line.startswith( "iptables" ) ] == [ f"iptables -C {RULE}", *added ]
+
+
+def test_a_run_network_with_no_ipv4_subnet_stops_before_the_settings_are_written( host ):
+    done = host( STUB_SUBNET="" )
+    assert done.returncode != 0 and "no IPv4 subnet on lupin-exp-network" in done.stderr
+    assert "iptables" not in host.ran.read_text() and not ( host.experiment / "run-container.env" ).exists()
 
 
 def test_the_memory_limit_and_settings_block_of_a_run_are_settings( host ):

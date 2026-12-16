@@ -598,7 +598,7 @@ def test_the_smoke_test_runs( capsys ):
     assert "✗" not in capsys.readouterr().out
 
 
-@pytest.mark.parametrize( "route", [ None, "max", "vertex" ] )
+@pytest.mark.parametrize( "route", [ None, "max" ] )
 def test_a_model_route_is_kept_when_given( tmp_path, route ):
     profile = run_profile.write_run_profile( str( tmp_path / "p.json" ), "run-1", str( tmp_path ), "stub-model", [], False, model_route=route )
     assert profile.get( "model_route" ) == route and ( "model_route" in profile ) == ( route is not None )
@@ -607,3 +607,8 @@ def test_a_model_route_is_kept_when_given( tmp_path, route ):
 def test_a_model_route_that_is_not_known_is_refused( tmp_path ):
     with pytest.raises( run_profile.RunProfileError, match="model_route" ):
         run_profile.write_run_profile( str( tmp_path / "p.json" ), "run-1", str( tmp_path ), "stub-model", [], False, model_route="other" )
+
+
+def test_a_profile_naming_vertex_is_refused( tmp_path ):
+    with pytest.raises( run_profile.RunProfileError, match="model_route vertex is refused" ):
+        run_profile.write_run_profile( str( tmp_path / "p.json" ), "run-1", str( tmp_path ), "stub-model", [], False, model_route="vertex" )
