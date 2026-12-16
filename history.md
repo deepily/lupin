@@ -8,6 +8,19 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.15 - Session 82fb2ba5 (Cheech 🌿, build manager; crew Sam, Rio, Pocholo, all reaped with verified mementos) | Wiki roll-ups, Rick's reuse-experiment rulings folded into the plan, test VM harness design
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's Merge and a census run on the merged tree.
+- **Wiki roll-ups (7 rows):** 17 pages and 1 new page, lint 36 to 0, merged as 1508d1b7f, reviewed by Mr Radio.
+- **Reuse experiment, plan section 13.11 (row c9000a20):** Rick answered all six questions on 15 Dec, verbatim on the row. The pilot pair is a throwaway, run side by side with the control first. Runs go on the test VM with a fleet cap of 12. The answer sheet answers the review's asks, guard and audit stay light, and arms 3 and 4 are extra numbers only.
+- **Unsettled asks (20:58):** push, delete and spend get an automatic no; every other ask returns its recommendation and still cards Rick, without blocking.
+- **Plan revision:** Sam's three commits, Rio Fix, Fix, Merge, merged as 81e897a9a; census 2,675 passed.
+- **The test VM harness design (row dd3ed172):** plan section 7.4.2, the pilot phase's first revised step. Pocholo said Fix (15), then Merge. Merged as 65e46bce6; census 2,675 passed. Four questions for Rick wait for the 16 Dec 10:30 chase.
+- **The scored-pairs and scoring phases:** un-parked on Rick's cards, now waiting on the pilot phase.
+- **Principle learner:** open-ended answers held until sampled (Rick); Rio's sample of 20 of 135 is in `io/write-ups/online-preference-learning/`; ruling waits for the morning (row cd844af2).
+- **Duplicate checks of 14 and 15 Dec:** every function ruled distinct, closed.
+- **Wording rule (Rick):** say "yes/no/neither questions", never "yes-or-no".
+
 ## 2026.12.15 - Session 0b5141ef (Mr. Radio 📻, manager; crew Tiffany, Krishna, Rio, Clayton, Chloé, Maya, John) | Demo video prototype, five file-browser roots removed, two E2E tests fixed, answer sheet built
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's Merge. Pushed once, at Rick's word, 7132edfaf..40dac8fb6; nothing pushed since.
