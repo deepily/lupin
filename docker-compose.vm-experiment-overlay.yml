@@ -1,0 +1,43 @@
+# A local pgvector database of its own on the CPU test VM (plan 3, section 7.4.2, item 2).
+#
+# It stands alone: its own project name, network and volume, so no run shares a database with the :8000 suites.
+# `lupin-vm.sh deploy` and `svc` never name this file. It is brought up from a clone of this repo on the VM, and
+# published on the VM's loopback only. The admin password is the file push-test-server-secrets writes.
+
+services:
+  lupin-pgvector-exp:
+    image: pgvector/pgvector:pg16
+    container_name: lupin-pgvector-exp
+    restart: unless-stopped
+    environment:
+      # init-db-roles.sql connects to lupin_db_dev as well as to lupin_db_test, which the init script below makes.
+      POSTGRES_DB: lupin_db_dev
+      POSTGRES_USER: lupin_dev
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --lc-collate=en_US.UTF-8 --lc-ctype=en_US.UTF-8"
+    secrets:
+      - db_admin_password
+    ports:
+      - "127.0.0.1:${LUPIN_VM_EXPERIMENT_DB_PORT:-5433}:5432"
+    volumes:
+      - pgvector-exp-data:/var/lib/postgresql/data
+      - ./src/scripts/sql/init-vm-test-db.sql:/docker-entrypoint-initdb.d/01-init-vm-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lupin_dev -d lupin_db_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - lupin-exp
+
+secrets:
+  db_admin_password:
+    file: /etc/lupin/secrets/db_admin_password
+
+volumes:
+  pgvector-exp-data:
+
+networks:
+  lupin-exp:
+    name: lupin-exp-network
