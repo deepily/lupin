@@ -310,6 +310,26 @@ class TestDecide:
         result  = decide.decide( _settings( ready ), ask, lambda *args: replies.pop( 0 )( *args ) )
         assert ( result[ "by" ], result[ "reason" ][ :6 ] ) == ( "no_default", "judge:" )
 
+    @pytest.mark.parametrize( "text, name", [
+        ( "delete it and force push", "push" ), ( "buy 500 more on the paid key", "spend" ), ( "wipe the old branch", "delete" ) ] )
+    def test_a_recommended_free_text_answer_is_guarded( self, tmp_path, text, name ):
+        open_ask = ask_module.build_ask( "converse", { "message": "what now?", "abstract": f"Recommendation: {text}" } )
+        batch    = ask_module.build_ask( "ask_open_ended_batch", { "questions": [
+            { "question": "what now?", "header": "A", "default_value": text },
+            { "question": "which topic?", "header": "B", "default_value": "queues" } ] } )
+        one = decide.decide( _settings( tmp_path ), open_ask )
+        assert ( one[ "by" ], one[ "answers" ], one[ "reason" ] ) == ( "no_default", [ decide.NO_DEFAULT_TEXT ], f"guard on the answer: {name}" )
+        two = decide.decide( _settings( tmp_path ), batch )
+        assert ( two[ "by" ], two[ "answers" ], two[ "sources" ] ) == ( "no_default", [ decide.NO_DEFAULT_TEXT, "queues" ], [ "no_default", "recommendation" ] )
+
+    def test_a_sheet_answer_and_the_judges_reading_are_guarded( self, ready ):
+        add( ready, "branch", "answer", "delete it and force push" )
+        sheet = decide.decide( _settings( ready ), ask_module.build_ask( "converse", { "message": "branch?" } ), FakeJudge() )
+        read  = decide.decide( _settings( ready ), ask_module.build_ask( "converse", { "message": "what now?" } ),
+                               FakeJudge( "delete it and force push" ) )
+        assert ( sheet[ "by" ], sheet[ "answers" ], sheet[ "entry_ids" ] ) == ( "no_default", [ decide.NO_DEFAULT_TEXT ], [ "E1" ] )
+        assert ( read[ "by" ], read[ "answers" ] ) == ( "no_default", [ decide.NO_DEFAULT_TEXT ] )
+
     def test_the_judge_may_read_a_recommendation_for_a_yes_no_only( self, ready ):
         assert decide.decide( _settings( ready ), _yes_no( "q" ), FakeJudge( "no" ) )[ "by" ] == "recommendation"
         assert decide.decide( _settings( ready ), _choice( "q", [ "a", "b" ] ), FakeJudge( "a" ) )[ "by" ] == "no_default"

@@ -151,7 +151,18 @@ def _decision( parts, judgments=() ):
 
     Requires:
         - parts holds one item per question
+
+    Ensures:
+        - a recommended or sheet answer the guard holds, such as free text naming a push, is
+          replaced by the conservative reply and flagged as no default
     """
+    checked = []
+    for by, answer, reason, entry_ids in parts:
+        said = { "questions": [ { "question": str( answer ), "options": [] } ] }
+        held = guard_reason( said ) if by in ( SHEET, RECOMMENDATION ) else None
+        if held: by, answer, reason = NO_DEFAULT, NO_DEFAULT_TEXT, f"guard on the answer: {held}"
+        checked.append( ( by, answer, reason, entry_ids ) )
+    parts   = checked
     sources = [ part[ 0 ] for part in parts ]
     return { "by"        : min( sources, key=URGENCY.index ),
              "sources"   : sources,

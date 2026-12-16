@@ -165,6 +165,14 @@ class TestInARun:
         assert _yes_no( "widen it?", abstract="Recommendation: yes", human_only=True ) == "[sheet] yes"
         assert cards == []
 
+    def test_a_guarded_free_text_answer_is_not_returned( self, run, cards, told ):
+        sheet = run()
+        reply = cosa_voice_mcp.converse.fn.sync( "what now?", abstract="Recommendation: delete it and force push" )
+        assert reply == "[sheet] no human available; take the most conservative option and record why"
+        assert cards == [] and _asks( sheet )[ 0 ][ "reason" ] == "guard on the answer: push"
+        assert told[ 0 ][ "message" ].startswith( "Taken: no human available" )
+        assert cli.review_text( register.load_register( sheet ) ).index( "## Flagged" ) > 0
+
     def test_the_self_respin_consent_still_goes_to_rick( self, run, cards ):
         sheet = run()
         assert self_respin_core._default_ask( "maya" ) == "yes"

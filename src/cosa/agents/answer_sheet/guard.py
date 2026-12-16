@@ -1,9 +1,10 @@
 """
 The fixed guard: asks a run always refuses, checked before any model is called.
 
-It catches a push, a delete or a spend named in the question or in an option label, and
-nothing else. The title, abstract and option descriptions are not read, and it is a word
-list, so this is not a complete control.
+It catches a push, a delete or a spend, and nothing else. It reads the question and the
+option labels, and decide runs the same words over an answer before returning it. The title,
+abstract and option descriptions are not read, and it is a word list, so this is not a
+complete control.
 
 Design: src/rnd/v0.2.4/2026.11.28-frozen-answer-sheet-design.md
 """

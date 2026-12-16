@@ -41,7 +41,7 @@ def _parser():
     return parser
 
 
-REVIEW_SECTIONS = ( ( "no_default",     "Flagged: nothing was recommended, so the seat was told not to" ),
+REVIEW_SECTIONS = ( ( "no_default",     "Flagged: the seat was told to take the most conservative option" ),
                     ( "recommendation", "Recommendation taken" ),
                     ( "refused",        "Refused: push, delete or spend" ),
                     ( "rick",           "Sent to you as a card" ),
