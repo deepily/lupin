@@ -154,7 +154,47 @@ def test_a_stale_staging_folder_from_a_killed_run_never_reaches_the_destination(
 def test_the_destination_is_emptied_only_after_the_archive_has_extracted_into_the_staging_folder( vm ):
     """The order is the guard, so it is pinned directly as well as through its effect."""
     assert vm().returncode == 0
-    command = next( line for line in vm.calls.read_text().splitlines() if line.startswith( "compute ssh" ) )
+    command = next( line for line in vm.calls.read_text().splitlines() if line.startswith( "compute ssh" ) and "tar -xzf" in line )
     extract = command.index( "tar -xzf /tmp/planning-is-prompting.tar.gz -C /mnt/lupin-data/.push-staging-planning-is-prompting" )
     empty   = command.index( "find /mnt/lupin-data/planning-is-prompting -mindepth 1 -delete" )
     assert extract < empty
+
+
+# ── the source stamp (plan 3, section 7.4.2) ────────────────────────────────
+
+def head_of( repo ):
+    return subprocess.run( [ "git", "-C", str( repo ), "rev-parse", "HEAD" ], check=True, capture_output=True, text=True, timeout=30 ).stdout.strip()
+
+
+def test_a_push_stamps_the_source_commit_beside_the_tree_and_not_inside_it( vm ):
+    assert vm().returncode == 0
+    stamp = vm.data / "planning-is-prompting.source-ref"
+    sha, when, verb = stamp.read_text().split()
+    assert sha == head_of( vm.repo ) and verb == "push-repo" and when.endswith( "Z" )
+    assert sorted( p.name for p in vm.dest.iterdir() ) == [ "workflow" ]
+
+
+def test_a_second_push_replaces_the_stamp_with_the_new_commit( vm ):
+    assert vm().returncode == 0
+    first = head_of( vm.repo )
+    ( vm.repo / "workflow" / "a.md" ).write_text( "two\n" )
+    git( vm.repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "two" )
+    assert vm().returncode == 0
+    sha = ( vm.data / "planning-is-prompting.source-ref" ).read_text().split()[ 0 ]
+    assert sha == head_of( vm.repo ) != first
+
+
+def test_a_failed_extract_leaves_the_stamp_of_the_copy_that_stayed( vm ):
+    assert vm().returncode == 0
+    stamp  = vm.data / "planning-is-prompting.source-ref"
+    before = stamp.read_text()
+    assert vm( corrupt=True ).returncode != 0
+    assert stamp.read_text() == before
+
+
+def test_a_checkout_with_no_commit_is_refused_before_anything_is_sent( vm ):
+    subprocess.run( [ "rm", "-rf", str( vm.repo / ".git" ) ], check=True, timeout=30 )
+    git( vm.repo, "init", "-q" )
+    done = vm()
+    assert done.returncode != 0 and "has no commit at HEAD" in done.stderr
+    assert "compute scp" not in vm.calls.read_text() and not vm.dest.exists()

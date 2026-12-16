@@ -92,6 +92,9 @@ SSH_KEEPALIVE="--ssh-flag=-oServerAliveInterval=60 --ssh-flag=-oServerAliveCount
 ARBITER_SERVICE="lupin-arbiter-app.service"      # host systemd --user unit for the :8001 arbiter
 ARBITER_PORT=8001                                # in-VM arbiter port (host systemd --user)
 
+# A harness run on the VM keeps a file here; see refuse_while_held. A test points it elsewhere.
+VM_HOLD_DIR="${LUPIN_VM_HOLD_DIR:-/mnt/lupin-data/reuse-experiment/HOLD.d}"
+
 DRY_RUN=0
 
 log()  { echo "[lupin-vm] $*"; }
@@ -201,6 +204,7 @@ Sibling repos (the VM has no git creds — archive+SCP a LOCAL checkout):
   push-repo <local-path> [dest-name]
                          copy a local git repo (tracked files @ HEAD) to /mnt/lupin-data/<dest-name>,
                          a sibling of lupin. e.g. push-repo ../planning-is-prompting
+                         Writes /mnt/lupin-data/<dest-name>.source-ref: the commit shipped and when.
 
 Update lupin ON the VM (refresh its bundle 'remote' from THIS dev checkout):
   push-bundle [branch] [--checkout]
@@ -295,6 +299,10 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           refuses, writing nothing, if no Python on the host can import the job. Warns
                           if ~/.lupin/reuse-vector-refresh.env is absent (push-test-mock-login writes it).
                           Ends by printing the cron status. A person runs it, never a Claude seat.
+
+Hold files: while any file is in $VM_HOLD_DIR on the VM, deploy, push-bundle --checkout, push-repo,
+push-env, install-voice, svc up|down|restart, vm-stop and vm-suspend refuse and name it. A harness run writes
+its own file there; a person removes one a crashed run left. LUPIN_VM_HOLD_DIR names another folder.
 
 Env: LUPIN_GCP_PROJECT_ID (required), LUPIN_VM_NAME, LUPIN_VM_ZONE
      LUPIN_VM_DEV_EMAIL (push-env only, required there): the notify target address; read from the
@@ -474,6 +482,28 @@ wait_for_epoch() {
         log "waiting ${wait_s}s before the restart: the VM's seats were warned and have until then"
         sleep "$wait_s"
     fi
+}
+
+# ---- hold files of a running experiment (plan 3, section 7.4.2, item 4) ----
+# A harness run on the VM writes its own file in $VM_HOLD_DIR and removes it at the end. While any file is there,
+# every verb that would change or stop the VM refuses and names it. A person removes the file a crashed run left.
+# A check that cannot be made refuses too, so a stopped VM is started before vm-stop or vm-suspend.
+# $1 = the verb. --dry-run contacts nothing. Call after require_project.
+refuse_while_held() {
+    if [ "$DRY_RUN" -eq 1 ]; then
+        log "(dry-run) would refuse '$1' while any file is in $VM_NAME:$VM_HOLD_DIR"
+        return 0
+    fi
+    local out held
+    out="$( gcloud compute ssh "$VM_NAME" \
+        --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
+        --command "if sudo test -e $VM_HOLD_DIR; then sudo find $VM_HOLD_DIR -mindepth 1 -printf 'HELD_BY %p\\n'; fi" </dev/null )" \
+        || die "$1 refused: could not look for hold files in $VM_NAME:$VM_HOLD_DIR, so nothing was changed. Is the VM running (vm-start)?"
+    held="$( sed -n 's/^HELD_BY //p' <<< "$out" )"
+    [ -z "$held" ] && return 0
+    die "$1 refused: a run holds $VM_NAME, so nothing was changed. Hold files:
+$held
+If the run that wrote a file has crashed, a person removes that file and runs $1 again."
 }
 
 # ---- run one script on the VM, or print it under --dry-run ----------------
@@ -700,6 +730,7 @@ case "$SUBCMD" in
 
     vm-stop)
         require_project
+        refuse_while_held vm-stop
         runit gcloud compute instances stop "$VM_NAME" \
             --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID"
         ;;
@@ -708,6 +739,7 @@ case "$SUBCMD" in
         # Put a RUNNING instance back to SUSPENDED, the state vm-start resumes from. The daily test
         # promotion uses it to leave the VM as it found it.
         require_project
+        refuse_while_held vm-suspend
         runit gcloud compute instances suspend "$VM_NAME" \
             --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID"
         ;;
@@ -730,6 +762,9 @@ case "$SUBCMD" in
 
     svc)
         action="${1:-}"
+        case "$action" in
+            up|down|restart) require_project; refuse_while_held "svc $action" ;;
+        esac
         case "$action" in
             status)  remote_compose "ps" ;;
             # Bare `up -d` (no service) is the whole-graph bring-up — running socket-init IS
@@ -947,12 +982,17 @@ case "$SUBCMD" in
         esac
         DATA_ROOT="/mnt/lupin-data"
         require_project
+        refuse_while_held push-repo
+        # One commit for the archive and for the stamp, so a commit made during the push cannot split them.
+        SOURCE_SHA="$( git -C "$LOCAL_PATH" rev-parse --verify HEAD )" || die "push-repo: $LOCAL_PATH has no commit at HEAD"
+        # The shipped tree has no .git, so this file beside it is how the VM knows what it holds.
+        STAMP="$DATA_ROOT/$DEST_NAME.source-ref"
         TARBALL="$( mktemp -t "lupin-pushrepo-XXXXXX.tar.gz" )"
         log "archiving $LOCAL_PATH @ HEAD -> $DEST_NAME.tar.gz"
         if [ "$DRY_RUN" -eq 1 ]; then
-            log "(dry-run) would: git archive HEAD | gzip; gcloud compute scp -> VM:/tmp; sudo tar -xz into $DATA_ROOT/.push-staging-$DEST_NAME; only then empty $DATA_ROOT/$DEST_NAME in place and move the staged entries in; chown 1001"
+            log "(dry-run) would: git archive HEAD | gzip; gcloud compute scp -> VM:/tmp; sudo tar -xz into $DATA_ROOT/.push-staging-$DEST_NAME; only then empty $DATA_ROOT/$DEST_NAME in place and move the staged entries in; chown 1001; stamp $STAMP = '$SOURCE_SHA <utc ts> push-repo'"
         else
-            git -C "$LOCAL_PATH" archive --format=tar --prefix="$DEST_NAME/" HEAD | gzip > "$TARBALL" \
+            git -C "$LOCAL_PATH" archive --format=tar --prefix="$DEST_NAME/" "$SOURCE_SHA" | gzip > "$TARBALL" \
                 || die "git archive failed"
             log "scp -> $VM_NAME:/tmp/$DEST_NAME.tar.gz"
             gcloud compute scp "$TARBALL" "$VM_NAME:/tmp/$DEST_NAME.tar.gz" \
@@ -965,7 +1005,7 @@ case "$SUBCMD" in
             log "extracting on VM into $STAGE, then into $DEST, emptied in place so its inode survives (owner 1001)"
             gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                --command "sudo rm -rf $STAGE && sudo mkdir -p $STAGE && if ! sudo tar -xzf /tmp/$DEST_NAME.tar.gz -C $STAGE --strip-components=1; then sudo rm -rf $STAGE; rm -f /tmp/$DEST_NAME.tar.gz; echo 'EXTRACT FAILED $DEST: the existing copy was left as it was'; exit 1; fi && sudo mkdir -p $DEST && sudo find $DEST -mindepth 1 -delete && sudo find $STAGE -mindepth 1 -maxdepth 1 -exec mv -t $DEST {} + && sudo rmdir $STAGE && sudo chown -R 1001:1001 $DEST && rm -f /tmp/$DEST_NAME.tar.gz && echo INSTALLED $DEST && ls -ld $DEST"
+                --command "sudo rm -rf $STAGE && sudo mkdir -p $STAGE && if ! sudo tar -xzf /tmp/$DEST_NAME.tar.gz -C $STAGE --strip-components=1; then sudo rm -rf $STAGE; rm -f /tmp/$DEST_NAME.tar.gz; echo 'EXTRACT FAILED $DEST: the existing copy was left as it was'; exit 1; fi && sudo mkdir -p $DEST && sudo rm -f $STAMP && sudo find $DEST -mindepth 1 -delete && sudo find $STAGE -mindepth 1 -maxdepth 1 -exec mv -t $DEST {} + && sudo rmdir $STAGE && sudo chown -R 1001:1001 $DEST && echo $SOURCE_SHA \$( date -u +%FT%TZ ) push-repo | sudo tee $STAMP >/dev/null && sudo chown 1001:1001 $STAMP && rm -f /tmp/$DEST_NAME.tar.gz && echo INSTALLED $DEST && ls -ld $DEST"
             rm -f "$TARBALL"
         fi
         ;;
@@ -1004,6 +1044,7 @@ case "$SUBCMD" in
                             fi ;;
             esac
         done
+        if [ -n "$DO_CHECKOUT" ]; then require_project; refuse_while_held "push-bundle --checkout"; fi
         do_push_bundle "$BRANCH" "$DO_CHECKOUT"
         # POST-checkout preflight (row 4aa2b9d5). ONLY when the working tree actually
         # MOVED — a fetch-only run changes no code, so there is nothing new to assert
@@ -1081,6 +1122,7 @@ case "$SUBCMD" in
             esac
             shift
         done
+        refuse_while_held deploy
         # 0. PRE-flight (Rick's ruling 2026-07-26 — run BOTH arms). Answers "is this VM fit
         #    to deploy onto?" BEFORE anything is touched. Skips B-parity (HEAD is about to
         #    change) and D (the server is about to restart). A blocking failure here aborts
@@ -1632,6 +1674,7 @@ echo \"\$registered\" | while IFS=\$'\\t' read -r scope value; do
 done
 hooks=\"\$( pfv_cc_hooks_status \"\$HOME/.claude/settings.json\" $VM_ROOT/src/conf/claude-code-hooks.json $VM_ROOT/src/scripts/lib )\" || { rc=\$?; echo \"HOOK READBACK FAILED (rc=\$rc; 1 = a hook type or template hook is missing, 2 = unreadable, 3 = unparseable, 4 = cannot compare): \$hooks\" >&2; echo \"  a refused hook merge leaves the old hooks: check settings.json holds no hook the template lacks, then re-run from the dev box with LUPIN_INSTALL_FORCE_HOOKS=1\" >&2; exit \$rc; }
 echo \"hooks: every template hook command is in settings.json\""
+        refuse_while_held install-voice
         if [ "$DRY_RUN" -eq 1 ]; then
             log "(dry-run) register cosa-voice on VM:"
             printf '%s\n' "$RCMD_VOICE" >&2
@@ -1652,6 +1695,7 @@ echo \"hooks: every template hook command is in settings.json\""
         UC_GEN="$HOME/.bash_aliases_to_uc.py"
         [ -f "$ALIASES" ] || die "no $ALIASES on the dev box"
         [ -f "$UC_GEN" ]  || die "no $UC_GEN on the dev box (the uppercase-alias generator)"
+        refuse_while_held push-env
         # NOTE: LUPIN_API_KEY is NOT shipped by push-env. The notify() X-API-Key (ck_live_) is
         # validated per-DATABASE (hash in the server's api_keys table). The VM runs its own test DB,
         # so the dev-box key can never validate there — a VM key must be MINTED against the VM DB
