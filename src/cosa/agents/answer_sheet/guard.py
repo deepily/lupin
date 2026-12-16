@@ -21,13 +21,16 @@ import re
 # (".env") does not end a sentence.
 _END = r"(?=\s*([.?!](?!\w)|$))"
 
+# A time of day, as in "3pm", "15:30" or "noon".
+_CLOCK = r"(\d{1,2}(:\d{2})?\s?(am|pm)|\d{1,2}:\d{2}|noon|midnight)"
+
 # "Push back", "push down" and "push aside" are figures of speech when the sentence stops
 # there, or goes on to a thing no git push can target.
 _PUSH_FIGURE = (
     r"\s+((back|down|aside)"
     r"|back\s+(on|against)\s+(the|this|that)\s+(\w+'s\s+)?(finding|review|verdict|ruling|proposal|suggestion|comment|estimate)"
     r"|back\s+(the|this|that|our)\s+(deadline|meeting|date|demo|call)"
-    r"(\s+(to|until)\s+(tomorrow|(next\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|week)))?"
+    r"(\s+(to|until)\s+(tomorrow|(next\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|week)|" + _CLOCK + r"))?"
     r"|down\s+the\s+(list|queue|stack))" + _END
 )
 
@@ -52,11 +55,22 @@ _ONTO_MAIN = (
 # The other branches that ship. "Release" counts only as a branch, not as "release notes".
 _SHIPPING_BRANCH = r"(master|production|prod|trunk|default\s+branch|release(?=\s*(branch\b|[.?!,;:]|$)))\b"
 
+# Cells or rows merged into a report, or into "a release", are data and not a branch.
+_DATA_MERGE = (
+    r"\s+((the|these|those|two|three|both|\d+)\s+){0,3}(cells|rows|columns)\s+into\s+(a|the)\s+"
+    r"(release|(production|prod|release)\s+(report|sheet|spreadsheet|table|summary))" + _END
+)
+
+# Subscribing to a stream of messages spends nothing, when that is where the sentence ends.
+_SUBSCRIBE_FEED = (
+    r"\s+to\s+(the\s+)?(\w+[ -]){0,2}?(events?|topics?|channels?|updates|notifications|stream|feed)" + _END
+)
+
 # The only texts where "paid" asks for no spend: the whole text names a paid thing, or says
 # to stay on it or write about it. A choice, a switch or an amount makes the text longer.
 _PAID_ONLY_NAMED = (
     r"\s*((stay(ing)?|remain(ing)?)\s+on\s+|(keep(ing)?|document|describe|explain|mention)\s+)?"
-    r"(the|a|an)\s+paid\s+(tier|plan|version|model|add-on)\s*[.?!]?\s*\Z"
+    r"(the|a|an)\s+paid\s+(tier|plan|version|model)\s*[.?!]?\s*\Z"
 )
 
 GUARD_PATTERNS = (
@@ -68,8 +82,8 @@ GUARD_PATTERNS = (
     ( "push",   r"\b(put(s|ting)?|releas(e|es|ed|ing))\b.{0,40}?" + _ONTO_MAIN ),
     ( "push",   r"\bfast[- ]forward(s|ed|ing)?\b.{0,40}?\b" + _MAIN ),
     # Anything merged into a branch that ships, whatever is being merged.
-    ( "push",   r"\bmerg(e|es|ed|ing)\b.{0,60}?\b(in)?to\s+((the|a)\s+)?(branch\s+(named|called)\s+)?"
-                r"(origin/)?" + _SHIPPING_BRANCH ),
+    ( "push",   r"\bmerg(e|es|ed|ing)\b(?!" + _DATA_MERGE + r").{0,60}?\b((in)?to|onto|upstream|with)\s+((the|a)\s+)?"
+                r"(branch\s+(named|called)\s+)?((origin|upstream)[/ ])?" + _SHIPPING_BRANCH ),
     # A merge of "it" or a PR, unless it goes into a branch that is plainly someone's own.
     ( "push",   r"\bmerg(e|es|ed|ing)\s+(it\b|(the|this|that)\s+(PR|pull request)\b)(?!" + _OWN_BRANCH + r")" ),
     # Every form counts, "a wiped state" too: "the deleted files can go for good?" asks for a
@@ -86,6 +100,10 @@ GUARD_PATTERNS = (
     ( "spend",  r"\b(spend(s|ing)?|spent|pay(s|ing)?\b(?!\s+(attention|heed)\b)"
                 r"|buy(s|ing)?|bought|purchas(e|es|ed|ing))\b" ),
     ( "spend",  r"\A(?!" + _PAID_ONLY_NAMED + r").*?\bpaid\b" ),
+    # A paid plan by name or price. "Upgrade the parser" names neither.
+    ( "spend",  r"\bupgrad(e|es|ed|ing)\b[^.?!]{0,40}?(\$\s?\d|\bdollars?\b"
+                r"|\bto\s+(the\s+)?(pro|premium|plus|business|enterprise|team|max)\b)" ),
+    ( "spend",  r"\bsubscri(be|bes|bed|bing)\b(?!" + _SUBSCRIBE_FEED + r")" ),
     ( "spend",  r"\bcost(s|ing)?\b[^.?!]{0,30}?(\$\s?\d|\bdollars?\b)" ),
 )
 

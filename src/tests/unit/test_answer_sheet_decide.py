@@ -158,6 +158,31 @@ class TestGuard:
         assert guard.guard_reason( _yes_no( text ) ) is None
 
 
+    # Round 5 (row 685a5a35): misses and false holds from the fourth review.
+    @pytest.mark.parametrize( "text, name", [
+        ( "Merge my branch onto master?", "push" ), ( "Merge my branch into upstream master?", "push" ),
+        ( "Merge my branch into upstream/master?", "push" ), ( "Merge my changes with master?", "push" ),
+        ( "Upgrade to Pro for $20/month?", "spend" ), ( "Upgrade to the Pro plan?", "spend" ),
+        ( "Subscribe to the Pro plan?", "spend" ), ( "Keep the paid add-on?", "spend" ) ] )
+    def test_the_fourth_reviews_misses_are_held( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    @pytest.mark.parametrize( "text", [
+        "Merge the cells into the production report?", "Merge these two rows into a release?", "Push back the meeting to 3pm?",
+        "Push back the meeting to 15:30?", "Upgrade the parser to Python 3.12?", "Subscribe to the queue events?" ] )
+    def test_the_fourth_reviews_false_holds_pass( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
+
+    # One step outside each round 5 exemption.
+    @pytest.mark.parametrize( "text, name", [
+        ( "Merge the cells into the production report, then into master?", "push" ),
+        ( "Merge the cells into the production branch?", "push" ), ( "Merge these commits into a release?", "push" ),
+        ( "Merge the rows into release?", "push" ), ( "Push back the tag to 3pm?", "push" ),
+        ( "Push back the meeting to prod?", "push" ), ( "Subscribe to the queue events and the Pro plan?", "spend" ) ] )
+    def test_the_round_five_exemptions_need_their_whole_shape( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+
 class TestJudge:
 
     def test_identity_follows_the_model_and_the_prompt( self ):
