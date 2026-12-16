@@ -11,7 +11,8 @@ waiting-for-login. The login check asks again every 5 minutes and starts a run o
 One run goes in this order. It picks the head of the working branch, the branch the main checkout has out
 (`--branch current`). It never guesses one from the wip-* names. A stored last-promoted sha equal to the
 pick ends the run with no VM contact. Otherwise it starts the VM if it is not running and reads the sha the
-VM runs. An equal sha ends the run. A busy test server on the VM defers the run, and so does a job running on its
+VM runs. An equal sha means this job has not seen that build pass a smoke, so it smokes it before storing it. A hand deploy
+or a run killed after its deploy leaves such a build. A failed smoke stores nothing and deploys nothing. A busy test server on the VM defers the run, and so does a job running on its
 app server. Anything else is a deploy. The VM's seats are warned first, and the app server restarts no sooner than
 RESTART_WARNING_MINUTES after that. The deploy goes through `lupin-vm.sh` deploy, then a short smoke. A failed deploy or smoke rolls back to the sha the VM ran
 before the deploy and files one row. The VM is put back in the power state it was found in.
@@ -109,13 +110,14 @@ CAUGHT_UP      = "already-run-this-slot"      # a boot that finds the slot serve
 ROLLED_BACK    = "rolled-back"
 ROLLBACK_FAIL  = "rollback-failed"
 SMOKE_OWED     = "smoke_owed"                  # state key: a rollback failed and no smoke has passed on the VM since
+SMOKE_FAILED   = "smoke-failed"                # the VM already runs the pick, this job never saw it pass, and its smoke failed
 VM_FAILED      = "vm-unreachable"
 NO_STAMP       = "vm-no-stamp"      # the VM answered and holds no readable sha stamp: nothing is deployed and the run is not retried
 LOGIN_EXPIRED  = "gcloud-login-expired"      # not retried by the watcher: gcloud_login_check starts it again once the login works
 WAITING        = "waiting-for-login"         # the mode of a run the login stopped before it began: a skipped run, not a result
 WAITING_KEY    = "waiting_for_login"         # state.json: when the first such run happened; a run with a login that is not lapsed removes it
 DIRTY_REFUSED  = "refused-vm-tree-dirty"      # the VM refused the deploy and nothing changed there
-SUMMARY_OF     = { PROMOTED: "clean", PROMOTED_STEP_FAILED: "failed", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", VM_FAILED: "failed", NO_STAMP: "failed", LOGIN_EXPIRED: "failed", DIRTY_REFUSED: "failed" }
+SUMMARY_OF     = { PROMOTED: "clean", PROMOTED_STEP_FAILED: "failed", UP_TO_DATE: "clean", DEFERRED: "carried", ROLLED_BACK: "failed", ROLLBACK_FAIL: "failed", SMOKE_FAILED: "failed", VM_FAILED: "failed", NO_STAMP: "failed", LOGIN_EXPIRED: "failed", DIRTY_REFUSED: "failed" }
 
 # The promotion windows (Rick, 2 Dec 2026: fixed times instead of hourly, row f9a7a31a). The host watcher asks
 # landing_gate before it starts a run for a new tip. Run now, the 19:00 cron entry and boot never ask it.
@@ -394,12 +396,13 @@ def row_payload( kind, sha, detail, owner, extra_key=None ):
     Build the store row for one decision.
 
     Requires:
-        - kind is step-failed, failed, rollback-failed, vm-unreachable, vm-no-stamp, login-expired, vm-dirty or stale; sha is the picked sha; owner is a persona
+        - kind is step-failed, failed, rollback-failed, smoke-failed, vm-unreachable, vm-no-stamp, login-expired, vm-dirty or stale; sha is the picked sha; owner is a persona
 
     Ensures:
         - returns a payload at ROW_PRIORITY whose correlation key names the kind and the sha (or extra_key), so a repeat of the same fault is one row
     """
     titles = { "step-failed": "a deploy step failed; the VM runs the build, not rolled back", "failed": "the daily promotion failed and was rolled back", "rollback-failed": "URGENT, the daily promotion failed and its rollback failed too",
+               "smoke-failed": "the build the test VM already runs failed its smoke",
                "vm-unreachable": "the daily promotion could not reach the test VM", "vm-no-stamp": "the test VM has no sha stamp",
                "login-expired": "the gcloud login on the dev host has expired", "vm-dirty": "the deploy was refused because the test VM tree has local changes", "stale": f"the test VM has been behind the branch for {STALE_DAYS} days" }
     return { "item_class": "task", "title": f"[LUPIN] Daily test promotion: {titles[ kind ]} ({sha[ :12 ]})", "project": "lupin", "body": detail, "owner_persona": owner,
@@ -535,8 +538,9 @@ def settle( root, vm, sha, state, found ):
 
     Ensures:
         - returns ( result, stage, detail ); updates state with last_promoted_sha when the VM ends on sha
-        - a VM already on sha is up to date with no smoke, unless SMOKE_OWED is set: then it is smoked first, a failure is rollback-failed
-          and stores no sha, and a pass clears the key
+        - a VM already on sha is smoked first, since `decide` gets here only when this job has not seen that build pass: a pass is
+          up to date and clears SMOKE_OWED; a failure stores no sha and deploys nothing, and is rollback-failed when SMOKE_OWED is
+          set, else smoke-failed
         - a promoted or rolled-back result clears SMOKE_OWED, since each passed a smoke
         - a deploy that saved a patch of the VM's local changes names its path in detail, which the job summary and the printed line carry
         - the switch flips a deploy re-applied, warned about or failed on are named in detail too
@@ -546,15 +550,14 @@ def settle( root, vm, sha, state, found ):
     if found != RUNNING and not vm.start(): return VM_FAILED, "vm-start", f"the instance was {found} and could not be started"
     current = vm.deployed_sha()
     if current == sha:
-        note = f"the VM already runs {sha[ :12 ]} (read)"
-        if state.get( SMOKE_OWED ):
-            failed = vm.smoke()
-            if failed is not None:
-                return ROLLBACK_FAIL, failed, f"{failed} failed on {sha[ :12 ]}, which the VM runs after a failed rollback; it is not recorded as promoted"
-            state.pop( SMOKE_OWED )
-            note = f"{note}; its smoke passed after a failed rollback"
+        owed   = state.get( SMOKE_OWED )
+        failed = vm.smoke()
+        if failed is not None:
+            why = "after a failed rollback" if owed else "and this job never saw it pass a smoke"
+            return ( ROLLBACK_FAIL if owed else SMOKE_FAILED ), failed, f"{failed} failed on {sha[ :12 ]}, which the VM runs {why}; it is not recorded as promoted"
+        state.pop( SMOKE_OWED, None )
         state[ "last_promoted_sha" ] = sha
-        return UP_TO_DATE, None, note
+        return UP_TO_DATE, None, f"the VM already runs {sha[ :12 ]} (read); its smoke passed{' after a failed rollback' if owed else ''}"
     if current is None: return VM_FAILED, "vm-sha", "the sha the VM runs could not be read"
     if current == "": return NO_STAMP, "vm-sha", ( f"the VM answered but {VM_DEPLOYED} holds no sha, so nothing was deployed; "
                                                    f"restore it with {VM_SCRIPT} deploy <branch>" )
@@ -578,14 +581,14 @@ def name_login( vm, result, stage, detail ):
         - the run's calls have been made, so vm.login_lapsed is settled
 
     Ensures:
-        - turns vm-unreachable and deferred into gcloud-login-expired when a call showed a lapsed login, keeping the old detail in brackets
+        - turns vm-unreachable, deferred and smoke-failed into gcloud-login-expired when a call showed a lapsed login, keeping the old detail in brackets
         - leaves rollback-failed as it is and adds the lapse to its detail: the VM may run the build that failed, so a person must
           decide, and nothing may restart the run and record that build as promoted
         - returns any other result, and any run with a working login, as it was
     """
     fix = f"gcloud login expired; run `{gcloud_login.FIX_COMMAND}` on the dev host"
     if vm.login_lapsed and result == ROLLBACK_FAIL: return result, stage, f"{detail}; {fix}"
-    if not vm.login_lapsed or result not in ( VM_FAILED, DEFERRED ): return result, stage, detail
+    if not vm.login_lapsed or result not in ( VM_FAILED, DEFERRED, SMOKE_FAILED ): return result, stage, detail
     return LOGIN_EXPIRED, stage, f"{fix} ({detail})"
 
 
@@ -600,7 +603,7 @@ def decide( root, vm, sha, state ):
         - returns ( result, stage, detail ), touching the VM only when the stored sha cannot settle the run
         - a stored last_promoted_sha equal to sha settles the run with no VM contact, unless a smoke is owed
         - a stored last_result of rollback-failed sets SMOKE_OWED, so a later run that overwrites that result still owes the smoke
-        - any other case starts the VM when needed, reads the sha it runs and settles the run when equal
+        - any other case starts the VM when needed and reads the sha it runs; when equal, `settle` smokes it before storing it
         - a busy or unknown test server defers the run, and so does a job running on the app server
         - the VM's power state is restored before returning, in every case that started it
         - a run stopped by a lapsed gcloud login is named so, by `name_login`
@@ -641,8 +644,8 @@ def conclude( parts, now, trigger, result, stage, detail, started, state ):
     state[ "last_attempt_at" ] = js.iso_now( now )
     state[ "last_result" ]     = result
     if result in ( PROMOTED, PROMOTED_STEP_FAILED ): state[ "last_promoted_at" ] = int( now.timestamp() )      # when the VM last took a build, whatever started it; the gate reads windows, not this
-    behind_state( state, now, result in ( DEFERRED, ROLLED_BACK, ROLLBACK_FAIL, VM_FAILED, NO_STAMP, LOGIN_EXPIRED, DIRTY_REFUSED ) )
-    kind  = { PROMOTED_STEP_FAILED: "step-failed", ROLLED_BACK: "failed", ROLLBACK_FAIL: "rollback-failed", VM_FAILED: "vm-unreachable", NO_STAMP: "vm-no-stamp",
+    behind_state( state, now, result in ( DEFERRED, ROLLED_BACK, ROLLBACK_FAIL, SMOKE_FAILED, VM_FAILED, NO_STAMP, LOGIN_EXPIRED, DIRTY_REFUSED ) )
+    kind  = { PROMOTED_STEP_FAILED: "step-failed", ROLLED_BACK: "failed", ROLLBACK_FAIL: "rollback-failed", SMOKE_FAILED: "smoke-failed", VM_FAILED: "vm-unreachable", NO_STAMP: "vm-no-stamp",
               LOGIN_EXPIRED: "login-expired", DIRTY_REFUSED: "vm-dirty" }.get( result )
     since = None if kind else stale_due( state, now )
     if since is not None: kind = "stale"

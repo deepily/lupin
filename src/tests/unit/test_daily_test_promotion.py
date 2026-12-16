@@ -366,7 +366,7 @@ def test_a_vm_already_on_the_pick_is_up_to_date_and_its_sha_is_stored( repo ):
     runner = Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.new + " stamp" ) } )
     state  = { }
     assert dtp.decide( str( repo ), vm_of( runner ), repo.new, state )[ 0 ] == dtp.UP_TO_DATE
-    assert state == { "last_promoted_sha": repo.new} and runner.calls == [ "vm-status", "run" ]
+    assert state == { "last_promoted_sha": repo.new} and runner.calls == [ "vm-status", "run", "preflight post", "test-server idle" ]
 
 
 def _after_failed_rollback( repo ):
@@ -430,6 +430,63 @@ def test_a_whole_run_after_a_failed_rollback_keeps_the_job_failing_until_the_smo
     state = load_json_dict( folder / "state.json" )
     assert ( state[ "last_result" ], state[ "last_promoted_sha" ] ) == ( dtp.UP_TO_DATE, repo.new )
     assert load_json_dict( folder / "job-summary.json" )[ "last_attempt" ][ "outcome" ] == "clean"
+
+
+# ── a build this job never saw pass a smoke (row 84e1c5ea): a hand deploy, or a run killed after its deploy ──
+
+@pytest.mark.parametrize( "extra", [ { }, { "last_result" : dtp.PROMOTED } ] )
+def test_a_build_the_job_never_saw_pass_is_smoked_before_it_is_recorded( repo, extra ):
+    runner, state = _stamped( repo ), { "last_promoted_sha" : repo.old, **extra }
+    result, stage, detail = dtp.decide( str( repo ), vm_of( runner ), repo.new, state )
+    assert ( result, stage ) == ( dtp.UP_TO_DATE, None ) and detail.endswith( "its smoke passed" )
+    assert runner.calls == [ "vm-status", "run", "preflight post", "test-server idle" ]
+    assert state[ "last_promoted_sha" ] == repo.new
+
+
+@pytest.mark.parametrize( "replies, stage", [ ( { "preflight post" : ( 1, "" ) }, "post preflight" ), ( { "test-server idle" : ( 2, "" ) }, "test server idle read" ) ] )
+def test_an_unseen_build_that_fails_its_smoke_is_not_recorded_and_is_smoked_again( repo, replies, stage ):
+    folder = _folder( repo )
+    folder.mkdir( parents=True, exist_ok=True )
+    ( folder / "state.json" ).write_text( json.dumps( { "last_promoted_sha" : repo.old } ) )
+    ( folder / dtp.DEFERRED_TIP ).write_text( f"{repo.new}\n" )
+    store = Store()
+    for now in ( NOW, SLOT ):
+        runner = _stamped( repo, **replies )
+        assert _run( repo, runner, store, now=now ) == 1
+        assert "preflight post" in runner.calls and "deploy" not in runner.calls
+    state = load_json_dict( folder / "state.json" )
+    assert ( state[ "last_result" ], state[ "last_promoted_sha" ] ) == ( "smoke-failed", repo.old ) and "behind_since" in state
+    attempt = load_json_dict( folder / "job-summary.json" )[ "last_attempt" ]
+    assert ( attempt[ "outcome" ], attempt[ "stage" ] ) == ( "failed", stage )
+    ( key, row ), = store.rows.items()
+    assert key == f"epic:daily-test-promotion-smoke-failed-{repo.new[ :12 ]}" and "failed its smoke" in row[ "title" ]
+    assert not ( folder / dtp.DEFERRED_TIP ).exists()
+
+
+def test_an_unseen_build_whose_smoke_fails_under_a_lapsed_login_waits_for_the_login( repo ):
+    runner, state = _stamped( repo, **{ "preflight post" : ( 1, "", LAPSE ) } ), { "last_promoted_sha" : repo.old }
+    result, stage, detail = dtp.decide( str( repo ), vm_of( runner ), repo.new, state )
+    assert ( result, stage ) == ( dtp.LOGIN_EXPIRED, "post preflight" ) and detail.startswith( "gcloud login expired" )
+    assert state[ "last_promoted_sha" ] == repo.old
+
+
+def test_an_owed_smoke_that_fails_under_a_lapsed_login_stays_a_failed_rollback_and_stays_owed( repo ):
+    runner, state = _stamped( repo, **{ "preflight post" : ( 1, "", LAPSE ) } ), _after_failed_rollback( repo )
+    result, stage, detail = dtp.decide( str( repo ), vm_of( runner ), repo.new, state )
+    assert ( result, stage ) == ( dtp.ROLLBACK_FAIL, "post preflight" )
+    assert detail.endswith( "gcloud login expired; run `gcloud auth login` on the dev host" )
+    assert state[ dtp.SMOKE_OWED ] is True and state[ "last_promoted_sha" ] == repo.old
+
+
+@pytest.mark.parametrize( "script, result", [
+    ( { "deploy" : ( 1, "VM_DIRTY_REFUSED: the tree has local changes\n" ) }, dtp.DIRTY_REFUSED ),
+    ( { "preflight post" : ( 1, "" ) }, dtp.ROLLBACK_FAIL ),
+] )
+def test_a_deploy_that_ends_on_no_smoked_build_keeps_the_owed_smoke( repo, script, result ):
+    runner = Runner( **{ "vm-status" : ( 0, "RUNNING" ), "run" : ( 0, f"{repo.old} 2026-12-16T15:01:55Z x\n" ), **script } )
+    state  = _after_failed_rollback( repo )
+    assert dtp.decide( str( repo ), vm_of( runner ), repo.new, state )[ 0 ] == result
+    assert state[ dtp.SMOKE_OWED ] is True
 
 
 def test_a_sha_that_cannot_be_read_from_the_vm_is_a_failure_and_the_vm_is_put_back( repo ):
@@ -789,7 +846,7 @@ def test_main_builds_the_vm_and_the_live_store_and_maps_reboot_to_boot( repo, mo
     monkeypatch.setattr( filing, "LiveStore", FakeLive )
     runner = Runner( **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.new ) } )
     assert dtp.main( [ "--trigger", "reboot", "--owner", "someone" ], environ={ "LUPIN_ROOT": str( repo ) }, runner=runner, now=NOW, config=Config() ) == 0
-    assert len( built ) == 1 and runner.calls == [ "auth", "vm-status", "run" ]
+    assert len( built ) == 1 and runner.calls == [ "auth", "vm-status", "run", "preflight post", "test-server idle" ]
     assert js.read_summary( _folder( repo ) / "job-summary.json" )[ "last_attempt" ][ "trigger" ] == "boot"
 
 
@@ -1326,7 +1383,7 @@ def test_a_login_that_is_not_lapsed_clears_the_wait_and_runs( repo, auth ):
     gate_run( repo, Runner( auth=( 1, "", LAPSED_ERR ) ), Store() )
     runner = Runner( auth=auth, **{ "vm-status": ( 0, "RUNNING" ), "run": ( 0, repo.new + " stamp" ) } )
     assert gate_run( repo, runner, Store(), trigger="hand" ) == 0
-    assert runner.calls == [ "auth", "vm-status", "run" ]
+    assert runner.calls == [ "auth", "vm-status", "run", "preflight post", "test-server idle" ]
     state = job_file( repo, "state.json" )
     assert dtp.WAITING_KEY not in state and state[ "last_result" ] == dtp.UP_TO_DATE
 
