@@ -10,6 +10,7 @@ from typing import Annotated, Dict, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
+from cosa.agents.demo_narration import gallery
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.rest.routers.approved_jobs import _refuse
 from cosa.rest.auth_middleware import require_admin
@@ -19,6 +20,22 @@ from cosa.rest.routers.v2_ask import get_ask_flow, vet_parent_id_hash
 router = APIRouter( prefix="/api/demo-videos", tags=[ "demo-videos" ] )
 
 COMMAND = "agent router go to demo narration"
+
+
+@router.get(
+    "",
+    summary     = "Every demo video",
+    description = "Lists each demo video on disk, newest first, with its release, folder name, narrated or silent "
+                  "state and links. Auth: X-API-Key or Bearer JWT."
+)
+def demo_video_list( authenticated_user_id: Annotated[ str, Depends( require_api_key_or_jwt ) ] ):
+    """
+    List the demo videos from the files on disk.
+
+    Ensures:
+        - returns { videos } as gallery.list_videos gives them
+    """
+    return { "videos": gallery.list_videos() }
 
 
 @router.get(

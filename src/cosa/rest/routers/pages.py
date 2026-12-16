@@ -41,6 +41,7 @@ _ROUTE_TABLE = {
     "/app/tasks/view"            : "html/task-view.html",
     "/app/tasks/narrate"         : "html/task-narrate.html",
     "/app/pair-labelling"        : "html/pair-labelling.html",
+    "/app/demo-videos"           : "html/demo-videos.html",
 }
 
 
@@ -193,6 +194,19 @@ async def page_tasks_narrate():
           when its button is pressed
     """
     return _serve_file( _ROUTE_TABLE[ "/app/tasks/narrate" ] )
+
+@router.get( "/app/demo-videos", include_in_schema=False )
+async def page_demo_videos():
+    """
+    Serve the demo video gallery.
+
+    Requires:
+        - html/demo-videos.html exists under the static directory
+
+    Ensures:
+        - Returns the page shell with the no-cache revalidation header
+    """
+    return _serve_file( _ROUTE_TABLE[ "/app/demo-videos" ] )
 
 @router.get( "/app/console", include_in_schema=False )
 async def page_console():
