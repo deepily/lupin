@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 
 import cosa.utils.util as cu
+from cosa.agents.demo_narration import gallery, video_folder
+from cosa.agents.test_suite import demo_recording
 from cosa.config.configuration_manager import MissingConfigKeyError
 from lupin_mcp.demo_video import retention
 
@@ -142,6 +144,16 @@ def test_the_shipped_configuration_and_its_splainer_hold_the_age_key():
     conf = Path( cu.get_project_root() ) / "src/conf"
     assert "\ndemo video silent retention days          = 30\n" in ( conf / "lupin-app.ini" ).read_text()
     assert "\ndemo video silent retention days" in ( conf / "lupin-app-splainer.ini" ).read_text()
+
+
+def test_the_sweep_reads_the_names_the_recorder_narrator_and_gallery_write():
+    assert retention.DEMO_DIR       is video_folder.DEMO_DIR
+    assert retention.VIDEO_NAME     is video_folder.VIDEO_NAME
+    assert retention.NARRATED_NAME  is video_folder.NARRATED_NAME
+    assert retention.PR_LISTED_NAME is gallery.PR_LISTED_NAME
+    # the recorder still states its own two, so hold them equal
+    assert demo_recording.TARGET_ROOT == video_folder.DEMO_DIR
+    assert demo_recording.VIDEO_NAME  == video_folder.VIDEO_NAME
 
 
 def test_the_registry_runs_the_sweep_with_apply_behind_its_own_switch():
