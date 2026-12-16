@@ -17,7 +17,7 @@ from lupin_mcp.reuse_harness import server
 
 ROOT    = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) )
 OVERLAY = "docker-compose.vm-experiment-overlay.yml"
-STEPS   = [ "check", "venv", "database", "block", "roles", "login", "settings" ]
+STEPS   = [ "block again", "check", "venv", "database", "block", "roles", "login", "settings" ]
 
 GCLOUD = r'''#!/bin/bash
 while [ $# -gt 0 ]; do [ "$1" = "--command" ] && { cmd="$2"; break; }; shift; done
@@ -32,6 +32,7 @@ exec "$@"
 '''
 DOCKER = r'''#!/bin/bash
 echo "docker $* [pw=${PGPASSWORD:-}]" >> "$STUB_RAN"
+[ "$1 $2" = "network inspect" ] && { [ -z "${STUB_NO_NETWORK:-}" ] || exit 1; }
 [ "$1 $2" = "network inspect" ] && { echo "${STUB_SUBNET-172.30.0.0/16}"; exit 0; }
 if [ "$1" = inspect ]; then
     case "$*" in *Config.Env*) cat "$STUB_REST_ENV" ;; *) echo registry/lupin:9 ;; esac
@@ -40,6 +41,7 @@ fi
 '''
 IPTABLES = r'''#!/bin/bash
 echo "iptables $*" >> "$STUB_RAN"
+[ "$1" != -I ] || : > "$0.has-rule"
 [ "$1" != -C ] || [ -e "$0.has-rule" ]
 '''
 REST_ENV = "\n".join( [ "DB_PASSWORD=not-for-a-run", "LUPIN_MODEL_SERVER_URL=https://model.example", "LUPIN_MODEL_SERVER_API_KEY_NAME=model-key",
@@ -93,6 +95,12 @@ def host( tmp_path ):
     return run
 
 
+def built( host ):
+    """Return what ran on the VM beyond reading settings and putting the metadata rule back."""
+    lines = host.ran.read_text().splitlines() if host.ran.exists() else []
+    return [ line for line in lines if not line.startswith( ( "docker inspect", "docker network", "iptables" ) ) ]
+
+
 def overlay_secret( root ):
     """Return the file the experiment database takes its admin password from."""
     return yaml.safe_load( ( root / OVERLAY ).read_text() )[ "secrets" ][ "db_admin_password" ][ "file" ]
@@ -106,7 +114,20 @@ def overlay_secret( root ):
 def test_too_little_free_space_stops_before_anything_is_built( host, short, why ):
     done = host( **short )
     assert done.returncode != 0 and why in done.stderr, done.stderr
-    assert not host.ran.exists()
+    assert not built( host )
+
+
+def test_a_full_disk_does_not_keep_the_metadata_rule_from_coming_back( host ):
+    done = host( STUB_FREE_EXPERIMENT="1" )
+    assert done.returncode != 0 and "20 GB needed" in done.stderr
+    assert [ line for line in host.ran.read_text().splitlines() if line.startswith( "iptables -I DOCKER-USER" ) ]
+    assert "build-local-venv.sh" not in host.ran.read_text()
+
+
+def test_with_no_run_network_yet_nothing_is_added_before_the_checks( host ):
+    done = host( STUB_FREE_EXPERIMENT="1", STUB_NO_NETWORK="1" )
+    assert done.returncode != 0 and "20 GB needed" in done.stderr
+    assert "iptables" not in host.ran.read_text()
 
 
 def test_exactly_the_needed_space_is_enough( host ):
@@ -185,7 +206,7 @@ def test_the_run_networks_subnet_alone_is_cut_off_from_the_metadata_server_once(
     if present: ( host.tmp / "iptables.has-rule" ).write_text( "" )
     done = host()
     assert done.returncode == 0, done.stdout + done.stderr
-    assert [ line for line in host.ran.read_text().splitlines() if line.startswith( "iptables" ) ] == [ f"iptables -C {RULE}", *added ]
+    assert [ line for line in host.ran.read_text().splitlines() if line.startswith( "iptables" ) ] == [ f"iptables -C {RULE}", *added, f"iptables -C {RULE}" ]
 
 
 def test_a_run_network_with_no_ipv4_subnet_stops_before_the_settings_are_written( host ):
@@ -224,7 +245,7 @@ def test_a_missing_precondition_stops_before_anything_is_built( host, gone, why 
     ( host.tmp / gone ).unlink()
     done = host()
     assert done.returncode != 0 and why in done.stderr, done.stderr
-    assert not host.ran.exists()
+    assert not built( host )
 
 
 def test_an_app_server_that_names_no_project_id_of_its_own_is_accepted( host ):
@@ -271,7 +292,7 @@ def test_a_setting_an_environment_file_cannot_carry_is_refused( host ):
 
 def test_a_database_port_setup_was_not_given_stops_before_anything_is_built( host ):
     done = host( LUPIN_VM_EXPERIMENT_DB_PORT="5999" )
-    assert done.returncode != 0 and "does not name database port 5999" in done.stderr and not host.ran.exists()
+    assert done.returncode != 0 and "does not name database port 5999" in done.stderr and not built( host )
 
 
 def test_a_dry_run_prints_every_remote_command_and_contacts_nothing( host ):
