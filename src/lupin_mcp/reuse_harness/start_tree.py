@@ -34,7 +34,8 @@ RECORD_PATHS = ( "TODO.md", "history.md", "history", "todo-history", "src/rnd", 
 HARNESS_DIR      = "src/lupin_mcp/reuse_harness"
 EXPERIMENT_PATHS = ( f"{HARNESS_DIR}/*", "src/tests/unit/test_reuse_harness*", "src/tests/integration/test_reuse_harness*",
                      "src/tests/unit/test_experiment_acceptance_feature_map.py", "src/tests/experiment_acceptance/README.md",
-                     "src/docs/wiki/capabilities/reuse-run-harness*" )
+                     "src/docs/wiki/capabilities/reuse-run-harness*",
+                     "src/scripts/lib/reuse-harness-vm.sh" )
 
 # Spared from a remove pattern: six modules outside the package import the command runner, so it and the package stay.
 SPARED_PATHS     = ( f"{HARNESS_DIR}/__init__.py", f"{HARNESS_DIR}/commands.py" )

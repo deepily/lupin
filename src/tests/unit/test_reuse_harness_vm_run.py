@@ -1,5 +1,5 @@
 """
-The harness-run verb of lupin-vm.sh: one run of the reuse experiment on the VM.
+The harness-run verb of lupin-vm.sh: one run on the VM.
 
 gcloud and systemd-run are stubs on the path. The gcloud stub runs the remote command in a shell, and the
 systemd-run stub records its arguments. The driver's own parser then reads what the unit would be given.
