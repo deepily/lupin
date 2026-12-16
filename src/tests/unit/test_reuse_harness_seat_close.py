@@ -15,7 +15,7 @@ SCRIPT = ROOT / "src/scripts/lib/reuse-seat-close.sh"
 STUBS = {
     "id"      : '''echo "${STUB_UID:-0}"''',
     "getfacl" : '''echo "getfacl $*" >> "$STUB_RAN"; echo "# record"''',
-    "setfacl" : '''echo "setfacl $*" >> "$STUB_RAN"; case "$1" in -m) : > "$STUB_DONE"; exit "${STUB_SETFACL:-0}" ;; esac''',
+    "setfacl" : '''echo "setfacl $*" >> "$STUB_RAN"; case "$1" in -m) : > "$STUB_DONE"; [ -z "${STUB_SIGNAL:-}" ] || kill -s "$STUB_SIGNAL" "$PPID"; exit "${STUB_SETFACL:-0}" ;; esac''',
     # The server and a run container read everything, until the rights are changed and a test says one is lost.
     "docker"  : '''echo "docker $*" >> "$STUB_RAN"
 case "$*" in
@@ -24,6 +24,7 @@ case "$*" in
     "run "*) who=run; path="$*" ;;
 esac
 [ "${STUB_BLIND:-}" != "$who" ] || exit 1
+[ "$who" != run ] || [ -z "${STUB_UNREADABLE:-}" ] || case "$path" in *"$STUB_UNREADABLE"*) exit 1 ;; esac
 [ ! -e "$STUB_DONE" ] || [ "${STUB_LOSES:-}" != "$who" ] || case "$path" in *model-key*) exit 1 ;; esac''',
 }
 
@@ -82,6 +83,35 @@ def test_a_reader_that_loses_a_key_gets_the_old_rights_back( vm, who, why ):
     record = next( vm.admin.glob( "*.facl" ) )
     assert lines( vm, "setfacl" )[ -1 ] == f"setfacl --restore={record}" and f"RESTORED from {record}" in done.stderr
     assert "SECRET_FILES_CLOSED" not in done.stdout
+
+
+@pytest.mark.parametrize( "signal, code", [ ( "HUP", 129 ), ( "INT", 130 ), ( "TERM", 143 ) ] )
+def test_a_session_that_is_cut_off_half_way_gets_the_old_rights_back( vm, signal, code ):
+    done = vm( STUB_SIGNAL=signal )
+    assert done.returncode == code, done.stderr
+    assert lines( vm, "setfacl" )[ -1 ].startswith( "setfacl --restore=" ) and "SECRET_FILES_CLOSED" not in done.stdout
+
+
+def test_the_first_record_of_the_rights_is_never_written_over( vm ):
+    assert vm().returncode == 0
+    original = vm.admin / "seat-rights-original.facl"
+    assert original.read_text() == "# record\n"
+    original.write_text( "the first one\n" )
+    assert vm().returncode == 0
+    assert original.read_text() == "the first one\n"
+
+
+def test_a_checked_change_is_not_undone( vm ):
+    assert vm().returncode == 0
+    assert not [ line for line in lines( vm, "setfacl" ) if "--restore" in line ]
+
+
+def test_a_mounted_key_a_run_container_cannot_read_stops_it_before_any_change( vm ):
+    ( vm.experiment / "run-container.env" ).write_text(
+        ( vm.experiment / "run-container.env" ).read_text().replace( ':ro"', f':ro;{vm.keys}/voice-key:/var/lupin/src/conf/keys/voice-key:ro"' ) )
+    done = vm( STUB_UNREADABLE="voice-key" )
+    assert done.returncode == 3 and f"a run container cannot read {vm.keys}/voice-key now" in done.stderr, done.stderr
+    assert not lines( vm, "setfacl" )
 
 
 def test_a_change_that_fails_half_way_gets_the_old_rights_back( vm ):

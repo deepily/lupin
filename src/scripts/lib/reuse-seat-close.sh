@@ -36,15 +36,33 @@ mounted=" $( value LUPIN_REUSE_RUN_MOUNTS | tr ';' '\n' | sed 's/:.*//' | tr '\n
 server_before=(); run_before=()
 for path in "${files[@]}"; do
     server_reads "$path" && server_before+=( "$path" )
-    case "$mounted" in *" $path "*) run_reads "$path" && run_before+=( "$path" ) ;; esac
+done
+# A run's container must read every file it is given now, or the check afterwards would skip that file.
+for path in $mounted; do
+    run_reads "$path" || die "a run container cannot read $path now, so the check afterwards would prove nothing"
+    run_before+=( "$path" )
 done
 [ "${#server_before[@]}" -gt 0 ] && [ "${#run_before[@]}" -gt 0 ] || die "the server or a run container reads no key now, so the check afterwards would prove nothing"
 
 record="$ADMIN_HOME/seat-rights-before-$( date -u +%Y%m%dT%H%M%SZ ).facl"
 getfacl -p "$ADMIN_HOME" "$VM_ROOT/src/conf/keys" "${files[@]}" > "$record"
 echo "RECORDED $record"
-restore() { setfacl --restore="$record" && echo "RESTORED from $record" >&2; }
-trap restore ERR
+original="$ADMIN_HOME/seat-rights-original.facl"
+[ -e "$original" ] || cp "$record" "$original"
+echo "ORIGINAL_RIGHTS $original"
+# Any way out before the check has passed puts the old rights back: an error, a dropped SSH session or Ctrl-C.
+# The restore comes before the message, and a closed terminal must not stop either.
+verified=""
+restore() {
+    [ -n "$verified" ] && return 0
+    trap '' HUP INT TERM PIPE
+    setfacl --restore="$record" && echo "RESTORED from $record" >&2
+}
+trap restore EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap '' PIPE
 
 grant="u:$admin_uid:r,u:$app_uid:r,u:${run_user%%:*}:r"
 setfacl -m "u:$admin_uid:rx,u:$app_uid:rx,u:${run_user%%:*}:rx" "$VM_ROOT/src/conf/keys"
@@ -54,5 +72,6 @@ chmod o-rwx "$VM_ROOT/src/conf/keys" "${files[@]}" "$ADMIN_HOME"
 lost=""
 for path in "${server_before[@]}"; do server_reads "$path" || lost="$lost the server cannot read $path;"; done
 for path in "${run_before[@]}"; do run_reads "$path" || lost="$lost a run container cannot read $path;"; done
-if [ -n "$lost" ]; then restore; die "not closed:$lost"; fi
+if [ -n "$lost" ]; then die "not closed:$lost"; fi
+verified=1
 echo "SECRET_FILES_CLOSED ${#files[@]}"
