@@ -44,6 +44,10 @@ echo "iptables $*" >> "$STUB_RAN"
 '''
 REST_ENV = "\n".join( [ "DB_PASSWORD=not-for-a-run", "LUPIN_MODEL_SERVER_URL=https://model.example", "LUPIN_MODEL_SERVER_API_KEY_NAME=model-key",
                        "LUPIN_GCP_PROJECT_ID=proj-x", "CLOUD_ML_REGION=global" ] ) + "\n"
+DF = r'''#!/bin/bash
+[ "${!#}" = / ] && free="${STUB_FREE_ROOT:-99}" || free="${STUB_FREE_EXPERIMENT:-99}"
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/x 1 1 %s 1%% /x\n' "$( [ "$free" = none ] || echo $(( free * 1048576 )) )"
+'''
 RECORD = '#!/bin/bash\necho "$(basename "$0") $*" >> "$STUB_RAN"\n'
 
 
@@ -55,7 +59,7 @@ def executable( path, text ):
 @pytest.fixture
 def host( tmp_path ):
     """A script copy, the clone harness-setup left, the secret files, uv and a runner."""
-    for name, text in ( ( "gcloud", GCLOUD ), ( "sudo", SUDO ), ( "docker", DOCKER ), ( "iptables", IPTABLES ) ):
+    for name, text in ( ( "gcloud", GCLOUD ), ( "sudo", SUDO ), ( "docker", DOCKER ), ( "iptables", IPTABLES ), ( "df", DF ) ):
         executable( tmp_path / name, text )
     secrets = tmp_path / "vm/secrets"
     for name in ( "admin", "app", "host", "test" ):
@@ -92,6 +96,22 @@ def host( tmp_path ):
 def overlay_secret( root ):
     """Return the file the experiment database takes its admin password from."""
     return yaml.safe_load( ( root / OVERLAY ).read_text() )[ "secrets" ][ "db_admin_password" ][ "file" ]
+
+
+@pytest.mark.parametrize( "short, why", [
+    ( { "STUB_FREE_EXPERIMENT": "19" }, "vm: 19 GB free, 20 GB needed" ),
+    ( { "STUB_FREE_ROOT": "1" }, "disk of /: 1 GB free, 2 GB needed" ),
+    ( { "STUB_FREE_ROOT": "none" }, "disk of /: 0 GB free, 2 GB needed" ),
+] )
+def test_too_little_free_space_stops_before_anything_is_built( host, short, why ):
+    done = host( **short )
+    assert done.returncode != 0 and why in done.stderr, done.stderr
+    assert not host.ran.exists()
+
+
+def test_exactly_the_needed_space_is_enough( host ):
+    done = host( STUB_FREE_EXPERIMENT="20", STUB_FREE_ROOT="2" )
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 def test_the_verb_builds_the_venv_then_the_database_then_tries_the_login( host ):
@@ -207,7 +227,22 @@ def test_a_missing_precondition_stops_before_anything_is_built( host, gone, why 
     assert not host.ran.exists()
 
 
-@pytest.mark.parametrize( "gone", [ "LUPIN_MODEL_SERVER_URL", "LUPIN_MODEL_SERVER_API_KEY_NAME", "LUPIN_GCP_PROJECT_ID" ] )
+def test_an_app_server_that_names_no_project_id_of_its_own_is_accepted( host ):
+    """The test VM's app server sets the Vertex project variable and not LUPIN_GCP_PROJECT_ID."""
+    ( host.tmp / "rest.env" ).write_text( "".join( line + "\n" for line in REST_ENV.splitlines() if not line.startswith( "LUPIN_GCP_PROJECT_ID" ) ) )
+    done = host()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "LUPIN_GCP_PROJECT_ID" not in ( host.experiment / "run-container.env" ).read_text()
+
+
+def test_the_venv_step_keeps_its_downloads_off_the_root_disk( host ):
+    executable( host.clone / "src/scripts/build-local-venv.sh", '#!/bin/bash\necho "dirs $UV_CACHE_DIR $UV_PYTHON_INSTALL_DIR $PLAYWRIGHT_BROWSERS_PATH" >> "$STUB_RAN"\n' )
+    assert host().returncode == 0
+    expected = " ".join( f"{host.experiment}/{folder}" for folder in ( "uv-cache", "uv-python", "browsers" ) )
+    assert f"dirs {expected}" in host.ran.read_text().splitlines()
+
+
+@pytest.mark.parametrize( "gone", [ "LUPIN_MODEL_SERVER_URL", "LUPIN_MODEL_SERVER_API_KEY_NAME" ] )
 def test_an_app_server_without_a_needed_setting_stops_before_anything_is_built( host, gone ):
     ( host.tmp / "rest.env" ).write_text( "".join( line + "\n" for line in REST_ENV.splitlines() if not line.startswith( gone ) ) )
     done = host()

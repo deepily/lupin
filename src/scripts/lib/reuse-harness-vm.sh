@@ -57,6 +57,10 @@ systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=
             python3 -I -c 'import json, sys; sys.exit( 0 if any( json.loads( line ).get( "name" ) == sys.argv[ 2 ] for line in open( sys.argv[ 1 ] ) if line.strip() ) else 1 )' \
                 "$HS_SOURCE/freezes.jsonl" "$VM_SHEET_FREEZE" || die "harness-setup: no freeze point $VM_SHEET_FREEZE in $HS_SOURCE/freezes.jsonl; nothing was sent"
             hs_line LUPIN_ROOT "$HS_CLONE"
+            # The VM's root disk is small and holds the live server; these downloads go to the data disk.
+            hs_line UV_CACHE_DIR "$VM_EXPERIMENT_DIR/uv-cache"
+            hs_line UV_PYTHON_INSTALL_DIR "$VM_EXPERIMENT_DIR/uv-python"
+            hs_line PLAYWRIGHT_BROWSERS_PATH "$VM_EXPERIMENT_DIR/browsers"
             hs_line PYTHONPATH "$HS_CLONE/src"
             hs_line PLANNING_IS_PROMPTING_ROOT "$VM_PIP_ROOT"
             hs_line DEEPILY_PROJECTS_DIR "$VM_DEEPILY_PROJECTS_DIR"
@@ -123,13 +127,23 @@ echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
         HP_NETWORK="lupin-exp-network"
         HP_COMPOSE="docker-compose.vm-experiment-overlay.yml"
         # The model server and Google project settings are the app server's own. Only these names are read from it.
-        HP_REQUIRED="LUPIN_MODEL_SERVER_URL LUPIN_MODEL_SERVER_API_KEY_NAME LUPIN_GCP_PROJECT_ID"
-        HP_OPTIONAL="CLAUDE_CODE_USE_VERTEX CLOUD_ML_REGION ANTHROPIC_VERTEX_PROJECT_ID ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL"
+        HP_REQUIRED="LUPIN_MODEL_SERVER_URL LUPIN_MODEL_SERVER_API_KEY_NAME"
+        HP_OPTIONAL="LUPIN_GCP_PROJECT_ID CLAUDE_CODE_USE_VERTEX CLOUD_ML_REGION ANTHROPIC_VERTEX_PROJECT_ID ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL"
         HP_READ_REST="rest_env=\$( sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $REST_CONTAINER ) || { echo 'no $REST_CONTAINER container to read the settings from: deploy the VM first' >&2; exit 3; }
 rest_value() { printf '%s\\n' \"\$rest_env\" | sed -n \"s/^\$1=//p\" | head -1; }"
         HP_EXTRA_KEYS="${LUPIN_VM_RUN_KEYS:-}"
         [[ "$HP_EXTRA_KEYS" =~ ^[A-Za-z0-9._\ -]*$ ]] || die "LUPIN_VM_RUN_KEYS is not a list of key names: '$HP_EXTRA_KEYS'"
+        # Gigabytes that must be free before anything is built. The venv alone is about 7 GB, and the database and the
+        # runs grow beside it. The system root gets only Chromium's libraries, and it holds the live server.
+        HP_NEED_GB=20
+        HP_ROOT_NEED_GB=2
         remote_script "harness-provision check" "set -e
+for want in $VM_EXPERIMENT_DIR:$HP_NEED_GB /:$HP_ROOT_NEED_GB; do
+    at=\${want%:*} need=\${want##*:}
+    [ -d \$at ] || { echo \"no \$at: run harness-setup first\" >&2; exit 3; }
+    free=\$( df -Pk \$at | awk 'NR == 2 { print int( \$4 / 1048576 ) }' )
+    [ \"\${free:-0}\" -ge \$need ] || { echo \"not enough free space on the disk of \$at: \${free:-unknown} GB free, \$need GB needed\" >&2; exit 3; }
+done
 for f in $HP_CLONE/$HP_COMPOSE $VM_EXPERIMENT_DIR/variables.env; do
     [ -f \$f ] || { echo \"no \$f: run harness-setup first\" >&2; exit 3; }
 done
@@ -151,6 +165,7 @@ done
 df -h $VM_EXPERIMENT_DIR"
         remote_script "harness-provision venv" "set -e
 export PATH=\"\$HOME/.local/bin:\$PATH\"
+export UV_CACHE_DIR=$VM_EXPERIMENT_DIR/uv-cache UV_PYTHON_INSTALL_DIR=$VM_EXPERIMENT_DIR/uv-python PLAYWRIGHT_BROWSERS_PATH=$VM_EXPERIMENT_DIR/browsers
 cd $HP_CLONE
 LUPIN_ROOT=$HP_CLONE bash src/scripts/build-local-venv.sh
 .venv/bin/python docker/lupin/scripts/patch-pytest-playwright-visual-snapshot.py

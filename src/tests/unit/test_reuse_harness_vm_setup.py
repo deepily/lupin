@@ -92,6 +92,8 @@ def test_the_verb_puts_the_clone_the_sheet_and_both_settings_files_on_the_vm( ho
     env_file = host.experiment / "variables.env"
     assert stat.S_IMODE( env_file.stat().st_mode ) == 0o600
     values = variables( env_file )
+    assert [ values[ name ] for name in ( "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "PLAYWRIGHT_BROWSERS_PATH" ) ] == [
+        f"{host.experiment}/{folder}" for folder in ( "uv-cache", "uv-python", "browsers" ) ]
     assert values[ "LUPIN_ROOT" ] == str( clone ) and values[ "DB_PORT" ] == "5433" and values[ "DB_HOST" ] == "localhost"
     assert values[ "LUPIN_CONFIG_MGR_CLI_ARGS" ].endswith( "config_block_id=Lupin:+Development" ) and len( values[ "JWT_SECRET_KEY" ] ) >= 32
     assert { name: values[ name ] for name in SETTINGS } == SETTINGS
