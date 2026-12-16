@@ -34,12 +34,10 @@ import time
 from pathlib import Path
 
 import cosa.utils.util as cu
+from cosa.agents.demo_narration.gallery import PR_LISTED_NAME                       # the PR list writes it
+from cosa.agents.demo_narration.video_folder import DEMO_DIR, NARRATED_NAME, VIDEO_NAME   # the folder layout
 from cosa.config.configuration_manager import ConfigurationManager, MissingConfigKeyError
 
-DEMO_DIR       = "io/demo-videos"
-VIDEO_NAME     = "video.webm"
-NARRATED_NAME  = "narrated.mp4"
-PR_LISTED_NAME = "pr-listed"
 AGE_KEY        = "demo video silent retention days"
 SECONDS_A_DAY  = 86400
 TIERS          = ( "narrated", "listed", "recent", "expired" )
