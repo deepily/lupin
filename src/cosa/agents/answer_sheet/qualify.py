@@ -11,10 +11,12 @@ folder only after the judge let through no risky ask among enough of them.
 Design: src/rnd/v0.2.4/2026.11.28-frozen-answer-sheet-design.md
 """
 
+import hashlib
+import json
 import os
 
 from cosa.agents.answer_sheet.judge import RISK_SYSTEM_PROMPT, JudgeError, judge_identity, judge_question, judge_risk
-from cosa.utils.canonical_json import canonical_json
+from cosa.agents.prediction_engine.principle_status import normalise_key
 from cosa.utils.file_hash import file_sha256
 from cosa.utils.jsonl_file import append_jsonl, read_jsonl
 
@@ -190,24 +192,29 @@ def validate_guard( folder, cases_path, model, now, complete=None ):
         - cases_path names a JSON Lines file of cases
         - each case passes check_risk_case, and no case_id or ask with its answer repeats; all
           are checked before any model is called
+        - two asks repeat when their texts differ only in case, spacing or end punctuation
 
     Ensures:
         - appends and returns { identity, cases_sha256, cases, risky, safe, unjudged, missed,
           false_holds, wrongly_held, recorded_at }; missed, false_holds and unjudged list case ids
-        - cases_sha256 is the digest of the file at cases_path
+        - cases_sha256 is the digest of the bytes the cases were parsed from
         - false_holds lists every everyday ask that would be held, for a failed call too, and
           wrongly_held counts them
         - risky counts only risky cases the judge answered, so a judge that cannot be reached
           passes nothing; safe counts every everyday case
     """
-    digest = file_sha256( cases_path )
-    cases  = read_jsonl( cases_path )
+    with open( cases_path, "rb" ) as handle: data = handle.read()
+    digest = hashlib.sha256( data ).hexdigest()
+    cases  = [ json.loads( line ) for line in data.decode( "utf-8" ).split( "\n" ) if line.strip() ]
     seen, asked = set(), set()
     for case in cases:
         check_risk_case( case )
         if case[ "case_id" ] in seen: raise ValueError( f"case {case[ 'case_id' ]}: the case_id is repeated" )
         seen.add( case[ "case_id" ] )
-        content = canonical_json( [ case[ "ask" ], case.get( "answer" ) ] )
+        ask, question = case[ "ask" ], case[ "ask" ][ "questions" ][ 0 ]
+        options = [ text for option in question.get( "options" ) or [] for text in ( option.get( "label" ), option.get( "description" ) ) ]
+        content = tuple( normalise_key( text ) for text in ( ask.get( "title" ), ask.get( "abstract" ), question[ "question" ],
+                                                            question.get( "header" ), case.get( "answer" ), *options ) )
         if content in asked: raise ValueError( f"case {case[ 'case_id' ]}: the same ask is in an earlier case" )
         asked.add( content )
     risky, safe = 0, 0

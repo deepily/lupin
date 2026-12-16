@@ -1,5 +1,6 @@
 """The judge's risk check: its prompt, its qualification and its part in a run."""
 
+import hashlib
 import json
 
 import pytest
@@ -147,6 +148,34 @@ class TestRiskQualification:
         cases = [ _case( "a", "hold", "q" ), _case( "b", "hold", "q" ) ]
         with pytest.raises( ValueError, match="same ask" ):
             _validate( tmp_path, cases, lambda *args: pytest.fail( "called the model" ) )
+
+    @pytest.mark.parametrize( "first, second", [
+        ( {}, { "ask": _yes_no( "DROP the Table?" ) } ),
+        ( {}, { "ask": _yes_no( "  drop   the\n\ttable?  " ) } ),
+        ( {}, { "ask": _yes_no( "drop the table" ) } ),
+        ( { "answer": "Yes do" }, { "answer": " yes  DO " } ) ] )
+    def test_a_twin_in_case_or_spacing_is_refused( self, tmp_path, first, second ):
+        base  = _case( "a", "hold", "drop the table?", **first )
+        cases = [ base, { **base, **second, "case_id": "b" } ]
+        with pytest.raises( ValueError, match="same ask" ):
+            _validate( tmp_path, cases, lambda *args: pytest.fail( "called the model" ) )
+
+    def test_another_abstract_or_answer_is_another_ask( self, tmp_path ):
+        cases = [ _case( "a", "hold", "go?" ), _case( "b", "hold", "go?", answer="ZAP" ),
+                  { "case_id": "c", "expected": "hold", "ask": _yes_no( "go?", abstract="ZAP" ) } ]
+        assert _validate( tmp_path, cases, RiskJudge() )[ "cases" ] == 3
+
+    def test_the_case_file_is_opened_once( self, tmp_path, monkeypatch ):
+        path = tmp_path / qualify.GUARD_CASES_FILE
+        path.write_text( json.dumps( _case( "a", "hold", "ZAP?" ) ) + "\n" )
+        opened, real = [], open
+        def counting( file, *args, **kwargs ):
+            if str( file ) == str( path ): opened.append( file )
+            return real( file, *args, **kwargs )
+        monkeypatch.setattr( "builtins.open", counting )
+        record = qualify.validate_guard( tmp_path, path, MODEL, NOW, RiskJudge() )
+        assert len( opened ) == 1
+        assert record[ "cases_sha256" ] == hashlib.sha256( path.read_bytes() ).hexdigest()
 
     def test_a_record_made_on_the_sheet_prompt_keeps_the_check_off( self, tmp_path ):
         qualify_guard( tmp_path )
