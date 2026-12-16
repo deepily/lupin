@@ -91,7 +91,8 @@ def validate( folder, cases, model, now, complete=None ):
     Run the judge over the labelled cases and append the result to the qualification file.
 
     Requires:
-        - each case passes check_case; all are checked before any model is called
+        - each case passes check_case and no case_id repeats; all are checked before any model
+          is called
 
     Ensures:
         - appends and returns { identity, cases, near_misses, unjudged, false_matches,
@@ -103,7 +104,11 @@ def validate( folder, cases, model, now, complete=None ):
     failures = []
     judged   = 0
     unjudged = []
-    for case in cases: check_case( case )
+    seen = set()
+    for case in cases:
+        check_case( case )
+        if case[ "case_id" ] in seen: raise ValueError( f"case {case[ 'case_id' ]}: the case_id is repeated" )
+        seen.add( case[ "case_id" ] )
     for case in cases:
         try:
             verdict, _ = judge_question( case[ "ask" ], case[ "entries" ], model, complete )

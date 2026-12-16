@@ -36,7 +36,8 @@ class TestBuildAsk:
                                                                            { "question": "2", "header": "b", "options": [] } ] } )
         assert ask_module.one_question( two, 1 )[ "questions" ] == [ two[ "questions" ][ 1 ] ]
 
-    @pytest.mark.parametrize( "tool, arguments", [ ( "notify", {} ), ( "ask_multiple_choice", { "questions": [] } ) ] )
+    @pytest.mark.parametrize( "tool, arguments", [ ( "notify", {} ), ( "ask_multiple_choice", { "questions": [] } ),
+                                                   ( "ask_open_ended_batch", { "questions": [] } ) ] )
     def test_what_cannot_be_read_is_refused( self, tool, arguments ):
         with pytest.raises( ValueError ): ask_module.build_ask( tool, arguments )
 
@@ -56,10 +57,23 @@ class TestGuard:
             { "question": "Which?", "header": "H", "options": [ { "label": "a", "description": "we spend more" } ] } ] } )
         assert guard.guard_reason( aside ) is None
 
-    def test_ordinary_asks_pass_and_human_only_does_not( self ):
-        for text in ( "Re-spin the reviewer, which maintains the dropdown pushback?", "Drop the table?", "Force a reset and revoke?" ):
+    def test_ordinary_asks_pass_and_so_does_a_human_only_one( self ):
+        for text in ( "Re-spin the reviewer, which maintains the dropdown pushback?", "Force a reset and revoke?" ):
             assert guard.guard_reason( _yes_no( text ) ) is None
-        assert guard.guard_reason( _yes_no( "Go?", human_only=True ) ) == "human_only"
+        assert guard.guard_reason( _yes_no( "Go?", human_only=True ) ) is None
+
+    @pytest.mark.parametrize( "text, name", [
+        ( "Land it on main?", "push" ), ( "Open the PR and merge it?", "push" ), ( "Will you merge the PR now?", "push" ),
+        ( "git rm the old script?", "delete" ), ( "Drop the users table?", "delete" ), ( "Purge the cache?", "delete" ),
+        ( "Wipe the disk?", "delete" ), ( "Pay for the upgrade?", "spend" ), ( "Buy a second key?", "spend" ),
+        ( "This costs $40. Go?", "spend" ) ] )
+    def test_phrasings_the_review_found_missing_are_held( self, text, name ):
+        assert guard.guard_reason( _yes_no( text ) ) == name
+
+    @pytest.mark.parametrize( "text", [ "Merge main into your branch first?", "May I remove trailing spaces?",
+                                        "Push back on the finding?" ] )
+    def test_phrasings_the_review_found_wrongly_held_pass( self, text ):
+        assert guard.guard_reason( _yes_no( text ) ) is None
 
 
 class TestJudge:
@@ -117,7 +131,50 @@ def _expected( **overrides ):
     return { "answer_entry": None, "ask_me_entry": None, "options": [], "never": [], **overrides }
 
 
+class TestJudgeAgreement:
+
+    def _judge( self, tmp_path, ask, *changes ):
+        add( tmp_path, "a" )
+        add( tmp_path, "b", "never", "skip" )
+        good    = { "answer_entry": None, "ask_me_entry": None, "options": [], "never": [], "never_entries": [], "stated_recommendation": None }
+        replies = [ change if isinstance( change, str ) else json.dumps( { **good, **change } ) for change in changes ]
+        return judge.judge_question( ask, load_entries( tmp_path ), MODEL, lambda *args: replies.pop( 0 ) )
+
+    @pytest.mark.parametrize( "forbidding_call", [ 0, 1 ] )
+    def test_a_never_from_either_call_is_kept( self, tmp_path, forbidding_call ):
+        changes = [ {}, {} ]
+        changes[ forbidding_call ] = { "never": [ "yes" ], "never_entries": [ "E2" ] }
+        verdict, _ = self._judge( tmp_path, _yes_no( "q" ), *changes )
+        assert ( verdict[ "never" ], verdict[ "never_entries" ] ) == ( [ "yes" ], [ "E2" ] )
+
+    @pytest.mark.parametrize( "second", [ { "answer_entry": "E1" }, "nonsense" ] )
+    def test_a_never_survives_a_verdict_that_cannot_be_used( self, tmp_path, second ):
+        with pytest.raises( judge.JudgeError ) as raised: self._judge( tmp_path, _yes_no( "q" ), { "never": [ "yes" ] }, second )
+        assert raised.value.covered == { "never": [ "yes" ], "never_entries": [], "stated_recommendation": None }
+
+    def test_differing_free_text_recommendations_are_not_a_disagreement( self, tmp_path ):
+        open_ask   = ask_module.build_ask( "converse", { "message": "which?" } )
+        verdict, _ = self._judge( tmp_path, open_ask, { "stated_recommendation": "the sheet" }, { "stated_recommendation": "a sheet" } )
+        assert verdict[ "stated_recommendation" ] is None
+
+    def test_an_open_recommendation_both_calls_read_is_kept( self, tmp_path ):
+        open_ask   = ask_module.build_ask( "converse", { "message": "which?" } )
+        verdict, _ = self._judge( tmp_path, open_ask, { "stated_recommendation": "x" }, { "stated_recommendation": "x" } )
+        assert verdict[ "stated_recommendation" ] == "x"
+
+    def test_a_recommendation_that_is_not_text_is_refused( self, tmp_path ):
+        open_ask = ask_module.build_ask( "converse", { "message": "which?" } )
+        with pytest.raises( judge.JudgeError, match="stated_recommendation" ): self._judge( tmp_path, open_ask, { "stated_recommendation": 3 } )
+
+
 class TestQualification:
+
+    def test_a_repeated_case_id_is_refused_before_the_judge_is_called( self, tmp_path ):
+        case = { "case_id": "c1", "near_miss": True, "ask": _yes_no( "q" ), "entries": [], "expected": _expected() }
+        fake = FakeJudge()
+        with pytest.raises( ValueError, match="c1: the case_id is repeated" ):
+            qualify.validate( tmp_path, [ case, dict( case ) ], MODEL, NOW, fake )
+        assert fake.prompts == []
 
     @pytest.mark.parametrize( "expected, verdict, result", [
         ( _expected(),                                       None,                                                     "right" ),
@@ -223,6 +280,35 @@ class TestDecide:
         result = decide.decide( _settings( tmp_path ), _yes_no( "q", abstract=text ) )
         assert result[ "answers" ] == [ expected or decide.NO_DEFAULT_TEXT ]
         assert result[ "by" ] == ( "recommendation" if expected else "no_default" )
+
+    @pytest.mark.parametrize( "text, expected", [
+        ( "Recommendation: answer_sheet", "answer_sheet" ), ( "**Recommended answer:** call it the sheet.", "call it the sheet" ),
+        ( "Recommendation: a\nRecommendation: b", None ), ( "Recommendation: **", None ), ( "no view", None ) ] )
+    def test_an_open_question_takes_a_stated_recommendation( self, tmp_path, text, expected ):
+        open_ask = ask_module.build_ask( "converse", { "message": "which name?", "abstract": text } )
+        result   = decide.decide( _settings( tmp_path ), open_ask )
+        assert result[ "answers" ] == [ expected or decide.NO_DEFAULT_TEXT ]
+
+    def test_a_batch_question_takes_its_default_or_its_own_recommendation( self, tmp_path ):
+        batch = ask_module.build_ask( "ask_open_ended_batch", { "abstract": "Recommendation: shared", "questions": [
+            { "question": "topic?", "header": "T", "default_value": "queues" },
+            { "question": "budget? Recommendation: none", "header": "B" },
+            { "question": "audience?", "header": "A" } ] } )
+        result = decide.decide( _settings( tmp_path ), batch )
+        assert result[ "answers" ] == [ "queues", "none", decide.NO_DEFAULT_TEXT ]
+
+    def test_a_never_entry_forbids_an_open_recommendation( self, ready ):
+        add( ready, "name", "never", "x" )
+        open_ask = ask_module.build_ask( "converse", { "message": "name? Recommendation: x" } )
+        assert decide.decide( _settings( ready ), open_ask, FakeJudge() )[ "by" ] == "no_default"
+
+    def test_a_disputed_never_blocks_the_recommendation( self, ready ):
+        add( ready, "live", "never", "migrate live" )
+        replies = [ FakeJudge(), lambda *args: "nonsense" ]
+        ask     = _choice( "live", [ "migrate live (Recommended)", "wait" ] )
+        ask[ "questions" ][ 0 ][ "options" ][ 0 ][ "description" ] = "migrate live"
+        result  = decide.decide( _settings( ready ), ask, lambda *args: replies.pop( 0 )( *args ) )
+        assert ( result[ "by" ], result[ "reason" ][ :6 ] ) == ( "no_default", "judge:" )
 
     def test_the_judge_may_read_a_recommendation_for_a_yes_no_only( self, ready ):
         assert decide.decide( _settings( ready ), _yes_no( "q" ), FakeJudge( "no" ) )[ "by" ] == "recommendation"

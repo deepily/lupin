@@ -20,15 +20,16 @@ def build_ask( tool, arguments ):
     Reduce one ask tool call to the fields a match is made on.
 
     Requires:
-        - tool is ask_yes_no, converse or ask_multiple_choice
+        - tool is ask_yes_no, converse, ask_multiple_choice or ask_open_ended_batch
         - arguments maps the tool's parameter names to the values of this call
 
     Ensures:
         - returns { answer_type, title, abstract, human_only, questions }
         - a yes/no question offers yes and no; an open-ended one offers nothing
+        - a batch question also carries default, its default_value or ""
 
     Raises:
-        - KeyError or TypeError for a multiple-choice question list of the wrong shape
+        - KeyError or TypeError for a question list of the wrong shape
         - ValueError for an unknown tool
     """
     shared = { "title": arguments.get( "title" ) or "", "abstract": arguments.get( "abstract" ) or "",
@@ -47,6 +48,11 @@ def build_ask( tool, arguments ):
                       for item in arguments[ "questions" ] ]
         if not questions: raise ValueError( "an ask with no questions" )
         return { **shared, "answer_type": MULTIPLE_CHOICE, "questions": questions }
+    if tool == "ask_open_ended_batch":
+        questions = [ { **_question( item[ "question" ], item[ "header" ] ), "default": str( item.get( "default_value" ) or "" ) }
+                      for item in arguments[ "questions" ] ]
+        if not questions: raise ValueError( "an ask with no questions" )
+        return { **shared, "answer_type": OPEN_ENDED, "questions": questions }
     raise ValueError( f"unknown ask tool {tool!r}" )
 
 

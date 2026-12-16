@@ -2329,6 +2329,7 @@ def _parse_multiple_choice_response( response_value: Optional[ str ] ) -> dict:
 
 @mcp.tool
 @_offloaded_tool
+@sheet_answered( "ask_open_ended_batch", announce=_announce_taken )
 def ask_open_ended_batch(
     questions: list,
     timeout_seconds: int = 300,

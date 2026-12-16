@@ -4,6 +4,8 @@ Let a run's answer sheet answer an ask tool before a card is sent.
 It acts only when LUPIN_RUN_PROFILE names a profile with an answer_sheet object. Otherwise the
 ask tool runs as it always has. In a sheet run no ask waits for a person: the reply comes back
 at once and is recorded for the morning review. An unsettled ask also sends a notification.
+An in-process caller that unwraps a tool, such as the self re-spin consent, is not answered
+here.
 
 Design: src/rnd/v0.2.4/2026.11.28-frozen-answer-sheet-design.md
 """
@@ -88,7 +90,7 @@ def _record( profile, settings, tool, ask, decision, result ):
 
 def _shape( tool, ask, answers ):
     """Return the sheet's answer in the shape the tool would return a person's."""
-    if tool == "ask_multiple_choice":
+    if tool in ( "ask_multiple_choice", "ask_open_ended_batch" ):
         by_header = { question[ "header" ]: answer for question, answer in zip( ask[ "questions" ], answers ) }
         return { "answers": by_header, "default_used": False, "answered": True, "answer_source": "sheet" }
     return f"{MARKER} {answers[ 0 ]}"

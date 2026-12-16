@@ -11,7 +11,7 @@ import pytest
 
 from cosa.agents.answer_sheet import __main__ as cli, register
 from cosa.agents.answer_sheet import judge
-from lupin_mcp import answer_sheet_hook, cosa_voice_mcp, run_profile
+from lupin_mcp import answer_sheet_hook, cosa_voice_mcp, run_profile, self_respin_core
 from answer_sheet_fixtures import MODEL, FakeJudge, add, qualify
 
 
@@ -160,6 +160,26 @@ class TestInARun:
         assert _yes_no( "respin?" ) == "[sheet] yes"
         assert register.load_register( sheet, row_type="run" )[ 0 ][ "sheet_hash" ] == record[ "hash" ]
 
+    def test_a_human_only_ask_is_settled_like_any_other( self, run, cards ):
+        run()
+        assert _yes_no( "widen it?", abstract="Recommendation: yes", human_only=True ) == "[sheet] yes"
+        assert cards == []
+
+    def test_the_self_respin_consent_still_goes_to_rick( self, run, cards ):
+        sheet = run()
+        assert self_respin_core._default_ask( "maya" ) == "yes"
+        assert len( cards ) == 1 and register.load_register( sheet, row_type="ask" ) == []
+
+    def test_an_open_ended_batch_is_answered_without_a_card( self, run, cards, told ):
+        run()
+        result = cosa_voice_mcp.ask_open_ended_batch.fn.sync( [ { "question": "topic?", "header": "T", "default_value": "queues" } ] )
+        assert result == { "answers": { "T": "queues" }, "default_used": False, "answered": True, "answer_source": "sheet" }
+        assert cards == [] and told[ 0 ][ "message" ] == 'Taken: {"T": "queues"}'
+
+    def test_an_open_ended_batch_outside_a_run_is_sent( self, cards ):
+        cosa_voice_mcp.ask_open_ended_batch.fn.sync( [ { "question": "topic?", "header": "T" } ] )
+        assert len( cards ) == 1
+
     def test_the_wrapper_keeps_the_functions_name_and_docstring( self ):
         wrapped = answer_sheet_hook.sheet_answered( "converse" )( _asks )
         assert ( wrapped.__name__, wrapped.__doc__ ) == ( "_asks", _asks.__doc__ )
@@ -223,7 +243,7 @@ class TestCommandLine:
         folder = str( sheet )
         assert cli.main( [ "review", "--folder", folder, "--run", "r1" ] ) == 0
         out = capsys.readouterr().out
-        assert "5 questions." in out and "options: a (recommended)" in out and "entries E1" in out and "entries none" in out
+        assert "5 questions." in out and "- a (recommended): d" in out and "entries E1" in out and "entries none" in out
         order = [ out.index( heading ) for heading in ( "## Flagged", "## Recommendation taken", "## Refused", "## Sent to you", "## Answered from the sheet" ) ]
         assert order == sorted( order )
 
@@ -243,10 +263,11 @@ class TestCommandLine:
     def test_review_of_a_question_with_no_options( self, run, cards, capsys ):
         sheet = run()
         add( sheet, "name", "answer", "the sheet" )
-        cosa_voice_mcp.converse.fn.sync( "name?", abstract="pros and cons here" )
+        cosa_voice_mcp.converse.fn.sync( "name?", title="Naming", abstract="pros and cons here" )
+        cosa_voice_mcp.ask_multiple_choice.fn.sync( [ { "question": "pick", "header": "H", "options": [ { "label": "bare" } ] } ] )
         assert cli.main( [ "review", "--folder", str( sheet ) ] ) == 0
         out = capsys.readouterr().out
-        assert '"[sheet] the sheet"' in out and "options:" not in out and "pros and cons here" in out and "## Flagged" not in out
+        assert '"[sheet] the sheet"' in out and "  Naming" in out and "     - bare\n" in out and "pros and cons here" in out
 
     def test_a_refused_command_says_why_and_returns_one( self, tmp_path, capsys ):
         assert cli.main( [ "outcome", "--folder", str( tmp_path ), "--run", "r9", "--outcome", "x" ] ) == 1

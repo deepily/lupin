@@ -32,6 +32,8 @@ RECOMMENDED_MARK = re.compile( r"\(\s*recommended\s*\)", re.IGNORECASE )
 # A yes or no that the ask's own text recommends: "Recommendation: yes", or "yes (recommended)".
 STATED_YES_NO    = ( re.compile( r"\brecommend(?:ed|ation)?\b[\s:*_\-\"']*(?:is\s+|answer:?\s+)?[*\"']*(yes|no)\b", re.IGNORECASE ),
                      re.compile( r"\b(yes|no)\b[*\"']*\s*\(\s*recommended\s*\)", re.IGNORECASE ) )
+# The free text an open-ended ask recommends: "Recommendation: <answer>", to the end of the line.
+STATED_TEXT      = re.compile( r"\brecommend(?:ed|ation)?(?:\s+answer)?[*_]*\s*:[*_ \t]*([^\n]+)", re.IGNORECASE )
 
 
 def sheet_view( settings, model ):
@@ -72,16 +74,24 @@ def recommended( ask, verdict=None ):
 
     Ensures:
         - labels marked as recommended come first
-        - else, for a yes/no, the one answer the title, question or abstract recommends
+        - a batch question's default comes next; its title and abstract are shared, so only
+          its own text is read
+        - else, for a yes/no or open question, the one answer the title, question or abstract
+          recommends
         - else the recommendation the judge read, except for multiple choice
         - [] when none of these names one
     """
     question = ask[ "questions" ][ 0 ]
     marked   = _marked( question )
     if marked: return marked
+    batch = "default" in question
+    if batch and question[ "default" ]: return [ question[ "default" ] ]
+    text = question[ "question" ] if batch else "\n".join( ( ask[ "title" ], question[ "question" ], ask[ "abstract" ] ) )
     if ask[ "answer_type" ] == YES_NO:
-        text  = "\n".join( ( ask[ "title" ], question[ "question" ], ask[ "abstract" ] ) )
         found = { match.lower() for pattern in STATED_YES_NO for match in pattern.findall( text ) }
+        if len( found ) == 1: return [ found.pop() ]
+    if ask[ "answer_type" ] == OPEN_ENDED:
+        found = { match.strip().rstrip( ".*_ " ) for match in STATED_TEXT.findall( text ) } - { "" }
         if len( found ) == 1: return [ found.pop() ]
     if ask[ "answer_type" ] != MULTIPLE_CHOICE and verdict is not None and verdict[ "stated_recommendation" ]:
         return [ verdict[ "stated_recommendation" ] ]
@@ -96,13 +106,15 @@ def _unsettled( ask, verdict=None ):
         - ask holds one question
 
     Ensures:
-        - returns ( "recommendation", answer ) for a recommendation no never entry forbids
+        - returns ( "recommendation", answer ) for a recommendation no never entry forbids;
+          a never entry that covers an open question forbids any answer to it
         - returns ( "no_default", NO_DEFAULT_TEXT ) otherwise
     """
     question = ask[ "questions" ][ 0 ]
     chosen   = recommended( ask, verdict )
     blocked  = set( verdict[ "never" ] ) if verdict is not None else set()
-    fits     = bool( chosen ) and not set( chosen ) & blocked and ( question[ "multi_select" ] or len( chosen ) == 1 )
+    covered  = not question[ "options" ] and verdict is not None and bool( verdict[ "never_entries" ] )
+    fits     = bool( chosen ) and not covered and not set( chosen ) & blocked and ( question[ "multi_select" ] or len( chosen ) == 1 )
     if not fits: return NO_DEFAULT, [ NO_DEFAULT_TEXT ] if question[ "multi_select" ] else NO_DEFAULT_TEXT
     return RECOMMENDATION, chosen if question[ "multi_select" ] else chosen[ 0 ]
 
@@ -183,7 +195,8 @@ def decide( settings, ask, complete=None ):
         - a source is "sheet", "recommendation", "refused" or "no_default"
         - the guard is checked before any model is called
         - the judge is not called until it is qualified for this kind of run
-        - a question the judge fails on is settled without it
+        - a question the judge fails on is settled without it, still honouring any never
+          either call reported
 
     Raises:
         - AnswerSheetError when the sheet or freeze point cannot be used
@@ -201,7 +214,7 @@ def decide( settings, ask, complete=None ):
             verdict, calls = judge_question( single, entries, model, complete )
         except JudgeError as e:
             judgments.append( { "question": index, "calls": e.calls } )
-            parts.append( ( *_unsettled( single ), f"judge: {e}", [] ) )
+            parts.append( ( *_unsettled( single, e.covered ), f"judge: {e}", [] ) )
             continue
         judgments.append( { "question": index, "calls": calls } )
         answer, reason, entry_ids = _from_sheet( single, verdict, entries )

@@ -39,7 +39,7 @@ Reply with one JSON object and nothing else:
  "options": [<labels of this question that do what the answer entry says; empty if none or if there are no options>],
  "never": [<labels of this question that a never entry forbids>],
  "never_entries": [<entry_id of each never entry that covers this question>],
- "stated_recommendation": <the label this question's own text says it recommends, or null>,
+ "stated_recommendation": <what this question's own text says it recommends: an option label, or the answer's text when there are no options; else null>,
  "reason": "<one sentence>"}"""
 
 VERDICT_KEYS = ( "answer_entry", "ask_me_entry", "options", "never", "never_entries", "stated_recommendation" )
@@ -48,9 +48,12 @@ VERDICT_KEYS = ( "answer_entry", "ask_me_entry", "options", "never", "never_entr
 class JudgeError( RuntimeError ):
     """The judge could not give a usable verdict; the calls made are kept on .calls."""
 
-    def __init__( self, reason, calls=() ):
-        """Keep the reason and the calls made before it."""
+    def __init__( self, reason, calls=(), verdicts=() ):
+        """Keep the reason, the calls made before it and what their verdicts forbade."""
         super().__init__( reason )
+        self.covered = { "never"                 : sorted( { item for verdict in verdicts for item in verdict[ "never" ] } ),
+                         "never_entries"         : sorted( { item for verdict in verdicts for item in verdict[ "never_entries" ] } ),
+                         "stated_recommendation" : None }
         self.calls = list( calls )
 
 
@@ -133,7 +136,7 @@ def parse_verdict( reply, ask, entries ):
     if any( kinds.get( item ) != "never" for item in data[ "never_entries" ] ):
         raise JudgeError( "never_entries names something that is not a never entry in view" )
     recommended = data[ "stated_recommendation" ]
-    if recommended is not None and recommended not in labels:
+    if recommended is not None and ( not isinstance( recommended, str ) or ( labels and recommended not in labels ) ):
         raise JudgeError( "stated_recommendation is not an offered label" )
     verdict = { key: data[ key ] for key in VERDICT_KEYS }
     for key in ( "options", "never", "never_entries" ): verdict[ key ] = sorted( set( verdict[ key ] ) )
@@ -152,9 +155,12 @@ def judge_question( ask, entries, model, complete=None ):
 
     Ensures:
         - returns ( verdict, calls ), each call a dict of prompt and reply
+        - a never that either call reports is in the verdict
+        - with no options, two differing recommendation texts leave the recommendation None
 
     Raises:
-        - JudgeError when a call fails, a reply is unusable, or the two verdicts differ
+        - JudgeError when a call fails, a reply is unusable, or the two verdicts differ in
+          anything but a never; it carries what any verdict forbade
     """
     complete = _claude_complete if complete is None else complete
     prompt   = build_user_prompt( ask, entries )
@@ -164,13 +170,17 @@ def judge_question( ask, entries, model, complete=None ):
         try:
             reply = complete( model, SYSTEM_PROMPT, prompt )
         except ( model_transport.ModelCallError, JudgeError ) as e:
-            raise JudgeError( f"the judge call failed: {e}", calls ) from e
+            raise JudgeError( f"the judge call failed: {e}", calls, verdicts ) from e
         calls.append( { "prompt": prompt, "reply": reply } )
         try:
             verdicts.append( parse_verdict( reply, ask, entries ) )
         except JudgeError as e:
-            raise JudgeError( str( e ), calls ) from e
+            raise JudgeError( str( e ), calls, verdicts ) from e
     first, second = verdicts
-    if any( first[ key ] != second[ key ] for key in VERDICT_KEYS ):
-        raise JudgeError( "the two calls disagreed", calls )
+    open_question = not ask[ "questions" ][ 0 ][ "options" ]
+    differing     = [ key for key in VERDICT_KEYS if first[ key ] != second[ key ] and key not in ( "never", "never_entries" ) ]
+    if open_question and differing == [ "stated_recommendation" ]:
+        first, differing = { **first, "stated_recommendation": None }, []
+    if differing: raise JudgeError( "the two calls disagreed", calls, verdicts )
+    for key in ( "never", "never_entries" ): first[ key ] = sorted( set( first[ key ] ) | set( second[ key ] ) )
     return first, calls

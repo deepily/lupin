@@ -53,6 +53,7 @@ done (it is cleared before it could; the observer owns done-state).
 """
 
 import datetime
+import inspect
 import json
 import math
 import os
@@ -1589,7 +1590,8 @@ def _default_ask( persona ):   # pragma: no cover - live MCP ask boundary (tests
     # `.fn` is now the ASYNC offload wrapper (row 97ff4426); `.sync` is the original
     # blocking callable. This caller is already off the event loop and must NOT
     # spin one to ask a question.
-    return ask_yes_no.fn.sync( **confirmation_kwargs( persona ) )
+    # unwrap: the seat's own consent ask goes to Rick even in a run with an answer sheet
+    return inspect.unwrap( ask_yes_no.fn.sync )( **confirmation_kwargs( persona ) )
 
 
 # The observer's marker + wake-proof + send-stamp names — imported by name so the two

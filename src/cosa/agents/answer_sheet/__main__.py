@@ -56,7 +56,7 @@ def review_text( rows ):
         - rows are register rows
 
     Ensures:
-        - each question shows its options, abstract and the reply the run was given
+        - each question shows its title, options with descriptions, abstract and the reply given
     """
     asks  = [ row for row in rows if row[ "type" ] == "ask" ]
     lines = [ f"{len( asks )} questions. Approve each reply, or add the answer you want with the add command." ]
@@ -69,9 +69,11 @@ def review_text( rows ):
             lines.append( f"{row[ 'ask_id' ]}  run {row[ 'run_id' ]}  entries {', '.join( row[ 'entry_ids' ] ) or 'none'}  {row[ 'reason' ]}" )
             ask = row[ "ask" ]
             if ask is not None:
+                if ask[ "title" ]: lines.append( f"  {ask[ 'title' ]}" )
                 for question in ask[ "questions" ]:
                     lines.append( f"  Q: {question[ 'question' ]}" )
-                    if question[ "options" ]: lines.append( f"     options: {' | '.join( option[ 'label' ] for option in question[ 'options' ] )}" )
+                    for option in question[ "options" ]:
+                        lines.append( f"     - {option[ 'label' ]}" + ( f": {option[ 'description' ]}" if option[ "description" ] else "" ) )
                 if ask[ "abstract" ]: lines.append( f"     {ask[ 'abstract' ]}" )
             lines.append( f"  A: {json.dumps( row[ 'answer' ], ensure_ascii=False )}" )
     return "\n".join( lines )
