@@ -333,7 +333,7 @@ def test_main_dry_run_prints_the_answers_per_surface_and_exits_zero( repo, tmp_p
         assert image == "lupin:9.9.9-test" and spec[ "server_commit" ] == repo[ "commit" ] and spec[ "test_ids" ] == [ f"{TEST_FILE}::test_a", f"{TEST_FILE}::test_b" ]
         return wire( repo, spec, real_sessions( tmp_path ), tmp_path )[ 0 ]
     assert driver.main( argv_of( repo, "--dry-run", arm=arms.ARM_NOTHING ), factory=factory ) == driver.EXIT_DONE
-    assert json.loads( capsys.readouterr().out ) == { surface : False for surface in arms.SURFACES }
+    assert json.loads( capsys.readouterr().out ) == { **{ surface : False for surface in arms.SURFACES }, "metadata_server_reachable" : None }
 
 
 def test_main_runs_an_arm_and_prints_its_result( repo, tmp_path, capsys ):
@@ -552,3 +552,20 @@ def test_main_takes_the_freeze_point_of_the_command_line_over_the_files( repo, t
 def test_main_refuses_a_freeze_point_without_a_sheet_config( repo, capsys ):
     assert driver.main( argv_of( repo, "--sheet-freeze", "F1" ), factory=None ) == driver.EXIT_REFUSED
     assert capsys.readouterr().out.startswith( f"REFUSED {err.BAD_SPEC}" )
+
+
+@pytest.mark.parametrize( "extra, route", [ ( (), "max" ), ( ( "--model-route", "vertex" ), "vertex" ) ] )
+def test_main_records_the_model_route_the_run_was_given( repo, tmp_path, capsys, extra, route ):
+    def factory( spec, repo_root, data_root, image, mcp_config, environ ):
+        assert spec[ "model_route" ] == route
+        return wire( repo, spec, StubSession(), tmp_path )[ 0 ]
+    assert driver.main( argv_of( repo, *extra ), factory=factory ) == driver.EXIT_DONE
+    assert json.loads( capsys.readouterr().out )[ "server_model_route" ] == route
+
+
+def test_build_ports_gives_the_runs_model_route_to_its_server_and_its_seats( repo, monkeypatch ):
+    monkeypatch.setenv( "LUPIN_TEST_DB_USER", "tester" )
+    monkeypatch.setenv( "LUPIN_TEST_DB_PASSWORD", "pw" )
+    spec  = dict( make_spec( repo ), model_route="vertex" )
+    ports = driver.build_ports( spec, str( repo[ "root" ] ), str( repo[ "data" ] ), "i", environ={ "JWT_SECRET_KEY" : "k" }, zone="America/New_York" )
+    assert ports.server.prefixes == ( server.ENV_PREFIX, server.VERTEX_PREFIX ) and ports.session.model_route == "vertex"

@@ -596,3 +596,14 @@ def test_a_rule_named_twice_is_denied_once( tmp_path ):
 def test_the_smoke_test_runs( capsys ):
     run_profile.quick_smoke_test()
     assert "✗" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize( "route", [ None, "max", "vertex" ] )
+def test_a_model_route_is_kept_when_given( tmp_path, route ):
+    profile = run_profile.write_run_profile( str( tmp_path / "p.json" ), "run-1", str( tmp_path ), "stub-model", [], False, model_route=route )
+    assert profile.get( "model_route" ) == route and ( "model_route" in profile ) == ( route is not None )
+
+
+def test_a_model_route_that_is_not_known_is_refused( tmp_path ):
+    with pytest.raises( run_profile.RunProfileError, match="model_route" ):
+        run_profile.write_run_profile( str( tmp_path / "p.json" ), "run-1", str( tmp_path ), "stub-model", [], False, model_route="other" )

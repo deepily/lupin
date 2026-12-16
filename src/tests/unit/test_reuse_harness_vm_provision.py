@@ -32,9 +32,13 @@ exec "$@"
 '''
 DOCKER = r'''#!/bin/bash
 echo "docker $* [pw=${PGPASSWORD:-}]" >> "$STUB_RAN"
-[ "$1" = inspect ] && echo registry/lupin:9
+if [ "$1" = inspect ]; then
+    case "$*" in *Config.Env*) cat "$STUB_REST_ENV" ;; *) echo registry/lupin:9 ;; esac
+fi
 [[ "$*" != *psql* || "$PGPASSWORD" == "right-pw" ]]
 '''
+REST_ENV = "\n".join( [ "DB_PASSWORD=not-for-a-run", "LUPIN_MODEL_SERVER_URL=https://model.example", "LUPIN_MODEL_SERVER_API_KEY_NAME=model-key",
+                       "LUPIN_GCP_PROJECT_ID=proj-x", "CLOUD_ML_REGION=global" ] ) + "\n"
 RECORD = '#!/bin/bash\necho "$(basename "$0") $*" >> "$STUB_RAN"\n'
 
 
@@ -53,7 +57,11 @@ def host( tmp_path ):
         executable( secrets / f"db_{name}_password", "x\n" )
     scripts = tmp_path / "repo/src/scripts"
     shutil.copytree( ROOT / "src/scripts/lib", scripts / "lib" )
-    text = ( ROOT / "src/scripts/lupin-vm.sh" ).read_text()
+    checkout = tmp_path / "checkout"
+    executable( checkout / "src/conf/keys/model-key", "key-value-never-copied\n" )
+    executable( checkout / "src/conf/keys/billed-provider-key", "billed-value\n" )
+    ( tmp_path / "rest.env" ).write_text( REST_ENV )
+    text = ( ROOT / "src/scripts/lupin-vm.sh" ).read_text().replace( 'VM_ROOT="/mnt/lupin-data/lupin"', f'VM_ROOT="{checkout}"' )
     ( scripts / "lupin-vm.sh" ).write_text( text.replace( 'TEST_SECRETS_DIR="/etc/lupin/secrets"', f'TEST_SECRETS_DIR="{secrets}"' ) )
     experiment = tmp_path / "vm"
     clone      = experiment / "lupin"
@@ -67,7 +75,7 @@ def host( tmp_path ):
 
     def run( *args, dry=False, **extra ):
         env = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "LUPIN_GCP_PROJECT_ID": "proj-x",
-                "STUB_CALLS": str( calls ), "STUB_RAN": str( ran ),
+                "STUB_CALLS": str( calls ), "STUB_RAN": str( ran ), "STUB_REST_ENV": str( tmp_path / "rest.env" ),
                 "LUPIN_VM_EXPERIMENT_DIR": str( experiment ), "LUPIN_VM_HOLD_DIR": str( tmp_path / "HOLD.d" ), **extra }
         return subprocess.run( [ "bash", str( scripts / "lupin-vm.sh" ), *( [ "--dry-run" ] if dry else [] ),
                                  "harness-provision", *args ], capture_output=True, text=True, env=env, timeout=60 )
@@ -80,7 +88,7 @@ def test_the_verb_builds_the_venv_then_the_database_then_tries_the_login( host )
     done = host()
     assert done.returncode == 0, done.stdout + done.stderr
     assert "DATABASE_READY" in done.stdout
-    ran = host.ran.read_text().splitlines()
+    ran = [ line for line in host.ran.read_text().splitlines() if not line.startswith( "docker inspect" ) ]
     assert [ line.split()[ :3 ] for line in ran[ :4 ] ] == [ [ "build-local-venv.sh" ], [ "python", "docker/lupin/scripts/patch-pytest-playwright-visual-snapshot.py" ],
                                                           [ "python", "-m", "playwright" ], [ "python", "-m", "playwright" ] ]
     assert ran[ 2 ].endswith( "install chromium" ) and ran[ 3 ].endswith( "install-deps chromium" )
@@ -97,7 +105,44 @@ def test_the_verb_builds_the_venv_then_the_database_then_tries_the_login( host )
         server.USER_VARIABLE    : f"{os.getuid()}:{os.getgid()}",
         server.MEMORY_VARIABLE  : "12g",
         server.BLOCK_VARIABLE   : "Lupin:+Testing",
-        server.MOUNTS_VARIABLE  : "/mnt/lupin-data/lupin/src/conf/keys:/var/lupin/src/conf/keys:ro" }
+        server.MOUNTS_VARIABLE  : f"{host.tmp}/checkout/src/conf/keys/model-key:/var/lupin/src/conf/keys/model-key:ro",
+        **{ ( server.ENV_PREFIX if name.startswith( "LUPIN_" ) else server.VERTEX_PREFIX ) + name : value
+            for name, value in ( line.split( "=", 1 ) for line in REST_ENV.splitlines()[ 1: ] ) } }
+    everything = ( host.experiment / "run-container.env" ).read_text() + done.stdout + done.stderr
+    assert "key-value-never-copied" not in everything and "not-for-a-run" not in everything
+
+
+def keys_seen_in_the_container( host ):
+    """
+    Return the key names a run's container would hold, from the mounts written for it.
+
+    No key is tracked, so the run tree holds none. A key is seen only through a mount of it or of its folder.
+    """
+    written = dict( line.split( "=", 1 ) for line in ( host.experiment / "run-container.env" ).read_text().splitlines() )
+    seen    = []
+    for mount in written[ server.MOUNTS_VARIABLE ][ 1:-1 ].split( ";" ):
+        source, target = mount.split( ":" )[ :2 ]
+        for path in ( host.tmp / "checkout/src/conf/keys" ).iterdir():
+            inside = f"/var/lupin/src/conf/keys/{path.name}"
+            if ( str( path ) == source and target == inside ) or ( path.parent == Path( source ) and f"{target}/{path.name}" == inside ): seen.append( path.name )
+    return sorted( seen )
+
+
+def test_a_key_that_is_not_listed_is_not_visible_inside_the_container( host ):
+    assert host().returncode == 0
+    assert keys_seen_in_the_container( host ) == [ "model-key" ]
+
+
+def test_a_further_key_is_seen_only_when_it_is_listed_by_name( host ):
+    done = host( LUPIN_VM_RUN_KEYS="billed-provider-key" )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert keys_seen_in_the_container( host ) == [ "billed-provider-key", "model-key" ]
+
+
+@pytest.mark.parametrize( "listed, why", [ ( "no-such-key", "no readable key no-such-key" ), ( "a/b", "not a list of key names" ), ( "..", "no readable key .." ) ] )
+def test_a_listed_key_that_cannot_be_mounted_is_refused( host, listed, why ):
+    done = host( LUPIN_VM_RUN_KEYS=listed )
+    assert done.returncode != 0 and why in done.stderr and not ( host.experiment / "run-container.env" ).exists()
 
 
 def test_the_memory_limit_and_settings_block_of_a_run_are_settings( host ):
@@ -131,6 +176,33 @@ def test_a_missing_precondition_stops_before_anything_is_built( host, gone, why 
     done = host()
     assert done.returncode != 0 and why in done.stderr, done.stderr
     assert not host.ran.exists()
+
+
+@pytest.mark.parametrize( "gone", [ "LUPIN_MODEL_SERVER_URL", "LUPIN_MODEL_SERVER_API_KEY_NAME", "LUPIN_GCP_PROJECT_ID" ] )
+def test_an_app_server_without_a_needed_setting_stops_before_anything_is_built( host, gone ):
+    ( host.tmp / "rest.env" ).write_text( "".join( line + "\n" for line in REST_ENV.splitlines() if not line.startswith( gone ) ) )
+    done = host()
+    assert done.returncode != 0 and f"does not set {gone}" in done.stderr and not host.ran.read_text().count( "build-local-venv" )
+
+
+def test_a_key_that_is_not_on_the_vm_is_refused_by_name( host ):
+    ( host.tmp / "checkout/src/conf/keys/model-key" ).unlink()
+    done = host()
+    assert done.returncode != 0 and "no readable key model-key at" in done.stderr and "build-local-venv" not in host.ran.read_text()
+
+
+@pytest.mark.parametrize( "name, why", [ ( "../x", "not a key name" ), ( 'a b', "not a key name" ) ] )
+def test_a_key_name_that_could_leave_the_key_folder_is_refused( host, name, why ):
+    ( host.tmp / "rest.env" ).write_text( REST_ENV.replace( "=model-key", f"={name}" ) )
+    done = host()
+    assert done.returncode != 0 and why in done.stderr
+
+
+def test_a_setting_an_environment_file_cannot_carry_is_refused( host ):
+    ( host.tmp / "rest.env" ).write_text( REST_ENV.replace( "=global", '=a"b' ) )
+    done = host()
+    assert done.returncode != 0 and "CLOUD_ML_REGION holds a quote" in done.stderr
+    assert not ( host.experiment / "run-container.env" ).exists()
 
 
 def test_a_database_port_setup_was_not_given_stops_before_anything_is_built( host ):

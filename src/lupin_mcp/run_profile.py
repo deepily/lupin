@@ -85,6 +85,10 @@ def _require( data, key, kind, path ):
     return value
 
 
+# The routes the run's server may call a model by. Seats sign in as they always do; this setting does not move them.
+MODEL_ROUTES = ( "max", "vertex" )
+
+
 def read_answer_sheet( data, path ):
     """
     Return the profile's answer_sheet object after checking it, or None when absent.
@@ -153,6 +157,10 @@ def read_run_profile( path ):
     if not all( isinstance( rule, str ) and rule.strip() for rule in deny_rules ):
         raise RunProfileError( f"run profile {path}: every deny rule must be non-blank text, got {deny_rules!r}" )
 
+    model_route = data.get( "model_route" )
+    if model_route is not None and model_route not in MODEL_ROUTES:
+        raise RunProfileError( f"run profile {path}: model_route must be one of {MODEL_ROUTES}" )
+
     answer_sheet = read_answer_sheet( data, path )
     profile      = { "path"       : os.path.abspath( path ),
              "run_id"     : run_id,
@@ -161,10 +169,11 @@ def read_run_profile( path ):
              "deny_rules" : [ rule.strip() for rule in deny_rules ],
              "may_spawn"  : may_spawn }
     if answer_sheet is not None: profile[ "answer_sheet" ] = answer_sheet
+    if model_route is not None: profile[ "model_route" ] = model_route
     return profile
 
 
-def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn, answer_sheet=None ):
+def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn, answer_sheet=None, model_route=None ):
     """
     Write a run's profile once, then read it back as a seat would.
 
@@ -173,7 +182,7 @@ def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn, ans
         - the other arguments are the keys of the module docstring
 
     Ensures:
-        - the file holds the five keys as JSON, and answer_sheet when one is given
+        - the file holds the five keys as JSON, and answer_sheet and model_route when given
         - returns the profile as read_run_profile returns it, so a profile no seat could honour is refused here, before any seat starts
 
     Raises:
@@ -182,6 +191,7 @@ def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn, ans
     """
     data = { "run_id": run_id, "run_tree": run_tree, "model": model, "deny_rules": list( deny_rules ), "may_spawn": may_spawn }
     if answer_sheet is not None: data[ "answer_sheet" ] = dict( answer_sheet )
+    if model_route is not None: data[ "model_route" ] = model_route
     with open( path, "x", encoding="utf-8" ) as handle:
         json.dump( data, handle )
     return read_run_profile( path )

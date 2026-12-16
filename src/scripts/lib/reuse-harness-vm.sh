@@ -114,6 +114,13 @@ echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
         HP_PORT="${LUPIN_VM_EXPERIMENT_DB_PORT:-5433}"
         HP_DB="lupin-pgvector-exp"
         HP_COMPOSE="docker-compose.vm-experiment-overlay.yml"
+        # The model server and Google project settings are the app server's own. Only these names are read from it.
+        HP_REQUIRED="LUPIN_MODEL_SERVER_URL LUPIN_MODEL_SERVER_API_KEY_NAME LUPIN_GCP_PROJECT_ID"
+        HP_OPTIONAL="CLAUDE_CODE_USE_VERTEX CLOUD_ML_REGION ANTHROPIC_VERTEX_PROJECT_ID ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL"
+        HP_READ_REST="rest_env=\$( sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $REST_CONTAINER ) || { echo 'no $REST_CONTAINER container to read the settings from: deploy the VM first' >&2; exit 3; }
+rest_value() { printf '%s\\n' \"\$rest_env\" | sed -n \"s/^\$1=//p\" | head -1; }"
+        HP_EXTRA_KEYS="${LUPIN_VM_RUN_KEYS:-}"
+        [[ "$HP_EXTRA_KEYS" =~ ^[A-Za-z0-9._\ -]*$ ]] || die "LUPIN_VM_RUN_KEYS is not a list of key names: '$HP_EXTRA_KEYS'"
         remote_script "harness-provision check" "set -e
 for f in $HP_CLONE/$HP_COMPOSE $VM_EXPERIMENT_DIR/variables.env; do
     [ -f \$f ] || { echo \"no \$f: run harness-setup first\" >&2; exit 3; }
@@ -123,6 +130,16 @@ for n in admin app host test; do
     sudo test -s $TEST_SECRETS_DIR/db_\${n}_password || { echo \"no $TEST_SECRETS_DIR/db_\${n}_password: run push-test-server-secrets first\" >&2; exit 3; }
 done
 [ -x \$HOME/.local/bin/uv ] || { echo 'no uv: run install-cli first' >&2; exit 3; }
+$HP_READ_REST
+for n in $HP_REQUIRED; do
+    [ -n \"\$( rest_value \$n )\" ] || { echo \"$REST_CONTAINER does not set \$n\" >&2; exit 3; }
+done
+key=\$( rest_value LUPIN_MODEL_SERVER_API_KEY_NAME )
+case \"\$key\" in *[!A-Za-z0-9._-]*) echo \"not a key name: \$key\" >&2; exit 3 ;; esac
+# A key is looked for, never read or copied. A run's container reads it under this login's uid.
+for k in \$key $HP_EXTRA_KEYS; do
+    [ -f $VM_ROOT/src/conf/keys/\$k ] && [ -s $VM_ROOT/src/conf/keys/\$k ] && [ -r $VM_ROOT/src/conf/keys/\$k ] || { echo \"no readable key \$k at $VM_ROOT/src/conf/keys/\$k\" >&2; exit 3; }
+done
 df -h $VM_EXPERIMENT_DIR"
         remote_script "harness-provision venv" "set -e
 export PATH=\"\$HOME/.local/bin:\$PATH\"
@@ -143,10 +160,23 @@ value() { sed -n \"s/^\$1=\\\"\\(.*\\)\\\"\$/\\1/p\" $VM_EXPERIMENT_DIR/variable
 PGPASSWORD=\"\$( value LUPIN_TEST_DB_PASSWORD )\" sudo --preserve-env=PGPASSWORD docker exec -e PGPASSWORD $HP_DB psql -h $HP_DB -U \"\$( value LUPIN_TEST_DB_USER )\" -d postgres -tAc 'SELECT 1' >/dev/null || { echo 'the test login in variables.env is refused by $HP_DB: it must be lupin_test with the password of db_test_password' >&2; exit 4; }
 echo DATABASE_READY"
         # What a run's container is on this VM. A file of its own, so a later harness-setup does not drop it. The image is
-        # the one the app server runs, the uid is the clone owner's and the provider keys are the VM checkout's.
+        # the one the app server runs and the uid is the clone owner's. Each key file is mounted by name, so no other is seen.
         remote_script "harness-provision settings" "set -e
+$HP_READ_REST
+mounts=
+for k in \$( rest_value LUPIN_MODEL_SERVER_API_KEY_NAME ) $HP_EXTRA_KEYS; do
+    mounts=\"\${mounts:+\$mounts;}$VM_ROOT/src/conf/keys/\$k:/var/lupin/src/conf/keys/\$k:ro\"
+done
 image=\$( sudo docker inspect -f '{{.Config.Image}}' $REST_CONTAINER ) || { echo 'no $REST_CONTAINER container to read the image from: deploy the VM first' >&2; exit 3; }
-printf '%s=\"%s\"\\n' LUPIN_REUSE_RUN_NETWORK lupin-exp-network LUPIN_REUSE_RUN_DB_HOST $HP_DB LUPIN_REUSE_RUN_IMAGE \"\$image\" LUPIN_REUSE_RUN_USER \"\$( id -u ):\$( id -g )\" LUPIN_REUSE_RUN_MEMORY $HP_MEMORY LUPIN_REUSE_RUN_CONFIG_BLOCK '$HP_BLOCK' LUPIN_REUSE_RUN_MOUNTS $VM_ROOT/src/conf/keys:/var/lupin/src/conf/keys:ro > $VM_EXPERIMENT_DIR/run-container.env.new
+printf '%s=\"%s\"\\n' LUPIN_REUSE_RUN_NETWORK lupin-exp-network LUPIN_REUSE_RUN_DB_HOST $HP_DB LUPIN_REUSE_RUN_IMAGE \"\$image\" LUPIN_REUSE_RUN_USER \"\$( id -u ):\$( id -g )\" LUPIN_REUSE_RUN_MEMORY $HP_MEMORY LUPIN_REUSE_RUN_CONFIG_BLOCK '$HP_BLOCK' LUPIN_REUSE_RUN_MOUNTS \"\$mounts\" > $VM_EXPERIMENT_DIR/run-container.env.new
+$HP_READ_REST
+for n in $HP_REQUIRED $HP_OPTIONAL; do
+    v=\$( rest_value \$n )
+    [ -n \"\$v\" ] || continue
+    case \"\$v\" in *[\\\"\\\\]*) echo \"\$n holds a quote or a backslash, which an environment file cannot carry\" >&2; exit 3 ;; esac
+    case \$n in LUPIN_*) p=LUPIN_REUSE_RUN_ENV_ ;; *) p=LUPIN_REUSE_RUN_VERTEX_ ;; esac
+    printf '%s%s=\"%s\"\\n' \$p \$n \"\$v\" >> $VM_EXPERIMENT_DIR/run-container.env.new
+done
 mv -f $VM_EXPERIMENT_DIR/run-container.env.new $VM_EXPERIMENT_DIR/run-container.env"
         ;;
 
