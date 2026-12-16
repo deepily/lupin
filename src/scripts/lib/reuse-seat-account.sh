@@ -2,6 +2,7 @@
 # Make the separate account the reuse experiment's seats run as. Run it once, as root, on the test VM, and again
 # after a reboot, which drops the firewall rule. It may be run again at any time.
 #   sudo bash src/scripts/lib/reuse-seat-account.sh <admin home>
+# It installs Claude Code for the account. Signing it in is left to a person.
 # The account gets no sudo and no docker. It cannot reach the metadata server, which hands out the VM account's
 # token. Name lookups stay, because the same address answers them. reuse-seat-rights.sh then proves the rights.
 set -euo pipefail
@@ -23,4 +24,17 @@ done
 rule="-d 169.254.169.254 -p tcp ! --dport 53 -m owner --uid-owner $( id -u "$SEAT_USER" ) -j DROP"
 iptables -C OUTPUT $rule 2>/dev/null || iptables -I OUTPUT $rule
 chmod o-rwx "$ADMIN_HOME"
+
+# The same install as lupin-vm.sh install-cli: the claude that the Agent SDK ships, linked onto the PATH.
+as_seat() { runuser -l "$SEAT_USER" -c "$1"; }
+as_seat 'test -x "$HOME/.local/bin/claude"' || as_seat 'set -eo pipefail
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv="$HOME/.local/bin/uv"
+"$uv" python install 3.13
+"$uv" venv --clear --python 3.13 "$HOME/.venvs/claude-agent-sdk"
+"$uv" pip install --python "$HOME/.venvs/claude-agent-sdk/bin/python" -q claude-agent-sdk
+claude="$( "$HOME/.venvs/claude-agent-sdk/bin/python" -c "import claude_agent_sdk as m, pathlib as p; print(p.Path(m.__file__).parent / \"_bundled\" / \"claude\")" )"
+mkdir -p "$HOME/.local/bin"
+ln -sf "$claude" "$HOME/.local/bin/claude"
+test -x "$HOME/.local/bin/claude"' || die "Claude Code could not be installed for $SEAT_USER"
 echo "SEAT_ACCOUNT_READY $SEAT_USER"
