@@ -17,7 +17,7 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [],
-          "acceptance": "a hand-written scene file for the cascaded review video loads, each refusal listed above has a test that produces it and reads its message, and a line with \"e.g.\" counts as one sentence"
+          "acceptance": "a hand-written scene file for the cascaded review video loads; each refusal listed above has a test that produces it and reads its message; a file with three faults reports all three; a line with \"e.g.\" counts as one sentence; each optional field is left out in one test and set in another; a one-state file loads; a group may overlap another element and no other kind may"
         },
         {
           "key": "ph1-s2",
@@ -38,14 +38,14 @@
       "steps": [
         {
           "key": "ph2-s1",
-          "name": "Boxes, arrows, labels and the style file",
+          "name": "Boxes, arrows, labels, the font and the style file",
           "item_class": "task",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
             "ph1-s1"
           ],
-          "acceptance": "the hand-written scene file draws every kind of element; a label too long for its box is refused; the measured width of a long label with pairs like \"AV\" equals the width Chromium reports, to one pixel; changing the style file changes the look with no code edited"
+          "acceptance": "the hand-written scene file draws every kind of element; a label too long for its box is refused; the measured width of a long label with pairs like \"AV\" equals the width Chromium reports, to one pixel; changing the style file changes the look with no code edited; the font and its licence are in git, and the SVG names that font"
         },
         {
           "key": "ph2-s2",
@@ -56,7 +56,7 @@
           "depends_on": [
             "ph2-s1"
           ],
-          "acceptance": "a test for each motion checks what is on show at its start, middle and end; the durations note is on a trace scene and on a scene that sets scale_note, and on no other"
+          "acceptance": "a test for each motion checks what is on show at its start, middle and end; a still is the same at all three; an element in both states moves, one in a single state fades, and a split starts from its source's place; the durations note is on a trace scene and on a scene that sets scale_note, and on no other"
         },
         {
           "key": "ph2-s3",
@@ -67,7 +67,7 @@
           "depends_on": [
             "ph2-s2"
           ],
-          "acceptance": "two renders give identical frames; the video's length is the last time in the list, to one frame; a 90-second video draws in under five minutes inside the server container; a caption and a title card on a 1920 by 1080 video have been looked at, and still read well"
+          "acceptance": "two renders give identical frames; the frame rate is compose.FRAME_RATE; a counter shows that a repeated frame is not drawn twice; the video's length is the last time in the list, to one frame; a failure partway names the time it stopped at and leaves no video file; no element of any chart enters the caption band, whose height a test takes from the caption style; drawing a 90-second video inside the server container takes under five minutes, as one measured run recorded on the ticket"
         },
         {
           "key": "ph2-s4",
@@ -78,7 +78,7 @@
           "depends_on": [
             "ph2-s3"
           ],
-          "acceptance": "it names every element and arrow of the scene, and equals a committed text, which has been drawn once with the Mermaid command line tool (run by hand, not added as a dependency); that picture goes in the review request"
+          "acceptance": "it names every element and arrow of the scene and equals a committed text; the implementer draws that text once with npx @mermaid-js/mermaid-cli, which must exit 0, and puts the picture in the review request; the tool is not added as a dependency"
         },
         {
           "key": "ph2-s5",
@@ -89,7 +89,7 @@
           "depends_on": [
             "ph2-s4"
           ],
-          "acceptance": "a still of each scene has been compared with the explainer's own charts, and the differences are listed for the reviewer"
+          "acceptance": "the implementer draws a still of each scene, with a caption and a title card at 1920 by 1080, compares them with the explainer's own charts, and lists the differences; the reviewer rules on the list"
         }
       ]
     },
@@ -130,7 +130,7 @@
             "ph3-s1",
             "ph3-s2"
           ],
-          "acceptance": "the line starts from times_for equal the caption starts that compose() writes, to the frame, and with a title card they differ by exactly the card's length; the joined video has no held frame and no cut, for a preview and for a narrated run; joining the 90-second video in the server container takes under half of the 300 seconds run_command allows"
+          "acceptance": "the line starts from times_for equal the caption starts that compose() writes, to the frame, and with a title card they differ by exactly the card's length; the joined video has no held frame and no cut, for a preview and for a narrated run; joining the 90-second video in the server container takes under half of the 300 seconds run_command allows, as one measured run recorded on the ticket"
         }
       ]
     },
