@@ -380,6 +380,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Demo video gallery (2026-12-16)**](v0.2.6/2026.12.16-demo-video-gallery-reuse-review.md) — row `bd7df530`. Rulings for eight definitions; `_mark_listed` duplicates `write_once`.
 
+**Plan**: [**Process explainer to video (2026-12-17)**](v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-implementation-plan.md) — row `9993fe2e`. Rick's rulings, nine phases in five review sections.
+
 **Plan**: [**Demo builder agent (2026-12-16)**](v0.2.6/2026.12.16-demo-builder-agent-plan.md) — row `06fe81cf`. Rick's seven rulings, the flow, the seven build slices and three open questions.
 
 **Code reuse review**: [**The expired queued card (2026-12-14)**](v0.2.6/2026.12.14-expired-card-reuse-review.md) — row `097dd6b7`. Ruling and outcome line for `dropQueuedActionRequired`.

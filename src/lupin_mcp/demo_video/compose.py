@@ -109,11 +109,12 @@ def find_anchor_times( anchors, actions ):
 
     Requires:
         - anchors holds text or None, in narration order
-        - actions is the timeline's action list, each with a target and a start time t
+        - actions is the timeline's action list, each with a target, a start time t and, from a demo replay, its step's name
 
     Ensures:
         - returns one time or None per anchor
-        - an anchor matches the first action whose target contains it, ignoring case, after the previous anchor's action
+        - an anchor matches the first action after the previous anchor's one whose step has that name, ignoring case
+        - when no step has it, the first such action whose target contains it
 
     Raises:
         - ComposeError when no later action matches
@@ -124,10 +125,11 @@ def find_anchor_times( anchors, actions ):
         if anchor is None:
             times.append( None )
             continue
-        for index in range( after, len( actions ) ):
-            if anchor.casefold() in actions[ index ][ "target" ].casefold():
-                break
-        else:
+        wanted = anchor.casefold()
+        later  = range( after, len( actions ) )
+        index  = next( ( n for n in later if wanted == actions[ n ].get( "step", "" ).casefold() ), None )
+        if index is None: index = next( ( n for n in later if wanted in actions[ n ][ "target" ].casefold() ), None )
+        if index is None:
             raise ComposeError( f"[at {anchor}] matches no action after the previous [at ...]; anchors must follow the recording's order" )
         if actions[ index ][ "t" ] < previous:
             raise ComposeError( f"[at {anchor}] matches an action that starts before the previous [at ...]; anchors must follow the recording's order" )
@@ -305,7 +307,7 @@ def read_actions( timeline_path ):
         - timeline_path is the timeline.json written beside the recording, or None
 
     Ensures:
-        - returns the list of actions, each with a text target and a finite start time of at least 0
+        - returns the list of actions, each with a text target, a finite start time of at least 0 and its step's name, or ""
 
     Raises:
         - ComposeError when there is no timeline, or its actions cannot be read
@@ -314,7 +316,7 @@ def read_actions( timeline_path ):
         raise ComposeError( "The narration has [at ...] marks or the cards file has chapters, but the recording has no timeline.json" )
     try:
         data    = json.loads( Path( timeline_path ).read_text( encoding="utf-8" ) )
-        actions = [ { "target": str( entry[ "target" ] ), "t": float( entry[ "t" ] ) } for entry in data[ "actions" ] ]
+        actions = [ { "target": str( entry[ "target" ] ), "t": float( entry[ "t" ] ), "step": str( entry.get( "step", "" ) ) } for entry in data[ "actions" ] ]
     except ( OSError, ValueError, KeyError, TypeError ) as error:
         raise ComposeError( f"Timeline unreadable: {timeline_path}: {error!r}" ) from error
     if not all( math.isfinite( entry[ "t" ] ) and entry[ "t" ] >= 0 for entry in actions ):

@@ -38,6 +38,7 @@ def test_the_ini_supplies_every_setting_and_the_model_is_a_real_id():
     assert config.model.startswith( "claude-" )
     assert ( config.max_turns, config.max_facets, config.max_extras, config.max_card_rounds ) == ( 12, 8, 3, 2 )
     assert config.max_brief_characters == 4000 and config.card_timeout_seconds == 600
+    assert ( config.max_scene_tries, config.replay_timeout_seconds ) == ( 3, 300 )
     assert config.length_list() == [ 60, 120, 180, 300 ]
     assert config.audience_list() == [ "engineers", "operators", "executives", "new users" ]
 

@@ -29,15 +29,17 @@ import cosa.utils.util as cu
 from .conftest import BASE_URL
 
 ROW        = "e2ede000-0000-4000-8000-000000000001"
+DEMO       = "demo-20200101T000000Z-e2e0"
 RELEASE    = "e2e-narrate-page"
 TIMEOUT_MS = 20_000
 
 
 @pytest.fixture( scope="function" )
-def recording():
+def recording( request ):
+    """A recorded, silent video's folder: the row's, or the one a test names."""
     release = os.path.join( cu.get_project_root(), "io", "demo-videos", RELEASE )
     shutil.rmtree( release, ignore_errors=True )
-    folder = os.path.join( release, ROW[ :8 ] )
+    folder = os.path.join( release, getattr( request, "param", ROW[ :8 ] ) )
     os.makedirs( folder )
     for name in ( "video.webm", "narration.txt" ):
         with open( os.path.join( folder, name ), "w", encoding="utf-8" ) as handle:
@@ -60,12 +62,12 @@ def _login( page ):
     )
 
 
-def _answer_narrate( page, posted ):
+def _answer_narrate( page, posted, video_id=r"[0-9a-f-]{36}" ):
     def handle( route ):
         posted.append( route.request.method )
         route.fulfill( status=200, content_type="application/json", body=json.dumps( { "job_id": "dn-e2e00000" } ) )
 
-    page.route( re.compile( r".*/api/demo-videos/[0-9a-f-]{36}/narrate$" ), handle )
+    page.route( re.compile( rf".*/api/demo-videos/{video_id}/narrate$" ), handle )
 
 
 def test_demo_video_narrate_page_buys_only_on_the_button( page, recording ):
@@ -132,3 +134,34 @@ def test_demo_video_narrate_page_shows_its_error_and_keeps_its_card_still( page,
     card = page.get_by_test_id( "narrate-row" ).locator( ".admin-card" )
     card.hover()
     expect( card ).to_have_css( "transform", "none" )
+
+
+@pytest.mark.parametrize( "recording", [ DEMO ], indirect=True )
+def test_demo_video_narrate_page_takes_a_feature_demo_from_the_gallery( page, recording ):
+    """The gallery tags a demo with no ticket, and its page buys only on the button."""
+    posted = []
+    _login( page )
+    _answer_narrate( page, posted, DEMO )
+    page.goto( f"{BASE_URL}/app/demo-videos", wait_until="networkidle", timeout=TIMEOUT_MS )
+    row = page.locator( f"[data-testid='gallery-row'][data-release='{RELEASE}']" )
+    expect( row.get_by_test_id( "gallery-feature-demo" ) ).to_have_text( "Feature demo", timeout=TIMEOUT_MS )
+    expect( row.get_by_test_id( "gallery-feature-demo" ) ).to_have_attribute( "title", DEMO )
+    expect( row.get_by_test_id( "gallery-narrate" ) ).to_have_attribute( "href", f"/app/tasks/narrate?demo={DEMO}" )
+
+    page.goto( f"{BASE_URL}/app/tasks/narrate?demo={DEMO}", wait_until="networkidle", timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "narrate-state" ) ).to_have_text( "Not narrated yet.", timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "narrate-silent" ) ).to_have_attribute( "href", re.compile( rf"/{DEMO}/video\.webm$" ) )
+    assert posted == []
+    page.get_by_test_id( "narrate-button" ).click()
+    expect( page.get_by_test_id( "narrate-result" ) ).to_contain_text( "dn-e2e00000", timeout=TIMEOUT_MS )
+    assert posted == [ "POST" ]
+
+
+@pytest.mark.parametrize( "query, words", [ ( "demo=demo-1", "does not name a full ticket id or a demo" ), ( "", "does not name a full ticket id or a demo" ),
+                                            ( f"demo={DEMO}", "This demo has no recorded video." ), ( f"row={ROW}", "This ticket has no recorded demo video." ) ] )
+def test_demo_video_narrate_page_says_when_there_is_nothing_to_narrate( page, query, words ):
+    shutil.rmtree( os.path.join( cu.get_project_root(), "io", "demo-videos", RELEASE ), ignore_errors=True )
+    _login( page )
+    page.goto( f"{BASE_URL}/app/tasks/narrate?{query}", wait_until="networkidle", timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "narrate-error" ) ).to_contain_text( words, timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "narrate-row" ) ).to_be_hidden()
