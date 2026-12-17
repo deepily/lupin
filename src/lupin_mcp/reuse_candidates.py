@@ -131,17 +131,7 @@ class CandidateStage:
             - otherwise the vectors come from the cache or from the embeddings endpoints, as query_vectors does
             - returns { matrix name: vector } for the arm's matrices only
         """
-        if cache_only:
-            path = pathlib.Path( self.query_cache_dir ) / f"{vs.query_key( ranking_text )}.json"
-            try:
-                stored = json.loads( path.read_text( encoding="utf-8" ) )
-                held   = stored[ "manifest_hash" ] == manifest[ "manifest_hash" ]
-                every  = stored[ "vectors" ]
-            except ( OSError, ValueError, KeyError ):
-                held, every = False, None
-            if not held: raise CandidateError( QUERY_VECTOR_MISSING, f"no cached query vector for {vs.query_key( ranking_text )[ :12 ]} under this vector set" )
-        else:
-            every = vs.query_vectors( ranking_text, self.embed_client, self.query_cache_dir, manifest )
+        every = vs.query_vectors( ranking_text, self.embed_client, self.query_cache_dir, manifest, cache_only=cache_only )
         return { name: every[ name ] for name in ARMS[ self.arm ] }
 
     def _call( self, method, path, body ):
