@@ -7,8 +7,8 @@ pins:
   - lupin_mcp.reuse_harness.seat_fleet.read_profile@6a811a1d78
   - lupin_mcp.reuse_harness.seat_fleet.seat_records@07d3d38ec8
   - lupin_mcp.reuse_harness.seat_fleet.seat_of@45db66afae
-  - lupin_mcp.reuse_harness.seat_fleet.claude_processes@8e5f885999
-  - lupin_mcp.reuse_harness.seat_fleet.process_alive@9defff8483
+  - lupin_mcp.reuse_harness.seat_fleet.claude_processes@126dad4f84
+  - lupin_mcp.reuse_harness.seat_fleet.process_alive@1aa1d1e084
   - lupin_mcp.reuse_harness.seat_fleet.clean_text@758cf647e8
 ---
 # Reuse run harness: what the seat verbs trust
