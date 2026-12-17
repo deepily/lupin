@@ -28,6 +28,8 @@
         </div>
     </div>
     <script src="/static/js/lupin-nav.js" defer></script>
+    <script src="/static/html/auth/js/auth.js"></script>
+    <script src="/static/js/app-zone.js"></script>
     <script>
         ( function () {
             const errorEl = document.getElementById( "gallery-error" );
@@ -84,7 +86,7 @@
                 const row = document.getElementById( "gallery-rows" ).insertRow();
                 row.dataset.testid  = "gallery-row";
                 row.dataset.release = video.release;
-                cell( row, new Date( video.recorded_at ).toLocaleString() );
+                cell( row, LupinAppZone.dateTime( new Date( video.recorded_at ) ) );
                 cell( row, video.release );
                 cell( row, video.row_link ? anchorOf( video.row_link ) : video.name );
                 cell( row, video.narrated ? "Narrated" : video.narrating ? "Being narrated" : "Silent" );
@@ -102,6 +104,7 @@
                     return;
                 }
                 const videos = ( await resp.json() ).videos;
+                await LupinAppZone.load();
                 videos.forEach( addRow );
                 document.getElementById( videos.length ? "gallery-table" : "gallery-empty" ).hidden = false;
             }
