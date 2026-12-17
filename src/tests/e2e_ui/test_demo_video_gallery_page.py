@@ -84,11 +84,11 @@ def test_demo_video_gallery_pages_carry_the_shared_nav( page, path ):
 def test_demo_video_gallery_looks_like_the_other_pages( page, assert_snapshot ):
     """The videos and the signed-in user are fixed here, so no capture depends on this disk."""
     videos = [
-        { "release": "v0.2.6", "name": "older000", "narrated": False, "narrating": False, "recorded_at": "2026-01-01T12:00:00Z",
-          "row_link": None, "narrated_link": None, "video_link": "[Video](/app/docs?path=lupin/older.webm)" },
         { "release": "v0.2.6", "name": ROW[ :8 ], "narrated": True, "narrating": False, "recorded_at": "2026-01-02T12:00:00Z",
           "row_link": f"[{ROW[ :8 ]}](/app/tasks/view?row={ROW})",
           "narrated_link": "[Narrated video](/app/docs?path=lupin/newer.mp4)", "video_link": "[Video](/app/docs?path=lupin/newer.webm)" },
+        { "release": "v0.2.6", "name": "older000", "narrated": False, "narrating": False, "recorded_at": "2026-01-01T12:00:00Z",
+          "row_link": None, "narrated_link": None, "video_link": "[Video](/app/docs?path=lupin/older.webm)" },
     ]
     _login( page )
     page.context.add_init_script( "window.localStorage.setItem('user_data', JSON.stringify({ email: 'frozen@example.test', role: 'user' }));" )
@@ -96,7 +96,7 @@ def test_demo_video_gallery_looks_like_the_other_pages( page, assert_snapshot ):
     page.route( "**/api/config/client", lambda route: route.fulfill( status=200, content_type="application/json", body=json.dumps( { "app_timezone": "America/New_York" } ) ) )
     page.goto( f"{BASE_URL}/app/demo-videos", wait_until="networkidle", timeout=TIMEOUT_MS )
     expect( page.get_by_test_id( "gallery-row" ) ).to_have_count( 2, timeout=TIMEOUT_MS )
-    expect( page.get_by_test_id( "gallery-row" ).first.locator( "td" ).first ).to_have_text( "1/1/2026, 7:00:00 AM" )
+    expect( page.get_by_test_id( "gallery-row" ).first.locator( "td" ).first ).to_have_text( "1/2/2026, 7:00:00 AM" )
 
     park_mouse_for_capture( page )
     page.evaluate( "() => document.fonts.ready" )
