@@ -64,7 +64,7 @@ fans out to both, and the audio socket then correctly declines queue events. Tho
 | Channel | Endpoint | Purpose | Auth |
 |---------|----------|---------|------|
 | Queue | `/ws/queue/{session_id}` | Job state, notifications, system events | JWT required (in-band handshake) |
-| Audio | `/ws/audio/{session_id}` | TTS streaming, audio events | No mandatory auth; pre-registration supported |
+| Audio | `/ws/audio/{session_id}` | TTS streaming, audio events | Not needed to connect; needed before a speech request (`auth_request`) |
 
 **Session ID formats**:
 - Browser sessions: `"adjective noun"` (e.g., `wise penguin`, `happy cat`)

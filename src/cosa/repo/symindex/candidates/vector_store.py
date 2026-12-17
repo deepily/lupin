@@ -24,6 +24,7 @@ MANIFEST_FILE  = "manifest.json"
 DOCUMENT_ROLES = { "prose": ( "prose", "document" ), "code": ( "code", "document" ), "concat": ( "prose", "document" ) }
 QUERY_ROLES    = { "prose": ( "prose", "query" ),    "code": ( "code", "query" ),    "concat": ( "prose", "query" ) }
 QUERY_CACHE_CORRUPT = "QUERY_CACHE_CORRUPT"
+QUERY_VECTOR_MISSING = "QUERY_VECTOR_MISSING"
 ENGINE_FIELDS  = ( "model", "revision", "dtype", "device", "query_prefix", "document_prefix", "dimensions" )
 
 
@@ -254,7 +255,7 @@ def query_key( redacted_need ):
     return hashlib.sha256( redacted_need.encode( "utf-8" ) ).hexdigest()
 
 
-def query_vectors( redacted_need, client, cache_dir, manifest ):
+def query_vectors( redacted_need, client, cache_dir, manifest, cache_only=False ):
     """
     Return the three query vectors of a need, from the cache or from the server.
 
@@ -262,18 +263,21 @@ def query_vectors( redacted_need, client, cache_dir, manifest ):
         - redacted_need is the need after redaction
         - client has embed( texts, content_type, role ) and info()
         - manifest is the sealed manifest of the live set
+        - cache_only is true to read the cache and never ask the server; client is then not used
 
     Ensures:
         - a cache file made under this manifest hash is returned without any call
         - a file made under another hash is ignored, and so is one a build deletes before it is read
-        - a file that cannot be read is a named error, and is never silently recomputed
+        - a file that cannot be read, or holds no hash or no vectors, is a named error, and is never silently recomputed
+        - with cache_only, a need with no file, or a file made under another hash, is QUERY_VECTOR_MISSING, and nothing is embedded or written
         - on a miss the engines are checked against the manifest first, then each distinct
           ( content type, role ) pair is embedded once with the roles the manifest records
         - the result is written to the cache and returned as { prose, code, concat }
         - the write goes through a temporary file of its own name in the same folder, so two runs asking the same need at once both succeed
 
     Raises:
-        - CandidateError QUERY_CACHE_CORRUPT when the need's cache file is not valid JSON or holds no hash
+        - CandidateError QUERY_CACHE_CORRUPT when the need's cache file cannot be read, is not valid JSON or holds no hash or vectors
+        - CandidateError QUERY_VECTOR_MISSING in cache_only mode when no file holds the need under this set
         - CandidateError ENGINE_MISMATCH or ENGINE_NOT_LOADED from check_engines
     """
     cache = pathlib.Path( cache_dir )
@@ -281,11 +285,13 @@ def query_vectors( redacted_need, client, cache_dir, manifest ):
     try:
         stored     = json.loads( path.read_text( encoding="utf-8" ) )
         made_under = stored[ "manifest_hash" ]
+        held       = stored[ "vectors" ]
     except FileNotFoundError:
         made_under = None                                                                           # never cached, or cleared by a build that ended just now
-    except ( ValueError, KeyError ) as e:
+    except ( OSError, ValueError, KeyError, TypeError ) as e:                                       # TypeError: a file that holds JSON but not an object
         raise CandidateError( QUERY_CACHE_CORRUPT, f"{path.name} cannot be read: {e!r}" )
-    if made_under == manifest[ "manifest_hash" ]: return stored[ "vectors" ]
+    if made_under == manifest[ "manifest_hash" ]: return held
+    if cache_only: raise CandidateError( QUERY_VECTOR_MISSING, f"no cached query vector for {query_key( redacted_need )[ :12 ]} under this vector set" )
     check_engines( manifest, client.info() )
     by_pair, vectors = {}, {}
     for name in MATRICES:

@@ -14,7 +14,7 @@ import math
 import os
 
 import cosa.utils.util as cu
-from cosa.rest.routers._scope_registry import _is_secrets_path_for_scope, landed_relative_path, resolve_in_scope
+from cosa.rest.routers._scope_registry import _is_secrets_path_for_scope, _is_whitelisted_in_scope, landed_relative_path, resolve_in_scope
 from lupin_mcp.demo_video.compose import MARK_LIKE_RE, split_sentences
 from lupin_mcp.demo_video.demo_script import ScriptError
 
@@ -76,7 +76,8 @@ def check_scenes( data, repos ):
     Requires:
         - data is what json.load returned
         - repos maps each repo's name to its ScopeConfig: build_scope_registry gives it in the server, and a
-          caller on the host passes the one repo its scene file is in
+          caller on the host passes the one repo its scene file is in, with the manifest load_manifest_for_scope
+          reads, because without one every folder is served
 
     Ensures:
         - returns data, unchanged, when every field is as the format wants it and the explainer exists
@@ -129,8 +130,8 @@ def find_explainer( explainer, repos ):
         - the file is judged by where the path lands, so a link cannot lead to a secret or to another kind of file
 
     Raises:
-        - ScriptError when the repo is not in repos, the path leaves its repo, it lands on a file the doc viewer
-          blocks or on one that is not .md, or no file is there
+        - ScriptError when the repo is not in repos, the path leaves its repo, it lands inside a .git folder, on
+          a file the doc viewer would not serve or on one that is not .md, or no file is there
     """
     repo, _, inside = explainer.partition( "/" )
     if repo not in repos:
@@ -140,7 +141,9 @@ def find_explainer( explainer, repos ):
     except ValueError as error:
         raise ScriptError( f"explainer '{explainer}' has a path that leaves the repo '{repo}'" ) from error
     landed = landed_relative_path( path, repos[ repo ].root )
+    if ".git" in landed.split( "/" ): raise ScriptError( f"explainer '{explainer}' is inside a .git folder" )
     if _is_secrets_path_for_scope( repos[ repo ], landed ): raise ScriptError( f"explainer '{explainer}' is a file the doc viewer refuses to show" )
+    if not _is_whitelisted_in_scope( repos[ repo ], landed ): raise ScriptError( f"explainer '{explainer}' is outside the folders the doc viewer serves" )
     if not landed.endswith( ".md" ): raise ScriptError( f"explainer '{explainer}' is not a .md file" )
     if not os.path.isfile( path ): raise ScriptError( f"explainer '{explainer}' does not exist" )
     return path

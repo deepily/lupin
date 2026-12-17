@@ -232,3 +232,13 @@ def test_provision_refuses_an_unsafe_name_before_connecting():
     store, log = provisioner()
     assert err.BAD_SPEC == pytest.raises( err.HarnessError, store.provision_sender_key, "Bad Name", "k" ).value.code
     assert log == []
+
+
+def test_a_run_password_is_stored_only_as_its_bcrypt_hash_and_none_leaves_the_account_without_a_sign_in():
+    store, _ = provisioner()
+    store.provision_sender_key( "rrun_abc123", "ck_live_k", "a-run-password" )
+    owner = FakeSession.made[ 0 ].added[ 0 ]
+    assert "a-run-password" not in owner.password_hash and bcrypt.checkpw( b"a-run-password", owner.password_hash.encode( "utf-8" ) )
+    store, _ = provisioner()
+    store.provision_sender_key( "rrun_abc123", "ck_live_k" )
+    assert FakeSession.made[ 0 ].added[ 0 ].password_hash == "!"

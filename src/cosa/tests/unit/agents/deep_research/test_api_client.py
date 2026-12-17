@@ -492,6 +492,15 @@ class TestCallSdk:
         assert out.stop_reason   == "end_turn"
         assert capsys.readouterr().out == ""
 
+    def test_the_cost_tracker_gets_the_model_the_call_type_the_index_and_each_token_count_once( self ):
+        cost_tracker = MagicMock()
+        with _make_client( cost_tracker=cost_tracker ) as ( client, _rl ):
+            messages = [ _FakeAssistantMessage( [ _FakeTextBlock( "z" ) ] ), _FakeResultMessage( usage={ "input_tokens": 111, "output_tokens": 7 } ) ]
+            with _patch_sdk_types(), patch.object( ac, "sdk_query", _fake_sdk_query( messages, {} ) ):
+                _run( client._call_sdk( model="stub-m", system_prompt="s", user_message="hi", call_type="research", subquery_index=4 ) )
+        cost_tracker.record_from_response.assert_called_once_with(
+            model="stub-m", response_usage={ "input_tokens": 111, "output_tokens": 7 }, call_type="research", subquery_index=4 )
+
     def test_budget_exceeded_propagates( self ):
         cost_tracker = MagicMock()
         cost_tracker.record_from_response.side_effect = BudgetExceededError( "over" )

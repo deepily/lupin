@@ -456,6 +456,11 @@ PERSONA_ENV_FLAGS+=( -e "COSA_VOICE_SEED_MEMENTO=${COSA_VOICE_SEED_MEMENTO:-}" )
 # the run's profile to a later seat that is not in it. Blank means no profile.
 PERSONA_ENV_FLAGS+=( -e "LUPIN_RUN_PROFILE=${LUPIN_RUN_PROFILE:-}" )
 
+# The credentials file of a seat of an experiment run (reuse remediation row 98bc8f2e). The seat's hooks sign in with the run's own
+# throwaway account, whose file start writes in the run's folder. Passed even when empty, for the reason above: an empty value is no file,
+# so every other seat reads ~/.lupin/config as it always did.
+PERSONA_ENV_FLAGS+=( -e "LUPIN_CONFIG_FILE=${LUPIN_CONFIG_FILE:-}" )
+
 # Forward the declared-manager roster (sourced from fleet-roster.env above)
 # across the same tmux boundary. Generic glob so a future
 # COSA_VOICE_MANAGERS__<OTHER_PROJECT> roster line needs zero script edits.

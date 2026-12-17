@@ -23,7 +23,7 @@ How a recorded demo video is listed and narrated on request. The folder's rules 
 ## Routes
 - `GET /api/demo-videos` (`demo_video_list`) lists every video on disk, newest first. `GET /api/demo-videos/{video_id}` (`demo_video_status`) describes one, by its full row id or its demo id. An id with no recording answers `found` false, not a 404.
 - `POST /api/demo-videos/{video_id}/narrate` (`narrate_demo_video`) queues one narration job. Only a signed-in admin may call it, because it buys speech. It answers 404 with no recording. It answers 409 when there is no narration text, the video is already narrated, or a narration is running.
-- `page_demo_videos` serves `/app/demo-videos`. `page_tasks_narrate` serves `/app/tasks/narrate`, which changes nothing until its button is pressed.
+- `page_demo_videos` serves `/app/demo-videos`. There an admin sees a microphone on each silent video that has a narrate link. It opens a pop-up, and only its Yes sends the narrate request. `page_tasks_narrate` serves `/app/tasks/narrate`, which changes nothing until its button is pressed.
 
 ## The job
 - `DemoNarrationJob` voices the narration, joins it and links the result on the row, when there is one. It calls no language model. `do_all` runs it, and `last_question_asked` is its line in the queue.

@@ -324,6 +324,9 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[reuse-run-harness-server]] — a run's own server container and database, and the seeded sender key. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-tests-and-session]] — a run's acceptance tests with the tamper check, and each arm's headless session. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-seat-account]] — how a run's commits are built and tested as the seats' own account, and the proxy that keeps the model key. `lupin_mcp.reuse_harness` (seat_acceptance, seat_client, built_files), `scripts.lib` (reuse_key_proxy)
+- [[reuse-run-harness-seat-fleet]] — starting, waking and dismissing a run's seats as the seat account, and what the harness trusts. `lupin_mcp.reuse_harness` (seat_fleet, seat_fleet_client)
+- [[reuse-run-harness-seat-fleet-checks]] — what the seat verbs trust and how they check it. `lupin_mcp.reuse_harness` (seat_fleet)
+- [[reuse-run-harness-seat-fleet-client]] — the harness side of the seat verbs and the driver's session port for them. `lupin_mcp.reuse_harness` (seat_fleet_client, driver)
 - [[reuse-run-harness-seat-wrapper]] — the one program the harness runs as the seat account, and its six verbs. `lupin_mcp.reuse_harness` (seat_wrapper)
 - [[reuse-run-harness-seat-wrapper-checks]] — the checks and clean-up behind those verbs. `lupin_mcp.reuse_harness` (seat_wrapper)
 - [[reuse-run-harness-options]] — the run command's options that are off unless given: hold file, workflow stamp, answer sheet, model route. `lupin_mcp.reuse_harness` (hold, sheet_config)
@@ -362,7 +365,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[persona-slug-sweep]] — the dry-run sweep that renames non-canonical DM-topic files to the canonical persona slug. `scripts` (sweep_persona_slug_canonicalization)
 - [[falsify-mutation-harness]] — the mutation harness that proves where a falsifier bit, with hard refusals for a misplaced mutation. `scripts` (falsify)
 - [[swe-workload-runner]] — the software-team workload catalog and the runner that submits its tasks and records how each ended. `scripts` (swe_workload_runner, swe_workload_catalog)
-- [[delivery-collision-scan]] — the scan for files edited by several branches whose edits are not yet delivered. `scripts` (delivery-collision-scan)
+- [[delivery-collision-scan]] — the scan for files that several branches, detached worktrees or pins edited and have not delivered. `scripts` (delivery-collision-scan)
 - [[interchangeable-assertions-finder]] — the triage aid for assertions whose expected values repeat. `scripts` (find_interchangeable_assertions)
 - [[stale-process-scan]] — the two-stage scan for long-lived processes running code older than a merge. `scripts` (stale-process-scan)
 - [[orphaned-dm-buffers-report]] — the report of buffered peer DMs whose session ended before they were read. `scripts` (report-orphaned-dm-buffers)

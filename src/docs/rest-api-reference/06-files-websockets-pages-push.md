@@ -14,12 +14,12 @@
 
 | Method | Path | Auth | Summary |
 |--------|------|------|---------|
-| GET | `/api/websocket-sessions` | JWT | List all active sessions |
+| GET | `/api/websocket-sessions` | JWT | List all active sessions, every user's, to any signed-in user |
 | GET | `/api/websocket-sessions/stats` | JWT | Connection statistics |
-| POST | `/api/websocket-sessions/cleanup` | JWT | Remove stale sessions |
-| GET | `/api/websocket-sessions/{session_id}` | JWT | Get session details |
-| DELETE | `/api/websocket-sessions/{session_id}` | JWT | Force-disconnect session |
-| PUT | `/api/websocket-sessions/single-session-policy` | JWT | Toggle single-session policy |
+| POST | `/api/websocket-sessions/cleanup` | Admin | Disconnect every user's sessions older than `?max_age_hours=` (default 24; 0 disconnects all; negative answers 422) |
+| GET | `/api/websocket-sessions/{session_id}` | JWT (owner or admin) | Get session details. 404 for an unknown id and for another user's session |
+| DELETE | `/api/websocket-sessions/{session_id}` | JWT (owner or admin) | Force-disconnect session. 404 for an unknown id and for another user's session |
+| PUT | `/api/websocket-sessions/single-session-policy` | Admin | Set the single-session policy for every user: `?enabled=true` or `?enabled=false` |
 | GET | `/api/websocket-events` | JWT | List available event types |
 
 ---
@@ -57,7 +57,7 @@
 | `/app/admin/dev-tools` | Developer tools |
 | `/app/console?seat=<full cc session id>&title=<url-encoded title>` | One seat's live CC console, full-page in its own tab. Stands alone: reload- and bookmark-safe, needs no multiplexer tab. A missing or malformed `seat` (e.g. an 8-hex chip prefix) shows an error on the page. Opened by the multiplexer reading pane's bust-out while the pane shows a console. Bundle: `src/scripts/build-console.sh` (part of `npm run build`) |
 | `/app/tasks/narrate?row=<full row id>` or `?demo=<demo id>` | The page behind a Narrate link, for a ticket's video or a feature demo's. Links the silent demo video, and the narrated one once it exists. Opening it buys nothing; only the Narrate button asks for speech, and only an admin's login is honoured. Doors: `GET /api/demo-videos/{video_id}` (login or API key) says where the video stands. `POST /api/demo-videos/{video_id}/narrate` (admin login) queues the narration job |
-| `/app/demo-videos` | Every demo video on this host, newest first, with release, folder name, narrated or silent state, links and a link to its ticket when the recording names one, or the tag "Feature demo". Reads only. Door: `GET /api/demo-videos` (login or API key). `python -m cosa.agents.demo_narration.gallery --release <name>` prints a release's video list for a PR to main and leaves a `pr-listed` file in each folder it names |
+| `/app/demo-videos` | Every demo video on this host, newest first, with release, folder name, narrated or silent state, links and a link to its ticket when the recording names one, or the tag "Feature demo". Opening it buys nothing. An admin sees a microphone on a silent video; it opens a pop-up, and only its Yes asks for speech. Doors: `GET /api/demo-videos` (login or API key) and `POST /api/demo-videos/{video_id}/narrate` (admin login). `python -m cosa.agents.demo_narration.gallery --release <name>` prints a release's video list for a PR to main and leaves a `pr-listed` file in each folder it names |
 | `/app/tasks/approve?row=<full row id>` | Safe landing for a one-click approve link that a card's click handler did not catch (middle-click, preview, copied URL). Shows the row's title and status and one Approve button. Opening it changes nothing; only pressing the button sends the move. Normally the card's click handler claims the link and approves in place without opening this page |
 | `/app/tasks/view?row=<full row id>` | Safe landing for a card's 📄 view link that its click handler did not catch. Read-only: shows the row's title, priority, owner, status and full body, with no button and no write request. Normally the card's click handler claims the link and shows the row in an overlay without opening this page |
 | `/app/pair-labelling?reviewer=<name>` | One reviewer's blind pair labelling: a and b side by side, one pair at a time, each answer written to disk at the click, resuming at the first unlabelled pair. Default reviewer `rick`. API: section 29 |

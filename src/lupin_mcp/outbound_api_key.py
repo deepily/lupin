@@ -23,6 +23,8 @@ is recorded and rendered into the `detail` field callers already emit.
 import os
 from typing import Optional
 
+from lupin_mcp import run_profile
+
 # The single long-lived `ck_live_*` API key shared by the notification
 # infrastructure, the embedding HTTP endpoints, and this MCP server's outbound
 # calls. Named once here so the preflight in `install-cosa-voice.sh` and the
@@ -119,6 +121,18 @@ def load_outbound_api_key() -> Optional[ str ]:
     """
     path = _key_path()
     global _last_failure
+
+    seat = run_profile.seat_of_environment()
+    if seat is not None:
+        # A seat of a run has the run's own key, which start wrote for it. The VM's key file is not its to read.
+        key_path = run_profile.seat_key_path( seat, os.path.expanduser( "~" ) )
+        try:
+            with open( key_path, encoding="utf-8" ) as handle: key = handle.read().strip()
+        except OSError as e:
+            _last_failure = f"the run's key file {key_path} cannot be read: {e}"
+            return None
+        _last_failure = None if key else f"the run's key file {key_path} is empty"
+        return key or None
 
     try:
         import cosa.utils.util as du

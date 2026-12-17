@@ -14,8 +14,8 @@
 //     WebSocket send. /ws/audio is the RETURN CHANNEL ONLY (PCM chunks flow back
 //     over it). Legacy sender: notifications.js playInstantTTS :4262-4293.
 //   • Body { text, session_id }. `session_id` is THE routing key: the server
-//     (speech.py get_tts_audio_elevenlabs :488 → register_session_user →
-//     is_connected → stream_tts_hybrid) streams the PCM back to EXACTLY that
+//     (speech.py get_tts_audio_elevenlabs → require_live_session, which waits up
+//     to 3 s for the socket's sign-in → stream_tts_elevenlabs) streams the PCM back to EXACTLY that
 //     session's /ws/audio socket. So we send the MUX's OWN AUDIO session id (the
 //     id AudioTransport bound /ws/audio with, boot.ts — NOT the queue socket's id,
 //     row d2b1b59a) — a stale id would route PCM to the wrong socket (or 400). The server IGNORES the X-Session-ID header

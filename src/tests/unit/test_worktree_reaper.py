@@ -379,6 +379,14 @@ def test_list_worktrees_parses_porcelain():
     assert locked[ "locked" ] is True
     detached = [ r for r in recs if r[ "path" ].endswith( "wt-detached" ) ][ 0 ]
     assert detached[ "branch" ] is None and detached[ "is_main" ] is False
+    assert [ r[ "head" ] for r in recs ] == [ "1111111", "2222222", "3333333", "4444444" ]
+
+
+def test_list_worktrees_gives_no_head_for_a_bare_tree_or_one_without_a_commit():
+    porcelain = "worktree /bare.git\nbare\n\nworktree /new\nHEAD " + "0" * 40 + "\nbranch refs/heads/new\n"
+    def run( argv, cwd=None, timeout=60 ):
+        return SimpleNamespace( returncode=0, stdout=porcelain, stderr="" )
+    assert [ r[ "head" ] for r in list_worktrees( project_root="/bare.git", run=run ) ] == [ None, None ]
 
 
 def test_reconcile_skips_main_locked_active_sweeps_only_idle():

@@ -19,7 +19,7 @@ pins:
   - scripts.judge_revalidation_check.main@b2bcc91822
 ---
 # Judge revalidation check
-`src/scripts/judge_revalidation_check.py` files a task row when a class of the answer judge that was never tested has enough new data to be validated. The judge was validated on yes answers only ([[judge-validation]]). Its job registry entry, `judge-revalidation`, has a daily trigger and one after boot.
+`src/scripts/judge_revalidation_check.py` files a task row when a class of the answer judge that was never tested has enough new data to be validated. The judge was validated on yes answers only ([[judge-validation]]). Nothing schedules it. The `judge-revalidation` job left the job registry on 17 December 2026. The code is kept for a different kind of principle learning, so run it by hand.
 - `load_config` reads the committed constants from `src/conf/judge-revalidation.json`: the cutoff, an aware time, and the classes.
 - `live_sessions` opens the database in a read-only transaction that is rolled back. `read_cards` reads the cards the owner answered in the user interface after the cutoff, for the four judged card types. A blank or cancelled answer is left out.
 - `read_forecasts` reads the live baseline's full-answer forecasts of the yes/no and multiple-choice cards. `eligible_pairs` builds the judge's pairs and keeps those the blind draw's own `eligible` filter keeps.

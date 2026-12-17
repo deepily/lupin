@@ -223,6 +223,7 @@ print( result.response, result.usage )
 | Safety | agy is an agent with tools and runs unsandboxed. `workspace_dir` becomes its working directory, so pass a disposable directory, never a repository |
 | Self-update | agy replaces its own binary when it finds an update. Pin `binary_fingerprint()` at the start of a run and `run_agy` raises `AgyBinaryChanged` when the binary differs before the call or changed while it ran. The fingerprint is path, size and modification time, not a content hash |
 | Agent | `agent=` names a custom agent, a Markdown file under `.agents/agents/` in `workspace_dir`. One whose front matter says `tools: []` cannot answer by trying a tool. With the default agent a model sometimes tries a shell command instead of writing text; print mode refuses it and the answer comes back blank, which `run_agy` raises as `AgyCallError` |
+| Pictures | `pictures=` is a list of PNG, JPEG or WebP paths. The call runs as its own file-reading agent, so `agent` cannot be given. It fails unless agy's step events show every picture read, and no step that is anything but a picture read or text. See the [capability page](../../docs/wiki/capabilities/agy-runtime.md) |
 | Cost | With the default agent a one-line prompt measured about 13,000 input tokens and 13 to 15 seconds per call on agy 1.2.17, since agy sends its agent instructions and tool definitions with every call. With a no-tools custom agent the same kind of prompt measured about 3,400 input tokens |
 
 Tests: `pytest src/cosa/tests/unit/orchestration/agy/`

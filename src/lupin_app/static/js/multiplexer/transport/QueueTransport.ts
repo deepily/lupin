@@ -118,6 +118,10 @@ export abstract class BaseTransportImpl implements Transport {
   protected backoffTimer    : ReturnType<typeof setTimeout> | null = null;
   protected handshakeTimer  : ReturnType<typeof setTimeout> | null = null;
   protected authReady       : boolean = false;
+  // True on a transport whose server leaves the socket open after `auth_error` (the audio one).
+  // The queue server closes it with 4001 instead, which onSocketClose handles.
+  protected readonly signsInAgain  : boolean = false;
+  protected signInRetried   : boolean = false;
   protected lifecycleUnsubs : Array<() => void> = [];
   protected csmUnsub        : (() => void) | null = null;
   protected stopped         : boolean = false;
@@ -258,7 +262,8 @@ export abstract class BaseTransportImpl implements Transport {
       this.wsChannel.stop();
       this.wsChannel = null;
     }
-    this.authReady = false;
+    this.authReady     = false;
+    this.signInRetried = false;
 
     const opts: Parameters<typeof createWSChannel>[0] = {
       url             : this.buildUrl(this.sessionId),
@@ -333,6 +338,14 @@ export abstract class BaseTransportImpl implements Transport {
         source  : this.transportName,
         ts      : Date.now(),
       });
+    }
+
+    // The server refuses speech for a socket that is not signed in. So refresh the token and sign the
+    // same socket in again now, once. A second refusal waits for the handshake timer to reconnect.
+    if (eventType === "auth_error" && this.signsInAgain && !this.signInRetried) {
+      this.signInRetried = true;
+      this.authManager.invalidate();
+      void this.onSocketOpen();
     }
 
     // FLAT-FRAME mapping. The live server sends `{ type, timestamp, ...data }`

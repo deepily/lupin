@@ -59,6 +59,7 @@ from fastmcp import FastMCP
 
 from lupin_mcp.persona_normalization import dm_topic_for as _derive_dm_topic
 from lupin_mcp.fleet_report_tools import mark_fleet_report_tool, publish_fleet_report_impl
+from lupin_mcp import run_profile
 from lupin_mcp import validation_alert_throttle
 from lupin_mcp import reuse_mcp_server
 from lupin_mcp.offloaded_tool import offloaded_tool as _offloaded_tool
@@ -136,8 +137,9 @@ __version__ = "0.3.0"
 # ============================================================================
 
 def _get_server_url() -> str:
-    """Get Lupin server URL from environment."""
-    return os.getenv( "LUPIN_APP_SERVER_URL", "http://localhost:7999" )
+    """Get the Lupin server URL: the environment, else a seat's run profile, else the default."""
+    seat = run_profile.seat_of_environment()
+    return os.getenv( "LUPIN_APP_SERVER_URL", "http://localhost:7999" if seat is None else seat[ "seat" ][ "server_url" ] )
 
 
 def _detect_project_from_cwd() -> Optional[ str ]:

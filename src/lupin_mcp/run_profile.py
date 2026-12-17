@@ -21,6 +21,11 @@ The file is a JSON object with five keys, and one optional one.
 Anything that cannot be honoured refuses the spawn. A file may be unreadable or not parse.
 A key may be missing or of the wrong type. A caller may ask for a model that is not the profile's.
 
+The optional `seat` object says how a seat is started on the test VM, where the seats are another account's.
+It holds `settings_file` and `mcp_file` (absolute paths, root-owned files of the wrapper's folder), `setting_sources`
+(a list that never names the user's source) and `server_url`. A seat of a profile with it gets those files by argument,
+so a child is started the same way as its parent.
+
 The three in-session helper tools are `Agent`, `Task` and `Workflow`. Every seat of every run is
 denied them, whatever the file says (13.4). `TaskCreate` is a different tool and is never added.
 """
@@ -28,6 +33,7 @@ denied them, whatever the file says (13.4). `TaskCreate` is a different tool and
 import json
 import os
 import re
+from urllib.parse import urlsplit
 
 from cosa.agents.answer_sheet.freeze import MODES
 
@@ -116,6 +122,41 @@ def read_answer_sheet( data, path ):
     return dict( sheet )
 
 
+SEAT_SOURCES = ( "project", "local" )
+
+
+def read_seat( data, path ):
+    """
+    Return the profile's seat object after checking it, or None when absent.
+
+    Requires:
+        - data is the parsed profile; path is the profile's path for the message
+
+    Ensures:
+        - the paths are absolute and the sources are a non-empty subset of SEAT_SOURCES, so the user's source is never named
+        - server_url is exactly http://127.0.0.1:<port> by its parsed parts, so no userinfo, other host, path or query gets through, because a seat reaches only its own run's server
+
+    Raises:
+        - RunProfileError for a missing or mistyped key, a relative path, a source outside SEAT_SOURCES or a server_url off the loopback
+    """
+    if data.get( "seat" ) is None: return None
+    seat = _require( data, "seat", dict, path )
+    for key in ( "settings_file", "mcp_file" ):
+        if not os.path.isabs( _require( seat, key, str, path ) ):
+            raise RunProfileError( f"run profile {path}: seat {key!r} must be an absolute path" )
+    sources = _require( seat, "setting_sources", list, path )
+    if not sources or not all( source in SEAT_SOURCES for source in sources ):
+        raise RunProfileError( f"run profile {path}: seat setting_sources must be a non-empty list of {SEAT_SOURCES}" )
+    url = urlsplit( _require( seat, "server_url", str, path ) )
+    try:
+        port = url.port
+    except ValueError:
+        port = None
+    if url.scheme != "http" or url.hostname != "127.0.0.1" or url.netloc != f"127.0.0.1:{port}" or port is None or url.path not in ( "", "/" ) or url.query or url.fragment:
+        raise RunProfileError( f"run profile {path}: seat server_url must be http://127.0.0.1:<port>, nothing else" )
+    return dict( seat )
+
+
 def read_run_profile( path ):
     """
     Read and check one run profile file.
@@ -174,10 +215,12 @@ def read_run_profile( path ):
              "may_spawn"  : may_spawn }
     if answer_sheet is not None: profile[ "answer_sheet" ] = answer_sheet
     if model_route is not None: profile[ "model_route" ] = model_route
+    seat = read_seat( data, path )
+    if seat is not None: profile[ "seat" ] = seat
     return profile
 
 
-def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn, answer_sheet=None, model_route=None ):
+def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn, answer_sheet=None, model_route=None, seat=None ):
     """
     Write a run's profile once, then read it back as a seat would.
 
@@ -186,7 +229,7 @@ def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn, ans
         - the other arguments are the keys of the module docstring
 
     Ensures:
-        - the file holds the five keys as JSON, and answer_sheet and model_route when given
+        - the file holds the five keys as JSON, and answer_sheet, model_route and seat when given
         - returns the profile as read_run_profile returns it, so a profile no seat could honour is refused here, before any seat starts
 
     Raises:
@@ -196,6 +239,7 @@ def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn, ans
     data = { "run_id": run_id, "run_tree": run_tree, "model": model, "deny_rules": list( deny_rules ), "may_spawn": may_spawn }
     if answer_sheet is not None: data[ "answer_sheet" ] = dict( answer_sheet )
     if model_route is not None: data[ "model_route" ] = model_route
+    if seat is not None: data[ "seat" ] = dict( seat )
     with open( path, "x", encoding="utf-8" ) as handle:
         json.dump( data, handle )
     return read_run_profile( path )
@@ -233,9 +277,50 @@ def seat_claude_args( profile ):
     Ensures:
         - returns [ "--model", <model>, "--settings", <JSON> ], the model first
         - the JSON is an object whose permissions.deny is seat_deny_rules( profile )
+        - a profile with a seat object also merges the hooks of its settings file into that JSON, and adds
+          --mcp-config, --strict-mcp-config and --setting-sources, so every seat of the run gets the same files
+        - the deny rules are the profile's, whatever the settings file says
+
+    Raises:
+        - RunProfileError if the seat's settings file cannot be read as a JSON object
     """
     settings = { "permissions": { "deny": seat_deny_rules( profile ) } }
-    return [ "--model", profile[ "model" ], "--settings", json.dumps( settings, separators=( ",", ":" ) ) ]
+    seat     = profile.get( "seat" )
+    if seat is not None:
+        try:
+            with open( seat[ "settings_file" ], encoding="utf-8" ) as handle: given = json.load( handle )
+        except ( OSError, ValueError ) as e:
+            raise RunProfileError( f"run {profile[ 'run_id' ]}: the seat settings file cannot be read: {e}" ) from e
+        if not isinstance( given, dict ): raise RunProfileError( f"run {profile[ 'run_id' ]}: the seat settings file is not a JSON object" )
+        settings = dict( given, permissions={ "deny": seat_deny_rules( profile ) } )
+    args = [ "--model", profile[ "model" ], "--settings", json.dumps( settings, separators=( ",", ":" ) ) ]
+    if seat is not None: args += [ "--mcp-config", seat[ "mcp_file" ], "--strict-mcp-config", "--setting-sources", ",".join( seat[ "setting_sources" ] ) ]
+    return args
+
+
+def seat_of_environment( environ=None ):
+    """
+    Return the profile of the run this process seats for, when it has a seat object.
+
+    Requires:
+        - environ is a mapping of environment variables, or None for os.environ
+
+    Ensures:
+        - returns the profile read_run_profile gives, or None when no profile is named or it has no seat object
+        - never raises: a profile that cannot be read is no seat, and the caller falls back to what it did before
+    """
+    path = run_profile_path_from_env( environ )
+    if path is None: return None
+    try:
+        profile = read_run_profile( path )
+    except RunProfileError:
+        return None
+    return profile if "seat" in profile else None
+
+
+def seat_key_path( profile, home ):
+    """Return where start puts a run's key in the seat's home: runs/<run id>/key."""
+    return os.path.join( home, "runs", profile[ "run_id" ], "key" )
 
 
 def seat_model( profile, requested ):
