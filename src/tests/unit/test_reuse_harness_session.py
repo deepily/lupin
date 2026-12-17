@@ -424,3 +424,28 @@ def test_the_lockfile_sentence_is_in_every_arms_brief_exactly_once_and_word_for_
     assert len( session.BRIEFS ) == 4
     for brief in session.BRIEFS.values(): assert brief.count( sentence ) == 1
     assert session.BRIEF.count( sentence ) == 1 and session.BRIEF_CORE.count( sentence ) == 1
+
+
+UNKNOWN = "<tool_use_error>Unknown skill: reuse-reviewer</tool_use_error>"
+
+
+def test_the_skill_tool_saying_the_reviewer_is_unknown_means_not_reached_when_the_init_event_does_not_list_it():
+    unlisted = init( tools=[ "Skill" ], skills=[], slash_commands=[] )
+    assert session.surface_answered( stream( tool_use( "Skill", skill="reuse-reviewer" ), tool_result( content=UNKNOWN, is_error=True ), first=unlisted ), arms.SURFACE_REVIEWER ) is False
+
+
+def test_the_same_unknown_skill_result_still_answers_when_the_init_event_lists_the_reviewer_and_other_errors_of_the_skill_do():
+    assert session.surface_answered( stream( tool_use( "Skill", skill="reuse-reviewer" ), tool_result( content=UNKNOWN, is_error=True ) ), arms.SURFACE_REVIEWER ) is True
+    unlisted = init( tools=[ "Skill" ], skills=[], slash_commands=[] )
+    for text in ( "<tool_use_error>The skill failed to start</tool_use_error>", "Unknown skill: simplify" ):
+        assert session.surface_answered( stream( tool_use( "Skill", skill="reuse-reviewer" ), tool_result( content=text, is_error=True ), first=unlisted ), arms.SURFACE_REVIEWER ) is True
+
+
+def test_an_unknown_skill_error_is_a_refusal_for_the_reviewer_only():
+    name = arms.DENY_RULES[ arms.SURFACE_CHECK_EXISTS ]
+    assert session.surface_answered( blind( tool_use( name ), tool_result( content=UNKNOWN, is_error=True ) ), arms.SURFACE_CHECK_EXISTS ) is True
+
+
+def test_a_skill_result_that_merely_contains_the_unknown_skill_phrase_but_is_not_an_error_still_answers():
+    unlisted = init( tools=[ "Skill" ], skills=[], slash_commands=[] )
+    assert session.surface_answered( stream( tool_use( "Skill", skill="reuse-reviewer" ), tool_result( content=UNKNOWN ), first=unlisted ), arms.SURFACE_REVIEWER ) is True
