@@ -249,9 +249,11 @@ STALE          = { "state": "stale", "error": "set built from another index", "i
 class SwappedStage( RankedStage ):
     """A stage whose vector set another tree replaces between the first call and the wide one."""
 
-    def __init__( self, wide_manifest=OTHER_MANIFEST, first_freshness=FRESH, wide_freshness=STALE, **kw ):
+    def __init__( self, wide_manifest=OTHER_MANIFEST, first_freshness=None, wide_freshness=None, **kw ):
         super().__init__( **kw )
-        self.wide_manifest, self.first_freshness, self.wide_freshness = wide_manifest, first_freshness, wide_freshness
+        self.wide_manifest = wide_manifest
+        self.first_freshness = FRESH if first_freshness is None else first_freshness
+        self.wide_freshness = STALE if wide_freshness is None else wide_freshness
 
     def shortlist( self, *args, **kw ):
         answer = super().shortlist( *args, **kw )
@@ -298,3 +300,11 @@ def test_a_replay_of_a_receipt_whose_wide_search_met_another_set_refuses_and_nam
     r, _, ctx = swapped_receipt( env, "wide-swapped-replay" )
     out = rt.replay_impl( r[ "receipt_id" ], ctx )
     assert out[ "error" ] == "WIDENED_FROM_ANOTHER_SET" and MANIFEST[ :12 ] in out[ "detail" ] and OTHER_MANIFEST[ :12 ] in out[ "detail" ]
+
+
+def test_a_first_search_that_refreshed_the_set_and_a_wide_one_that_found_it_fresh_agree( env ):
+    refreshed = { "state" : "refreshed" }
+    r, cs, _  = swapped_receipt( env, "wide-refreshed-then-fresh", wide_manifest=MANIFEST, first_freshness=refreshed, wide_freshness=FRESH )
+    assert cs[ "freshness" ] == refreshed and "widened_freshness" not in cs and "widened_manifest_hash" not in cs
+    r, cs, _  = swapped_receipt( env, "wide-refreshed-then-stale", wide_manifest=MANIFEST, first_freshness=refreshed, wide_freshness=STALE )
+    assert cs[ "widened_freshness" ] == STALE

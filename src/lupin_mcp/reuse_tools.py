@@ -1546,7 +1546,7 @@ def _widen( ctx, client, stage, routed, need, entries, every, whole, flags, poli
         - a stage that fails answers the first sweep's decision with CALL_FAILED added, and error names the failure
         - no extra entries leaves routed and stage as they were
         - otherwise the stage dict gains K, widened and widened_ids, and routed holds both sweeps
-        - a wide search answered from another vector set than the first adds widened_manifest_hash, and one whose freshness differs from the first's adds widened_freshness; neither key is added otherwise
+        - a wide search answered from another vector set than the first adds widened_manifest_hash, and one whose freshness differs from the first's adds widened_freshness, a refreshed state counting as fresh; neither key is added otherwise
     """
     try:
         wide = client.shortlist( ranking_text, whole, index_sha, ctx.pages, exclude_id=exclude_id, K=WIDE_K, wiki_ids=stage[ "wiki_ids" ], index_manifest=index_manifest, refresh=False, **_expansion_of( stage ) )
@@ -1558,8 +1558,9 @@ def _widen( ctx, client, stage, routed, need, entries, every, whole, flags, poli
     if not extra: return routed, stage, None
     widened = { **stage, "K": wide[ "K" ], "widened": True, "widened_ids": extra }
     if wide[ "manifest_hash" ] != stage[ "manifest_hash" ]: widened[ "widened_manifest_hash" ] = wide[ "manifest_hash" ]
-    first_freshness = stage[ "freshness" ] if "freshness" in stage else None
-    if "freshness" in wide and wide[ "freshness" ] != first_freshness: widened[ "widened_freshness" ] = wide[ "freshness" ]
+    marks = [ s[ "freshness" ] if "freshness" in s else None for s in ( stage, wide ) ]
+    marks = [ { **m, "state": "fresh" } if m is not None and m[ "state" ] == "refreshed" else m for m in marks ]                      # a set the first call refreshed is the set the wide call finds fresh
+    if "freshness" in wide and marks[ 1 ] != marks[ 0 ]: widened[ "widened_freshness" ] = wide[ "freshness" ]
     return _widened_route( ctx, routed, need, entries, flags, extra, policy=policy ), widened, None
 
 
