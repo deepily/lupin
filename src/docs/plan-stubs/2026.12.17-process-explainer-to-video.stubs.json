@@ -281,7 +281,7 @@
             "ph2-s3",
             "ph4-s4"
           ],
-          "acceptance": "it writes a still per scene with Phase 2's draw, prints each check's result and exits non-zero when one fails; given a run's id, it copies that run's edited scene file beside the explainer, records it in run.json, and refuses when the file there has changed since the run began; the word budget for 90 seconds with two 4-second cards, at 204 words a minute, is 278 words, and the preview's pacing of a script that long comes to within 5% of 90 seconds"
+          "acceptance": "it writes a still per scene with Phase 2's draw, prints each check's result and exits non-zero when one fails; given a run's id, it copies that run's edited scene file beside the explainer, records it in run.json, and refuses when the hash of the file there is not the starting hash in run.json, and while a run is busy; the word budget for 90 seconds with two 4-second cards, at 204 words a minute, is 278 words, and the preview of a script that long, cards included, comes to within 5% of 90 seconds. The command is covered at 100%"
         },
         {
           "key": "ph6-s2",
@@ -292,7 +292,7 @@
           "depends_on": [
             "ph6-s1"
           ],
-          "acceptance": "the cascaded review explainer has a scene file that passes every check, with a still per scene ready for Rick; git -C <planning-is-prompting> diff shows the explainer unchanged; its process_explainer request reaches the server, the card goes to Rick, and a scene file in a worktree is refused with a message"
+          "acceptance": "the cascaded review explainer has a scene file that passes every check, with a still per scene ready for Rick; git -C <planning-is-prompting> diff shows the explainer unchanged; the skill's commit holds the scene file only, even with another changed file in that repo, and the skill names that commit. One real process_explainer request gets a card id, and job_request_status shows it asked and then started. That preview run is expected, and it is the one Rick is shown in 7.1. A scene file in a worktree is refused with a message"
         },
         {
           "key": "ph6-s3",
@@ -303,7 +303,7 @@
           "depends_on": [
             "ph6-s2"
           ],
-          "acceptance": "the implementer runs it on one small topic, answering its questions, and it ends with an explainer and a scene file that loads"
+          "acceptance": "the implementer runs it on one small topic and answers its questions in Rick's place; it ends with an explainer, and a scene file that passes every check of Phase 4. This proves the steps work, not that Rick would agree with the story"
         },
         {
           "key": "ph6-s4",
@@ -315,7 +315,7 @@
             "ph6-s2",
             "ph5-s3"
           ],
-          "acceptance": "the implementer sends one edited sentence and one chart note from the viewer on the test server, and both changes end in the scene file beside the explainer, in a commit that holds only that file"
+          "acceptance": "the implementer sends one edited sentence and one chart note from the viewer on the test server, and both changes end in the scene file beside the explainer, in a commit that holds only that file. A skill file is not code, so steps 6.2 to 6.4 prove it and coverage does not"
         }
       ]
     },
@@ -333,7 +333,7 @@
             "ph5-s4",
             "ph6-s2"
           ],
-          "acceptance": "the skill waited for him only twice after the story was agreed: once for the scenes and words, once for the preview. A chart note he chooses to send is his own extra round, not a stop, and so is the minute's card that starts a preview"
+          "acceptance": "the skill waited for him only twice after the story was agreed: once for the scenes and words, once for the preview. Claude lists every question the session asked him in that time, with its hour, on the ticket. A third wait is a finding to read, not a failure. A chart note he chooses to send is his own extra round, not a wait, and so is the minute's card that starts a preview"
         },
         {
           "key": "ph7-s2",
@@ -344,7 +344,7 @@
           "depends_on": [
             "ph7-s1"
           ],
-          "acceptance": "the video is in the gallery; its length and the preview's are reported side by side"
+          "acceptance": "the video is in the gallery and runs between 81 and 99 seconds; its length and the preview's are reported side by side"
         },
         {
           "key": "ph7-s3",
@@ -355,7 +355,7 @@
           "depends_on": [
             "ph7-s2"
           ],
-          "acceptance": "the setting holds the rate measured from that narration, with the run named beside it; Claude reports how far the first preview's length was from the narrated one"
+          "acceptance": "the setting equals the narration's words divided by the total seconds of its speech clips, to one decimal, in a commit that names the run; Claude reports how far the first preview's length was from the narrated one"
         }
       ]
     },
