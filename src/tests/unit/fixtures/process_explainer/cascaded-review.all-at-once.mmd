@@ -1,0 +1,35 @@
+flowchart LR
+    %% scene all-at-once
+    %% e7 = reuse-reviewer (reviewer, column 1, row 4, 2 x 1)
+    e7["Reuse"]
+    %% e8 = viability-reviewer (reviewer, column 1, row 5, 2 x 1)
+    e8["Viability"]
+    %% e9 = ownership-reviewer (reviewer, column 1, row 6, 2 x 1)
+    e9["Ownership"]
+    %% e6 = steps (group, column 3, row 3, 6 x 4)
+    subgraph e6["The same 12 steps, 6 steps long"]
+        %% e10 = a-reuse (cell, column 3, row 4, 1 x 1)
+        e10["A"]
+        %% e11 = a-viability (cell, column 4, row 5, 1 x 1)
+        e11["A"]
+        %% e12 = a-ownership (cell, column 5, row 6, 1 x 1)
+        e12["A"]
+        %% e13 = b-reuse (cell, column 4, row 4, 1 x 1)
+        e13["B"]
+        %% e14 = b-viability (cell, column 5, row 5, 1 x 1)
+        e14["B"]
+        %% e15 = b-ownership (cell, column 6, row 6, 1 x 1)
+        e15["B"]
+        %% e16 = c-reuse (cell, column 5, row 4, 1 x 1)
+        e16["C"]
+        %% e17 = c-viability (cell, column 6, row 5, 1 x 1)
+        e17["C"]
+        %% e18 = c-ownership (cell, column 7, row 6, 1 x 1)
+        e18["C"]
+        %% e19 = d-reuse (cell, column 6, row 4, 1 x 1)
+        e19["D"]
+        %% e20 = d-viability (cell, column 7, row 5, 1 x 1)
+        e20["D"]
+        %% e21 = d-ownership (cell, column 8, row 6, 1 x 1)
+        e21["D"]
+    end

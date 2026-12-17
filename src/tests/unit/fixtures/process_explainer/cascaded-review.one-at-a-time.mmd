@@ -1,0 +1,46 @@
+flowchart LR
+    %% scene one-at-a-time
+    %% e1 = plan (group, column 3, row 1, 12 x 2)
+    subgraph e1["The Snooze plan"]
+        %% e2 = section-a (section, column 3, row 2, 3 x 1)
+        e2["A. Data model"]
+        %% e3 = section-b (section, column 6, row 2, 3 x 1)
+        e3["B. API"]
+        %% e4 = section-c (section, column 9, row 2, 3 x 1)
+        e4["C. Scheduler"]
+        %% e5 = section-d (section, column 12, row 2, 3 x 1)
+        e5["D. Tests"]
+    end
+    %% e7 = reuse-reviewer (reviewer, column 1, row 4, 2 x 1)
+    e7["Reuse"]
+    %% e8 = viability-reviewer (reviewer, column 1, row 5, 2 x 1)
+    e8["Viability"]
+    %% e9 = ownership-reviewer (reviewer, column 1, row 6, 2 x 1)
+    e9["Ownership"]
+    %% e6 = steps (group, column 3, row 3, 12 x 4)
+    subgraph e6["12 steps, one after another"]
+        %% e10 = a-reuse (cell, column 3, row 4, 1 x 1)
+        e10["A"]
+        %% e11 = a-viability (cell, column 4, row 5, 1 x 1)
+        e11["A"]
+        %% e12 = a-ownership (cell, column 5, row 6, 1 x 1)
+        e12["A"]
+        %% e13 = b-reuse (cell, column 6, row 4, 1 x 1)
+        e13["B"]
+        %% e14 = b-viability (cell, column 7, row 5, 1 x 1)
+        e14["B"]
+        %% e15 = b-ownership (cell, column 8, row 6, 1 x 1)
+        e15["B"]
+        %% e16 = c-reuse (cell, column 9, row 4, 1 x 1)
+        e16["C"]
+        %% e17 = c-viability (cell, column 10, row 5, 1 x 1)
+        e17["C"]
+        %% e18 = c-ownership (cell, column 11, row 6, 1 x 1)
+        e18["C"]
+        %% e19 = d-reuse (cell, column 12, row 4, 1 x 1)
+        e19["D"]
+        %% e20 = d-viability (cell, column 13, row 5, 1 x 1)
+        e20["D"]
+        %% e21 = d-ownership (cell, column 14, row 6, 1 x 1)
+        e21["D"]
+    end
