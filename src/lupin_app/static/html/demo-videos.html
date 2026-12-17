@@ -105,6 +105,15 @@
                 return anchor;
             }
 
+            // A feature demo has no ticket; its id is in the tooltip.
+            function demoTag( video ) {
+                const tag = document.createElement( "span" );
+                tag.textContent    = "Feature demo";
+                tag.title          = video.name;
+                tag.dataset.testid = "gallery-feature-demo";
+                return tag;
+            }
+
             function addRow( video, admin ) {
                 const row = document.getElementById( "gallery-rows" ).insertRow();
                 row.dataset.testid  = "gallery-row";
@@ -112,7 +121,7 @@
                 cell( row, video.title ).dataset.testid = "gallery-title";
                 cell( row, LupinAppZone.dateTime( new Date( video.recorded_at ) ) );
                 cell( row, video.release );
-                cell( row, video.row_link ? anchorOf( video.row_link ) : video.name );
+                cell( row, video.row_link ? anchorOf( video.row_link ) : video.feature_demo ? demoTag( video ) : video.name );
                 const sound = cell( row, soundMark( video ) );
                 if ( admin && video.narrate_link && !video.narrating ) sound.append( " ", narrateLink( video ) );
                 const links = cell( row, "" );

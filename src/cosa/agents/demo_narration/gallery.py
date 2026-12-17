@@ -67,7 +67,7 @@ def list_videos( project_root=None, fetch_title=None, clock=time.monotonic ):
     Every demo video, newest first.
 
     Ensures:
-        - returns one { release, name, title, narrated, narrating, recorded_at, video_link, narrated_link, row_link, narrate_link } for each
+        - returns one { release, name, feature_demo, title, narrated, narrating, recorded_at, video_link, narrated_link, row_link, narrate_link } for each
           <release>/<name> folder that holds video.webm or narrated.mp4
         - newest is by the recording's mtime, or the narrated file's where there is no recording
         - a folder that resolves outside io/demo-videos is left out
@@ -89,9 +89,11 @@ def list_videos( project_root=None, fetch_title=None, clock=time.monotonic ):
         made    = ( video if video.is_file() else narrated ).stat().st_mtime
         current = folders.is_narrated( directory )
         row_id  = row_id_of( directory )
+        is_demo = folders.is_feature_demo( path.name )
         found.append( ( made, {
             "release"       : path.parent.name,
             "name"          : path.name,
+            "feature_demo"  : is_demo,
             "title"         : folders.read_title( directory, row_id, fetch_title ),
             "narrated"      : current,
             "narrating"     : folders.is_narrating( directory ),
@@ -99,7 +101,7 @@ def list_videos( project_root=None, fetch_title=None, clock=time.monotonic ):
             "video_link"    : folders.view_link( directory, folders.VIDEO_NAME, "Silent", project_root ) if video.is_file() else None,
             "narrated_link" : folders.view_link( directory, folders.NARRATED_NAME, "Narrated", project_root ) if current else None,
             "row_link"      : f"[{path.name}](/app/tasks/view?row={row_id})" if row_id else None,
-            "narrate_link"  : folders.narrate_link( row_id ) if row_id else None,
+            "narrate_link"  : folders.narrate_link( path.name if is_demo else row_id ) if is_demo or row_id else None,
         } ) )
     return [ entry for _made, entry in sorted( found, key=lambda pair: pair[ 0 ], reverse=True ) ]
 

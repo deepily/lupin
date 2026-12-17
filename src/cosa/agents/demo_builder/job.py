@@ -20,7 +20,9 @@ from cosa.agents.demo_builder import scenes, script_card
 from cosa.agents.demo_builder.brief import carry_kept, understand
 from cosa.agents.demo_builder.config import load_config
 from cosa.agents.demo_narration import video_folder as folders
+from cosa.agents.demo_narration.job import amend_row
 from cosa.agents.shared.config_loader import required_positive_int
+from cosa.agents.shared.stale_server import describe_failure
 from cosa.agents.test_fix_expediter.state import VoiceGateTimeoutError
 from cosa.agents.utils.agent_notification_dispatcher import take_last_ask_answer_source
 
@@ -174,9 +176,28 @@ class DemoBuilderJob( AgenticJobBase ):
         if not approved: return f"{outcome} It was not recorded, as you asked."
         await cosa_interface.notify_progress( "Recording the demo now.", priority="low", job_id=self.id_hash )
         await script_card.record_demo( directory, self.user_id, config.replay_timeout_seconds )
+        ready = f"{folders.view_link( directory, folders.VIDEO_NAME, 'Watch the silent video' )}, {folders.narrate_link( demo_id )}"
+        names = "\n".join( f"{scene[ 'number' ]}. {scene[ 'name' ]}" for scene in summary[ "scenes" ] )
         self.artifacts[ "video_path" ] = f"{relative}/{folders.VIDEO_NAME}"
-        self.artifacts[ "abstract" ]   = f"{folders.view_link( directory, folders.VIDEO_NAME, 'Watch the silent video' )}\n\n{note}"
+        self.artifacts[ "abstract" ]   = f"{ready}\n\n{names}\n\n{note}" + self._link_on_row( demo_id, ready )
+        await cosa_interface.notify_progress( "The silent demo video is ready to watch.", priority="low", abstract=self.artifacts[ "abstract" ], job_id=self.id_hash )
         return f"{outcome} The silent video is in the gallery."
+
+    def _link_on_row( self, demo_id, links ):
+        """
+        Write the video's links on the ticket the brief names.
+
+        Ensures:
+            - returns "" when the brief names no full row id, or the note was written
+            - returns a paragraph saying what went wrong otherwise, because the video exists either way
+        """
+        named = folders.ROW_ID_RE.search( str( self.brief ).lower() )
+        if named is None: return ""
+        try:
+            amend_row( named[ 0 ], f"Demo video {demo_id}: {links}" )
+        except Exception as failure:
+            return f"\n\nThe link could not be written on row {named[ 0 ]}: {describe_failure( failure )}"
+        return ""
 
     async def _approve_script( self, directory, summary, config ):
         """
