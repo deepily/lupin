@@ -2,7 +2,7 @@
 Checks that the voice-agent skill still describes the code.
 
 The skill points at real files and names instead of copying them. Each path it cites must exist.
-Each code name it uses must still be defined in the file its own table gives.
+Each code name it uses must still be defined in the file that its list of names gives.
 
 Venue: :7999-eligible. It reads tracked files and nothing else.
 """
@@ -15,24 +15,25 @@ import pytest
 
 import cosa.utils.util as cu
 
-SKILL_PATH    = "/.claude/skills/agentic-voice-workflow/SKILL.md"
-TABLE_HEADING = "## Names this skill relies on"
-PATH_RE       = re.compile( r"(?:src|\.claude)/[\w./-]+" )
-CODE_RE       = re.compile( r"`([^`\n]+)`" )
-NAME_RE       = re.compile( r"_*[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*" )
+SKILL_DIR = ".claude/skills/agentic-voice-workflow"
+PATH_RE   = re.compile( r"(?:src|\.claude)/[\w./-]+" )
+CODE_RE   = re.compile( r"`([^`\n]+)`" )
+NAME_RE   = re.compile( r"_*[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*" )
 # Python's own names, a module, a folder and a keyword argument: shaped like code names, defined in no one file.
-NOT_DEFINED_IN_A_FILE = { "TypeError", "ValueError", "cosa_interface", "job_id", "node_modules", "to_thread" }
+NOT_DEFINED_IN_A_FILE = { "ThreadPoolExecutor", "TypeError", "ValueError", "cosa_interface", "job_id", "node_modules", "to_thread" }
+
+
+def _read( path ):
+    with open( f"{cu.get_project_root()}/{path}", encoding="utf-8" ) as f: return f.read()
 
 
 def _skill_text():
-    with open( cu.get_project_root() + SKILL_PATH, encoding="utf-8" ) as f: return f.read()
+    """The skill and its page on voice routing, the two parts a builder follows."""
+    return _read( f"{SKILL_DIR}/SKILL.md" ) + _read( f"{SKILL_DIR}/references/voice-routing.md" )
 
 
-def _split( text ):
-    """The skill's body and its table of names, cut at the table's heading."""
-    body, heading, table = text.partition( TABLE_HEADING )
-    assert heading, f"the skill has no {TABLE_HEADING!r} section"
-    return body, table
+def _names_text():
+    return _read( f"{SKILL_DIR}/references/names.md" )
 
 
 def _paths( text ):
@@ -85,19 +86,15 @@ def _missing_definitions( rows, read ):
     return missing
 
 
-def _read( path ):
-    with open( f"{cu.get_project_root()}/{path}", encoding="utf-8" ) as f: return f.read()
-
-
 def test_every_path_the_skill_cites_exists():
-    paths = _paths( _skill_text() )
+    paths = _paths( _skill_text() + _names_text() )
     assert len( paths ) > 20, f"only {len( paths )} paths were found, so the pattern no longer reads the skill"
     missing = [ path for path in paths if not os.path.exists( f"{cu.get_project_root()}/{path}" ) ]
     assert missing == [ ], f"the skill cites paths that are gone: {missing}"
 
 
 def test_every_name_and_value_in_the_table_is_in_its_file():
-    rows = _table_rows( _split( _skill_text() )[ 1 ] )
+    rows = _table_rows( _names_text() )
     assert len( rows ) > 10, f"only {len( rows )} table rows were read, so the table's shape has changed"
     empty = [ path for path, ( names, values ) in rows.items() if not names and not values ]
     assert empty == [ ], f"a row names nothing: {empty}"
@@ -106,9 +103,8 @@ def test_every_name_and_value_in_the_table_is_in_its_file():
 
 
 def test_every_code_name_the_skill_uses_is_in_the_table():
-    body, table = _split( _skill_text() )
-    listed      = { word for wanted in _table_rows( table ).values() for words in wanted for word in words }
-    used        = _code_names( body )
+    listed = { word for wanted in _table_rows( _names_text() ).values() for words in wanted for word in words }
+    used   = _code_names( _skill_text() )
     assert len( used ) > 20, f"only {len( used )} code names were found, so the pattern no longer reads the skill"
     assert used <= listed, f"add these to the skill's table of names, with their files: {sorted( used - listed )}"
 
