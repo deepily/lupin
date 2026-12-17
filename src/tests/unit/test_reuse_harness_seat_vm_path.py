@@ -39,6 +39,16 @@ class ReachedFirstSlice( Exception ):
     """Raised by the stand-in for the first slice, so a run stops where the seats would start."""
 
 
+@contextlib.contextmanager
+def opened( home ):
+    """Open the seat's home for the wrapper's part, as sudo does, and close it again."""
+    home.chmod( 0o750 )
+    try:
+        yield
+    finally:
+        home.chmod( 0 )
+
+
 class Child:
     """Stands in for the sudo process and runs the real wrapper main in this process."""
 
@@ -57,7 +67,7 @@ class Child:
     def _run( self ):
         """Run the wrapper's main on the collected input."""
         sink, said = io.BytesIO(), io.StringIO()
-        with contextlib.redirect_stderr( said ):
+        with contextlib.redirect_stderr( said ), opened( self.home ):
             self.code = seat_wrapper.main( self.argv, source=io.BytesIO( self.data ), sink=sink, home=self.home, verbs=self.verbs, isolated=1, hide=lambda : None, check_caller=lambda : None )
         self.errors.write( said.getvalue().encode( "utf-8" ) )
         self.stdout = io.BytesIO( sink.getvalue() )
@@ -121,7 +131,9 @@ def vm( tmp_path, monkeypatch ):
         return types.SimpleNamespace( returncode=0, stderr="" )
 
     client = seat_client.SeatClient( command=( "wrapper", ), popen=popen, run=run, exists=lambda path : False )
+    home.chmod( 0 )    # as on the VM: the admin user cannot look into the seat's home, so no harness code may
     yield types.SimpleNamespace( home=home, profiles=profiles, client=client, calls=calls, root=root )
+    home.chmod( 0o750 )
     os.umask( before )
 
 
@@ -134,7 +146,7 @@ def seat_ports( vm, spec, ports ):
 
 
 def test_a_dry_run_through_main_gives_the_seat_account_its_tree_and_profile_for_the_probes_then_stops_it_and_cleans_up( repo, tmp_path, capsys, vm ):
-    ( vm.home / "stray.txt" ).write_text( "left by a seat" )
+    with opened( vm.home ): ( vm.home / "stray.txt" ).write_text( "left by a seat" )
     spec = make_spec( repo, arm=arms.ARM_NOTHING )
     def factory( spec, repo_root, data_root, image, mcp_config, environ ):
         return seat_ports( vm, spec, wire( repo, spec, StubSession(), tmp_path )[ 0 ] )
@@ -142,9 +154,10 @@ def test_a_dry_run_through_main_gives_the_seat_account_its_tree_and_profile_for_
     answers = json.loads( capsys.readouterr().out )
     assert { surface : answers[ surface ] for surface in arms.SURFACES } == { surface : False for surface in arms.SURFACES }
     assert vm.calls[ 0 ] == "put-start" and vm.calls.count( "probe" ) == len( arms.SURFACES ) and vm.calls.index( "stop-all" ) > vm.calls.index( "probe" )
-    assert ( vm.home / "runs" / "run1" / "tree" / ".git" ).is_dir() and not os.path.exists( vm.profiles / "run1.json" )
-    assert not ( vm.home / "stray.txt" ).exists() and ( vm.home / ".claude" / ".credentials.json" ).is_file()
-    assert list( ( vm.home / "runs" / "run1" / "left-behind" ).glob( "*/stray.txt" ) )
+    with opened( vm.home ):
+        assert ( vm.home / "runs" / "run1" / "tree" / ".git" ).is_dir() and not os.path.exists( vm.profiles / "run1.json" )
+        assert not ( vm.home / "stray.txt" ).exists() and ( vm.home / ".claude" / ".credentials.json" ).is_file()
+        assert list( ( vm.home / "runs" / "run1" / "left-behind" ).glob( "*/stray.txt" ) )
 
 
 def test_a_dry_run_that_fails_still_stops_the_seat_account_and_removes_its_profile( repo, tmp_path, vm, monkeypatch ):
@@ -166,7 +179,8 @@ def test_run_one_reaches_the_first_slice_with_the_profile_written_once_before_th
     ports.session.work = first_slice
     with pytest.raises( ReachedFirstSlice ): harness.run_one( spec, ports )
     assert vm.calls[ 0 ] == "put-start" and vm.calls.count( "probe" ) == len( arms.SURFACES ) and vm.calls[ -1 ] != "start"
-    assert seen[ "profile" ] == os.stat( vm.profiles / "run1.json" ).st_mtime_ns and ( vm.home / "runs" / "run1" / "tree" ).is_dir()
+    with opened( vm.home ): assert ( vm.home / "runs" / "run1" / "tree" ).is_dir()
+    assert seen[ "profile" ] == os.stat( vm.profiles / "run1.json" ).st_mtime_ns
     profile = json.loads( ( vm.profiles / "run1.json" ).read_text() )
     assert profile[ "run_tree" ] == f"{vm.home}/runs/run1/tree" and profile[ "seat" ][ "settings_file" ].endswith( "seat-settings.json" )
 
@@ -179,13 +193,24 @@ def test_a_probe_whose_profile_or_tree_was_never_made_is_refused_as_on_the_vm( r
     with pytest.raises( err.HarnessError ) as caught: ports.session.probes.probe( config, arms.SURFACE_CHECK_EXISTS )
     assert caught.value.code == err.SEAT_WRAPPER and "REFUSED" in caught.value.detail
     tree = vm.home / "runs" / "run1" / "tree"
-    tree.mkdir( parents=True )
     ports.session.bind( str( tree ), { "url" : "http://127.0.0.1:0" } )
-    ports.session.write_profile( config, str( tree ) )
-    assert ports.session.probes.probe( config, arms.SURFACE_CHECK_EXISTS ) is False
-    tree.rmdir()
+    ports.session.write_profile( config, str( tree ) )    # the tree is not there, and the harness cannot look: the profile is still written
     with pytest.raises( err.HarnessError ) as caught: ports.session.probes.probe( config, arms.SURFACE_CHECK_EXISTS )
-    assert caught.value.code == err.SEAT_WRAPPER and "cannot be honoured" in caught.value.detail
+    assert caught.value.code == err.SEAT_WRAPPER and "cannot be honoured" in caught.value.detail    # the seat side keeps the full check
+    with opened( vm.home ): tree.mkdir( parents=True )
+    assert ports.session.probes.probe( config, arms.SURFACE_CHECK_EXISTS ) is False
+
+
+def test_a_profile_whose_read_back_fails_is_not_left_behind_and_one_already_there_is_kept( repo, tmp_path, vm ):
+    spec  = make_spec( repo, arm=arms.ARM_NOTHING )
+    ports = seat_ports( vm, spec, wire( repo, spec, StubSession(), tmp_path )[ 0 ] )
+    config = dict( arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] ), model=" " )
+    ports.session.bind( "unused", { "url" : "http://127.0.0.1:0" } )
+    with pytest.raises( err.HarnessError ) as caught: ports.session.write_profile( config, "unused" )
+    assert caught.value.code == err.BAD_SPEC and "model is blank" in caught.value.detail and not os.path.exists( vm.profiles / "run1.json" )
+    ( vm.profiles / "run1.json" ).write_text( "someone else's" )
+    with pytest.raises( err.HarnessError ): ports.session.write_profile( config, "unused" )
+    assert ( vm.profiles / "run1.json" ).read_text() == "someone else's"
 
 
 def refuse_to_stop( vm, monkeypatch ):
@@ -220,15 +245,3 @@ def test_a_stop_that_is_refused_before_the_proof_ran_says_so( repo, tmp_path, vm
     monkeypatch.setattr( ports.session, "bind", lambda path, handle : ( _ for _ in () ).throw( KeyboardInterrupt() ) )
     with pytest.raises( err.HarnessError ) as caught: driver.dry_run( spec, ports )
     assert "the arm proof was never reached" in caught.value.detail
-
-
-def test_a_profile_that_cannot_be_read_back_is_not_left_behind_as_on_the_vm_when_the_admin_cannot_see_the_seats_tree( repo, tmp_path, vm ):
-    spec  = make_spec( repo, arm=arms.ARM_NOTHING )
-    ports = seat_ports( vm, spec, wire( repo, spec, StubSession(), tmp_path )[ 0 ] )
-    config = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
-    ports.session.bind( str( repo[ "root" ] ), { "url" : "http://127.0.0.1:0" } )    # run_tree is the seat's tree, which is not there to see
-    with pytest.raises( err.HarnessError ) as caught: ports.session.write_profile( config, str( repo[ "root" ] ) )
-    assert caught.value.code == err.BAD_SPEC and not os.path.exists( vm.profiles / "run1.json" )
-    ( vm.profiles / "run1.json" ).write_text( "someone else's" )
-    with pytest.raises( err.HarnessError ): ports.session.write_profile( config, str( repo[ "root" ] ) )
-    assert ( vm.profiles / "run1.json" ).read_text() == "someone else's"

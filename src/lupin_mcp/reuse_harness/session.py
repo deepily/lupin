@@ -495,7 +495,8 @@ class FleetSessions:
         sheet = None if self.answer_sheet is None else dict( self.answer_sheet, start_commit=self.head( path )[ 0 ] )
         try:
             run_profile.write_run_profile( self.profile_path, self.run_id, path if self.run_tree is None else self.run_tree, config[ "model" ], config[ "deny_rules" ], config[ "may_spawn" ],
-                                           answer_sheet=sheet, model_route=self.model_route, seat=None if self.seat is None else dict( self.seat, server_url=self.url ) )
+                                           answer_sheet=sheet, model_route=self.model_route, seat=None if self.seat is None else dict( self.seat, server_url=self.url ),
+                                           seat_tree=None if self.seat is None else self.run_tree )
         except ( OSError, run_profile.RunProfileError ) as error:
             if not isinstance( error, FileExistsError ): self._remove_profile()    # the file was made before it was read back
             raise err.HarnessError( err.BAD_SPEC, f"run {self.run_id}: the run profile cannot be written: {error}" ) from error
