@@ -3,6 +3,7 @@ The quote check and the judge a process explainer passes before any voice is bou
 
 check_explainer runs both and writes checks.json beside the drafts. The preview run and the narrate run call this one
 function. It returns only when the video may be narrated, so a caller cannot go on after a refusal by overlooking it.
+A saved result comes back from read_checks, and only for the files as they are now.
 
 A person may accept a line the judge refused or could not check. accept_line writes that, and nothing else here does.
 A quote that is not in the explainer cannot be accepted.
@@ -11,6 +12,7 @@ A quote that is not in the explainer cannot be accepted.
 import datetime
 import difflib
 import hashlib
+import operator
 import os
 import re
 import time
@@ -27,6 +29,25 @@ PASS            = "pass"
 REFUSED         = "refused"
 COULD_NOT_CHECK = "could not check"
 
+MIN_QUOTE_WORDS = 3
+
+# What each object in checks.json holds, as scenes._read_fields takes it: the fields it must have, then those it may have.
+_NOTE          = ( lambda value: value is None or scenes._TEXT[ 0 ]( value ), "must be text or null" )
+_STRING        = ( lambda value: isinstance( value, str ), "must be a string" )
+_RESULT        = ( lambda value: value in ( PASS, REFUSED, COULD_NOT_CHECK ), "must be one of the three results" )
+_GIVEN         = ( lambda value: value is None or isinstance( value, dict ), "must be an object or null" )
+_CHECKS_FIELDS = ( { "result": _RESULT, "cause": _NOTE, "detail": _NOTE, "quotes": scenes._LIST, "lines": scenes._LIST, "judged": scenes._OBJECT,
+                     "agy_path": _NOTE, "kept_calls": scenes._TEXTS }, {} )
+_JUDGED_FIELDS = ( { "scene_file": scenes._TEXT, "explainer": scenes._TEXT, "stills": _NOTE, "model": scenes._TEXT, "agy_version": _NOTE, "prompt_version": scenes._TEXT }, {} )
+_QUOTE_FIELDS  = ( { "scene": scenes._TEXT, "quote": scenes._TEXT, "fault": scenes._TEXT, "nearest": _STRING }, {} )
+_LINE_FIELDS   = ( { "scene": scenes._TEXT, "line": scenes._WHOLE, "text": scenes._TEXT, "result": _RESULT, "fault": _NOTE, "reason": _NOTE,
+                     "acceptance": _GIVEN, "rests_on": scenes._TEXT }, {} )
+_GIVEN_FIELDS  = ( { "by": scenes._TEXT, "at": scenes._TEXT }, {} )
+
+# What makes a saved line one of the scene file's own lines, and what an acceptance was given for.
+_WHICH = operator.itemgetter( "scene", "line", "text", "rests_on" )
+_SHOWN = operator.itemgetter( "rests_on", "fault", "reason" )
+
 
 class ChecksFailed( Exception ):
     """
@@ -40,42 +61,101 @@ class ChecksFailed( Exception ):
 
 def read_checked_files( scene_path, repos ):
     """
-    Read a scene file and its explainer once, with the hash of each.
+    Read a scene file and its explainer once, with the hash of each and the lines to check.
 
     Requires:
         - scene_path names the scene file
-        - repos is as check_scenes takes it; a ScopeConfig with no manifest and no folder list serves every folder
+        - repos is as check_scenes takes it
 
     Ensures:
-        - returns ( data, explainer, hashes ): the scene file's data, the explainer's text, and { scene_file, explainer } as sha256
+        - returns ( data, explainer, hashes, lines ): the scene file's data, the explainer's text, { scene_file, explainer }
+          as sha256, and one entry per narration line as checks.json holds it, not checked yet
+        - a line's rests_on is a hash over its words, its scene with the quote, the chart, the misreadings and the explainer.
+          It also covers how many identical lines of the scene came before it, so no two lines share one
         - the explainer is reached only through find_explainer, and its text and its hash come from the same bytes
         - the scene file is hashed before it is read, so a file changed in between never matches its saved result
 
     Raises:
         - ScriptError when either file cannot be read, or as load_scenes raises it
+        - ScriptError when the explainer's repo has no list of served folders, because every file in it could then be sent
     """
     try:
         scene_hash = file_sha256( scene_path )
     except OSError as error:
         raise ScriptError( f"cannot read the scene file {scene_path}: {error}" ) from error
     data = scenes.load_scenes( scene_path, repos )
+    repo = data[ "explainer" ].partition( "/" )[ 0 ]
+    if repos[ repo ].manifest is None and not repos[ repo ].allowed_prefixes:
+        raise ScriptError( f"the repo '{repo}' has no list of served folders, so its explainer is not sent to the judge. Add allowed_prefixes to "
+                           f"{repos[ repo ].root}/.docview.yml, or set 'external repo {repo} allowed prefixes' in lupin-app.ini" )
     try:
         with open( scenes.find_explainer( data[ "explainer" ], repos ), "rb" ) as f: raw = f.read()
         text = raw.decode( "utf-8" )
     except ( OSError, UnicodeDecodeError ) as error:
         raise ScriptError( f"cannot read the explainer '{data[ 'explainer' ]}': {error}" ) from error
-    return data, text, { "scene_file": scene_hash, "explainer": hashlib.sha256( raw ).hexdigest() }
+    hashes = { "scene_file": scene_hash, "explainer": hashlib.sha256( raw ).hexdigest() }
+    ground = { "explainer": hashes[ "explainer" ], **{ name: data[ name ] for name in ( "misreadings", "grid", "elements", "arrows" ) } }
+    lines  = []
+    for scene in data[ "scenes" ]:
+        for number, line in enumerate( scene[ "lines" ], start=1 ):
+            rests_on = canonical_json( { **ground, "scene": { **scene, "lines": [ line ] }, "occurrence": scene[ "lines" ][ :number ].count( line ) } )
+            lines.append( { "scene": scene[ "name" ], "line": number, "text": line[ "text" ], "result": COULD_NOT_CHECK, "fault": None, "reason": None,
+                            "acceptance": None, "rests_on": hashlib.sha256( rests_on.encode( "utf-8", "surrogatepass" ) ).hexdigest() } )
+    return data, text, hashes, lines
+
+
+def _read_saved( folder ):
+    """
+    Read checks.json, whatever files it speaks for.
+
+    Requires:
+        - folder is the folder check_explainer was given
+
+    Ensures:
+        - returns its content, or None when there is none, or when any object in it lacks a field, has one too many or
+          holds the wrong sort of value
+    """
+    checks, problems = load_json_dict( os.path.join( folder, CHECKS_NAME ) ), []
+    sound = scenes._read_fields( checks, CHECKS_NAME, _CHECKS_FIELDS, problems )
+    lines = [ scenes._read_fields( line, "a line", _LINE_FIELDS, problems ) for line in sound.get( "lines", [] ) ]
+    for quote in sound.get( "quotes", [] ): scenes._read_fields( quote, "a quote", _QUOTE_FIELDS, problems )
+    for line in lines:
+        if line.get( "acceptance" ) is not None: scenes._read_fields( line[ "acceptance" ], "an acceptance", _GIVEN_FIELDS, problems )
+    scenes._read_fields( sound.get( "judged" ), "judged", _JUDGED_FIELDS, problems )
+    return None if problems else checks
+
+
+def read_checks( scene_path, repos, folder ):
+    """
+    Read the saved result of a check, when it speaks for the files as they are now.
+
+    Requires:
+        - scene_path, repos and folder are as check_explainer was given them
+
+    Ensures:
+        - returns the content of checks.json; nothing is asked and nothing is written
+        - returns None when there is no such file, it is malformed, the scene file or the explainer has changed since, or
+          its lines are not the scene file's own lines
+
+    Raises:
+        - ScriptError as read_checked_files raises it
+    """
+    _, _, hashes, lines = read_checked_files( scene_path, repos )
+    checks = _read_saved( folder )
+    if checks is None or not hashes.items() <= checks[ "judged" ].items(): return None
+    return checks if checks[ "quotes" ] or [ *map( _WHICH, checks[ "lines" ] ) ] == [ *map( _WHICH, lines ) ] else None
 
 
 def find_false_quotes( data, explainer ):
     """
-    List the scenes whose quote is not in the explainer, word for word.
+    List the scenes whose quote is too short, or is not in the explainer word for word.
 
     Requires:
         - data is a scene file's data, as load_scenes returns it, and explainer is the explainer's text
 
     Ensures:
-        - returns one { scene, quote, nearest } for each quote that does not occur in explainer, character for character
+        - returns one { scene, quote, fault, nearest } for each quote that has fewer than MIN_QUOTE_WORDS words, or that
+          does not occur in explainer, character for character; fault says which, to follow the word "which"
         - nearest is the explainer's paragraph that shares the longest run of characters with the quote, as it is written
         - a line break and a run of spaces count as one space when paragraphs are compared, so a true quote broken by a
           wrapped line is listed with the paragraph it came from
@@ -83,7 +163,9 @@ def find_false_quotes( data, explainer ):
     paragraphs = [ part.strip() for part in re.split( r"\n\s*\n", explainer ) if part.strip() ]
     faults     = []
     for scene in data[ "scenes" ]:
-        if scene[ "quote" ] in explainer: continue
+        if len( [ word for word in scene[ "quote" ].split() if re.search( r"\w", word ) ] ) < MIN_QUOTE_WORDS: fault = "has fewer than three words"
+        elif scene[ "quote" ] not in explainer: fault = "is not in the explainer"
+        else: continue
         # ratio() would favour a short paragraph over the long one the quote came from.
         matcher = difflib.SequenceMatcher( None, b=" ".join( scene[ "quote" ].split() ), autojunk=False )
         scores  = []
@@ -91,7 +173,7 @@ def find_false_quotes( data, explainer ):
             matcher.set_seq1( " ".join( paragraph.split() ) )
             scores.append( ( matcher.find_longest_match().size, matcher.ratio() ) )
         nearest = paragraphs[ scores.index( max( scores ) ) ] if paragraphs else ""
-        faults.append( { "scene": scene[ "name" ], "quote": scene[ "quote" ], "nearest": nearest } )
+        faults.append( { "scene": scene[ "name" ], "quote": scene[ "quote" ], "fault": fault, "nearest": nearest } )
     return faults
 
 
@@ -100,23 +182,25 @@ def may_be_narrated( checks ):
     Say whether a checked explainer may be voiced.
 
     Requires:
-        - checks is the content of a checks.json. It speaks for the files whose hashes it holds, so a caller that did
-          not just run check_explainer compares them with what read_checked_files returns
+        - checks is what read_checks returned just now, None included. A result held since an earlier check does not do,
+          also one that check_explainer returned, because the files may have changed since
 
     Ensures:
-        - returns True when no quote is false, there are lines, and each one passed or was accepted by a person
+        - returns True when there is a check with no false quote, with lines, and each one passed or was accepted by a person
     """
+    if checks is None: return False
     lines = checks[ "lines" ]
     return not checks[ "quotes" ] and bool( lines ) and all( line[ "result" ] == PASS or line[ "acceptance" ] is not None for line in lines )
 
 
-def accept_line( scene_path, repos, folder, scene, line, *, person ):
+def accept_line( scene_path, repos, folder, scene, line, *, rests_on, fault, reason, person ):
     """
     Record that a person accepts one line the judge refused or could not check.
 
     Requires:
         - scene_path, repos and folder are as check_explainer was given them
         - scene is the scene's name, and line the number of the line in it, from 1
+        - rests_on, fault and reason are the line's own, from the checks.json the person was looking at
         - person names the signed-in user whose own click this is; a caller with no such user must not call this
 
     Ensures:
@@ -124,21 +208,20 @@ def accept_line( scene_path, repos, folder, scene, line, *, person ):
         - the judge's result, fault and reason stay as they were, on the line and on the whole
 
     Raises:
-        - ValueError, with nothing written, when person is blank, a quote is false, there is no such line, the line
-          passed, or the scene file or the explainer changed since the check
+        - ValueError, with nothing written, when person is blank, read_checks gives None, a quote is false, there is no such
+          line, the line passed, or its rests_on, fault or reason is no longer the one that was shown
         - ScriptError as read_checked_files raises it
     """
     if not isinstance( person, str ) or not person.strip(): raise ValueError( "an acceptance needs the name of the person who gives it" )
-    hashes = read_checked_files( scene_path, repos )[ 2 ]
-    path   = os.path.join( folder, CHECKS_NAME )
-    checks = load_json_dict( path )
-    if not hashes.items() <= checks.get( "judged", {} ).items(): raise ValueError( "the scene file or the explainer is not the one that was checked, so run the check first" )
-    if checks[ "quotes" ]: raise ValueError( "a quote is not in the explainer, and a person cannot accept that" )
+    checks = read_checks( scene_path, repos, folder )
+    if checks is None: raise ValueError( "there is no check of the scene file and the explainer as they are now, so run the check first" )
+    if checks[ "quotes" ]: raise ValueError( "a quote is false or too short, and a person cannot accept that" )
     found = [ entry for entry in checks[ "lines" ] if ( entry[ "scene" ], entry[ "line" ] ) == ( scene, line ) ]
     if not found: raise ValueError( f"scene '{scene}' has no line {line}" )
     if found[ 0 ][ "result" ] == PASS: raise ValueError( f"line {line} of scene '{scene}' passed, so there is nothing to accept" )
+    if _SHOWN( found[ 0 ] ) != ( rests_on, fault, reason ): raise ValueError( f"line {line} of scene '{scene}' is not as it was shown, so show it again" )
     found[ 0 ][ "acceptance" ] = { "by": person.strip(), "at": datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ) }
-    write_json_atomic( path, checks, indent=2, trailing_newline=True )
+    write_json_atomic( os.path.join( folder, CHECKS_NAME ), checks, indent=2, trailing_newline=True )
     return checks
 
 
@@ -153,30 +236,30 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
         - agy_bin is as judge.pin_agy takes it; runner and sleep stand in for subprocess.run and time.sleep in tests
 
     Ensures:
-        - returns the content of checks.json when may_be_narrated says yes to it
+        - returns the content of checks.json when may_be_narrated says yes to it. The scene file and the explainer are read
+          again after the judge answered, and a change is "could not check"
         - checks.json holds result, cause and detail (for "could not check"), quotes, lines, judged, agy_path and kept_calls
         - judged holds the hash of each part that was judged, the model, the agy version and the prompt's version
         - agy_path is the file that was run; a saved result is used again wherever the same version is kept
         - a saved pass or refusal, or a result whose open lines were all accepted, is used again with no call, only when
           all of judged is the same
-        - after a new judgement a line keeps its acceptance while the judge's finding on it is the same and nothing it
-          rests on changed: its words, its scene with the quote, the chart, the misreadings and the explainer
+        - a malformed checks.json, or one whose lines are not the scene file's own, counts as none
+        - a line keeps its acceptance, also one given while the judge worked, while its rests_on, fault and reason are the
+          same
+        - a saved result that could be used again stays as it is when this run could not check, and the run still stops
         - false quotes refuse the run before the judge is asked, so lines is empty then
         - each agy call that could not be trusted is kept beside checks.json, as agy printed it
 
     Raises:
-        - ChecksFailed when a quote is false, or a line was refused or not checked and nobody accepted it; checks.json is written first
+        - ChecksFailed when a quote is false, or a line was refused or not checked and nobody accepted it; checks.json is
+          written first, except where a saved result stays
         - ScriptError as read_checked_files raises it; nothing is written and nothing is sent then
     """
-    data, explainer, hashes = read_checked_files( scene_path, repos )
+    data, explainer, hashes, lines = read_checked_files( scene_path, repos )
     if config is None: config = judge.JudgeConfig()
     path   = os.path.join( folder, CHECKS_NAME )
     judged = { **hashes, "stills": None, "model": config.model, "agy_version": None, "prompt_version": judge.PROMPT_VERSION }
-    saved  = load_json_dict( path )
-    ground = { "explainer": hashes[ "explainer" ], **{ name: data[ name ] for name in ( "misreadings", "grid", "elements", "arrows" ) } }
-    lines  = [ { "scene": scene[ "name" ], "line": number, "text": line[ "text" ], "result": COULD_NOT_CHECK, "fault": None, "reason": None, "acceptance": None,
-                 "rests_on": hashlib.sha256( canonical_json( { **ground, "scene": { **scene, "lines": [ line ] } } ).encode( "utf-8", "surrogatepass" ) ).hexdigest() }
-               for scene in data[ "scenes" ] for number, line in enumerate( scene[ "lines" ], start=1 ) ]
+    saved  = _read_saved( folder )
     checks = { "result": COULD_NOT_CHECK, "cause": None, "detail": None, "quotes": [], "lines": lines, "judged": judged, "agy_path": None, "kept_calls": [] }
 
     def keep( cause, detail, call ):
@@ -187,6 +270,19 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
                            "stdout": text_of( call.get( "stdout" ) ).splitlines(), "stderr": text_of( call.get( "stderr" ) ) }, indent=2, trailing_newline=True )
         checks[ "kept_calls" ].append( name )
 
+    def still_stands( found ):
+        """
+        Say whether a saved result can stand in for a new judgement.
+
+        Ensures:
+            - returns True when its judged, where an agy version that could not be read now is no change, and its lines are
+              the current ones, and it is settled
+        """
+        if found is None: return False
+        wanted = { **judged, "agy_version": judged[ "agy_version" ] or found[ "judged" ][ "agy_version" ] }
+        return ( found[ "judged" ] == wanted and [ *map( _WHICH, found[ "lines" ] ) ] == [ *map( _WHICH, lines ) ]
+                 and ( found[ "result" ] != COULD_NOT_CHECK or may_be_narrated( found ) ) )
+
     checks[ "quotes" ] = find_false_quotes( data, explainer )
     if checks[ "quotes" ]:
         checks.update( result=REFUSED, lines=[] )
@@ -194,24 +290,35 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
         try:
             judged[ "agy_version" ], fingerprint = judge.pin_agy( agy_bin, runner )
             checks[ "agy_path" ] = fingerprint[ "path" ]
-            if saved.get( "judged" ) == judged and ( saved[ "result" ] != COULD_NOT_CHECK or may_be_narrated( saved ) ):
-                checks = saved
-            else:
+            rulings = None
+            if not still_stands( saved ):
                 rulings = judge.ask_judge( judge.build_prompt( data, explainer ), len( lines ), config=config, agy_bin=fingerprint[ "path" ], fingerprint=fingerprint,
                                            keep=keep, runner=runner, sleep=sleep )
+            try:
+                now = read_checked_files( scene_path, repos )[ 2 ]
+            except ScriptError:
+                now = None
+            if now != hashes: raise judge.CouldNotCheck( judge.CHANGED_FILE, "the scene file or the explainer changed during the check" )
+            if rulings is None:
+                checks = saved
+            else:
                 for line, ( verdict, reason ) in zip( lines, rulings, strict=True ):
                     line.update( result=PASS if verdict == judge.OK else REFUSED, fault=None if verdict == judge.OK else verdict, reason=reason )
                 checks[ "result" ] = REFUSED if any( line[ "result" ] == REFUSED for line in lines ) else PASS
         except judge.CouldNotCheck as error:
             checks[ "cause" ], checks[ "detail" ] = error.args
-    if checks is not saved:
-        accepted = { ( line[ "rests_on" ], line[ "result" ], line[ "fault" ] ): line[ "acceptance" ] for line in saved.get( "lines", [] ) }
-        for line in checks[ "lines" ]: line[ "acceptance" ] = accepted.get( ( line[ "rests_on" ], line[ "result" ], line[ "fault" ] ) )
+    latest = _read_saved( folder )   # a person may have accepted a line while the judge worked
+    stands = still_stands( latest )
+    if stands and checks is saved:
+        checks = latest
+    elif not ( stands and checks[ "result" ] == COULD_NOT_CHECK ):
+        accepted = { _SHOWN( line ): line[ "acceptance" ] for line in latest[ "lines" ] } if latest is not None else {}
+        for line in checks[ "lines" ]: line[ "acceptance" ] = accepted.get( _SHOWN( line ) )
         write_json_atomic( path, checks, indent=2, trailing_newline=True )
-    if may_be_narrated( checks ): return checks
+    if may_be_narrated( checks ) and checks[ "cause" ] != judge.CHANGED_FILE: return checks   # an acceptance covers the old words only
 
     faults  = [ f"could not check: {checks[ 'cause' ]}. {checks[ 'detail' ]}" ] if checks[ "result" ] == COULD_NOT_CHECK else []
-    faults += [ f"scene '{fault[ 'scene' ]}' quotes \"{fault[ 'quote' ]}\", which is not in the explainer. The nearest text is: {fault[ 'nearest' ]}" for fault in checks[ "quotes" ] ]
+    faults += [ f"scene '{fault[ 'scene' ]}' quotes \"{fault[ 'quote' ]}\", which {fault[ 'fault' ]}. The nearest text is: {fault[ 'nearest' ]}" for fault in checks[ "quotes" ] ]
     faults += [ f"scene '{line[ 'scene' ]}', line {line[ 'line' ]}, {line[ 'fault' ]}: \"{line[ 'text' ]}\" {line[ 'reason' ]}" for line in checks[ "lines" ]
                 if line[ "result" ] == REFUSED and line[ "acceptance" ] is None ]
     failure        = ChecksFailed( "\n".join( faults ) )

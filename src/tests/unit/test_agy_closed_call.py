@@ -170,3 +170,15 @@ def test_the_documentation_check_sends_the_same_call_as_before_the_move( agy_bin
     assert call[ "holds" ] == [ ".agents", ".agents/agents", ".agents/agents/lupin-text-only.md" ]
     assert call[ "agent" ].endswith( "---\nYou answer from the text you are given and nothing else. You have no tools.\n" )
     assert os.path.basename( call[ "cwd" ] ).startswith( "agy-call-" )
+
+
+def test_the_documentation_checks_error_keeps_the_cause_it_had_before_the_move( agy_bin, parent, monkeypatch ):
+    monkeypatch.setattr( mt, "AGY_SCRATCH_PARENT", str( parent ) )
+    def spoil( cwd ): open( os.path.join( cwd, ".agents/agents/lupin-text-only.md" ), "wb" ).write( b"\xff" )
+    try:
+        mt.configure_agy( agy_bin, runner=StandIn( spoil ) )
+        with pytest.raises( mt.ModelCallError, match="^model call to gemini-x left an agent definition that cannot be read back: " ) as caught: mt._agy_call_once( "gemini-x", "q", 120 )
+    finally:
+        mt.configure_claude()
+        mt.AGY_USAGE.clear()
+    assert type( caught.value.__cause__ ) is UnicodeDecodeError
