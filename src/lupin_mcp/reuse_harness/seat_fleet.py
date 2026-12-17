@@ -117,19 +117,19 @@ def clean_text( value ):
     return TEXT_CHARS.sub( "?", str( value ) )[ :TEXT_LIMIT ]
 
 
-def process_alive( pid, uid=SEAT_UID, proc=Path( "/proc" ) ):
+def process_alive( pid, uid=SEAT_UID, proc="/proc" ):
     """Say whether the process lives and is the seat's uid, by the process table."""
     try:
-        lines = dict( line.split( ":", 1 ) for line in ( proc / str( pid ) / "status" ).read_text().splitlines() if ":" in line )
+        lines = dict( line.split( ":", 1 ) for line in ( Path( proc ) / str( pid ) / "status" ).read_text().splitlines() if ":" in line )
     except OSError:
         return False
     return str( uid ) in lines[ "Uid" ].split()[ :1 ] and lines[ "State" ].split()[ 0 ] != "Z"
 
 
-def claude_processes( uid=SEAT_UID, proc=Path( "/proc" ) ):
+def claude_processes( uid=SEAT_UID, proc="/proc" ):
     """Count the living processes of the uid named claude, which a session record may leave out."""
     total = 0
-    for entry in proc.iterdir():
+    for entry in Path( proc ).iterdir():
         if not entry.name.isdigit() or not process_alive( entry.name, uid, proc ): continue
         try:
             total += ( entry / "comm" ).read_text().strip() == "claude"
