@@ -191,7 +191,10 @@ def test_tests_run_on_a_fresh_copy_with_an_empty_home_and_a_cleared_environment(
     seen = {}
     assert run_test( tmp_path, seen=seen ) == ( 0, b"<testsuite/>" )
     env = seen[ "env" ]
-    assert sorted( env ) == sorted( [ "PATH", "HOME", "PYTHONNOUSERSITE", "LUPIN_ROOT", "PYTHONPATH", "EXPERIMENT_SERVER_URL", "EXPERIMENT_NOTIFY_API_KEY" ] )
+    assert sorted( env ) == sorted( [ "PATH", "HOME", "PYTHONNOUSERSITE", "LUPIN_ROOT", "PYTHONPATH", "EXPERIMENT_SERVER_URL", "EXPERIMENT_NOTIFY_API_KEY", "PLAYWRIGHT_BROWSERS_PATH" ] )
+    # The venv and browsers are the ones harness-provision puts in the experiment folder.
+    assert seen[ "argv" ][ 0 ] == "/mnt/lupin-data/reuse-experiment/lupin/.venv/bin/python"
+    assert env[ "PLAYWRIGHT_BROWSERS_PATH" ] == "/mnt/lupin-data/reuse-experiment/browsers"
     assert env[ "EXPERIMENT_NOTIFY_API_KEY" ] == "seat-key" and env[ "EXPERIMENT_SERVER_URL" ] == "http://127.0.0.1:8123"
     assert seen[ "cwd" ] == env[ "LUPIN_ROOT" ] and not seen[ "cwd" ].startswith( str( tmp_path / "test-trees" ) )
     assert not Path( seen[ "cwd" ] ).exists() and "seat-key" not in " ".join( seen[ "argv" ] )
