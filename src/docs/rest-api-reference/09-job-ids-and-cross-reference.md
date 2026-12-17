@@ -13,6 +13,7 @@
 | `bfe-` | Bug Fix Expediter | `/api/v2/ask` with `"agent router go to bug fix expediter"` (`/api/push` is now 410) |
 | `tfe-` | Test Fix Expediter | `/api/v2/ask` with `"agent router go to test fix expediter"` (`/api/push` is now 410) |
 | `mock-` | Mock Job | `/api/v2/submit` with `"agent router go to mock job"` (`/api/mock-job/submit` is now 410) |
+| `px-` | Process Explainer preview | `/api/v2/submit` with `"agent router go to process explainer"`, an admin person only; or the `process_explainer` kind of `POST /api/approved-jobs/ask` |
 
 ---
 
@@ -84,3 +85,11 @@ The form and its limits are in `src/cosa/rest/fleet_report_schema.py`.
 
 A record carries `as_of` (server time, UTC) and `identity_verified`. The latter is false while the fleet state cannot confirm the persona. That check catches mistakes, not spoofing.
 Each answer or miss during a refresh is pushed as the `fleet_report_update` WebSocket event.
+
+## 33. Process Explainer (`/api/explainers/*`)
+
+What the viewer page reads of one process explainer preview run. The run id is its demo id, such as `demo-20261217T170000Z-a1b2`. Capability page: `src/docs/wiki/capabilities/process-explainer-preview.md`.
+
+| Method | Path | Auth | Summary |
+|---|---|---|---|
+| GET | `/api/explainers/preview?id=<run id>` | Admin JWT | `{ run_id, folder, title, source, dry_run, answers, stage, stopped_because, busy, checks, may_narrate, why_not, target_seconds, seconds, video, scenes }`; each scene has its lines with verdicts and times. Reads files and changes none. A non-admin gets 403 before any file is read. Every id that names no readable run gets the same 404 `not_found` |

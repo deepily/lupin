@@ -7,7 +7,7 @@ pins:
   - cosa.rest.approved_jobs.approved_start_refusal@67666f35bb
   - cosa.rest.approved_jobs.StartAs@38c825cf88
   - cosa.rest.approved_jobs.start_approved_card@6b0efad745
-  - cosa.rest.approved_jobs.queue_claimed_job@2660eac52c
+  - cosa.rest.approved_jobs.queue_claimed_job@c4e46bcb1f
   - cosa.rest.approved_jobs.copy_directory@1e0fec326a
   - cosa.rest.approved_jobs.run_start_pass@f7d45a5c41
   - cosa.rest.approved_jobs.startable_cards@0111b841e8
