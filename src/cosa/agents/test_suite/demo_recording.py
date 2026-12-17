@@ -13,7 +13,9 @@ import re
 import shutil
 from dataclasses import dataclass
 
+from cosa.agents.demo_narration.video_folder import write_title
 from lupin_cli.claude_code.hooks.lib import task_store_client
+from lupin_mcp.demo_video.cards import CARDS_NAME
 from lupin_mcp.demo_video.timeline import CLICK_PAUSE_ENV, CLICK_PAUSE_SECONDS, TIMELINE_ENV, TIMELINE_NAME
 
 ENV_PREFIX       = "LUPIN_TEST_DEMO_"
@@ -47,17 +49,18 @@ class DemoRecordingPlan:
     capture_dir  : str
     target_dir   : str
     click_pause_seconds : float = CLICK_PAUSE_SECONDS
+    row_title    : str = ""
 
 
-def read_row_priority( store_url, row_id, project_root ):
+def read_row( store_url, row_id, project_root ):
     """
-    Read a row's priority from the task store.
+    Read a row from the task store.
 
     Requires:
         - row_id is a full UUID, project_root holds the hook-writer key file
 
     Ensures:
-        - returns ( priority, None ), or ( None, reason ) when the store could not be read
+        - returns ( row, None ), or ( None, reason ) when the store could not be read
         - never raises, so an unreachable store only means no recording
     """
     settings = { "api_base_url": store_url, "timeout_seconds": STORE_TIMEOUT }
@@ -67,7 +70,7 @@ def read_row_priority( store_url, row_id, project_root ):
     except ValueError as error:
         return None, f"the task store address is unusable: {error}"
     if not ok: return None, f"the task store could not be read ({status}: {body.get( 'error', body.get( 'detail' ) )})"
-    return body.get( "priority" ), None
+    return body, None
 
 
 def plan_recording( env_vars, config_mgr, job_id, project_root ):
@@ -89,8 +92,9 @@ def plan_recording( env_vars, config_mgr, job_id, project_root ):
         return None, f"'{ENABLED_KEY}' is off on this server"
     if not ROW_ID_RE.fullmatch( row_id ):
         return None, f"{ROW_ENV} must be the row's full id, got {row_id!r}"
-    priority, problem = read_row_priority( config_mgr.get( STORE_URL_KEY, default="" ), row_id, project_root )
+    row, problem = read_row( config_mgr.get( STORE_URL_KEY, default="" ), row_id, project_root )
     if problem: return None, problem
+    priority = row.get( "priority" )
     if priority not in RECORDED_PRIORITIES:
         return None, f"only P0 and P1 fixes are recorded; this row is {priority!r}"
     release = config_mgr.get( RELEASE_KEY, default="" )
@@ -101,6 +105,7 @@ def plan_recording( env_vars, config_mgr, job_id, project_root ):
         priority     = priority,
         tail_seconds = config_mgr.get( TAIL_KEY, default=1.5, return_type="float" ),
         click_pause_seconds = config_mgr.get( PAUSE_KEY, default=CLICK_PAUSE_SECONDS, return_type="float" ),
+        row_title    = row.get( "title" ) or "",
         capture_dir  = os.path.join( project_root, CAPTURE_ROOT, "demo-" + re.sub( r"[^A-Za-z0-9-]", "-", job_id ) ),
         target_dir   = os.path.join( project_root, TARGET_ROOT, release, row_id[ :8 ] ),
     ), None
@@ -138,7 +143,8 @@ def collect_recording( plan, exit_code, job_id, recorded_at ):
         - returns ( True, message ) after writing video.webm and timeline.json into plan.target_dir
         - returns ( False, reason ) and leaves the folder as it was when the suite failed, or when the
           number of tests with both a video and a timeline is not exactly one
-        - an existing narration.txt is never touched
+        - an existing narration.txt or cards.json is never touched
+        - the row's short title is saved by write_title, and a new cards.json holds it with the priority as its title card
         - the capture folder is removed whatever the outcome
     """
     try:
@@ -171,6 +177,11 @@ def collect_recording( plan, exit_code, job_id, recorded_at ):
         shutil.copyfile( video, os.path.join( plan.target_dir, VIDEO_NAME ) )
         with open( os.path.join( plan.target_dir, TIMELINE_NAME ), "w", encoding="utf-8" ) as handle:
             json.dump( data, handle, indent=2 )
+        title = write_title( plan.target_dir, plan.row_title )
+        cards = os.path.join( plan.target_dir, CARDS_NAME )
+        if title and not os.path.lexists( cards ):
+            with open( cards, "w", encoding="utf-8" ) as handle:
+                json.dump( { "title": { "heading": title, "lines": [ plan.priority ] } }, handle, indent=2 )
         return True, f"recorded {data[ 'test' ]}"
     finally:
         shutil.rmtree( plan.capture_dir, ignore_errors=True )
