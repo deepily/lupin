@@ -24,6 +24,7 @@ from typing import Optional, Dict, Any
 
 import cosa.utils.util as cu
 from cosa.agents.chained_pipeline_state import skipped_topic_names
+from cosa.agents.shared.stale_server import describe_failure
 from cosa.rest.job_state import JobState
 
 
@@ -273,7 +274,7 @@ class AgenticJobBase( ABC ):
             - state is the running state, with started_at set, while _execute() runs
             - on success: state is the completed state, completed_at set, result and
               answer_conversational hold the returned text, which is returned
-            - on failure: state is the failed state, completed_at set, error holds str( e ),
+            - on failure: state is the failed state, completed_at set, error holds describe_failure( e ),
               answer_conversational is "<failure_prefix>: <error>", and the
               exception is raised again so the pool future sees it
             - with debug on, prints a start line, then the duration or the failure and its traceback
@@ -304,8 +305,8 @@ class AgenticJobBase( ABC ):
         except Exception as e:
             self.state        = JobState.FAILED
             self.completed_at = cu.get_current_datetime_iso()
-            self.error        = str( e )
-            self.answer_conversational = f"{failure_prefix}: {str( e )}"
+            self.error        = describe_failure( e )
+            self.answer_conversational = f"{failure_prefix}: {self.error}"
 
             if self.debug:
                 print( f"[{label}] Failed: {e}" )
