@@ -25,7 +25,8 @@ Everything outside the process comes in through five ports, so the harness is pr
 - server.hit_memory_limit( handle ) returns True or False for the container's memory limit, or None when it cannot be read
 - session.work( config, path, handle, remaining_hours ) returns { seat_hours, finished, seats }; remaining_hours are working hours of the clock left under the cap or the guard
 - session.close() dismisses every seat the session port started, and is safe to call twice
-- tests.run( handle, path, test_ids ) returns { results: { test_id: bool }, client_builds: bool }
+- tests.run( handle, path, test_ids ) returns { results: { test_id: bool }, client_builds: bool } and, from the seat test port, report_sha256, build_seconds and test_seconds
+- a tests port that also has stop_seats() and finish( handle, path, test_ids ) gets one more run after the session is closed: the final run names the score
 - meter.read() returns { cpu_seconds, peak_rss_bytes } for the commands the harness has finished
 - clock.now() returns the current timezone-aware moment; clock.zone names the zone working days are counted in
 - log.write( record ) keeps one record
@@ -230,6 +231,7 @@ def run_one( spec, ports ):
     path     = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ], config[ "start" ] )
     check_worktree( spec, config, path, ports.worktree )
     handle   = ports.server.start( spec[ "run_id" ], path )
+    closed   = False
     try:
         check_own_database( spec, handle, ports.server )
         ports.server.seed( handle )
@@ -246,6 +248,7 @@ def run_one( spec, ports ):
             if work[ "seat_hours" ] <= 0 and not work[ "finished" ]: raise err.HarnessError( err.NO_PROGRESS, f"run {spec[ 'run_id' ]}: a slice used no seat hours and did not finish" )
             outcome     = ports.tests.run( handle, path, test_ids )
             passing, host_passing = _verdict( spec, scored, host, outcome )
+            slice_times = { key : outcome[ key ] for key in ( "report_sha256", "build_seconds", "test_seconds" ) if key in outcome }
             now         = ports.clock.now()
             sample      = ports.server.sample( handle )
             peaks[ "server_rss" ] = _peak( peaks[ "server_rss" ], sample, "mem_bytes" )
@@ -260,7 +263,7 @@ def run_one( spec, ports ):
                             "server_peak_rss_bytes" : peaks[ "server_rss" ], "server_peak_cpu_percent" : peaks[ "server_cpu" ], "peak_seats" : peaks[ "seats" ],
                             "server_hit_memory_limit" : peaks[ "limit_hit" ] }
             ports.log.write( _record( spec, config, "verdict", model_id=spec[ "model_id" ], server_commit=spec[ "server_commit" ], seat_hours=seat_hours,
-                                      passing_tests=passing, total_tests=len( scored ), host_passing_tests=host_passing, host_tests=len( host ), **documents, **measured ) )
+                                      passing_tests=passing, total_tests=len( scored ), host_passing_tests=host_passing, host_tests=len( host ), **slice_times, **documents, **measured ) )
             if passing == len( scored ) and host_passing == len( host ):
                 stop = STOP_ALL_PASS
             elif pilot and measure.guard_reached( started, now, ports.clock.zone ):
@@ -272,6 +275,14 @@ def run_one( spec, ports ):
             else:
                 continue
             break
+        ports.session.close()
+        closed = True
+        if hasattr( ports.tests, "finish" ):    # the seat test port; a port without the final run scores the last slice
+            ports.tests.stop_seats()
+            outcome = ports.tests.finish( handle, path, test_ids )
+            passing, host_passing = _verdict( spec, scored, host, outcome )
+            ports.log.write( _record( spec, config, "final", passing_tests=passing, total_tests=len( scored ), host_passing_tests=host_passing, host_tests=len( host ),
+                                      report_sha256=outcome[ "report_sha256" ], build_seconds=outcome[ "build_seconds" ], test_seconds=outcome[ "test_seconds" ] ) )
         to_pass = measured[ "working_days" ] if stop == STOP_ALL_PASS else None
         ports.log.write( _record( spec, config, "stop", stop=stop, seat_hours=seat_hours, pilot=pilot, time_to_all_pass_working_days=to_pass,
                                   working_zone=ports.clock.zone, notes=list( measure.NOTES ), **documents, **measured ) )
@@ -280,6 +291,6 @@ def run_one( spec, ports ):
                  "stop" : stop, "seat_hours" : seat_hours, "pilot" : pilot, "time_to_all_pass_working_days" : to_pass, **documents, **measured }
     finally:
         try:
-            ports.session.close()
+            if not closed: ports.session.close()
         finally:
             ports.server.stop( handle )

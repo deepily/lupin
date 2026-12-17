@@ -57,8 +57,8 @@ def factory_of( host_repo, tmp_path, runner, seen_ports=None ):
     """Return a ports factory over the simulators whose acceptance port uses the given runner."""
     def factory( spec, repo_root, data_root, image, mcp_config, environ ):
         ports, docker, databases, run_dir = wire( host_repo, spec, StubSession(), tmp_path )
-        ports.tests.runner = runner
-        ports.tests.commit = spec[ "server_commit" ]
+        ports.boot_tests.runner = runner
+        ports.boot_tests.commit = spec[ "server_commit" ]
         if seen_ports is not None: seen_ports.append( ( spec, ports, docker, databases, image, mcp_config ) )
         return ports
     return factory
