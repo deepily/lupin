@@ -156,7 +156,7 @@
           "depends_on": [
             "ph4-s1"
           ],
-          "acceptance": "the container's version is in KNOWN_AGY_VERSIONS, and AGY there cannot update itself; a real call to gemini-4-neon-high answers from inside the container, and still does after docker compose up -d --force-recreate and after an image rebuild"
+          "acceptance": "the container's version is in KNOWN_AGY_VERSIONS; after a real call and a restart, the program the job runs still has the version and the SHA-256 of the file that was staged, so it did not update itself; a real call to gemini-4-neon-high answers from inside the container, and still does after docker compose up -d --force-recreate and after an image rebuild; a container started from the image without the volume answers \"not signed in\", and git ls-files lists no file of the login"
         },
         {
           "key": "ph4-s3",
@@ -167,7 +167,7 @@
           "depends_on": [
             "ph1-s1"
           ],
-          "acceptance": "a planted false quote stops the run, names its scene and shows the nearest text; so does a true quote broken by a wrapped line"
+          "acceptance": "a planted false quote stops the run and names its scene; a true quote broken by a wrapped line also stops it, and the text shown is the paragraph it came from"
         },
         {
           "key": "ph4-s4",
@@ -179,7 +179,7 @@
             "ph4-s1",
             "ph4-s3"
           ],
-          "acceptance": "each kind of bad answer, a denied action, a changed folder and an unread AGY version all give \"could not check\"; one \"unavailable\" answer is tried again and a second is \"could not check\"; changing any one part of what was judged refuses the saved result; the documentation check's own tests still pass"
+          "acceptance": "a clean answer passes; one refused line among passing lines stops the run and shows that line and its reason. Each of these is its own case, gives \"could not check\", and records its own cause: a blank answer, a broken one, a missing line, a repeated line, an extra field, a missing reason, a denied action, a changed folder, an unread AGY version, not signed in, and \"unavailable\" twice. \"Unavailable\" once is tried again. Changing any one part of what was judged refuses the saved result. The documentation check's own tests still pass"
         },
         {
           "key": "ph4-s5",
@@ -190,7 +190,7 @@
           "depends_on": [
             "ph4-s4"
           ],
-          "acceptance": "ten planted faults, three runs each: five invented claims, and five misreadings that are in the scene file's list. Every fault is refused in at least two of its three runs, and a clean scene file is refused in none of three. Below that bar, the prompt or the model changes before Phase 5 starts. Every miss and the time of each call are reported"
+          "acceptance": "the ten planted faults and the clean scene file are committed test fixtures, so a later change of prompt or model is measured on the same ones: five invented claims, and five misreadings that are in the scene file's list. Each runs three times. Every fault is refused in at least two of its three runs, and the clean file passes in all three; \"could not check\" counts as a miss for both. Below that bar, the prompt or the model changes before Phase 5 starts. Every miss and the time of each call are reported"
         },
         {
           "key": "ph4-s6",
@@ -201,7 +201,7 @@
           "depends_on": [
             "ph4-s5"
           ],
-          "acceptance": "one planted fault that is visible only in the picture is refused; reading a still is not counted as a denied action; the folder check passes with the stills in it"
+          "acceptance": "one planted fault that is visible only in the picture passes without the stills and is refused with them; reading a still is not counted as a denied action; the folder check passes with the stills in it"
         }
       ]
     },
