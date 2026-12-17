@@ -9,7 +9,7 @@ pins:
   - lupin_mcp.demo_video.compose.compose@42b0d102b9
   - lupin_mcp.demo_video.compose.format_timestamp@ca77bf000a
   - lupin_mcp.demo_video.compose.main@799e618597
-  - lupin_mcp.demo_video.compose.resolve_output_path@363e39aba0
+  - lupin_mcp.demo_video.compose.resolve_output_path@db147d90a1
   - lupin_mcp.demo_video.compose.split_sentences@317829d498
   - lupin_mcp.demo_video.compose.voice_sentences@fecbb66ef3
 ---
@@ -22,11 +22,11 @@ Run it as `python -m lupin_mcp.demo_video.compose video.webm narration.txt io/wr
 ## What it does
 - `split_sentences` cuts the narration into sentences. A blank line always ends one.
 - `voice_sentences` voices each sentence on its own, so its caption shows for the measured length of its audio. `compose` uses `PodcastTTSClient` by default. `build_srt` lays the cues end to end, and `caption_text` strips markup the subtitle filter would read as commands.
-- The narration sets the length. A longer video is cut to it, and a shorter one holds its last frame (`build_ffmpeg_command`).
-
-- With a `cards.json`, `compose` adds a title card, a closing card and chapter captions; see `demo-video-cards.md`.
+- Without a timeline, the narration sets the length. A longer video is cut to it, and a shorter one holds its last frame (`build_ffmpeg_command`).
+- With a `cards.json`, `compose` adds a title card, a closing card and chapter captions ([[demo-video-cards]]).
+- A narration can be timed against the recording's actions ([[demo-video-timing]]).
 
 ## Rules
-- The output must be an `.mp4` under `io/write-ups`, or `resolve_output_path` raises `ComposeError`.
+- The output must be an `.mp4` under `io/write-ups` or `io/demo-videos`, or `resolve_output_path` raises `ComposeError`.
 - An existing output file is replaced only when the whole run succeeds.
 - `main` returns 0 and prints the output path, or 1 and prints the error.

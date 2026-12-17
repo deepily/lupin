@@ -7,6 +7,7 @@ pins:
   - cosa.agents.shared.config_loader.model_field@73be90fe01
   - cosa.agents.shared.config_loader.required_model_id@68bab04a31
   - cosa.agents.shared.config_loader.required_positive_int@9d680bd9bb
+  - cosa.agents.shared.config_loader.required_non_negative_float@cec3da842f
 ---
 # Agent INI config loader
 
@@ -20,7 +21,7 @@ The one loop the expediter, swe-team and deep research config dataclasses share 
 - `load_dataclass_from_ini` calls the same loop and returns `cls( **kwargs )`.
 - `model_field( key )` declares a config field with no code default. A constructor call that omits it reads `key` through `required_model_id`.
 - `required_model_id( key, config_mgr=None )` reads one model setting from the INI with `get_required`, at call time. A tier name returns that tier's id, and a full id returns unchanged. With no manager it builds its own and sends the banner to stderr.
-- `required_positive_int( key, config_mgr=None )` reads one INI count with `get_required`, at call time. A missing key raises `MissingConfigKeyError`, and a value under 1 raises `ValueError`.
+- `required_positive_int( key, config_mgr=None )` reads one INI count with `get_required`, at call time. A missing key raises `MissingConfigKeyError`, and a value under 1 raises `ValueError`. `required_non_negative_float` does the same for a length in seconds, and refuses one below 0.
 
 ## Don't
 - Don't map a name that is not a field of the class. It raises `KeyError`.
