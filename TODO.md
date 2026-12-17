@@ -16,6 +16,19 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-12-17 (Cheech 🌿 `27704a69`, reuse pilot setup on the test VM; crew Rio, Chloé, Sam, all reaped with verified mementos; times Eastern)
+
+- **Pilot VM steps** (row `69ac92fb`): Rick said yes at about 11:00, so the seat account `lupin-seat` was set up and checked on the test VM.
+- **Principle learner** (13:07): the 9 learner tasks were dropped, and the Haiku forecast and the daily judge check were switched off. The code stays for possible reuse. The judge's cron job and its entry in the background jobs list were removed at Rick's request. The 8 Dec adjudication packet is no longer needed.
+- **Audit limit**: raised to 150 million.
+- **Mobile wiki** (rows `41c7cd98`, `4be0e847`): Rick ran the merge of `f642c16`, because the auto-mode check refuses it to seats. The lint re-run is clean.
+- **Duplicate rulings** (row `fc99cb34`): on Rick's word, all eight were recorded as distinct.
+- **First real pilot run** (row `c9000a20`): held until Monday 21 Dec, because Rick's weekly token budget is nearly spent. Ask again at 10:30.
+- **Rulings 11 and 12 on the seat account**:
+  - The harness never looks into the seat's home, which stays closed.
+  - An unknown-skill error counts as "not reached" for the reviewer only.
+- **Open**: four held duplicate-check rows (`2ea1f961`, `cadfec85`, `38d59720`, `439eadad`) wait for Rick's approval.
+
 ## 📚 Decisions log 2026-12-16 (Mr. Radio 🦉 `290a7310`, build manager; times Eastern)
 
 Narrated demo videos of UI fixes as a standing capability, row `98243a56`. Rick ruled by card, one decision at a time; his words are on the row.

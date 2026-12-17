@@ -8,6 +8,20 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.17 - Session 27704a69 (Cheech 🌿, manager; crew Rio, Chloé, Sam) | The reuse pilot's seat account works on the test VM
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had Chloé's verdict of Merge. Nothing was pushed.
+- **Seat account on the VM (rows 69ac92fb, 98bc8f2e, both closed):** the harness now starts its seats as `lupin-seat`, through a root-owned wrapper. Merges: 58594e06c, e6292a5cc, 224592b07, 29c39c29f, 787343fa7.
+  - The rights test passed 42 of 42.
+  - Both dry run arms passed at 29c39c29f: with the tools all four answered, and without them none did.
+  - Seven dry runs found eight faults the unit tests could not see. Among them: a missing `atq`, the closed home, the 0002 umask, the unknown-skill reply.
+- **Post-game** ef9e34ffd: `src/docs/post-games/v0.2.6/2026.12.17-reuse-pilot-vm-setup-post-game.md`.
+- **Principle learner:** dropped, on Rick's word. The forecast and the judge check are off, and the judge cron job is removed.
+- **Mobile wiki (rows 41c7cd98, 4be0e847):** Rick merged f642c16, and the lint re-run is clean.
+- **Duplicate check (row fc99cb34):** eight distinct verdicts recorded, on Rick's word.
+- **Open:** the first real pilot run (c9000a20) waits for Monday 21 Dec 10:30, because the token budget is nearly spent. Four held duplicate-check rows wait for Rick.
+- **Crew:** Rio, Sam and Chloé were reaped with verified mementos.
+
 ## 2026.12.16 - Session 290a7310 (Mr. Radio 🦉, manager; crew Clayton, Maya, Tiffany, Krishna, Chloé, María) | Demo videos end to end, guard model check qualified, demo builder planned and building
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's Merge; pushed once at Rick's word (26cae136e..aba88220e), nothing pushed since.
