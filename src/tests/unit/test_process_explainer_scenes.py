@@ -266,6 +266,11 @@ REFUSED = {
     "arrow without a name"  : ( ( "arrows", "before", 0, "name" ), DROP, "arrow 1 in state 'before' is missing the field 'name'" ),
     "arrow name twice"      : ( ( "arrows", "after" ), [ { "name": "x", "from": "a", "to": "b" }, { "name": "x", "from": "b", "to": "a" } ],
                                 "arrow 2 in state 'after' repeats the name 'x'" ),
+    "scene name, a path"    : ( ( "scenes", 0, "name" ), "../../x", "scene 1: 'name' must hold only letters, digits, spaces, dashes and underscores, and not be blank" ),
+    "scene name, dots"      : ( ( "scenes", 0, "name" ), "..", "scene 1: 'name' must hold only letters, digits, spaces, dashes and underscores, and not be blank" ),
+    "scene name, two lines" : ( ( "scenes", 0, "name" ), "one\n", "scene 1: 'name' must hold only letters, digits, spaces, dashes and underscores, and not be blank" ),
+    "scene name, blank"     : ( ( "scenes", 0, "name" ), " ", "scene 1: 'name' must hold only letters, digits, spaces, dashes and underscores, and not be blank" ),
+    "scene name, a number"  : ( ( "scenes", 0, "name" ), 7, "scene 1: 'name' must hold only letters, digits, spaces, dashes and underscores, and not be blank" ),
     "scene not an object"   : ( ( "scenes", 0 ), "first", "scene 1 must be an object" ),
     "scene without a name"  : ( ( "scenes", 0, "name" ), DROP, "scene 1 is missing the field 'name'" ),
     "scene name twice"      : ( ( "scenes", 1, "name" ), "first", "scene 2 repeats the name 'first'" ),
@@ -307,6 +312,66 @@ def test_one_fault_gives_one_message( repos, path, value, message ):
     data = small()
     put( data, path, value )
     assert problems_of( data, repos ) == [ message ]
+
+
+@pytest.mark.parametrize( "name", [ "what-the-human_sees 2", "Après" ] )
+def test_a_scene_name_may_hold_letters_digits_spaces_dashes_and_underscores( repos, name ):
+    data = small()
+    put( data, ( "scenes", 0, "name" ), name )
+    assert scenes.check_scenes( data, repos ) is data
+
+
+TEXT_FIELDS = {
+    ( "title", )                             : "title",
+    ( "explainer", )                         : "explainer",
+    ( "speaker", )                           : "speaker",
+    ( "title_card", )                        : "title_card > heading",
+    ( "closing_card", )                      : "closing_card > lines > 2",
+    ( "misreadings", )                       : "misreadings > 1",
+    ( "states", 1 )                          : "states > 2",
+    ( "elements", "a", "before", "label" )   : "elements > a > before > label",
+    ( "arrows", "before", 0, "name" )        : "arrows > before > 1 > name",
+    ( "arrows", "before", 0, "label" )       : "arrows > before > 1 > label",
+    ( "scenes", 1, "name" )                  : "scenes > 2 > name",
+    ( "scenes", 1, "quote" )                 : "scenes > 2 > quote",
+    ( "scenes", 1, "route", 2 )              : "scenes > 2 > route > 3",
+    ( "scenes", 0, "lines", 0, "text" )      : "scenes > 1 > lines > 1 > text",
+}
+
+
+@pytest.mark.parametrize( "path, where", TEXT_FIELDS.items(), ids=TEXT_FIELDS.values() )
+def test_a_control_character_is_refused_in_every_text_field( repos, path, where ):
+    wrap = { "title_card": lambda text: { "heading": text }, "closing_card": lambda text: { "heading": "End", "lines": [ "One", text ] }, "misreadings": lambda text: [ text ] }
+    data = small()
+    put( data, path, wrap.get( path[ 0 ], str )( "a\x00b" ) )
+    assert problems_of( data, repos ) == [ f"{where} holds the character U+0000, which cannot be shown or spoken" ]
+
+
+@pytest.mark.parametrize( "letter, code", [ ( "\x01", "U+0001" ), ( "\x1c", "U+001C" ), ( "\x7f", "U+007F" ), ( "\x85", "U+0085" ), ( "\ud83d", "U+D83D" ), ( "\ude00", "U+DE00" ), ( "\ufffe", "U+FFFE" ) ] )
+def test_a_bad_character_is_named_by_its_code_wherever_it_stands( repos, letter, code ):
+    """A name is also part of the place of everything below it. The other faults wait."""
+    data = small()
+    data[ "elements" ][ f"x{letter}" ] = { f"never{letter}": { "label": letter } }
+    data[ "title" ] = 7
+    told = problems_of( data, repos )
+    assert told == [ f"elements > x[{code}]{more} holds the character {code}, which cannot be shown or spoken" for more in ( "", f" > never[{code}]", f" > never[{code}] > label" ) ]
+
+
+def test_a_tab_a_line_break_and_a_whole_emoji_are_no_bad_characters( repos ):
+    data = small( misreadings=[ "one\ttwo\nthree\r\n", "\U0001f600 \u65e5 \ufffd" ] )
+    assert scenes.check_scenes( data, repos ) is data
+
+
+def test_half_an_emoji_written_as_a_code_in_the_file_is_refused( repo, repos ):
+    path = repo / "half.scenes.json"
+    path.write_text( json.dumps( small( title="Half \ud83d" ) ), encoding="utf-8" )
+    with pytest.raises( ScriptError, match=r"^title holds the character U\+D83D, which cannot be shown or spoken$" ): scenes.load_scenes( path, repos )
+
+
+def test_a_file_nested_very_deep_gets_a_message_and_no_crash( repos ):
+    deep = []
+    for _ in range( 5000 ): deep = [ deep ]
+    assert problems_of( small( deep=deep ), repos ) == [ "the scene file has an unknown field 'deep'" ]
 
 
 def test_a_morph_in_a_one_state_file_is_refused( repos ):

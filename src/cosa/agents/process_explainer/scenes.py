@@ -12,6 +12,7 @@ left out stays out. An element without a width or a height is one cell wide or h
 import itertools
 import math
 import os
+import re
 
 import cosa.utils.util as cu
 from cosa.rest.routers._scope_registry import _is_secrets_path_for_scope, _is_whitelisted_in_scope, landed_relative_path, resolve_in_scope
@@ -22,8 +23,14 @@ KINDS           = ( "section", "reviewer", "cell", "finding", "card", "person", 
 MOTIONS         = ( "build", "trace", "morph", "still" )
 MAX_LINE_LENGTH = 140   # what fits in the space every chart leaves clear for the caption
 
+# Control characters but tabs and line breaks, halves of an emoji, and the two codes that are no character.
+# An SVG cannot hold most of them, and half an emoji cannot be written as UTF-8.
+_BAD_CHARACTER = re.compile( "[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\ufffe\uffff]" )
+
 # What a field may hold: a test, and the words that say what it wants.
 _TEXT        = ( lambda value: isinstance( value, str ) and bool( value.strip() ), "must be text, and not blank" )
+_NAME        = ( lambda value: _TEXT[ 0 ]( value ) and re.fullmatch( r"[\w -]+", value ) is not None,
+                 "must hold only letters, digits, spaces, dashes and underscores, and not be blank" )   # it names files
 _TEXTS       = ( lambda value: isinstance( value, list ) and all( _TEXT[ 0 ]( item ) for item in value ), "must be a list of text" )
 _SHOWN       = ( lambda value: _TEXTS[ 0 ]( value ) and bool( value ), "must be a list of text with at least one entry" )
 _WHOLE       = ( lambda value: type( value ) is int and value >= 1, "must be a whole number, 1 or more" )
@@ -43,7 +50,7 @@ _GRID_FIELDS  = ( { "columns": _WHOLE, "rows": _WHOLE }, {} )
 _CARD_FIELDS  = ( { "heading": _TEXT }, { "lines": _TEXTS } )
 _PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KIND }, { "width": _WHOLE, "height": _WHOLE, "splits_from": _TEXT } )
 _ARROW_FIELDS = ( { "name": _TEXT, "from": _TEXT, "to": _TEXT }, { "label": _TEXT } )
-_SCENE_FIELDS = ( { "name": _TEXT, "motion": _MOTION, "state": _TEXT, "shows": _SHOWN, "quote": _TEXT, "lines": _FILLED_LIST },
+_SCENE_FIELDS = ( { "name": _NAME, "motion": _MOTION, "state": _TEXT, "shows": _SHOWN, "quote": _TEXT, "lines": _FILLED_LIST },
                   { "route": _TEXTS, "scale_note": _YES_NO } )
 _LINE_FIELDS  = ( { "text": _TEXT }, { "on": _TEXTS } )
 
@@ -84,8 +91,10 @@ def check_scenes( data, repos ):
 
     Raises:
         - ScriptError listing every problem, one per line; each names the scene, element or field it is in
+        - ScriptError listing only the texts with a bad character, when there are any, so no other message repeats one
     """
-    problems = []
+    problems = _find_bad_characters( data )
+    if problems: raise ScriptError( "\n".join( problems ) )
     top      = _read_fields( data, "the scene file", _FILE_FIELDS, problems )
     grid     = _read_fields( top[ "grid" ], "grid", _GRID_FIELDS, problems ) if "grid" in top else {}
     for card in ( "title_card", "closing_card" ):
@@ -147,6 +156,28 @@ def find_explainer( explainer, repos ):
     if not landed.endswith( ".md" ): raise ScriptError( f"explainer '{explainer}' is not a .md file" )
     if not os.path.isfile( path ): raise ScriptError( f"explainer '{explainer}' does not exist" )
     return path
+
+
+def _find_bad_characters( data ):
+    """
+    Find every text and name with a control character or half an emoji in it.
+
+    Requires:
+        - data is what json.load returned, of any shape and depth
+
+    Ensures:
+        - returns one message for each, in the file's order; it says where the text is, counting lists from 1, and
+          gives the first such character as a code
+    """
+    found, waiting = [], [ ( "", "", data ) ]
+    while waiting:
+        where, name, value = waiting.pop()
+        bad = _BAD_CHARACTER.search( name + value if isinstance( value, str ) else name )
+        if bad: found.append( f"{where} holds the character U+{ord( bad[ 0 ] ):04X}, which cannot be shown or spoken" )
+        entries = value.items() if isinstance( value, dict ) else enumerate( value, start=1 ) if isinstance( value, list ) else ()
+        before  = f"{where} > " if where else ""
+        waiting += reversed( [ ( before + _BAD_CHARACTER.sub( lambda part: f"[U+{ord( part[ 0 ] ):04X}]", str( key ) ), str( key ), entry ) for key, entry in entries ] )
+    return found
 
 
 def _read_fields( entry, where, fields, problems ):
@@ -254,7 +285,7 @@ def _check_scene( entry, number, before, places, problems ):
         - returns the scene's sound fields
         - adds a message to problems for each fault, naming the scene
     """
-    named = isinstance( entry, dict ) and _TEXT[ 0 ]( entry.get( "name" ) )
+    named = isinstance( entry, dict ) and _NAME[ 0 ]( entry.get( "name" ) )
     where = f"scene '{entry[ 'name' ]}'" if named else f"scene {number}"
     scene = _read_fields( entry, where, _SCENE_FIELDS, problems )
     state = scene.get( "state" )
