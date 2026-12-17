@@ -297,7 +297,7 @@ REFUSED = {
     "explainer not there"   : ( ( "explainer", ), f"{REPO}/docs/none.md", f"explainer '{REPO}/docs/none.md' does not exist" ),
     "explainer not markdown": ( ( "explainer", ), f"{REPO}/docs", f"explainer '{REPO}/docs' is not a .md file" ),
     "explainer is a secret" : ( ( "explainer", ), f"{REPO}/.env", f"explainer '{REPO}/.env' is a file the doc viewer refuses to show" ),
-    "explainer in git's own": ( ( "explainer", ), f"{REPO}/.git/config", f"explainer '{REPO}/.git/config' is not a .md file" ),
+    "explainer in git's own": ( ( "explainer", ), f"{REPO}/.git/config", f"explainer '{REPO}/.git/config' is inside a .git folder" ),
     "explainer climbs out"  : ( ( "explainer", ), f"{REPO}/../secret.md", f"explainer '{REPO}/../secret.md' has a path that leaves the repo '{REPO}'" ),
 }
 
@@ -403,11 +403,13 @@ def test_only_what_a_scene_brings_in_needs_a_place_to_split_from( repos ):
 
 @pytest.mark.parametrize( "motion", [ "trace", "still" ] )
 def test_a_scene_that_moves_nothing_needs_no_place_to_split_from( repos, motion ):
+    """The element is new to the scene, and the scene before it is known."""
     data = small()
-    data[ "scenes" ] = data[ "scenes" ][ 1:2 ]
+    data[ "scenes" ].pop()
+    data[ "scenes" ][ 0 ][ "shows" ] = [ "a" ]
     if motion == "still":
-        data[ "scenes" ][ 0 ][ "motion" ] = motion
-        del data[ "scenes" ][ 0 ][ "route" ]
+        data[ "scenes" ][ 1 ][ "motion" ] = motion
+        del data[ "scenes" ][ 1 ][ "route" ]
     split( data, "b", "before", "late" )
     assert scenes.check_scenes( data, repos ) is data
 
@@ -525,7 +527,7 @@ def test_a_link_that_leaves_the_repo_is_refused( repo, repos, tmp_path ):
 
 @pytest.mark.parametrize( "target, words", [
     ( ".env", "is a file the doc viewer refuses to show" ),
-    ( ".git/config", "is not a .md file" ),
+    ( ".git/config", "is inside a .git folder" ),
     ( "notes.txt", "is not a .md file" ),
 ] )
 def test_a_link_named_md_is_judged_by_where_it_lands( repo, repos, target, words ):
@@ -538,6 +540,26 @@ def test_a_repos_own_list_of_private_files_is_kept( repo ):
     ( repo / "draft-plan.md" ).write_text( "a draft", encoding="utf-8" )
     private = ScopeConfig( name=REPO, root=str( repo ), allowed_prefixes=(), extra_blocklist_patterns=( re.compile( "^draft-" ), ) )
     with pytest.raises( ScriptError, match="is a file the doc viewer refuses to show" ): scenes.find_explainer( f"{REPO}/draft-plan.md", { REPO: private } )
+
+
+@pytest.mark.parametrize( "name", [ ".claude-memento-maya.md", ".claude-session.md", "x.md" ] )
+def test_a_file_outside_the_viewers_folders_is_refused( repo, name ):
+    """The repo has its manifest, and docs/x.md is a link out of the served folders."""
+    ( repo / ".docview.yml" ).write_text( "version: 1\nallowed_prefixes: [ docs/ ]\nallowed_root_files: [ README.md ]\n", encoding="utf-8" )
+    served = build_scope_registry( FakeConfig( { "external repos": [ REPO ], f"external repo {REPO} path": str( repo ) } ) )
+    ( repo / "notes.md" ).write_text( "private", encoding="utf-8" )
+    ( repo / "docs/x.md" ).symlink_to( repo / "notes.md" )
+    if name != "x.md": ( repo / name ).write_text( "private", encoding="utf-8" )
+    asked = f"{REPO}/{'docs/' if name == 'x.md' else ''}{name}"
+    with pytest.raises( ScriptError, match=re.escape( f"explainer '{asked}' is outside the folders the doc viewer serves" ) ): scenes.find_explainer( asked, served )
+    assert scenes.find_explainer( f"{REPO}/{EXPLAINER}", served ) == str( ( repo / EXPLAINER ).resolve() )
+
+
+@pytest.mark.parametrize( "inside", [ ".git/notes.md", "docs/vendored/.git/notes.md" ] )
+def test_a_file_inside_git_is_refused_in_every_repo( repo, repos, inside ):
+    ( repo / inside ).parent.mkdir( parents=True, exist_ok=True )
+    ( repo / inside ).write_text( "a note", encoding="utf-8" )
+    with pytest.raises( ScriptError, match=re.escape( f"explainer '{REPO}/{inside}' is inside a .git folder" ) ): scenes.find_explainer( f"{REPO}/{inside}", repos )
 
 
 def test_a_folder_named_md_is_not_an_explainer( repo, repos ):

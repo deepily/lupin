@@ -3,14 +3,14 @@ capability: process-explainer
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.process_explainer.scenes.check_scenes@e74324ca2e
-  - cosa.agents.process_explainer.scenes.find_explainer@cd136e76a1
+  - cosa.agents.process_explainer.scenes.find_explainer@0655f05521
   - cosa.agents.process_explainer.scenes.load_scenes@a10394dfb1
 ---
 # Process explainer
 A scene file, `<name>.scenes.json`, says what a narrated flow chart video shows and says. It sits beside its explainer, in any repo Lupin serves. `cosa.agents.process_explainer.scenes` reads it. No times are in it.
 
-- `load_scenes( path, repos )` reads and checks a file, and `check_scenes( data, repos )` checks data already read. Both return the data unchanged, or raise `ScriptError` with every problem, one per line. `find_explainer( explainer, repos )` gives the explainer's path. It takes a `.md` file inside its repo, judged by where a link lands, and refuses what the doc viewer's secrets list blocks.
-- `repos` maps a repo's name to its `ScopeConfig`. The server passes what `build_scope_registry` returns. That is empty on the host, so a host caller passes the one repo the scene file is in ([[doc-viewer]]).
+- `load_scenes( path, repos )` reads and checks a file, and `check_scenes( data, repos )` checks data already read. Both return the data unchanged, or raise `ScriptError` with every problem, one per line. `find_explainer( explainer, repos )` gives the explainer's path. It takes a `.md` file inside its repo, judged by where a link lands. It refuses a file the doc viewer would not serve, by its secrets list or the repo's folder list, and anything inside a `.git` folder.
+- `repos` maps a repo's name to its `ScopeConfig`. The server passes what `build_scope_registry` returns. That is empty on the host, so a host caller passes the one repo the scene file is in, with the manifest `load_manifest_for_scope` reads. Without a manifest every folder is served ([[doc-viewer]]).
 
 | Field | What it holds |
 |---|---|
