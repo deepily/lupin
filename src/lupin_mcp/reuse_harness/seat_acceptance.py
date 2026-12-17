@@ -43,7 +43,7 @@ class SeatAcceptance( Acceptance ):
 
         Requires:
             - commit, notify_api_key, report_dir and removed are those of Acceptance
-            - seat answers commits( run_id ), build( run_id, number ), test( run_id, number, port, key ) and stop_all(), as SeatClient does
+            - seat answers commits( run_id ), build( run_id, number ), test( run_id, number, port, key ) and stop_all( run_id ), as SeatClient does
             - test_root is the folder the wrapper reads the harness's trees from; the seat account cannot write it
             - clock returns seconds as time.monotonic does
 
@@ -111,7 +111,7 @@ class SeatAcceptance( Acceptance ):
         Raises:
             - HarnessError SEATS_NOT_STOPPED or SEAT_WRAPPER when the wrapper says otherwise
         """
-        self.seat.stop_all()
+        self.seat.stop_all( self.run_id )
 
     def _once( self, handle, path, test_ids, name, number, keep ):
         """Fetch the seat's commit, check it, have it built and tested, and read the report."""

@@ -134,6 +134,13 @@ def test_build_spec_refuses_a_commit_main_does_not_hold( repo ):
     assert code_of( lambda: freeze.build_spec( repo[ "git" ], "r1", "everything", "m", repo[ "side" ], 1 ) ) == err.NOT_FROZEN
 
 
+def test_a_clone_with_no_main_is_refused_as_not_frozen_unless_the_freeze_is_asked_of_its_own_head( repo ):
+    subprocess.run( [ "git", "-C", str( repo[ "git" ].root ), "branch", "-m", "main", "trunk" ], check=True, capture_output=True )
+    with pytest.raises( err.HarnessError ) as caught: freeze.build_spec( repo[ "git" ], "r1", "everything", "m", repo[ "frozen" ], 1 )
+    assert caught.value.code == err.NOT_FROZEN and "this clone has no main" in caught.value.detail and "Traceback" not in caught.value.detail
+    assert freeze.build_spec( repo[ "git" ], "r1", "everything", "m", repo[ "frozen" ], None, main_ref="HEAD" )[ "server_commit" ] == repo[ "frozen" ]
+
+
 def test_build_spec_refuses_a_bad_arm_through_check_spec( repo ):
     assert code_of( lambda: freeze.build_spec( repo[ "git" ], "r1", "both", "m", repo[ "frozen" ], 1 ) ) == err.BAD_ARM
 
