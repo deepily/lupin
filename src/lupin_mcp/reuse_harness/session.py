@@ -41,6 +41,7 @@ from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import start_tree
 
+PROFILE_MODE   = 0o644
 SLICE_HOURS     = 2.0
 PROBE_TIMEOUT   = 300
 STOPS_TO_FINISH = 2
@@ -485,6 +486,7 @@ class FleetSessions:
             - path is the run's tree
 
         Ensures:
+            - the profile is mode 0644 whatever the umask, so the seat account accepts it
             - the profile is written from config for the run's tree, by the first probe or the first slice, whichever comes first; a later call writes nothing
             - an answer_sheet given to the port goes into it with start_commit, the tree's head before any seat starts
 
@@ -497,6 +499,7 @@ class FleetSessions:
             run_profile.write_run_profile( self.profile_path, self.run_id, path if self.run_tree is None else self.run_tree, config[ "model" ], config[ "deny_rules" ], config[ "may_spawn" ],
                                            answer_sheet=sheet, model_route=self.model_route, seat=None if self.seat is None else dict( self.seat, server_url=self.url ),
                                            seat_tree=None if self.seat is None else self.run_tree )
+            os.chmod( self.profile_path, PROFILE_MODE )    # whatever the umask: the seat account refuses a file that a group can write
         except ( OSError, run_profile.RunProfileError ) as error:
             if not isinstance( error, FileExistsError ): self._remove_profile()    # the file was made before it was read back
             raise err.HarnessError( err.BAD_SPEC, f"run {self.run_id}: the run profile cannot be written: {error}" ) from error
