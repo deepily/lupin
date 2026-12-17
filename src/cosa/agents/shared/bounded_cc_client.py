@@ -197,7 +197,7 @@ class BoundedCCClientBase:
             - returns ( content, input_tokens, output_tokens, sdk_cost_usd, stop_reason )
             - content is every assistant text block joined and stripped
             - stop_reason is None until a result message reports one; it is never seeded as "end_turn", so a missing signal reads as truncated downstream
-            - self.cost_estimate holds the usage and the SDK cost telemetry
+            - self.cost_estimate holds the usage and the SDK cost telemetry; a client with no estimate records nothing here
 
         Raises:
             - RuntimeError when a result message is an error, with the failure text and any login hint
@@ -223,13 +223,14 @@ class BoundedCCClientBase:
                 sdk_cost_usd  = message.total_cost_usd or 0.0
                 stop_reason   = message.stop_reason
 
-        self.cost_estimate.add_usage( model=model, input_tokens=input_tokens, output_tokens=output_tokens )
-        self.cost_estimate.add_sdk_cost( sdk_cost_usd )
+        if self.cost_estimate is not None:
+            self.cost_estimate.add_usage( model=model, input_tokens=input_tokens, output_tokens=output_tokens )
+            self.cost_estimate.add_sdk_cost( sdk_cost_usd )
 
         return "".join( collected ).strip(), input_tokens, output_tokens, sdk_cost_usd, stop_reason
 
     async def _call_bounded( self, model, system_prompt, user_message, call_type, temperature,
-                             steer, sdk, tools, permission_mode, max_turns, response_class, cwd=None ):
+                             steer, sdk, tools, permission_mode, max_turns, response_class, cwd=None, extra_options=None ):
         """
         Run one text-synthesis call through the in-process `sdk_query` and wrap the reply.
 
@@ -241,10 +242,11 @@ class BoundedCCClientBase:
             - sdk is ( ClaudeAgentOptions, sdk_query, AssistantMessage, TextBlock, ResultMessage ), or stand-ins
             - response_class takes content, model, input_tokens, output_tokens, stop_reason, sdk_cost_usd, raw_response
             - cwd is the folder file tools read from, or None for the process's own
+            - extra_options is a dict of more option fields, such as a thinking budget, or None
 
         Ensures:
             - folds the steer for temperature into the system prompt
-            - builds the options with the given tools, permission mode, turn limit and working folder
+            - builds the options with the given tools, permission mode, turn limit and working folder, then the extra options
             - returns response_class with the reply, the usage, the stop reason and the SDK cost
             - with debug, prints the call and the usage, each led by the class label
 
@@ -265,6 +267,7 @@ class BoundedCCClientBase:
             permission_mode = permission_mode,
             max_turns       = max_turns,
             cwd             = cwd,
+            **( extra_options or {} ),
         )
 
         if self.debug: print( f"[{self.LABEL}] sdk_query {model} for {call_type} (max_turns={max_turns})" )
