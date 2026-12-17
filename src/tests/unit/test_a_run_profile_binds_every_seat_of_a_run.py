@@ -612,3 +612,67 @@ def test_a_model_route_that_is_not_known_is_refused( tmp_path ):
 def test_a_profile_naming_vertex_is_refused( tmp_path ):
     with pytest.raises( run_profile.RunProfileError, match="model_route vertex is refused" ):
         run_profile.write_run_profile( str( tmp_path / "p.json" ), "run-1", str( tmp_path ), "stub-model", [], False, model_route="vertex" )
+
+
+# ---- the seat object (row 98bc8f2e) ----
+
+SEAT = { "setting_sources" : [ "project", "local" ], "server_url" : "http://127.0.0.1:8123" }
+
+
+def seat_profile( tmp_path, **changes ):
+    """Write a profile with a seat object and its settings file, and return its path."""
+    settings = tmp_path / "settings.json"
+    settings.write_text( json.dumps( { "hooks" : { "Stop" : [] }, "permissions" : { "deny" : [ "nothing-denied-here-is-kept" ] } } ) )
+    path = tmp_path / "profile.json"
+    seat = { **SEAT, "settings_file" : str( settings ), "mcp_file" : str( tmp_path / "mcp.json" ), **changes }
+    path.write_text( json.dumps( { "run_id" : "run-1", "run_tree" : str( tmp_path ), "model" : "m", "deny_rules" : [ "X" ], "may_spawn" : True, "seat" : seat } ) )
+    return str( path )
+
+
+def test_a_profile_with_a_seat_object_gives_every_seat_the_same_files_and_the_profiles_deny_rules( tmp_path ):
+    profile = run_profile.read_run_profile( seat_profile( tmp_path ) )
+    args    = run_profile.seat_claude_args( profile )
+    settings = json.loads( args[ args.index( "--settings" ) + 1 ] )
+    assert settings[ "hooks" ] == { "Stop" : [] } and settings[ "permissions" ][ "deny" ] == run_profile.seat_deny_rules( profile )
+    assert args[ -5: ] == [ "--mcp-config", str( tmp_path / "mcp.json" ), "--strict-mcp-config", "--setting-sources", "project,local" ] and args[ :2 ] == [ "--model", "m" ]
+
+
+def test_a_profile_without_a_seat_object_has_the_arguments_it_always_had( tmp_path ):
+    path = tmp_path / "p.json"
+    run_profile.write_run_profile( str( path ), "run-1", str( tmp_path ), "m", [ "X" ], True )
+    profile = run_profile.read_run_profile( str( path ) )
+    assert "seat" not in profile and run_profile.seat_claude_args( profile ) == [ "--model", "m", "--settings", json.dumps( { "permissions" : { "deny" : run_profile.seat_deny_rules( profile ) } }, separators=( ",", ":" ) ) ]
+    assert run_profile.seat_of_environment( { run_profile.RUN_PROFILE_ENV : str( path ) } ) is None
+
+
+@pytest.mark.parametrize( "changes, said", [
+    ( { "settings_file" : "relative.json" }, "absolute" ), ( { "mcp_file" : "relative.json" }, "absolute" ), ( { "setting_sources" : [] }, "non-empty" ),
+    ( { "setting_sources" : [ "user" ] }, "non-empty" ), ( { "setting_sources" : [ "project", "user" ] }, "non-empty" ),
+    ( { "server_url" : "http://127.0.0.1:1@other.host" }, "nothing else" ), ( { "server_url" : "http://other.host:80" }, "nothing else" ), ( { "server_url" : "https://127.0.0.1:80" }, "nothing else" ),
+    ( { "server_url" : "http://127.0.0.1" }, "nothing else" ), ( { "server_url" : "http://127.0.0.1:80/x" }, "nothing else" ), ( { "server_url" : "http://127.0.0.1:80?a=1" }, "nothing else" ),
+    ( { "server_url" : "http://127.0.0.1:99999" }, "nothing else" ), ( { "server_url" : "http://127.0.0.1:80#x" }, "nothing else" ), ( { "server_url" : 5 }, "must be a str" ),
+    ( { "setting_sources" : "project" }, "must be a list" ) ] )
+def test_a_seat_object_that_could_reach_beyond_its_run_or_load_the_users_settings_is_refused( tmp_path, changes, said ):
+    with pytest.raises( run_profile.RunProfileError, match=said ): run_profile.read_run_profile( seat_profile( tmp_path, **changes ) )
+
+
+def test_the_slash_form_of_the_address_is_accepted_and_a_settings_file_that_cannot_be_read_refuses_the_spawn( tmp_path ):
+    assert run_profile.read_run_profile( seat_profile( tmp_path, server_url="http://127.0.0.1:8123/" ) )[ "seat" ][ "server_url" ].endswith( ":8123/" )
+    profile = run_profile.read_run_profile( seat_profile( tmp_path ) )
+    os.remove( profile[ "seat" ][ "settings_file" ] )
+    with pytest.raises( run_profile.RunProfileError, match="cannot be read" ): run_profile.seat_claude_args( profile )
+    ( tmp_path / "settings.json" ).write_text( "[1]" )
+    with pytest.raises( run_profile.RunProfileError, match="not a JSON object" ): run_profile.seat_claude_args( profile )
+
+
+def test_the_environment_names_the_seat_of_a_run_and_a_profile_that_cannot_be_read_is_no_seat( tmp_path ):
+    path = seat_profile( tmp_path )
+    profile = run_profile.seat_of_environment( { run_profile.RUN_PROFILE_ENV : path } )
+    assert profile[ "seat" ][ "server_url" ] == "http://127.0.0.1:8123" and run_profile.seat_key_path( profile, "/home/s" ) == "/home/s/runs/run-1/key"
+    assert run_profile.seat_of_environment( {} ) is None and run_profile.seat_of_environment( { run_profile.RUN_PROFILE_ENV : str( tmp_path / "none" ) } ) is None
+
+
+def test_a_profile_written_with_a_seat_object_reads_back_with_it( tmp_path ):
+    ( tmp_path / "settings.json" ).write_text( "{}" )
+    seat = dict( SEAT, settings_file=str( tmp_path / "settings.json" ), mcp_file=str( tmp_path / "mcp.json" ) )
+    assert run_profile.write_run_profile( str( tmp_path / "w.json" ), "run-1", str( tmp_path ), "m", [], True, seat=seat )[ "seat" ] == seat
