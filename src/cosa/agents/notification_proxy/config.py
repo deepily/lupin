@@ -139,6 +139,7 @@ TEST_PROFILES = {
         "pytest_args"              : "none",
         "test_types"               : "integration,e2e",
         "suites"                   : "all",
+        "brief"                    : "show how to send a notification",  # demo builder
     },
     "presentation" : {
         "description"             : "Auto-answer for presentation generator expediter questions",
