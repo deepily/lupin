@@ -21,9 +21,11 @@ import {
   InMemoryStorage,
 } from "../../../lupin_app/static/js/multiplexer/shared/StorageService";
 import {
+  replaceTransportSessionId,
   resolveTransportSessionIds,
   MAX_AUDIO_ID_ATTEMPTS,
 } from "../../../lupin_app/static/js/multiplexer/shared/transportSessionIds";
+import type { TransportSessionIds } from "../../../lupin_app/static/js/multiplexer/shared/transportSessionIds";
 
 function makeStorage() {
   return createStorageServiceForTesting(createEventBusForTesting(), new InMemoryStorage());
@@ -125,3 +127,58 @@ test("a generator that can only return the queue id fails loud instead of sharin
   assert.equal(gen.calls, 1 + MAX_AUDIO_ID_ATTEMPTS);
   assert.equal(storage.getAudioSessionId(), null, "nothing shared was persisted");
 });
+
+// ---------------------------------------------------------------------------
+// replaceTransportSessionId — the server says another user holds one of the ids.
+// ---------------------------------------------------------------------------
+
+const CALM_WISE = (): TransportSessionIds => ( { queueSessionId: "calm dolphin", audioSessionId: "wise owl" } );
+
+for ( const [ which, read, other ] of [
+  [ "queueSessionId", "getSessionId",      "audioSessionId" ],
+  [ "audioSessionId", "getAudioSessionId", "queueSessionId" ],
+] as const ) {
+  test( `a refused ${ which } is replaced, stored, and unlike both ids the page had`, () => {
+    const storage = makeStorage();
+    const ids     = CALM_WISE();
+    storage.setSessionId( ids.queueSessionId );
+    storage.setAudioSessionId( ids.audioSessionId );
+    const kept    = ids[ other ];
+
+    const replaced = replaceTransportSessionId( storage, scripted( [ "calm dolphin", "wise owl", "bold tiger" ] ).next, ids, which );
+
+    assert.equal( replaced, "bold tiger" );
+    assert.equal( ids[ which ], "bold tiger", "everyone reading the ids sees the new one" );
+    assert.equal( storage[ read ](), "bold tiger" );
+    assert.equal( ids[ other ], kept );
+  } );
+
+  test( `a ${ which } another tab has stored meanwhile is used instead of drawing one more`, () => {
+    const storage = makeStorage();
+    const ids     = CALM_WISE();
+    storage.setSessionId( which === "queueSessionId" ? "fair hawk" : "calm dolphin" );
+    storage.setAudioSessionId( which === "audioSessionId" ? "fair hawk" : "wise owl" );
+    const gen     = scripted( [ "bold tiger" ] );
+
+    assert.equal( replaceTransportSessionId( storage, gen.next, ids, which ), "fair hawk" );
+    assert.equal( gen.calls, 0 );
+  } );
+}
+
+test( "a stored id equal to the page's other id is not taken, and an empty store gets a new one", () => {
+  const storage = makeStorage();
+  storage.setSessionId( "wise owl" );
+  assert.equal( replaceTransportSessionId( storage, scripted( [ "bold tiger" ] ).next, CALM_WISE(), "queueSessionId" ), "bold tiger" );
+  assert.equal( replaceTransportSessionId( makeStorage(), scripted( [ "bold tiger" ] ).next, CALM_WISE(), "queueSessionId" ), "bold tiger" );
+} );
+
+for ( const stored of [ null, "calm dolphin" ] ) {
+  test( `a generator that only repeats the refused id keeps it and never throws (stored: ${ stored })`, () => {
+    const storage = makeStorage();
+    if ( stored !== null ) storage.setSessionId( stored );
+    const gen     = scripted( [ "calm dolphin" ] );
+
+    assert.equal( replaceTransportSessionId( storage, gen.next, CALM_WISE(), "queueSessionId" ), "calm dolphin" );
+    assert.equal( gen.calls, MAX_AUDIO_ID_ATTEMPTS );
+  } );
+}

@@ -40,6 +40,7 @@ from typing import Optional
 
 from cosa.agents.utils.proxy_agents.base_listener import BaseWebSocketListener
 from cosa.agents.utils.proxy_agents.base_config import (
+    REFUSED_PAUSE_SECONDS,
     DEFAULT_SERVER_HOST,
     DEFAULT_SERVER_PORT,
 )
@@ -1103,7 +1104,7 @@ class CCNotificationListener( BaseWebSocketListener ):
 
         This lets the inter-session-commons broadcast surface same-user-scope active sessions correctly.
         It posts the credentials to /auth/login and reads `user.id` from the response. Then it calls `session_bridge.set_user_id`, which accepts the 8-char prefix.
-        Any failure is logged and swallowed; the graceful-degradation filter `filter_and_project_sessions` in `routers/commons.py` covers the gap. It fires once at run() startup, not on each reconnect.
+        Any failure is logged and swallowed; the graceful-degradation filter `filter_and_project_sessions` in `routers/commons.py` covers the gap. It fires at run() startup and before each restart cycle, not on each reconnect.
 
         Requires:
             - label prefixes every log line; email, password and setter default to the service account's
@@ -1316,7 +1317,7 @@ class CCNotificationListener( BaseWebSocketListener ):
         # Phase 3 Option 2 — stamp user_id on the bridge so inter-session-commons
         # active-sessions endpoint can same-user-scope correctly. Best-effort;
         # silent fallback on failure since Option 1's graceful filter covers
-        # the gap. Fires once at startup, not on every reconnect cycle.
+        # the gap. Fires at startup and before each restart cycle, not on every reconnect.
         self._stamp_user_id_on_bridge()
 
         # Writer-side follow-up — stamp the HUMAN OWNER's user_id on the
@@ -1327,7 +1328,7 @@ class CCNotificationListener( BaseWebSocketListener ):
         self._stamp_owner_user_id_on_bridge()
 
         restart_cycle    = 0
-        restart_cooldown = 60  # seconds
+        restart_cooldown = REFUSED_PAUSE_SECONDS
         self._running    = True
 
         # Arm the owner watchdog alongside the restart loop. It runs for the whole
@@ -1345,6 +1346,8 @@ class CCNotificationListener( BaseWebSocketListener ):
                         f"{self.LOG_PREFIX} Restarting after reconnect exhaustion "
                         f"(cycle {restart_cycle})"
                     )
+                    # The server refuses this listener while the bridge names another account
+                    self._stamp_user_id_on_bridge()
 
                 # Reset the attempt counter so base listener gets a fresh set
                 self._attempt  = 0

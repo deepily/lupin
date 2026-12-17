@@ -263,6 +263,15 @@ test( "S6: both session ids render as <code>", () => {
   assert.equal( q( "multiplexer-queue-session" ).tagName, "CODE" );
 } );
 
+test( "S6: a session id replaced after a refusal shows as soon as that socket's state moves", () => {
+  const sessionIds = { queue: "wise penguin", audio: "clever dolphin" };
+  const { text, emitState } = mountPane( { sessionIds } );
+  sessionIds.queue = "bold tiger";
+  emitState( "QueueTransport", "backoff" );
+  assert.equal( text( "multiplexer-queue-session" ), "bold tiger" );
+  assert.equal( text( "multiplexer-audio-session" ), "clever dolphin" );
+} );
+
 test( "S6: an absent session id reads legacy's '-'", () => {
   const { text } = mountPane( { sessionIds: { queue: null, audio: null } } );
   assert.equal( text( "multiplexer-queue-session" ), SEEDED.session );

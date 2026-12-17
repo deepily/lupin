@@ -76,6 +76,14 @@
 
 Each socket gives up after 20 failed tries. When one socket signs in, the page brings the other back if it had given up. A socket closed with 4002 or 4003 stays closed.
 
+### Problem: Closed with 4005
+
+Another user is connected on the session id this client asked for, or the id is a listener's that belongs to another account. The token is good, so do not sign in again: ask for a new id with `GET /api/get-session-id` and reconnect. The web pages do this by themselves.
+
+A listener has a fixed id. A Claude Code listener and the AGY inbox listener keep trying. After 10 refusals in a row, each logs one line, pauses 60 seconds and starts again. A Claude Code listener also writes its account to its seat's bridge before it starts again.
+
+A seat's listener id belongs to the account named by `user_id` in the seat's bridge. The AGY inbox's id belongs to the account in `websocket agy listener account email`. When that owner signs in, the server closes any other holder with 4005. When nobody can name the owner, the server logs `its owner is not known` and lets the sign-in through.
+
 ### Correct Auth Request Format
 
 ```json
@@ -142,7 +150,7 @@ Or use `update_subscriptions` with `action: "remove"` to drop specific events af
 The system routes events by `user_id`, not `session_id`. Verify:
 
 1. **Auth completed successfully**: The `auth_success` response should include your `user_id`
-2. **User has active sessions**: Use `is_user_connected(user_id)` or check `/api/websocket-sessions`
+2. **User has active sessions**: Use `is_user_connected(user_id)` or check `/api/websocket-sessions`, which shows every user's sessions only to an admin
 3. **Events are user-scoped**: `job_state_transition` is only sent to the job's owner. If testing, ensure you're the owner of the job producing events
 
 ### Problem: Multiple Sessions for Same User

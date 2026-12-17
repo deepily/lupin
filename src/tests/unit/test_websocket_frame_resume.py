@@ -50,6 +50,7 @@ def _manager( buffer_size=DEFAULT_BUFFER_SIZE, max_slots=DEFAULT_MAX_SLOTS ):
     mgr.user_sessions           = {}
     mgr.user_to_email           = {}
     mgr.session_is_admin        = {}
+    mgr.confirmed_listeners     = set()
     mgr.session_client_types    = {}
     mgr.cc_transcript_watchers  = {}
     mgr.session_device_slots    = {}

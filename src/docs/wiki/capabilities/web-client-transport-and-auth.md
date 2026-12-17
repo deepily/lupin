@@ -2,8 +2,8 @@
 capability: web-client-transport-and-auth
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - src.lupin_app.static.js.multiplexer.boot.bootMultiplexer@e39ea9c8f1
-  - src.lupin_app.static.js.multiplexer.transport.QueueTransport.BaseTransportImpl@0b6ff43e91
+  - src.lupin_app.static.js.multiplexer.boot.bootMultiplexer@5413947a9e
+  - src.lupin_app.static.js.multiplexer.transport.QueueTransport.BaseTransportImpl@4dbdfcc502
   - src.lupin_app.static.js.multiplexer.transport.AudioTransport.AudioTransportImpl@d1b1059f08
   - src.lupin_app.static.js.multiplexer.transport.ConnectionStateMachine.ConnectionStateMachineImpl@87cd2fa536
   - src.lupin_app.static.js.multiplexer.auth.AuthManager.AuthManagerImpl.getToken@03b219faa7
@@ -20,11 +20,11 @@ The multiplexer page opens two WebSockets, keeps a refreshable login token, and 
 - Each transport extends `BaseTransportImpl`. It opens `/ws/queue/<id>` or `/ws/audio/<id>` and sends `auth_request` with the access token and its fixed event list.
 - A JSON frame goes on the bus under its `type`, with the frame minus `type` and `timestamp` as payload. Binary frames go to the handler given to `AudioTransportImpl.start`.
 - `ConnectionStateMachineImpl` gives each transport its own states: connecting, connected, reconnecting, backoff, offline, failed. Backoff is full jitter up to `min(1000 * 2^n, 30000)` ms, and 20 attempts end in failed.
-- A close within 100 ms of `auth_success` retries at once. Close codes 4001, 4002 and 4003 go straight to failed. A `restart` from failed opens a fresh socket with a full retry budget and clears the old reason and code.
+- A close within 100 ms of `auth_success` retries at once. Close codes 4001, 4002 and 4003 go straight to failed. On 4005 another user holds the session id, so the next attempt uses the id from `replaceSessionId`, after the normal backoff. A `restart` from failed opens a fresh socket with a full retry budget and clears the old reason and code.
 - `attachLifecycleListeners` emits `page_hidden`, `page_visible` (also on a bfcache restore), `network_online` and `network_offline`. Only `page_visible` and `network_online` cut a backoff short.
 - `AuthManagerImpl` hydrates from storage. `getToken` returns the token unless it expires within 30 s. Otherwise it refreshes under the lock `lupin-token-refresh`, with a POST to `/auth/refresh` and a 10 s timeout.
 - The client from `createApiClient` adds the bearer token, takes a 10 s default timeout from `bootMultiplexer` and returns `null` for a 204. A 401 marks the in-memory token expired and throws `ApiError`.
-- `StorageServiceImpl` keeps JSON under `lupin:` keys and the two tokens raw. A bad payload emits `storage_corrupt` and reads as `null`. `resolveTransportSessionIds` stores a queue id and a different audio id.
+- `StorageServiceImpl` keeps JSON under `lupin:` keys and the two tokens raw. A bad payload emits `storage_corrupt` and reads as `null`. `resolveTransportSessionIds` stores a queue id and a different audio id. `replaceTransportSessionId` replaces a refused one. Everything in `bootMultiplexer` reads the ids when it uses them, because they can change.
 
 ## Don't
 - Don't mark a socket connected on the raw open. Only `auth_success` resets the retry count, so a server that rejects auth still trips the limit.

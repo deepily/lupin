@@ -33,7 +33,10 @@ const result = bootConsolePage( {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     return {
       api   : createApiClient( { baseUrl : window.location.origin, defaultTimeoutMs : 10_000, authManager } ),
-      queue : createQueueTransport( { authManager, bus : eventBus, baseUrl : `${ proto }//${ window.location.host }` } ),
+      queue : createQueueTransport( {
+        authManager, bus : eventBus, baseUrl : `${ proto }//${ window.location.host }`,
+        replaceSessionId : () => generateConsoleSessionId( Math.random ),
+      } ),
     };
   },
 } );

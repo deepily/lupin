@@ -73,7 +73,7 @@ class AgyInboxListener( BaseWebSocketListener ):
           after a reconnect (deduplicated on the notification id)
         - received_at strictly increases from line to line, so a reader's
           "newer than my mark" test never skips or repeats a line
-        - an unavailable server never stops it; refused logins do
+        - neither an unavailable server nor refused logins stop it
     """
 
     LOG_PREFIX     = "[AGY-Inbox]"

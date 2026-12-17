@@ -20,6 +20,12 @@ DEFAULT_SERVER_HOST = "localhost"
 DEFAULT_SERVER_PORT = 7999
 
 
+# The server's close code for a session id that is connected under another account. It is
+# repeated here because importing websocket_manager would pull the server into every listener;
+# a unit test holds the two equal.
+CLOSE_CODE_SESSION_IN_USE = 4005
+
+
 # ============================================================================
 # Reconnection Parameters
 # ============================================================================
@@ -27,6 +33,7 @@ DEFAULT_SERVER_PORT = 7999
 RECONNECT_INITIAL_DELAY  = 1.0     # seconds
 RECONNECT_MAX_DELAY      = 10.0    # seconds
 RECONNECT_MAX_ATTEMPTS   = 10
+REFUSED_PAUSE_SECONDS    = 60    # how long a listener that never gives up waits after that many refusals
 RECONNECT_BACKOFF_FACTOR = 2.0
 
 # Jitter is DOWNWARD ONLY: delay is drawn from [ (1-fraction)*base, base ]. Symmetric

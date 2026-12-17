@@ -126,7 +126,7 @@ export interface JobsPaneRendererOptions {
    * client (mux equivalent of legacy `this.queueSessionId`). Optional: harnesses
    * that never exercise retry omit it (the body then carries an empty id).
    */
-  websocketId? : string;
+  websocketId? : () => string;
   /**
    * Parity A-2 #11 — clicking the filter badge reveals Queue Filter Settings and scrolls
    * to it (legacy's showAndScrollToFilterPanel). Boot passes ONE thunk, shared with the
@@ -189,7 +189,7 @@ class JobsPaneRendererImpl implements JobsPaneRenderer {
   private readonly stores        : JobsPaneRendererStores;
   private readonly api           : JobsPaneApiClient;
   private readonly appTimezone   : string | undefined;
-  private readonly websocketId   : string | undefined;
+  private readonly websocketId   : (() => string) | undefined;
   private readonly filterStore         : JobsPaneFilterStoreLike | undefined;
   private readonly isAdmin             : () => boolean;
   private readonly getCurrentUserId    : () => string | null;
@@ -876,7 +876,7 @@ class JobsPaneRendererImpl implements JobsPaneRenderer {
     // WS `job_state_transition` repopulates the live buckets automatically; we
     // additionally refresh the current history window so the terminal row reflects the
     // retry. A failure logs (nothing was optimistically changed).
-    this.api.post<unknown>(`/api/v2/ask`, { question, websocket_id: this.websocketId ?? "" })
+    this.api.post<unknown>(`/api/v2/ask`, { question, websocket_id: this.websocketId?.() ?? "" })
       .then(() => {
         this.hydrateWithFailureSignal({ days: this.stores.jobs.historyWindowDays(), append: false });
       })

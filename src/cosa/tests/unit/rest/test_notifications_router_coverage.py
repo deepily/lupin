@@ -563,7 +563,7 @@ class TestNotifyUser( unittest.IsolatedAsyncioTestCase ):
     async def _send_to( self, job_id, listener_up, user_connected=True, **overrides ):
         """Send one message from a sender of its own, so these tests use up nobody's rate limit."""
         ws = _ws_manager( is_connected=user_connected, connection_count=int( user_connected ) )
-        ws.is_connected = Mock( return_value=listener_up )
+        ws.reachable_listener = Mock( side_effect=lambda job: f"cc-listener-{job}" if listener_up else None )
         with patch( "cosa.rest.user_service.get_user_by_email", return_value={ "id": UID_STR } ), \
              _patch_fastapi_main( self._user_main() ), patch( "builtins.print" ):
             return await self._call( Mock(), ws, job_id=job_id, **{ "persist": False, "sender_id": f"claude.code@x#{uuid.uuid4().hex[ :8 ]}", **overrides } ), ws
@@ -573,7 +573,7 @@ class TestNotifyUser( unittest.IsolatedAsyncioTestCase ):
             out, ws = await self._send_to( address, False, type="user_initiated_message" )
             self.assertEqual( ( out[ "status" ], out[ "delivered" ], out[ "delivery_path" ] ), ( "no_listener", False, None ) )
             self.assertIn( address, out[ "message" ] )
-            ws.is_connected.assert_called_once_with( f"cc-listener-{address}" )
+            ws.reachable_listener.assert_called_once_with( address )
 
     async def test_a_type_the_seat_skips_is_reported_whether_or_not_a_browser_is_open( self ):
         for user_connected in ( True, False ):

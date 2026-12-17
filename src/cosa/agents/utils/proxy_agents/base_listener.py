@@ -28,11 +28,13 @@ import requests
 import websockets
 
 from cosa.agents.utils.proxy_agents.base_config import (
+    CLOSE_CODE_SESSION_IN_USE,
     DEFAULT_SERVER_HOST,
     DEFAULT_SERVER_PORT,
     RECONNECT_INITIAL_DELAY,
     RECONNECT_MAX_DELAY,
     RECONNECT_MAX_ATTEMPTS,
+    REFUSED_PAUSE_SECONDS,
     RECONNECT_BACKOFF_FACTOR,
     RECONNECT_JITTER_FRACTION,
 )
@@ -63,7 +65,8 @@ class BaseWebSocketListener:
     LOG_PREFIX = "[Listener]"
 
     # Subclass override point: True keeps reconnecting while the server is unavailable,
-    # and stops only after RECONNECT_MAX_ATTEMPTS refused logins.
+    # and pauses REFUSED_PAUSE_SECONDS after RECONNECT_MAX_ATTEMPTS refusals: a login the server
+    # rejects, or a session id it says is another account's.
     KEEPS_RETRYING = False
 
     def __init__(
@@ -200,8 +203,9 @@ class BaseWebSocketListener:
             - Connects, authenticates, and enters receive loop
             - Reconnects with exponential backoff on disconnection
             - Stops after RECONNECT_MAX_ATTEMPTS consecutive failures
-            - With KEEPS_RETRYING, failures alone never stop it; it stops after
-              RECONNECT_MAX_ATTEMPTS refused logins (401 or 403) since the last connect
+            - With KEEPS_RETRYING, only stop() ends it. After RECONNECT_MAX_ATTEMPTS refusals
+              it logs one line, waits `REFUSED_PAUSE_SECONDS` and starts over. A refusal is a login
+              answered 401 or 403, or a socket closed because the id is another account's
             - Returns cleanly when stop() is called
             - Every reconnect decision is emitted through _log, so a subclass that
               timestamps its log records when each backoff wake fired
@@ -211,8 +215,13 @@ class BaseWebSocketListener:
         self._refused_logins = 0
         of_limit             = "" if self.KEEPS_RETRYING else f"/{RECONNECT_MAX_ATTEMPTS}"
 
-        while self._running and ( self._refused_logins if self.KEEPS_RETRYING else self._attempt ) < RECONNECT_MAX_ATTEMPTS:
+        while self._running and ( self.KEEPS_RETRYING or self._attempt < RECONNECT_MAX_ATTEMPTS ):
             try:
+                if self.KEEPS_RETRYING and self._refused_logins >= RECONNECT_MAX_ATTEMPTS:
+                    self._log( f"{self.LOG_PREFIX} Login or session id refused {RECONNECT_MAX_ATTEMPTS} times. Trying again in {REFUSED_PAUSE_SECONDS}s..." )
+                    await asyncio.sleep( REFUSED_PAUSE_SECONDS )
+                    self._refused_logins = 0
+                    continue     # stop() may have come during the pause
                 await self._connect_and_listen()
                 # Clean exit means stop() was called
                 if not self._running:
@@ -233,10 +242,7 @@ class BaseWebSocketListener:
                 self._log( f"{self.LOG_PREFIX} Error: {e}. Reconnecting in {delay:.1f}s (attempt {self._attempt}{of_limit})..." )
                 await asyncio.sleep( delay )
 
-        if self.KEEPS_RETRYING:
-            if self._refused_logins >= RECONNECT_MAX_ATTEMPTS:
-                self._log( f"{self.LOG_PREFIX} Login refused {RECONNECT_MAX_ATTEMPTS} times. Giving up." )
-        elif self._attempt >= RECONNECT_MAX_ATTEMPTS:
+        if not self.KEEPS_RETRYING and self._attempt >= RECONNECT_MAX_ATTEMPTS:
             self._log( f"{self.LOG_PREFIX} Max reconnection attempts ({RECONNECT_MAX_ATTEMPTS}) reached. Giving up." )
 
     async def stop( self ):
@@ -339,7 +345,11 @@ class BaseWebSocketListener:
             await ws.send( json.dumps( auth_msg ) )
 
             # Wait for auth response
-            auth_response = await asyncio.wait_for( ws.recv(), timeout=10.0 )
+            try:
+                auth_response = await asyncio.wait_for( ws.recv(), timeout=10.0 )
+            except websockets.ConnectionClosed as closed:
+                if closed.rcvd is not None and closed.rcvd.code == CLOSE_CODE_SESSION_IN_USE: self._refused_logins += 1
+                raise
             auth_data     = json.loads( auth_response )
 
             if auth_data.get( "type" ) == "auth_success":

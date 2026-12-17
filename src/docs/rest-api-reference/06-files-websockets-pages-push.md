@@ -14,7 +14,7 @@
 
 | Method | Path | Auth | Summary |
 |--------|------|------|---------|
-| GET | `/api/websocket-sessions` | JWT | List all active sessions, every user's, to any signed-in user |
+| GET | `/api/websocket-sessions` | JWT | List the caller's own active sessions; an admin gets every user's |
 | GET | `/api/websocket-sessions/stats` | JWT | Connection statistics |
 | POST | `/api/websocket-sessions/cleanup` | Admin | Disconnect every user's sessions older than `?max_age_hours=` (default 24; 0 disconnects all; negative answers 422) |
 | GET | `/api/websocket-sessions/{session_id}` | JWT (owner or admin) | Get session details. 404 for an unknown id and for another user's session |

@@ -43,6 +43,7 @@ def _manager():
     mgr.user_sessions           = {}
     mgr.user_to_email           = {}
     mgr.session_is_admin        = {}
+    mgr.confirmed_listeners     = set()
     mgr.session_client_types    = {}
     # Row 27760534: the CC transcript console's watcher registry. It joins the
     # hand-listed maps above, and `disconnect()` sweeps it — so a factory missing it

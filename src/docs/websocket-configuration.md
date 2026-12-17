@@ -17,6 +17,12 @@ All WebSocket configuration lives in `src/conf/lupin-app.ini` under the `[Lupin:
 - **Default**: `False`
 - **Purpose**: When `True`, new connections automatically close any existing sessions for the same user. When `False`, multiple concurrent sessions per user are allowed.
 
+### `websocket agy listener account email`
+
+- **Type**: String (an email address)
+- **Default**: empty
+- **Purpose**: The account the AGY inbox listener (`cc-listener-agy-*`) signs in with. It has no session bridge, so this key names its owner. Another account is then refused the id, and the owner gets it back. Empty means the owner is not known, and any account may take the id while the listener is away.
+
 ### `websocket heartbeat enabled`
 
 - **Type**: Boolean
@@ -148,6 +154,8 @@ Increase heartbeat interval to reduce traffic. Shorten max age to reclaim resour
 GET /api/websocket-sessions
 Authorization: Bearer <jwt_token>
 ```
+
+A plain user gets their own sessions, and an admin gets every user's.
 
 ### View Session Statistics
 

@@ -5,6 +5,8 @@ from typing import Dict, Optional, List
 import asyncio
 import cosa.utils.util as du
 from cosa.config.configuration_manager import ConfigurationManager
+from cosa.rest.managed_bounce_broadcast import LISTENER_SID_PREFIX
+from lupin_cli.claude_code.hooks.lib import session_bridge
 
 # Row dc446601. The close code a displaced socket receives when a NEWER connection
 # for the same ( user_id, device_id ) takes its slot.
@@ -32,6 +34,20 @@ CLOSE_CODE_SUPERSEDED = 4004
 # The single-session-per-user policy's displacement code (pre-existing behaviour,
 # named here so the two displacement paths read alike and neither spells a literal).
 CLOSE_CODE_AUTH_SESSION_CONFLICT = 4002
+
+# The session id a socket asked for is connected under another user, so the socket is refused
+# and the user who holds the id keeps theirs. The token is good: a client picks a new id, and
+# must not refresh its token or sign its user out. Defined here beside the check that decides it.
+CLOSE_CODE_SESSION_IN_USE = 4005
+
+
+class SessionHeldByAnotherUser( Exception ):
+    """
+    A session id is connected under a different user than the one asking for it.
+
+    A seat's listener id is held by the seat's own account even while nobody is connected on it.
+    Its text is safe to send to the client: it names neither the id's owner nor their sockets.
+    """
 
 
 class WebSocketManager:
@@ -94,6 +110,14 @@ class WebSocketManager:
         # (`client_type` in auth_request); absent marker ⇒ "web" — existing web
         # clients and the audio WS never send it, so they can never suppress a wake.
         self.session_client_types: Dict[str, str] = {}
+        # Audio sockets that are open and have not signed in, each with the session id it asked for.
+        # They are in no other map, so an unsigned socket can replace nobody's and receives nothing.
+        # A speech request reads this to wait for the sign-in. Keyed by socket: the endpoint that
+        # added one takes it out when it signs in or closes, so disconnect() has nothing to sweep.
+        self.sockets_awaiting_sign_in: Dict[WebSocket, str] = {}
+        # Listener sessions whose holder was the rightful owner when it signed in, so that a message
+        # to one needs no second look at the bridge files. disconnect() takes an id out.
+        self.confirmed_listeners: set = set()
         # CC transcript console watchers (row 27760534): cc_session_id (a SEAT's
         # stable_session_id) → the set of BROWSER session_ids watching it. Note the two
         # id spaces: the KEY is a Claude Code seat, the VALUES are browser sockets, and
@@ -162,6 +186,7 @@ class WebSocketManager:
         # Session management configuration
         self.config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
         self.single_session_per_user = self.config_mgr.get( "websocket enforce single session per user", default=False, return_type="boolean" )
+        self.agy_listener_email      = self.config_mgr.get( "websocket agy listener account email", default="" )
         self.device_buffer_size      = self.config_mgr.get( "websocket device frame buffer size", default=200, return_type="int" )
         self.device_buffer_max_slots = self.config_mgr.get( "websocket device frame buffer max slots", default=64, return_type="int" )
         self.session_timestamps: Dict[str, datetime] = {}  # Track when sessions connected
@@ -201,7 +226,7 @@ class WebSocketManager:
         self.main_loop = loop
         print( "[WS] Event loop reference stored for thread-safe operations" )
     
-    def connect( self, websocket: WebSocket, session_id: str, user_id: str = None, subscribed_events: List[str] = None, email: str = None, roles: list = None, client_type: str = None, device_id: str = None ):
+    def connect( self, websocket: WebSocket, session_id: str, user_id: str = None, subscribed_events: List[str] = None, email: str = None, roles: list = None, client_type: str = None, device_id: str = None, enforce_single_session: bool = True ):
         """
         Add a new WebSocket connection with optional user association.
 
@@ -217,9 +242,12 @@ class WebSocketManager:
             - device_id (if provided) is the `device_id` value from the same
               auth_request — a stable per-install id. It is only consulted for a
               mobile session
+            - enforce_single_session is False for an audio socket, which must not
+              displace the queue socket of its own page
 
         Ensures:
-            - Adds connection to active_connections dictionary
+            - Adds connection to active_connections dictionary, replacing the same
+              user's socket on this session_id, dead or alive
             - Associates session with user if user_id provided
             - Closes old sessions if single-session policy enabled
             - Sets up event subscriptions (defaults to "*" for all events)
@@ -232,17 +260,30 @@ class WebSocketManager:
             - Records the session's client type in session_client_types — "mobile"
               iff client_type == "mobile", any other explicit value means "web"; an
               absent client_type writes "web" only for an unmapped session_id and
-              never downgrades an established "mobile" entry (the mobile app's
-              audio-WS connect reuses the queue-WS session id without a marker).
-              This reuse is not universal: the web app notifications.js opens its
-              audio socket on a separate session id, so there it lands as its own
-              "web" entry rather than meeting an existing one.
+              never downgrades an established "mobile" entry (an audio socket may
+              reuse the mobile app's queue session id without a marker)
 
         Raises:
+            - SessionHeldByAnotherUser if session_id is another user's: see `owns_listener`, or
+              they are connected on it. Check and registration are one step, so no race
             - Exception if closing old WebSocket connections fails (handled gracefully)
         """
+        holder     = self.session_to_user.get( session_id )
+        taken      = session_id in self.active_connections and holder is not None and holder != user_id
+        owns       = None
+        if session_id.startswith( LISTENER_SID_PREFIX ):
+            owns = self.owns_listener( session_id, user_id, email )
+            if owns is None: print( f"[WS] Listener session {session_id}: its owner is not known, so user {user_id} is not checked against one" )
+        if owns is False or ( taken and not owns ):
+            print( f"[WS] Refused session {session_id} to user {user_id}: it belongs to another user" )
+            raise SessionHeldByAnotherUser( "session_id_in_use" )
+        if taken:
+            print( f"[WS] Closing user {holder} on session {session_id}: its owner {user_id} has signed in" )
+            self.disconnect( session_id, close_code=CLOSE_CODE_SESSION_IN_USE, close_reason="session_id_in_use" )
+        if owns: self.confirmed_listeners.add( session_id )
+
         # Check for single-session policy
-        if user_id and self.single_session_per_user and user_id in self.user_sessions:
+        if enforce_single_session and user_id and self.single_session_per_user and user_id in self.user_sessions:
             existing_sessions = self.user_sessions[user_id][:]
             if len( existing_sessions ) > 0:
                 print( f"[WS] User {user_id} already connected with {len(existing_sessions)} session(s), closing old ones" )
@@ -400,6 +441,7 @@ class WebSocketManager:
 
         # Clean up admin tracking
         self.session_is_admin.pop( session_id, None )
+        self.confirmed_listeners.discard( session_id )
 
         # Clean up client-type marker (F-S6-1)
         self.session_client_types.pop( session_id, None )
@@ -1003,7 +1045,55 @@ class WebSocketManager:
             - None
         """
         return session_id in self.active_connections
-    
+
+    def owns_listener( self, session_id: str, user_id: Optional[str], email: Optional[str] ) -> Optional[bool]:
+        """
+        Say whether an account is the rightful owner of a listener's session id.
+
+        A seat's bridge names the account its listener signs in with, in `user_id`.
+        The AGY inbox has no bridge, so its account is the configuration's.
+
+        Requires:
+            - session_id starts with `LISTENER_SID_PREFIX`
+            - user_id and email are the account's own, or None
+
+        Ensures:
+            - returns True or False when the owner is known, else None
+            - the owner is unknown with no bridge, no `user_id` in it, an unreadable one or an empty key
+            - a bridge counts whether or not its seat's process is alive, as this may run in a container
+        """
+        tag = session_id[ len( LISTENER_SID_PREFIX ): ]
+        if tag.startswith( "agy-" ):
+            if not self.agy_listener_email: return None
+            return ( email or "" ).lower() == self.agy_listener_email.lower()
+        try:
+            bridge = session_bridge.find_session_by_id( tag, check_pid=False )
+        except ( TypeError, AttributeError ) as problem:      # a bridge file whose ids are not strings
+            print( f"[WS] Could not read the bridge files for {session_id}: {type( problem ).__name__}" )
+            return None
+        owner = bridge.get( "user_id" ) if bridge else None
+        return owner == user_id if owner else None
+
+    def reachable_listener( self, job_id: str ) -> Optional[str]:
+        """
+        Return a seat's or inbox's listener session id when a message to it reaches its owner.
+
+        Requires:
+            - job_id is a seat's 8-character hash or an inbox tag
+
+        Ensures:
+            - returns None when no listener is connected, or when another account holds its id
+            - an owner nobody can name counts as reached, as `connect` let the holder in
+        """
+        session_id = f"{LISTENER_SID_PREFIX}{job_id}"
+        if session_id not in self.active_connections: return None
+        if session_id in self.confirmed_listeners: return session_id
+        holder = self.session_to_user.get( session_id )
+        if self.owns_listener( session_id, holder, self.user_to_email.get( holder ) ) is False:
+            print( f"[WS-DISPATCH] Not delivered to {session_id}: user {holder} holds it and is not its owner" )
+            return None
+        return session_id
+
     async def emit_to_session( self, session_id: str, event: str, data: dict ):
         """
         Emit an event to a specific WebSocket session.
@@ -1279,7 +1369,7 @@ class WebSocketManager:
         Canonical dual-emit for notifications that may target a CC listener.
 
         Tries the primary user emit when the user has any active sessions. When `job_id` is given
-        and a session named `cc-listener-{job_id}` is active, it also emits to that session.
+        and `reachable_listener` finds the listener of that job, it also emits to that session.
 
         Requires:
             - user_id is None or a non-empty string (UUID for connected users)
@@ -1293,17 +1383,16 @@ class WebSocketManager:
                             "any_delivered": bool}
             - user_delivered is True iff user_id had at least one active session
               and the underlying emit_to_user_sync did not fail
-            - listener_delivered is True iff job_id was provided and
-              cc-listener-{job_id} was in active_connections and the
+            - listener_delivered is True iff job_id was provided, its listener's
+              rightful owner is connected (or the owner is unknown) and the
               underlying emit_to_session_sync did not fail
             - any_delivered is True iff at least one of the two delivered
             - Errors in either underlying call are caught, logged, and never
               re-raised (consistent with sibling sync helpers)
             - No-op (returns all-False) if main_loop is missing or stopped
             - the two emits are independent: both fire if both targets are reachable, and neither
-              blocks the other. The listener is reached whichever user_id owns it, because CC
-              listeners authenticate as a shared service-account user_id, so emit_to_user_sync alone
-              will not reach them
+              blocks the other. CC listeners authenticate as a service account and not as the
+              human, so emit_to_user_sync alone will not reach them
             - use emit_to_user_sync directly only for events with no job_id concept (auth lifecycle,
               system events), and emit_to_user_and_admins_sync for queue/job state events
 
@@ -1316,7 +1405,7 @@ class WebSocketManager:
             "any_delivered"      : False,
         }
 
-        listener_sid           = f"cc-listener-{job_id}" if job_id else None
+        listener_sid           = self.reachable_listener( job_id ) if job_id else None
         listener_in_user_fanout = False
 
         # Try primary user emit (only if user_id is provided and connected)
@@ -1343,12 +1432,11 @@ class WebSocketManager:
         # Listener-targeted fallback (independent of primary success), but ONLY
         # if the listener session was NOT already covered by the user fan-out.
         if listener_sid and not listener_in_user_fanout:
-            if listener_sid in self.active_connections:
-                try:
-                    self.emit_to_session_sync( listener_sid, event, data )
-                    result[ "listener_delivered" ] = True
-                except Exception as listener_err:
-                    print( f"[WS-DISPATCH] emit_to_session_sync failed for {listener_sid}: {listener_err}" )
+            try:
+                self.emit_to_session_sync( listener_sid, event, data )
+                result[ "listener_delivered" ] = True
+            except Exception as listener_err:
+                print( f"[WS-DISPATCH] emit_to_session_sync failed for {listener_sid}: {listener_err}" )
 
         result[ "any_delivered" ] = result[ "user_delivered" ] or result[ "listener_delivered" ]
         return result

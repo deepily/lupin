@@ -312,7 +312,7 @@ class TestSystemRouter( unittest.TestCase ):
         
         Ensures:
             - Retrieves WebSocketManager from main module
-            - Gets all active session information
+            - Gets all active session information for an admin
             - Calculates session metrics correctly
             - Returns comprehensive session data
         """
@@ -333,7 +333,7 @@ class TestSystemRouter( unittest.TestCase ):
             with patch( 'cosa.utils.util.get_current_datetime_iso', return_value=self.test_timestamp ), \
                  _patch_fastapi_main( mock_main_module ):
 
-                result = await get_websocket_sessions( self.test_user )
+                result = await get_websocket_sessions( { **self.test_user, "roles": [ "admin" ] } )
                 
                 # Verify WebSocketManager called
                 mock_websocket_manager.get_all_sessions_info.assert_called_once()

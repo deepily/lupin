@@ -488,7 +488,8 @@ export interface ConnectionStateChangePayload {
   // `code` is the WebSocket close code, so the cutover consumer can route
   // 4001 → token-refresh, 4002 → session-displaced, 4003 → permission-denied
   // (parity with legacy ws-channel.js CIRCUIT_OPEN_EVENT.detail). Absent on
-  // every other transition (incl. budget-exhausted `failed`).
+  // every other transition (incl. budget-exhausted `failed`). 4005 (another
+  // user holds the session id) is not one of these: it goes to `backoff`.
   reason?   : string;
   code?     : number;
 }

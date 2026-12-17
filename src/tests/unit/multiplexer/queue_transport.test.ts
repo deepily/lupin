@@ -738,6 +738,53 @@ test("a backoff draw of 0 arms a zero-delay timer: the transport leaves backoff 
   }
 });
 
+test("a session id another user holds (4005): the next socket opens on the replacement, after the backoff", async () => {
+  const Ctor    = freshMockCtor();
+  const refused : string[] = [];
+  Math.random = () => 0;                      // the short backoff; restored below
+  try {
+    const t = createQueueTransport({
+      authManager : makeMockAuth(), bus: createEventBusForTesting(), baseUrl : "", WebSocketCtor : Ctor,
+      replaceSessionId : () => { refused.push("asked"); return "bold tiger"; },
+    });
+    t.start("wise penguin");
+    MockWebSocket.instances[0]!.fireOpen();
+    MockWebSocket.instances[0]!.fireClose(4005, "session_id_in_use");
+    assert.equal(t.state, "backoff");
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert.deepEqual(MockWebSocket.instances.map((s) => s.url), ["/ws/queue/wise%20penguin", "/ws/queue/bold%20tiger"]);
+    MockWebSocket.instances[1]!.fireOpen();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(JSON.parse(MockWebSocket.instances[1]!.sent[0]!).session_id, "bold tiger");
+    MockWebSocket.instances[1]!.receive(JSON.stringify({ type: "auth_success" }));
+    assert.equal(t.state, "connected");
+    MockWebSocket.instances[1]!.fireClose(1006);
+    assert.deepEqual(refused, ["asked"], "an ordinary close keeps the id");
+  } finally { Math.random = () => PINNED_DRAW; }
+});
+
+for (const replaceSessionId of [undefined, () => "bold tiger"]) {
+  test(`a server that refuses every id ends in failed, ${replaceSessionId ? "with" : "without"} a replacement`, async () => {
+    const Ctor = freshMockCtor();
+    Math.random = () => 0;
+    try {
+      const t = createQueueTransport({
+        authManager : makeMockAuth(), bus: createEventBusForTesting(), baseUrl : "", WebSocketCtor : Ctor, maxAttempts : 3,
+        ...(replaceSessionId ? { replaceSessionId } : {}),
+      });
+      t.start("wise penguin");
+      for (let i = 0; i < 10; i++) {
+        const socket = MockWebSocket.instances.at(-1)!;
+        if (!socket.closed) { socket.closed = true; socket.fireClose(4005, "session_id_in_use"); }
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      assert.equal(t.state, "failed");
+      assert.equal(MockWebSocket.instances.length, 3);
+    } finally { Math.random = () => PINNED_DRAW; }
+  });
+}
+
 test("a refused queue sign-in is not retried on the same socket: the server's 4001 close decides", async () => {
   MockWebSocket.instances = [];
   let invalidations = 0;
