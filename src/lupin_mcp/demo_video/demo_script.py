@@ -15,11 +15,14 @@ Each step has a name, an action, and the fields its action needs:
 
 The action deny-list lives here. A replay must never approve, delete, submit, send, pay or speak. It must
 never reach the API's write doors either. So a step is denied when its selector holds a denied word, or when
-its address is under /api/. Words match anywhere in the lower-cased text, so "btn-Submit" and "payment" are
-both refused. A false refusal costs one rewritten selector; a miss costs a real action.
+its address is under /api/. Long words match anywhere in the lower-cased text, so "btn-Submit" and "payment" are
+both refused. Short words such as "run" match only as a word of their own, so "trunk" is not refused and "runBtn" is.
+A false refusal costs one rewritten selector; a miss costs a real action.
 """
 
+import posixpath
 import re
+import urllib.parse
 
 import cosa.utils.util as cu
 
@@ -29,7 +32,13 @@ ACTION_FIELDS = {
     "fill"     : ( "selector", "value" ),
     "wait_for" : ( "selector", ),
 }
-DENIED_WORDS  = ( "approve", "delete", "submit", "send", "pay", "speak" )
+DENIED_WORDS  = ( "approve", "delete", "submit", "send", "pay", "speak", "remove", "trash", "deactivate", "confirm", "publish", "purchase",
+                  "checkout" )
+# Found inside too many harmless words, so each of these counts only when it stands alone.
+DENIED_WHOLE  = ( "yes", "ok", "post", "reply", "buy", "accept", "grant", "reset", "run", "start", "kill", "cancel", "play", "listen", "voice",
+                  "audio", "tts" )
+CAMEL_RE      = re.compile( r"(?<=[a-z0-9])(?=[A-Z])" )
+WORD_RE       = re.compile( r"[a-z0-9]+" )
 API_PREFIX    = "/api/"
 VENUES        = ( "7999", "8000" )
 
@@ -47,12 +56,16 @@ def denied_word( *texts ):
 
     Ensures:
         - returns the first word of DENIED_WORDS found in any text, matched in lower case anywhere in it
+        - else the first word of DENIED_WHOLE that stands alone in a text; a capital letter or punctuation starts a new word
         - returns None when none is found
     """
     for text in texts:
         lowered = ( text or "" ).lower()
+        alone   = set( WORD_RE.findall( CAMEL_RE.sub( " ", text or "" ).lower() ) )
         for word in DENIED_WORDS:
             if word in lowered: return word
+        for word in DENIED_WHOLE:
+            if word in alone: return word
     return None
 
 
@@ -64,14 +77,15 @@ def step_denial( step ):
         - step is a dict that passed validate_script
 
     Ensures:
-        - a goto to an address under /api/ is refused as a write door
+        - a goto to an address under /api/ is refused as a write door, also when dots, escapes or backslashes hide the path
         - a click or fill whose selector holds a denied word is refused, naming the word
         - a wait_for is never refused: it only watches
         - returns a one-line reason, or None
     """
     action = step[ "action" ]
     if action == "goto":
-        if step[ "url" ].startswith( API_PREFIX ): return f"goto {step[ 'url' ]} reaches the API, which a replay must not"
+        path = urllib.parse.unquote( re.split( r"[?#]", step[ "url" ] )[ 0 ] ).replace( "\\", "/" )
+        if f"{posixpath.normpath( path )}/".startswith( API_PREFIX ): return f"goto {step[ 'url' ]} reaches the API, which a replay must not"
         return None
     if action in ( "click", "fill" ):
         word = denied_word( step[ "selector" ] )

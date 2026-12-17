@@ -19,7 +19,6 @@ from playwright.sync_api import sync_playwright
 
 from cosa.config.configuration_manager import MissingConfigKeyError
 from lupin_mcp.demo_video import demo_replay, demo_script
-from lupin_mcp.demo_video.timeline import CLICK_PAUSE_SECONDS
 
 DEV_ORIGIN  = "http://dev-venue.test"
 TEST_ORIGIN = "http://test-venue.test"
@@ -34,6 +33,15 @@ HOME = """<html><body>
 <button id="ping" onclick="fetch('/api/ping',{method:'POST'}).catch(()=>{})">Ping</button>
 <button id="danger">Send it all</button>
 <button id="after">After</button>
+<button id="admin-write" onclick="fetch('/admin/users/7/status',{method:'PUT'}).catch(()=>{})">Switch</button>
+<button id="late">Open</button>
+<button id="slow" disabled>Open</button>
+<button id="parent" title="Delete the row"><svg id="icon" width="20" height="20"><rect width="20" height="20"/></svg></button>
+<button id="sockets" onclick="for ( const path of [ '/ws/queue/a', '/api/ws/pcm-tts?voice_id=x' ] ) { const s = new WebSocket( location.origin.replace( 'http', 'ws' ) + path ); }">Sockets</button>
+<script>
+setTimeout( () => { document.getElementById( 'late' ).textContent = 'Delete user'; }, 300 );
+setTimeout( () => { const slow = document.getElementById( 'slow' ); slow.textContent = 'Delete user'; slow.disabled = false; }, 600 );
+</script>
 </body></html>"""
 LOGIN = """<html><body>
 <input data-testid="login-email-input"><input data-testid="login-password-input" type="password">
@@ -86,6 +94,7 @@ class Config:
             "demo script default venue" : "7999",
             "demo script venue 7999 url": DEV_ORIGIN,
             "demo script venue 8000 url": TEST_ORIGIN,
+            demo_replay.PAUSE_KEY       : 0.75,
             **overrides,
         }
 
@@ -155,6 +164,38 @@ def test_a_post_to_the_api_is_turned_away_and_reported( tmp_path ):
     replay( tmp_path, OPEN_STEPS, environ={ demo_replay.TOKEN_ENV: TOKEN } )
     report = json.loads( ( only_folder( tmp_path ) / "report.json" ).read_text( encoding="utf-8" ) )
     assert report[ "blocked_requests" ] == [ f"POST {DEV_ORIGIN}/api/ping" ]
+
+
+def blocked_by( tmp_path, selector ):
+    """Click one control after opening the page, and return the report."""
+    steps = [ OPEN_STEPS[ 0 ], { "name": "press", "action": "click", "selector": selector } ]
+    replay( tmp_path, steps, environ={ demo_replay.TOKEN_ENV: TOKEN } )
+    return json.loads( ( only_folder( tmp_path ) / "report.json" ).read_text( encoding="utf-8" ) )
+
+
+def test_an_admin_write_outside_the_api_is_turned_away_and_reported( tmp_path ):
+    report = blocked_by( tmp_path, "#admin-write" )
+    assert ( report[ "status" ], report[ "blocked_requests" ] ) == ( "recorded", [ f"PUT {DEV_ORIGIN}/admin/users/7/status" ] )
+
+
+def test_a_speech_socket_is_never_opened_and_the_pages_own_socket_is( tmp_path ):
+    report = blocked_by( tmp_path, "#sockets" )
+    assert report[ "blocked_requests" ] == [ "SOCKET ws://dev-venue.test/api/ws/pcm-tts" ]
+
+
+def test_an_icon_inside_a_delete_button_is_refused( tmp_path ):
+    report = blocked_by( tmp_path, "#icon" )
+    assert report[ "denied" ] == [ { "step": "press", "reason": "click #icon reaches a control that may delete" } ]
+
+
+def test_a_label_that_changes_while_the_click_is_held_is_refused( tmp_path ):
+    steps = [ OPEN_STEPS[ 0 ], { "name": "press", "action": "click", "selector": "#late" } ]
+    assert demo_replay.main( [ write_script( tmp_path, steps ), "--pause", "1" ], config=Config(), root=tmp_path / "root",
+                             environ={ demo_replay.TOKEN_ENV: TOKEN }, playwright_factory=stubbed_playwright ) == 3
+
+
+def test_a_label_that_changes_before_the_button_is_enabled_is_refused( tmp_path ):
+    assert blocked_by( tmp_path, "#slow" )[ "status" ] == "denied"
 
 
 def test_the_same_script_records_on_8000_through_the_login_form( tmp_path, capsys ):
@@ -334,7 +375,31 @@ def test_the_demo_id_is_made_from_the_time_and_four_hex_digits():
     assert re.fullmatch( r"demo-\d{8}T\d{6}Z-[0-9a-f]{4}", demo_replay.make_demo_id() )
 
 
-def test_the_default_pause_is_the_recordings_click_pause( monkeypatch, tmp_path ):
+def test_a_folder_made_by_another_run_is_not_written_into( tmp_path ):
+    folder = tmp_path / "taken"
+    folder.mkdir()
+    with pytest.raises( demo_replay.ReplayError, match="already exists" ):
+        demo_replay.record( {}, "7999", DEV_ORIGIN, {}, folder, 0, playwright_factory=lambda: None )
+    assert list( folder.iterdir() ) == []
+
+
+@pytest.mark.parametrize( "pause", [ "-1", "nan", "inf" ] )
+def test_a_pause_that_is_no_length_of_time_is_refused( tmp_path, capsys, pause ):
+    argv = [ write_script( tmp_path, OPEN_STEPS[ :1 ] ), f"--pause={pause}" ]
+    assert demo_replay.main( argv, config=Config(), root=tmp_path / "root", environ={ demo_replay.TOKEN_ENV: TOKEN } ) == 1
+    assert "the pause before a click must be a finite number" in capsys.readouterr().err
+    assert not ( tmp_path / "root" ).exists()
+
+
+def test_the_login_is_taken_out_of_the_environment_before_a_browser_starts( monkeypatch, tmp_path ):
+    environ = { demo_replay.TOKEN_ENV: TOKEN, demo_replay.EMAIL_ENV: EMAIL, demo_replay.PASSWORD_ENV: PASSWORD, "KEPT": "1" }
+    seen    = {}
+    monkeypatch.setattr( demo_replay, "record", lambda *args, **kwargs: seen.update( environ ) or { "status": "recorded", "denied": [] } )
+    assert demo_replay.main( [ write_script( tmp_path, OPEN_STEPS[ :1 ] ) ], config=Config(), root=tmp_path, environ=environ ) == 0
+    assert seen == { "KEPT": "1" }
+
+
+def test_the_default_pause_is_the_ini_setting( monkeypatch, tmp_path ):
     seen = {}
 
     def fake_record( script, venue, base_url, login, folder, pause, **kwargs ):
@@ -344,7 +409,7 @@ def test_the_default_pause_is_the_recordings_click_pause( monkeypatch, tmp_path 
     monkeypatch.setattr( demo_replay, "record", fake_record )
     argv = [ write_script( tmp_path, OPEN_STEPS[ :1 ] ) ]
     assert demo_replay.main( argv, config=Config(), root=tmp_path, environ={ demo_replay.TOKEN_ENV: TOKEN } ) == 0
-    assert seen[ "pause" ] == CLICK_PAUSE_SECONDS
+    assert seen[ "pause" ] == 0.75
 
 
 def test_the_venue_url_key_names_the_ini_key():
@@ -361,6 +426,7 @@ class World:
     def __init__( self, words=None, video_file=None, login_ok=True ):
         self.log, self.words, self.video_file, self.login_ok = [], words or {}, video_file, login_ok
         self.handlers = []
+        self.sockets  = []
         self.contexts = []
 
     def __call__( self ): return self
@@ -380,6 +446,7 @@ class World:
 class Ctx:
     def __init__( self, world, kwargs ): self.world, self.kwargs, self.closed = world, kwargs, False
     def route( self, pattern, handler ): self.world.handlers.append( ( pattern, handler ) )
+    def route_web_socket( self, pattern, handler ): self.world.sockets.append( ( pattern, handler ) )
     def new_page( self ): return Page( self.world, self )
     def storage_state( self ): return { "cookies": [], "origins": [], "from": "form" }
 
@@ -413,12 +480,22 @@ class Locator:
     @property
     def first( self ): return self
     def wait_for( self ): self.world.log.append( ( "wait_for", self.selector ) )
+    def element_handle( self ): self.world.log.append( ( "found", self.selector ) ); return Element( self.world, self.selector )
     def click( self ): self.world.log.append( ( "click", self.selector ) )
     def fill( self, value ): self.world.log.append( ( "fill", self.selector, value ) )
-    def evaluate( self, script ): return self.world.words.get( self.selector, "" )
 
 
-TARGETS = [ ( Page, "goto" ), ( Locator, "click" ), ( Locator, "fill" ), ( Locator, "wait_for" ) ]
+class Element:
+    """The one element a locator found, which is what a step reads and then acts on."""
+
+    def __init__( self, world, selector ): self.world, self.selector = world, selector
+    def wait_for_element_state( self, state ): self.world.log.append( ( state, self.selector ) )
+    def evaluate( self, script ): self.world.log.append( ( "read", self.selector ) ); return self.world.words.get( self.selector, "" )
+    def click( self ): self.world.log.append( ( "click", self.selector ) )
+    def fill( self, value ): self.world.log.append( ( "fill", self.selector, value ) )
+
+
+TARGETS = [ ( Page, "goto" ), ( Page, "wait_for_timeout" ), ( Locator, "click" ), ( Locator, "fill" ), ( Locator, "wait_for" ) ]
 ALL_STEPS = [
     { "name": "go",    "action": "goto",     "url": "/app/home" },
     { "name": "look",  "action": "wait_for", "selector": "#panel" },
@@ -454,7 +531,9 @@ def test_the_click_is_held_for_the_pause_and_the_hold_is_not_an_action( tmp_path
     world = World( video_file=tmp_path / "scratch.webm" )
     fake_replay( tmp_path, world )
     assert ( "wait", 250.0 ) in world.log
-    assert world.log.index( ( "wait", 250.0 ) ) < world.log.index( ( "click", "#open" ) )
+    held = world.log.index( ( "wait", 250.0 ) )
+    assert world.log[ held:held + 5 ] == [ ( "wait", 250.0 ), ( "found", "#open" ), ( "enabled", "#open" ), ( "read", "#open" ), ( "click", "#open" ) ]
+    assert world.contexts[ 0 ].kwargs[ "service_workers" ] == "block"
     timeline = json.loads( ( only_folder( tmp_path ) / "timeline.json" ).read_text( encoding="utf-8" ) )
     assert len( timeline[ "actions" ] ) == 4
     assert world.log[ -2 ] == ( "wait", demo_replay.END_HOLD_MS )
@@ -508,28 +587,43 @@ def test_the_write_guard_passes_reads_on_and_aborts_everything_else():
     context = world.new_context()
     demo_replay.guard_writes( context, blocked )
     pattern, handler = world.handlers[ 0 ]
-    assert pattern == "**/api/**"
+    assert pattern == "**/*"
     outcomes = []
     for method in ( "GET", "HEAD", "OPTIONS", "POST", "PUT", "DELETE", "PATCH" ):
-        route = Route( method, "http://v/api/x?token=abc" )
+        route = Route( method, "http://v/admin/x?token=abc" )
         handler( route )
         outcomes.append( ( method, route.done ) )
     assert outcomes == [ ( "GET", "fallback" ), ( "HEAD", "fallback" ), ( "OPTIONS", "fallback" ), ( "POST", "abort" ),
                          ( "PUT", "abort" ), ( "DELETE", "abort" ), ( "PATCH", "abort" ) ]
-    assert blocked == [ f"{method} http://v/api/x" for method in ( "POST", "PUT", "DELETE", "PATCH" ) ]
+    assert blocked == [ f"{method} http://v/admin/x" for method in ( "POST", "PUT", "DELETE", "PATCH" ) ]
 
 
-def test_the_element_words_are_read_from_the_page_with_type_only_when_written():
-    seen = {}
+def test_only_the_pages_own_sockets_are_connected():
+    class Socket:
+        def __init__( self, url ): self.url, self.done = url, None
+        def connect_to_server( self ): self.done = "connected"
 
-    class Located:
-        first = None
-        def evaluate( self, script ): seen[ "script" ] = script; return "words"
+    world, blocked = World(), []
+    demo_replay.guard_writes( world.new_context(), blocked )
+    pattern, handler = world.sockets[ 0 ]
+    outcomes = {}
+    for path in ( "/ws/queue/a", "/ws/audio/a", "/api/ws/pcm-tts?voice_id=x", "/other/ws/queue/a" ):
+        socket = Socket( f"ws://v{path}" )
+        assert pattern.search( socket.url )
+        handler( socket )
+        outcomes[ path ] = socket.done
+    assert list( outcomes.values() ) == [ "connected", "connected", None, None ]
+    assert blocked == [ "SOCKET ws://v/api/ws/pcm-tts", "SOCKET ws://v/other/ws/queue/a" ]
 
-    located = Located()
-    located.first = located
-    assert demo_replay.element_words( located ) == "words"
-    assert "getAttribute( 'type' )" in seen[ "script" ] and "el.type" not in seen[ "script" ]
+
+def test_the_element_words_come_from_the_element_and_the_control_around_it():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page    = browser.new_page()
+        page.set_content( "<a href='/app/tasks/approve'><i id='in' aria-label='tick'></i></a><button id='plain' formaction='/go'>Words</button><p><b id='lone'>x</b></p>" )
+        words = { name: demo_replay.element_words( page.locator( f"#{name}" ).element_handle() ) for name in ( "in", "plain", "lone" ) }
+        browser.close()
+    assert words == { "in": "tick in /app/tasks/approve", "plain": "Words plain /go", "lone": "x lone" }
 
 
 def test_main_builds_its_own_configuration_when_none_is_given( tmp_path, monkeypatch ):

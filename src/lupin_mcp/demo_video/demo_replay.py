@@ -8,7 +8,7 @@ The folder is io/demo-videos/<release>/<demo id>/. It holds three files.
 
 - video.webm is the recording.
 - timeline.json holds the actions, each carrying the name of its step.
-- report.json holds the outcome (recorded, denied or failed), any denied step and any API write turned away.
+- report.json holds the outcome (recorded, denied or failed), any denied step and any write or socket turned away.
 
 A demo has its own id, so it needs no row. Passwords, tokens and typed values are never written to the folder.
 
@@ -31,10 +31,12 @@ import contextlib
 import datetime
 import io
 import os
+import re
 import secrets
 import shutil
 import sys
 import tempfile
+import urllib.parse
 
 import cosa.utils.util as cu
 from cosa.agents.demo_narration.video_folder import TIMELINE, VIDEO_NAME, demo_root
@@ -42,7 +44,8 @@ from cosa.utils.atomic_json import write_json_atomic
 from cosa.utils.utc_stamp import utc_compact_stamp
 from cosa.config.configuration_manager import ConfigurationManager, MissingConfigKeyError
 from lupin_mcp.demo_video import demo_script
-from lupin_mcp.demo_video.timeline import ActionTimeline, CLICK_PAUSE_SECONDS, hold_before_click, recording_actions
+from lupin_mcp.demo_video.cards import non_negative_seconds
+from lupin_mcp.demo_video.timeline import ActionTimeline, describe_target, hold_before_click, recording_actions
 
 # The localStorage key the web page reads its access token from; the same name the E2E cached login saves.
 ACCESS_TOKEN_KEY  = "lupin_access_token"
@@ -52,10 +55,13 @@ PASSWORD_ENV      = "LUPIN_DEMO_PASSWORD"
 REPORT_NAME       = "report.json"
 DEFAULT_VENUE_KEY = "demo script default venue"
 RELEASE_KEY       = "demo video release"
+PAUSE_KEY         = "demo video click pause seconds"
 TIMELINE_VERSION  = 1
 VIEWPORT          = { "width": 1280, "height": 720 }
-END_HOLD_MS      = 500
+END_HOLD_MS       = 500
 SAFE_METHODS      = ( "GET", "HEAD", "OPTIONS" )
+# The live page reads its updates from these. Any other socket may buy speech, so it is never opened.
+SAFE_SOCKETS      = ( "/ws/queue/", "/ws/audio/" )
 EXIT_OK, EXIT_FAILED, EXIT_DENIED = 0, 1, 3
 
 
@@ -181,28 +187,38 @@ def sign_in( browser, login, base_url ):
         context.close()
 
 
-def element_words( locator ):
+def element_words( element ):
     """
     Read the words an element shows or carries, for the deny-list check.
 
+    Requires:
+        - element is a Playwright element handle
+
     Ensures:
-        - returns its text, aria-label, title, id, name, value and test id, and its type only when the page wrote one, joined by spaces
+        - returns its text, aria-label, title, id, name, value, test id, link address and form address, and its type only
+          when the page wrote one, joined by spaces
+        - reads the same from the button, link, label or input around it, so an icon inside a button speaks for the button
     """
-    return locator.first.evaluate(
-        "el => [ el.innerText, el.getAttribute( 'aria-label' ), el.title, el.id, el.name, el.getAttribute( 'type' ), el.value,"
-        " el.getAttribute( 'data-testid' ) ].filter( Boolean ).join( ' ' )"
+    return element.evaluate(
+        "el => [ el, el.parentElement && el.parentElement.closest( 'button, a, [role=button], label, input, summary' ) ].filter( Boolean )"
+        ".flatMap( one => [ one.innerText, one.value, ...[ 'aria-label', 'title', 'id', 'name', 'type', 'data-testid', 'href', 'formaction' ]"
+        ".map( name => one.getAttribute( name ) ) ] ).filter( Boolean ).join( ' ' )"
     )
 
 
-def run_step( page, step, base_url ):
+def run_step( page, step, base_url, timeline, pause ):
     """
     Do one step on the page.
 
     Requires:
         - step passed the static deny-list check
+        - timeline is the recording's ActionTimeline, and pause the seconds to hold the picture before a click
 
     Ensures:
-        - a click first reads the element's own words and refuses when one is denied
+        - a click is held first; the element is then found, waited on until enabled, read, and that same element is clicked
+        - so a label that changes during the hold is read after it changed
+        - a click or fill is refused when the element, or the control around it, names a denied word
+        - a click or fill is noted on timeline as the Locator action it stands for, and its hold is not
         - goto joins the venue's address and the step's path
 
     Raises:
@@ -217,15 +233,27 @@ def run_step( page, step, base_url ):
     if action == "wait_for":
         locator.wait_for()
         return
-    word = demo_script.denied_word( element_words( locator ) )
+    if action == "click" and pause > 0:
+        timeline.holding = True
+        try:
+            hold_before_click( "Page", page, pause )
+        finally:
+            timeline.holding = False
+    element = locator.element_handle()
+    element.wait_for_element_state( "enabled" )
+    word = demo_script.denied_word( element_words( element ) )
     if word is not None: raise DeniedStep( f"{action} {step[ 'selector' ]} reaches a control that may {word}" )
-    if action == "click": locator.click()
-    else: locator.fill( step[ "value" ] )
+    began = timeline.clock()
+    try:
+        if action == "click": element.click()
+        else: element.fill( step[ "value" ] )
+    finally:
+        timeline.record( f"Locator.{action}", describe_target( "Locator", action, locator, () ), began )
 
 
 def guard_writes( context, blocked ):
     """
-    Turn away every request to the API that is not a read.
+    Turn away every request that is not a read, and every socket but the page's own.
 
     Requires:
         - context is a Playwright browser context
@@ -233,7 +261,8 @@ def guard_writes( context, blocked ):
 
     Ensures:
         - reads (get, head, options) are passed on to whatever handles them next, or the network
-        - any other request under /api/ is aborted and noted without its query or body
+        - any other request, to any address, is aborted and noted without its query or body
+        - a socket under SAFE_SOCKETS is connected; any other never reaches the server and is noted as "SOCKET address"
     """
     def handler( route ):
         request = route.request
@@ -242,7 +271,17 @@ def guard_writes( context, blocked ):
             return
         blocked.append( f"{request.method} {request.url.partition( '?' )[ 0 ]}" )
         route.abort()
-    context.route( "**/api/**", handler )
+
+    def on_socket( socket ):
+        address = socket.url.partition( "?" )[ 0 ]
+        if urllib.parse.urlsplit( address ).path.startswith( SAFE_SOCKETS ):
+            socket.connect_to_server()
+            return
+        # Left unconnected: the page sees a silent socket. Calling close() here would hang Playwright's sync API.
+        blocked.append( f"SOCKET {address}" )
+
+    context.route( "**/*", handler )
+    context.route_web_socket( re.compile( "" ), on_socket )
 
 
 def record( script, venue, base_url, login, folder, pause, playwright_factory=None, targets=None ):
@@ -251,7 +290,6 @@ def record( script, venue, base_url, login, folder, pause, playwright_factory=No
 
     Requires:
         - script passed validate_script and no step is denied
-        - folder does not exist yet
         - playwright_factory returns Playwright's sync context manager, or None to use the real one
         - targets is the list of classes and methods the timeline watches, or None for Playwright's own
 
@@ -260,10 +298,16 @@ def record( script, venue, base_url, login, folder, pause, playwright_factory=No
         - every timeline action carries the name of the step that made it
         - the timeline names no typed value and no credential
         - returns the report dict, whose status is "recorded", "denied" or "failed"
+
+    Raises:
+        - ReplayError when folder already exists, or the login fails
     """
     if playwright_factory is None:  # pragma: no cover  # the real browser; a test drives it through a local page
         from playwright.sync_api import sync_playwright as playwright_factory
-    folder.mkdir( parents=True )
+    try:
+        folder.mkdir( parents=True )
+    except FileExistsError as error:
+        raise ReplayError( f"the demo folder {folder} already exists" ) from error
     report   = { "status": "recorded", "demo_id": folder.name, "venue": venue, "denied": [], "blocked_requests": [] }
     timeline = ActionTimeline()
     scratch  = tempfile.mkdtemp( prefix="demo-video-" )
@@ -301,16 +345,17 @@ def record_in( playwright, script, base_url, login, folder, pause, report, timel
     browser = playwright.chromium.launch()
     try:
         state   = sign_in( browser, login, base_url )
-        context = browser.new_context( storage_state=state, viewport=VIEWPORT, record_video_dir=scratch, record_video_size=VIEWPORT )
+        # A service worker's requests would pass the guard unseen, so none may start.
+        context = browser.new_context( storage_state=state, viewport=VIEWPORT, record_video_dir=scratch, record_video_size=VIEWPORT,
+                                       service_workers="block" )
         guard_writes( context, report[ "blocked_requests" ] )
         page    = context.new_page()
         timeline.started = timeline.clock()
-        hold    = lambda class_name, instance, seconds: hold_before_click( class_name, instance, pause )
-        with recording_actions( timeline, targets=targets, hold=hold ):
+        with recording_actions( timeline, targets=targets, pause=0 ):   # run_step holds its own clicks
             for step in script[ "steps" ]:
                 before = len( timeline.actions )
                 try:
-                    run_step( page, step, base_url )
+                    run_step( page, step, base_url, timeline, pause )
                 except DeniedStep as error:
                     report[ "status" ] = "denied"
                     report[ "denied" ].append( { "step": step[ "name" ], "reason": str( error ) } )
@@ -355,18 +400,20 @@ def read_settings( config ):
         - config is a ConfigurationManager
 
     Ensures:
-        - returns ( release, default venue, { venue: address } )
+        - returns ( release, default venue, { venue: address }, seconds to hold before a click )
 
     Raises:
         - ReplayError naming a missing key
+        - ValueError when the pause is not a number
     """
     try:
         release = config.get_required( RELEASE_KEY, silent=True )
         default = config.get_required( DEFAULT_VENUE_KEY, silent=True )
         urls    = { venue: config.get_required( venue_url_key( venue ), silent=True ) for venue in demo_script.VENUES }
+        pause   = config.get_required( PAUSE_KEY, silent=True, return_type="float" )
     except MissingConfigKeyError as error:
         raise ReplayError( f"a demo script setting is missing from the INI: {error}" ) from error
-    return release, str( default ), urls
+    return release, str( default ), urls, pause
 
 
 def main( argv=None, config=None, root=None, environ=os.environ, playwright_factory=None, targets=None ):
@@ -382,12 +429,13 @@ def main( argv=None, config=None, root=None, environ=os.environ, playwright_fact
         - returns 0 recorded, 1 could not run or failed, 3 a step was denied
         - a step the static deny-list refuses stops the run before any browser opens, and no folder is made
         - never prints a token, password or typed value
+        - the login's variables are removed from environ once read, so the browser process does not inherit them
     """
     parser = argparse.ArgumentParser( prog="python -m lupin_mcp.demo_video.demo_replay", description="Replay a demo script into a silent video." )
     parser.add_argument( "script", help="the demo script, a JSON file" )
     parser.add_argument( "--venue", choices=demo_script.VENUES, help="the server to run on; overrides the script and the INI default" )
     parser.add_argument( "--demo-id", help="the demo's id, which names its folder; default is made from the time" )
-    parser.add_argument( "--pause", type=float, default=CLICK_PAUSE_SECONDS, help="seconds to hold the picture before each click" )
+    parser.add_argument( "--pause", type=float, help=f"seconds to hold the picture before each click; default is the INI key '{PAUSE_KEY}'" )
     args = parser.parse_args( argv )
     try:
         script = demo_script.load_script( args.script )
@@ -398,14 +446,15 @@ def main( argv=None, config=None, root=None, environ=os.environ, playwright_fact
         if config is None:
             with contextlib.redirect_stdout( io.StringIO() ):   # the manager prints a startup banner
                 config = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS", silent=True, mute_splainer=True )
-        release, default, urls = read_settings( config )
+        release, default, urls, pause = read_settings( config )
+        pause  = non_negative_seconds( pause if args.pause is None else args.pause, "the pause before a click" )
         venue  = choose_venue( args.venue, script, default )
         if venue not in urls: raise ReplayError( f"the venue '{venue}' is not one of {', '.join( urls )}" )
         login  = make_login( venue, environ )
+        for name in ( TOKEN_ENV, EMAIL_ENV, PASSWORD_ENV ): environ.pop( name, None )
         folder = demo_folder( root or cu.get_project_root(), release, args.demo_id or make_demo_id() )
-        if folder.exists(): raise ReplayError( f"the demo folder {folder} already exists" )
-        report = record( script, venue, urls[ venue ], login, folder, args.pause, playwright_factory=playwright_factory, targets=targets )
-    except ( demo_script.ScriptError, ReplayError ) as error:
+        report = record( script, venue, urls[ venue ], login, folder, pause, playwright_factory=playwright_factory, targets=targets )
+    except ( demo_script.ScriptError, ReplayError, ValueError ) as error:
         print( f"demo replay: {error}", file=sys.stderr )
         return EXIT_FAILED
     for item in report[ "denied" ]: print( f"demo replay refused step '{item[ 'step' ]}': {item[ 'reason' ]}", file=sys.stderr )

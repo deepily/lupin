@@ -86,6 +86,31 @@ def test_a_click_or_fill_on_a_denied_control_is_refused( selector ):
         assert demo_script.step_denial( step ).startswith( f"{action} {selector} names a control that may " )
 
 
+@pytest.mark.parametrize( "text, word", [
+    ( "Remove it", "remove" ), ( "to trash", "trash" ), ( "Deactivate", "deactivate" ), ( "#confirm-yes", "confirm" ), ( "Publish now", "publish" ),
+    ( "Purchase", "purchase" ), ( "checkout", "checkout" ), ( "Yes", "yes" ), ( "OK", "ok" ), ( "Post it", "post" ), ( "Reply", "reply" ), ( "Buy", "buy" ),
+    ( "Accept", "accept" ), ( "Grant", "grant" ), ( "#reset", "reset" ), ( "runBtn", "run" ), ( "#startBtn", "start" ), ( "Kill 3", "kill" ),
+    ( "cancel-job", "cancel" ), ( "▶ Play", "play" ), ( "Listen", "listen" ), ( "voice_on", "voice" ), ( "AUDIO", "audio" ), ( "hybrid-tts", "tts" ),
+] )
+def test_the_wider_word_list_is_refused( text, word ):
+    assert demo_script.denied_word( text ) == word
+
+
+@pytest.mark.parametrize( "text", [ "Display", "token", "trunk", "getting restarted", "skills", "postpone", "preset", "invoices" ] )
+def test_a_short_word_inside_a_harmless_one_is_not_refused( text ):
+    assert demo_script.denied_word( text ) is None
+
+
+@pytest.mark.parametrize( "url", [ "/app/../api/queue", "/app/%2e%2e/api/x", "/app\\..\\api\\x", "/./api/x?y=1", "/api", "/api#x", "/app/%2E%2E%2Fapi/x" ] )
+def test_a_goto_whose_path_resolves_into_the_api_is_refused( url ):
+    assert "reaches the API" in demo_script.step_denial( { "name": "n", "action": "goto", "url": url } )
+
+
+@pytest.mark.parametrize( "url", [ "/apiary", "/app/docs?path=/api/x", "/" ] )
+def test_a_goto_that_only_mentions_the_api_is_allowed( url ):
+    assert demo_script.step_denial( { "name": "n", "action": "goto", "url": url } ) is None
+
+
 @pytest.mark.parametrize( "word", demo_script.DENIED_WORDS )
 def test_each_denied_word_is_named_in_its_refusal( word ):
     step = { "name": "n", "action": "click", "selector": f"#x-{word.upper()}-y" }
