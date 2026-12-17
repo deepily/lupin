@@ -30,7 +30,7 @@ The candidate stage ranks the symbol index so that `check_exists` asks Jev about
 
 ## Don't
 - Don't expect a replay after a vector-set rebuild to work. It raises `VECTOR_SET_REPLACED` when the manifest hash on disk differs from the receipt's.
-- A widening that was answered from another vector set than the first search records that set's hash as `widened_manifest_hash`. One whose freshness differs from the first search's records it as `widened_freshness`. Neither key is written when the two searches agree. A replay of such a receipt raises `WIDENED_FROM_ANOTHER_SET`, because the widened ids cannot be rebuilt from the first set.
+- A widening that was answered from another vector set than the first search records that set's hash as `widened_manifest_hash`. One whose freshness differs from the first search's records it as `widened_freshness`. Neither key is written when the two searches agree. A replay reads only `widened_manifest_hash`, never `widened_freshness`. It raises `WIDENED_FROM_ANOTHER_SET` when the hash is there, because the widened ids cannot be rebuilt from the first set.
 - Don't catch a message. Catch the `CandidateError` code.
 - Don't expect the shadow audit to run by itself. Nothing in `lupin_mcp` or the server calls it yet.
 - See [[reuse-search-tools]] for what a lookup sends to Jev.
