@@ -25,7 +25,7 @@ The small routers that report on the server, steer it, and map clean URLs to pag
 - `mode` lets a user read, set or clear a per-user agent mode; `None` means system mode. `stats` reports time saved by cached solution replays.
 - `get_multiplexer_config` returns two display values, defaulting to 256000 bytes and 0.25, with no login.
 - `pages` maps `/app/*` to static HTML with `Cache-Control: no-cache`. `/app/notifications` redirects to the multiplexer when the INI flag `legacy notifications redirect enabled` is on, unless `?classic=1`.
-- `websocket_admin` lists, inspects, disconnects and cleans WebSocket sessions, and sets the single-session policy.
+- `websocket_admin` lists, inspects, disconnects and cleans WebSocket sessions, and sets the single-session policy. One session is read or disconnected by its owner or by an admin.
 
 ## Don't
 - Don't add a field to `/health`. It stays at two fields because a docker healthcheck calls it and a test pins the count.

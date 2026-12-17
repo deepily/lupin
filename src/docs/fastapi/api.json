@@ -6450,7 +6450,7 @@
                     "websocket-admin"
                 ],
                 "summary": "Get session details",
-                "description": "Return detailed info for a specific WebSocket session by ID.",
+                "description": "Return one of your own WebSocket sessions by ID; an admin may read any. Any other ID answers 404.",
                 "operationId": "get_websocket_session_api_websocket_sessions__session_id__get",
                 "security": [
                     {
@@ -6494,7 +6494,7 @@
                     "websocket-admin"
                 ],
                 "summary": "Force disconnect session",
-                "description": "Forcefully disconnect a specific WebSocket session.",
+                "description": "Disconnect one of your own WebSocket sessions; an admin may disconnect any. Any other ID answers 404.",
                 "operationId": "disconnect_websocket_session_api_websocket_sessions__session_id__delete",
                 "security": [
                     {

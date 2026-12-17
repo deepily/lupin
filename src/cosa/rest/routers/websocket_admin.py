@@ -14,6 +14,7 @@ import cosa.utils.util as du
 
 # Import dependencies
 from cosa.rest.auth import get_current_user
+from cosa.rest.auth_middleware import is_admin
 from cosa.rest.websocket_manager import WebSocketManager
 
 router = APIRouter(prefix="/api", tags=["websocket-admin"])
@@ -182,7 +183,7 @@ async def cleanup_websocket_sessions(
 @router.get(
     "/websocket-sessions/{session_id}",
     summary     = "Get session details",
-    description = "Return detailed info for a specific WebSocket session by ID."
+    description = "Return one of your own WebSocket sessions by ID; an admin may read any. Any other ID answers 404."
 )
 async def get_websocket_session(
     session_id: str,
@@ -190,44 +191,34 @@ async def get_websocket_session(
     websocket_manager: WebSocketManager = Depends(get_websocket_manager)
 ):
     """
-    Get detailed information about a specific WebSocket session by ID.
-    
+    Return one WebSocket session, to its owner or to an admin.
+
     Requires:
-        - Valid JWT authentication token in Authorization header
-        - session_id is a non-empty string identifier
-        - websocket_manager is properly initialized WebSocketManager
-        - WebSocketManager has get_session_info() method
-        
+        - current_user holds `uid`; a missing `roles` counts as no roles
+
     Ensures:
-        - Looks up session information by session_id
-        - Returns detailed session information if found
-        - Raises 404 HTTPException if session not found
-        - Provides comprehensive session details for monitoring
-        
+        - an admin gets any connected session; anyone else gets only a session registered to their own uid
+        - another user's session, a session with no owner and an unknown id raise the same 404
+
     Raises:
-        - HTTPException with 404 status if session not found
-        - HTTPException with 403 status if authentication fails
-        - AttributeError if WebSocketManager methods not available
-        
-    Args:
-        session_id: The unique session identifier to look up
-        current_user: Authenticated user information from JWT token
-        websocket_manager: Injected WebSocket manager dependency
-        
+        - HTTPException 401 when the caller is not signed in
+        - HTTPException 404 when there is no such session, or it is not the caller's to read
+
     Returns:
-        dict: Detailed session information including metadata
+        dict: The session as `get_session_info` describes it
     """
-    session_info = websocket_manager.get_session_info(session_id)
-    
-    if not session_info:
-        raise HTTPException(status_code=404, detail="Session not found")
-    
+    session_info = websocket_manager.get_session_info( session_id )
+
+    # One answer for "not yours" and "no such session", so a caller cannot learn which ids exist
+    if not session_info or not ( is_admin( current_user ) or session_info[ "user_id" ] == current_user[ "uid" ] ):
+        raise HTTPException( status_code=404, detail="Session not found" )
+
     return session_info
 
 @router.delete(
     "/websocket-sessions/{session_id}",
     summary     = "Force disconnect session",
-    description = "Forcefully disconnect a specific WebSocket session."
+    description = "Disconnect one of your own WebSocket sessions; an admin may disconnect any. Any other ID answers 404."
 )
 async def disconnect_websocket_session(
     session_id: str,
@@ -235,38 +226,31 @@ async def disconnect_websocket_session(
     websocket_manager: WebSocketManager = Depends(get_websocket_manager)
 ):
     """
-    Forcefully disconnect a WebSocket session with connection verification.
-    
+    Disconnect one WebSocket session, for its owner or for an admin.
+
     Requires:
-        - Valid JWT authentication token in Authorization header
-        - session_id is a non-empty string identifier
-        - websocket_manager is properly initialized WebSocketManager
-        - WebSocketManager has is_connected() and disconnect() methods
-        
+        - current_user holds `uid`; a missing `roles` counts as no roles
+
     Ensures:
-        - Verifies session exists and is currently connected
-        - Forcefully disconnects the specified WebSocket session
-        - Returns confirmation with session ID and disconnection status
-        - Raises 404 if session not found or already disconnected
-        
+        - an admin disconnects any connected session; anyone else only a session registered to their own uid
+        - another user's session, a session with no owner and an unknown id raise the same 404
+        - a refused request leaves every session connected
+
     Raises:
-        - HTTPException with 404 status if session not found or disconnected
-        - HTTPException with 403 status if authentication fails
-        - AttributeError if WebSocketManager methods not available
-        
-    Args:
-        session_id: The unique session identifier to disconnect
-        current_user: Authenticated user information from JWT token
-        websocket_manager: Injected WebSocket manager dependency
-        
+        - HTTPException 401 when the caller is not signed in
+        - HTTPException 404 when the session is not connected, or is not the caller's to disconnect
+
     Returns:
         dict: Session ID, disconnection status, and timestamp
     """
-    if not websocket_manager.is_connected(session_id):
-        raise HTTPException(status_code=404, detail="Session not found or already disconnected")
-    
-    websocket_manager.disconnect(session_id)
-    
+    is_allowed = is_admin( current_user ) or websocket_manager.session_to_user.get( session_id ) == current_user[ "uid" ]
+
+    # One answer for "not yours" and "not connected", so a caller cannot learn which ids exist
+    if not is_allowed or not websocket_manager.is_connected( session_id ):
+        raise HTTPException( status_code=404, detail="Session not found or already disconnected" )
+
+    websocket_manager.disconnect( session_id )
+
     return {
         "session_id": session_id,
         "status": "disconnected",

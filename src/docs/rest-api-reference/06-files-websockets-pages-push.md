@@ -14,11 +14,11 @@
 
 | Method | Path | Auth | Summary |
 |--------|------|------|---------|
-| GET | `/api/websocket-sessions` | JWT | List all active sessions |
+| GET | `/api/websocket-sessions` | JWT | List all active sessions, every user's, to any signed-in user |
 | GET | `/api/websocket-sessions/stats` | JWT | Connection statistics |
 | POST | `/api/websocket-sessions/cleanup` | JWT | Remove stale sessions |
-| GET | `/api/websocket-sessions/{session_id}` | JWT | Get session details |
-| DELETE | `/api/websocket-sessions/{session_id}` | JWT | Force-disconnect session |
+| GET | `/api/websocket-sessions/{session_id}` | JWT (owner or admin) | Get session details. 404 for an unknown id and for another user's session |
+| DELETE | `/api/websocket-sessions/{session_id}` | JWT (owner or admin) | Force-disconnect session. 404 for an unknown id and for another user's session |
 | PUT | `/api/websocket-sessions/single-session-policy` | JWT | Toggle single-session policy |
 | GET | `/api/websocket-events` | JWT | List available event types |
 

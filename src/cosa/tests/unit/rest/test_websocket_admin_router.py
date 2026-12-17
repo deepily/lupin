@@ -133,7 +133,8 @@ class TestWebSocketAdminRouter( unittest.TestCase ):
         mock_manager.get_subscription_stats.return_value = self.test_subscription_stats
         mock_manager.get_connection_count.return_value = len( self.test_sessions )
         mock_manager.cleanup_stale_sessions.return_value = 1
-        mock_manager.get_session_info.return_value = self.test_sessions[0]
+        mock_manager.get_session_info.return_value = { **self.test_sessions[0], "user_id": self.test_user["uid"] }
+        mock_manager.session_to_user = { self.test_session_id: self.test_user["uid"] }
         mock_manager.is_connected.return_value = True
         mock_manager.disconnect = Mock()
         mock_manager.set_single_session_policy = Mock()
@@ -288,7 +289,7 @@ class TestWebSocketAdminRouter( unittest.TestCase ):
             mock_websocket_manager.get_session_info.assert_called_once_with( self.test_session_id )
             
             # Verify response is session info
-            self.assertEqual( result, self.test_sessions[0] )
+            self.assertEqual( result, mock_websocket_manager.get_session_info.return_value )
         
         asyncio.run( run_test() )
     

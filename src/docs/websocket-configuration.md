@@ -171,7 +171,17 @@ POST /api/websocket-sessions/cleanup
 Authorization: Bearer <jwt_token>
 ```
 
-These endpoints are in the `websocket_admin.py` router and require admin authentication.
+### View or Disconnect One Session
+
+```http
+GET    /api/websocket-sessions/{session_id}
+DELETE /api/websocket-sessions/{session_id}
+Authorization: Bearer <jwt_token>
+```
+
+A user reaches only their own sessions here, and an admin reaches any. Another user's session answers 404, the same as an unknown id.
+
+The other endpoints in this section take any signed-in user, not only an admin. `websocket_admin.py` defines them all, but `system.py` answers the list and the cleanup, because its router is included first.
 
 ---
 

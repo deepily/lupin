@@ -2159,7 +2159,7 @@ Return detailed connection statistics and subscription pattern breakdown.
 
 > **Get session details**
 
-Return detailed info for a specific WebSocket session by ID.
+Return one of your own WebSocket sessions by ID; an admin may read any. Any other ID answers 404.
 
 
 
@@ -2180,7 +2180,7 @@ Return detailed info for a specific WebSocket session by ID.
 
 > **Force disconnect session**
 
-Forcefully disconnect a specific WebSocket session.
+Disconnect one of your own WebSocket sessions; an admin may disconnect any. Any other ID answers 404.
 
 
 
