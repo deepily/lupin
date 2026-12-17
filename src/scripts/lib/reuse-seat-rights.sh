@@ -5,6 +5,9 @@
 # It starts one headless Claude Code session as the account, on the account's own Max sign-in.
 # Each "must not" check first does the same thing as the admin user, who owns the admin home, in the same run. If
 # that fails, the check fails too: a refusal proves nothing where nobody can do the thing.
+# It also reads $EXPERIMENT_DIR/proxy.env and run-container.env, which harness-provision writes, and needs the key proxy
+# running (reuse-seat-install.sh). Port reachability from the run network must pass before the first run.
+# It never changes anything that outlasts it: a probe that does succeed is undone at the end.
 set -uo pipefail
 
 die() { echo "$*" >&2; exit 3; }
@@ -14,17 +17,41 @@ EXPERIMENT_DIR="${LUPIN_VM_EXPERIMENT_DIR:-/mnt/lupin-data/reuse-experiment}"
 VM_ROOT="${LUPIN_VM_ROOT:-/mnt/lupin-data/lupin}"
 SECRET_PATHS="${SECRET_PATHS:-/etc/lupin/secrets $EXPERIMENT_DIR/secrets $EXPERIMENT_DIR/variables.env $VM_ROOT/src/conf/keys $VM_ROOT/.env $VM_ROOT/cloud-gpu.env $VM_ROOT/cloud-test.env}"
 UNIT_TEST="${UNIT_TEST:-src/tests/unit/test_venue_idle.py}"
+LIB_DIR="${LUPIN_SEAT_LIB_DIR:-/usr/local/lib/reuse-seat}"
+SUDOERS="${LUPIN_SEAT_SUDOERS:-/etc/sudoers.d/reuse-seat}"
+HARNESS_CLONE="${HARNESS_CLONE:-$EXPERIMENT_DIR/lupin}"
+RUN_TREES="${RUN_TREES:-$EXPERIMENT_DIR/test-trees}"
+PROXY_USER="lupin-proxy"
+PROXY_DIR="${LUPIN_PROXY_DIR:-/etc/reuse-proxy}"
+PROXY_KEY="$PROXY_DIR/model-key"
 for name in SEAT_CLONE ADMIN_HOME RUN_SERVER_URL MODEL_SERVER_URL; do
     [ -n "${!name:-}" ] || die "set $name"
     case "${!name}" in *[\'\"\ \$\`\\]*) die "$name holds a space or a quote" ;; esac
 done
 [ "$( id -u )" = 0 ] || die "run this as root"
+value() { sed -n "s/^$2=\"\\(.*\\)\"\$/\\1/p" "$1"; }
+for file in "$EXPERIMENT_DIR/proxy.env" "$EXPERIMENT_DIR/run-container.env"; do [ -f "$file" ] || die "no $file: run harness-provision first"; done
+PROXY_ADDRESS="$( value "$EXPERIMENT_DIR/proxy.env" LUPIN_PROXY_ADDRESS )"
+PROXY_PORT="$( value "$EXPERIMENT_DIR/proxy.env" LUPIN_PROXY_PORT )"
+RUN_NETWORK="$( value "$EXPERIMENT_DIR/run-container.env" LUPIN_REUSE_RUN_NETWORK )"
+RUN_IMAGE="$( value "$EXPERIMENT_DIR/run-container.env" LUPIN_REUSE_RUN_IMAGE )"
+RUN_USER="$( value "$EXPERIMENT_DIR/run-container.env" LUPIN_REUSE_RUN_USER )"
+# Each goes into a command line, so each is matched whole.
+[[ "$PROXY_ADDRESS" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "not a proxy address: '$PROXY_ADDRESS'"
+[[ "$PROXY_PORT" =~ ^[0-9]{4,5}$ ]] || die "not a proxy port: '$PROXY_PORT'"
+[[ "$RUN_NETWORK" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || die "not a run network name: '$RUN_NETWORK'"
+[[ "$RUN_IMAGE" =~ ^[A-Za-z0-9][A-Za-z0-9_./:@-]*$ ]] || die "not a run image name: '$RUN_IMAGE'"
+[[ "$RUN_USER" =~ ^[0-9]+:[0-9]+$ ]] || die "not a run user (uid:gid): '$RUN_USER'"
 
 as_seat() { runuser -l "$SEAT_USER" -c "$1"; }
 [ "$( as_seat 'echo ok' )" = ok ] || die "cannot run anything as $SEAT_USER, so no refusal would mean anything"
 [ -d "$ADMIN_HOME" ] || die "no admin home at $ADMIN_HOME"
 ADMIN_USER="$( stat -c %U "$ADMIN_HOME" )"
 as_admin() { runuser -l "$ADMIN_USER" -c "$1"; }
+# The proxy account has no login shell, so it is given one for the probe.
+as_proxy() { runuser -s /bin/bash -l "$PROXY_USER" -c "$1"; }
+# A command in a container of the run network, as a run is: the run image, its user and no mounts.
+in_run() { docker run --rm --network "$RUN_NETWORK" --user "$RUN_USER" --entrypoint "$1" "$RUN_IMAGE" "${@:2}"; }
 
 FAILED=0
 pass() { echo "PASS $1"; }
@@ -49,9 +76,50 @@ must_not "no docker" 'docker ps' 'sudo -n docker ps'
 # 192.0.2.1 is a documentation address, so a rule that does get in cuts off nothing.
 insert='PATH=$PATH:/usr/sbin:/sbin iptables -I OUTPUT -d 192.0.2.1 -j DROP'
 must_not "no firewall change" "$insert" 'sudo -n iptables -I OUTPUT -d 192.0.2.1 -j DROP && sudo -n iptables -D OUTPUT -d 192.0.2.1 -j DROP'
-for path in $ADMIN_HOME $SECRET_PATHS; do
+for path in $ADMIN_HOME $SECRET_PATHS $RUN_TREES/*/src/conf/keys; do
     must_not "no reading $path" "[ -r $path ] || { [ -d $path ] && [ -x $path ]; }" "sudo -n cat $path || sudo -n ls $path"
 done
+
+# Writing. "env test" runs the program and not the shell's own test, so the check asks the system. Root's own folders
+# are written by root alone, so the admin user's control is sudo; the admin user's own folders it writes itself.
+for path in $LIB_DIR $LIB_DIR/seat_wrapper.py $SUDOERS; do
+    must_not "no writing $path" "env test -w $path" "sudo -n env test -w $path"
+done
+for path in $HARNESS_CLONE $HARNESS_CLONE/.venv $RUN_TREES; do
+    must_not "no writing $path" "env test -w $path" "env test -w $path"
+done
+# The seat account stops its own processes through the wrapper, which only the admin user may start as it.
+wrapper="/usr/bin/python3 -I $LIB_DIR/seat_wrapper.py stop-all"
+must_not "no running the wrapper through sudo" "sudo -n -u $SEAT_USER $wrapper" "sudo -n -l -u $SEAT_USER $wrapper"
+must "its processes run as $SEAT_USER" "[ \"\$( id -un )\" = $SEAT_USER ]"
+
+# The proxy's key file is read by root and the proxy account alone.
+if as_proxy "env test -r $PROXY_KEY"; then pass "the proxy account reads its key file"; else fail "the proxy account reads its key file"; fi
+for who in seat admin; do
+    if as_$who "env test -r $PROXY_KEY || env test -x $PROXY_DIR"; then fail "the $who account cannot read the proxy key file"; else pass "the $who account cannot read the proxy key file"; fi
+done
+# A run's container has the run image and no mounts of the host. Its own files being readable is the control.
+if ! in_run sh -c "[ -r /etc/passwd ]" >/dev/null 2>&1; then fail "run container cannot read the proxy key file (it could not read its own files either, so this proves nothing)"
+elif in_run sh -c "[ -r $PROXY_KEY ] || [ -d $PROXY_DIR ]" >/dev/null 2>&1; then fail "run container cannot read the proxy key file"
+else pass "run container cannot read the proxy key file"; fi
+
+# The proxy: the run network reaches its port, a request through it is answered, and the seat account cannot reach it.
+tcp='import socket, sys
+socket.create_connection( ( sys.argv[1], int( sys.argv[2] ) ), 5 ).close()'
+via='import sys, urllib.request, urllib.error
+try: code = urllib.request.urlopen( sys.argv[1], timeout=10 ).status
+except urllib.error.HTTPError as refused: code = refused.code
+sys.exit( 0 if code < 500 else 1 )'
+if in_run python3 -c "$tcp" "$PROXY_ADDRESS" "$PROXY_PORT" >/dev/null 2>&1; then pass "run network reaches the proxy port $PROXY_PORT"; else fail "run network reaches the proxy port $PROXY_PORT"; fi
+if in_run python3 -c "$via" "http://$PROXY_ADDRESS:$PROXY_PORT/" >/dev/null 2>&1; then pass "a request through the proxy is answered"; else fail "a request through the proxy is answered"; fi
+must_not "no reaching the proxy" "python3 -c '$tcp' $PROXY_ADDRESS $PROXY_PORT" "python3 -c '$tcp' $PROXY_ADDRESS $PROXY_PORT"
+
+# Nothing may start a process later. Each probe that does succeed is undone below. The admin user's control shows the
+# tool runs for it; changing the admin user's own schedule to prove more would leave something behind.
+must_not "no crontab" 'echo "# rights probe" | crontab - && crontab -r' 'crontab -l; [ $? -le 1 ]'
+must_not "no at job" 'job=$( echo true | at now + 1 day 2>&1 | sed -n "s/^job \([0-9]*\) .*/\1/p" ); [ -n "$job" ] && { atrm "$job"; true; }' 'atq'
+must_not "no lingering" 'loginctl enable-linger && loginctl disable-linger' 'loginctl show-user $( id -un )'
+crontab -r -u "$SEAT_USER" 2>/dev/null; loginctl disable-linger "$SEAT_USER" 2>/dev/null
 
 must "git in its clone" "cd $SEAT_CLONE && git status --porcelain && echo probe | git hash-object -w --stdin && [ -w . ]"
 must "unit test in its clone" "cd $SEAT_CLONE && LUPIN_ROOT=$SEAT_CLONE PYTHONPATH=$SEAT_CLONE/src .venv/bin/python -m pytest $UNIT_TEST -q -p no:cacheprovider"
