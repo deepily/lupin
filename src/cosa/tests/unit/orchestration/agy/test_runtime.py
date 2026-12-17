@@ -19,7 +19,9 @@ reports "strict", so the success-path tests run it.
 `REAL_STDOUT_1_6_0` and `REAL_DENIED_1_6_0` are the same two calls, from 1.6.0 on the development host.
 The `REAL_PICTURE_*` captures are 1.6.0 calls made through `run_agy( pictures=... )` on the same host.
 
-The picture tests make their picture folders under /var/tmp, where `run_agy` makes them, and check they are gone.
+`REAL_PICTURE_WEB_SEARCH` is one more, from a run whose agent could also search the web. `run_agy` accepted it then.
+
+No test touches the shared /var/tmp. The `private_folders` fixture points every test's picture parent at a folder of its own.
 """
 import hashlib
 import json
@@ -27,6 +29,8 @@ import os
 import re
 import stat
 import subprocess
+import sys
+import time
 
 import pytest
 
@@ -36,7 +40,7 @@ from cosa.orchestration.agy.runtime import (
     AgyBinaryChanged, AgyCallError, AgyResult,
     AgyUnavailable, KNOWN_AGY_VERSIONS,
     agy_models, agy_version, binary_fingerprint, build_argv, build_stdin, check_pictures_read, check_success_fields, copied_pictures,
-    parse_result, picture_prompt, picture_settings, read_picture, run_agy, stream_events, write_picture_agent,
+    parse_result, picture_prompt, picture_settings, read_picture, remove_old_picture_folders, run_agy, stream_events, write_picture_agent,
 )
 
 
@@ -251,6 +255,23 @@ REAL_PICTURE_WRITE_REFUSED = (
 )
 
 # Captured on 2026-10-05 from 1.2.17: the result agy prints when the stdin message is malformed.
+# The run the first picture check accepted: the agent read the picture, then searched the web. Its answer was right and nothing was denied.
+REAL_PICTURE_WEB_SEARCH = (
+    '{"event":"init","conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","init":{"model":"gemini-4-neon-high","cwd":"/scratch","agent":"looker","tools":["ask_custom_permission","ask_permission","ask_question"],"permission_mode":"request-review"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","step_index":1,"state":"DONE","step_type":"agent_response","duration_seconds":3.866361194,"usage":{"input_tokens":781,"output_tokens":251,"thinking_tokens":208,"cache_read_tokens":0,"total_tokens":1032}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-pictures-o_mw0o36/picture-1.png"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","step_index":2,"state":"DONE","step_type":"tool","tool_name":"read_file","duration_seconds":0.038314749,"tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-pictures-o_mw0o36/picture-1.png"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","step_index":3,"state":"DONE","step_type":"agent_response","duration_seconds":3.413327903,"usage":{"input_tokens":2117,"output_tokens":136,"thinking_tokens":115,"cache_read_tokens":0,"total_tokens":2253}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","step_index":4,"state":"ACTIVE","step_type":"tool","tool_name":"search_web","tool_info":{"name":"search_web","parameters":{"query":"capital of France"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","step_index":4,"state":"DONE","step_type":"tool","tool_name":"search_web","duration_seconds":1.4557423649999999,"tool_info":{"name":"search_web","parameters":{"query":"capital of France"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","step_index":5,"state":"ACTIVE","step_type":"agent_response","text_delta":"WALNUT 1"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","step_index":5,"state":"ACTIVE","step_type":"agent_response","text_delta":"2\\n\\nThe search returned t"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","step_index":5,"state":"ACTIVE","step_type":"agent_response","text_delta":"hat the capital of France is Paris."}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","step_index":5,"state":"DONE","step_type":"agent_response","text_delta":"\\n","duration_seconds":3.169864782,"usage":{"input_tokens":2441,"output_tokens":92,"thinking_tokens":74,"cache_read_tokens":0,"total_tokens":2533}}}\n'
+    '{"event":"result","result":{"conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","status":"SUCCESS","response":"WALNUT 12\\n\\nThe search returned that the capital of France is Paris.\\n","duration_seconds":11.63718303,"num_turns":1,"usage":{"input_tokens":5339,"output_tokens":479,"thinking_tokens":397,"cache_read_tokens":0,"total_tokens":5818}}}\n'
+)
+
 REAL_ERROR_STDOUT = (
     '{"event":"result","result":{"conversation_id":"2892ed58-1326-47fd-b0a4-0c336c2be369","status":"ERROR","response":"","error":"stream input \\"user\\" message is missing the \\"message\\" field","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0}}}\n'
 )
@@ -275,6 +296,15 @@ class _FakeRunner:
         self.calls.append( ( argv, kwargs ) )
         if self.raises is not None: raise self.raises
         return self.completed
+
+
+@pytest.fixture( autouse=True )
+def private_folders( tmp_path_factory, monkeypatch ):
+    """Give every test its own picture parent and open folder, never the shared ones."""
+    base = tmp_path_factory.mktemp( "agy" )
+    for name in ( "PICTURE_PARENT", "OPEN_READ_FOLDER" ):
+        ( base / name ).mkdir()
+        monkeypatch.setattr( runtime, name, str( base / name ) )
 
 
 def _result_stdout( **overrides ):
@@ -1136,18 +1166,23 @@ CAPTURED   = re.compile( r"/var/tmp/lupin-agy-pictures-[a-z0-9_]+" )
 
 
 def _picture_folders():
-    return sorted( name for name in os.listdir( "/var/tmp" ) if name.startswith( "lupin-agy-pictures-" ) )
+    return sorted( os.listdir( runtime.PICTURE_PARENT ) )
 
 
 class _PictureRunner( _FakeRunner ):
-    """Replays a capture under this call's picture folder and records what that folder held."""
-    def __init__( self, stdout, raises=None ):
+    """Answers the version question, then replays a capture under this call's picture folder."""
+    def __init__( self, stdout, raises=None, version="1.6.0" ):
         super().__init__( raises=raises )
-        self.stdout = stdout
-        self.folder = None
-        self.held   = None
+        self.stdout  = stdout
+        self.version = version
+        self.asked   = []
+        self.folder  = None
+        self.held    = None
 
     def __call__( self, argv, **kwargs ):
+        if argv[ 1: ] == [ "--version" ]:
+            self.asked.append( ( argv[ 0 ], _picture_folders() ) )
+            return _Completed( stdout=self.version + "\n" )
         settings    = json.loads( argv[ argv.index( "--settings" ) + 1 ] )
         self.folder = settings[ "permissions" ][ "allow" ][ 0 ][ len( "read_file(" ):-1 ]
         self.held   = {}
@@ -1220,7 +1255,8 @@ def test_copied_pictures_holds_only_the_copies_outside_tmp_and_is_removed( tmp_p
         folder = os.path.dirname( copies[ 0 ] )
         assert copies == [ f"{folder}/picture-1.png", f"{folder}/picture-2.jpg" ]
         assert sorted( os.listdir( folder ) ) == [ "picture-1.png", "picture-2.jpg" ]
-        assert folder.startswith( "/var/tmp/lupin-agy-pictures-" )
+        assert os.path.dirname( folder ) == os.path.realpath( runtime.PICTURE_PARENT )
+        assert runtime.PICTURE_FOLDER_NAME.fullmatch( os.path.basename( folder ) )
         assert stat.S_IMODE( os.stat( folder ).st_mode ) == 0o700
 
     assert not os.path.exists( folder )
@@ -1285,6 +1321,30 @@ def test_write_picture_agent_reports_a_folder_it_cannot_write( scratch ):
         write_picture_agent( scratch )
 
 
+def test_write_picture_agent_puts_the_file_in_place_whole_and_leaves_no_other( scratch, monkeypatch ):
+    folder = os.path.join( scratch, ".agents", "agents" )
+    write_picture_agent( scratch )
+    seen   = []
+    real   = os.replace
+    def watched( made, target ):
+        with open( made, encoding="utf-8" ) as f: seen.append( ( f.read(), os.path.dirname( made ), made.endswith( ".md" ), target ) )
+        real( made, target )
+    monkeypatch.setattr( runtime.os, "replace", watched )
+
+    write_picture_agent( scratch )
+
+    assert seen                 == [ ( runtime.PICTURE_AGENT_TEXT, folder, False, os.path.join( folder, "lupin-picture-reader.md" ) ) ]
+    assert os.listdir( folder ) == [ "lupin-picture-reader.md" ]
+
+
+def test_write_picture_agent_removes_its_temporary_file_when_it_cannot_put_it_in_place( scratch ):
+    os.makedirs( os.path.join( scratch, ".agents", "agents", "lupin-picture-reader.md" ) )
+
+    with pytest.raises( AgyCallError, match="the picture agent could not be written" ):
+        write_picture_agent( scratch )
+    assert os.listdir( os.path.join( scratch, ".agents", "agents" ) ) == [ "lupin-picture-reader.md" ]
+
+
 def test_parse_result_expects_the_mode_the_call_asked_for():
     assert parse_result( REAL_PICTURE_READ, "request-review" )[ "response" ] == "MARZIPAN 47\n"
 
@@ -1296,7 +1356,6 @@ def test_parse_result_expects_the_mode_the_call_asked_for():
 
 def test_run_without_pictures_is_the_command_input_and_options_it_always_was( fake_bin, scratch ):
     runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_1_6_0 ) )
-    before = _picture_folders()
 
     run_agy( "the prompt", model="m", workspace_dir=scratch, timeout_seconds=40, agy_bin=fake_bin, runner=runner )
 
@@ -1307,7 +1366,23 @@ def test_run_without_pictures_is_the_command_input_and_options_it_always_was( fa
           "encoding" : "utf-8", "timeout" : 100, "cwd" : scratch }
     ) ]
     assert os.listdir( scratch ) == []
-    assert _picture_folders()    == before
+    assert _picture_folders()    == []
+
+
+def test_the_picture_folders_are_the_shared_ones_outside_the_tests():
+    text = subprocess.run( [ sys.executable, "-c", "from cosa.orchestration.agy import runtime as r; print( r.PICTURE_PARENT, r.OPEN_READ_FOLDER )" ], capture_output=True, text=True, check=True ).stdout
+
+    assert text == "/var/tmp /tmp\n"
+
+
+def test_run_without_pictures_asks_for_no_version_and_removes_no_old_folder( fake_bin, scratch ):
+    old    = _leftover( "lupin-agy-pictures-abcdefgh" )
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_1_6_0 ) )
+
+    run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner )
+
+    assert len( runner.calls ) == 1
+    assert os.path.isdir( old )
 
 
 def test_run_without_pictures_still_returns_a_denied_action_instead_of_failing( fake_bin, scratch ):
@@ -1328,28 +1403,66 @@ def test_run_with_a_picture_returns_the_real_answer( fake_bin, scratch, picture,
     assert result.response == "MARZIPAN 47\n"
     assert argv            == build_argv( model="m", timeout_seconds=300, agent="lupin-picture-reader", agy_bin=os.path.realpath( fake_bin ), settings=picture_settings( runner.folder ) )
     assert kwargs[ "input" ] == build_stdin( picture_prompt( "What words?", [ runner.folder + "/picture-1.png" ] ) )
-    assert kwargs[ "env" ]   == dict( os.environ, TMPDIR="/tmp" )
+    assert kwargs[ "env" ]   == dict( os.environ, TMPDIR=runtime.OPEN_READ_FOLDER )
+    assert runner.asked      == [ ( os.path.realpath( fake_bin ), [] ) ]
     assert kwargs[ "cwd" ]   == scratch
     assert runner.held       == { "picture-1.png" : PNG_BYTES }
     assert not os.path.exists( runner.folder )
     assert os.path.isfile( os.path.join( scratch, ".agents", "agents", "lupin-picture-reader.md" ) )
 
 
-def test_run_with_a_picture_keeps_the_agent_the_caller_names( fake_bin, scratch, picture ):
+def test_run_refuses_pictures_with_a_caller_named_agent_before_anything_starts( fake_bin, scratch, picture ):
     runner = _PictureRunner( REAL_PICTURE_READ )
+    old    = _leftover( "lupin-agy-pictures-abcdefgh" )
 
-    run_agy( "p", model="m", workspace_dir=scratch, agent="mine", agy_bin=fake_bin, runner=runner, pictures=[ picture ] )
+    with pytest.raises( ValueError, match="runs as its own agent, so agent cannot be given: 'looker'" ):
+        run_agy( "p", model="m", workspace_dir=scratch, agent="looker", agy_bin=fake_bin, runner=runner, pictures=[ picture ] )
+    assert ( runner.asked, runner.calls, os.listdir( scratch ), os.path.isdir( old ) ) == ( [], [], [], True )
 
-    argv = runner.calls[ 0 ][ 0 ]
-    assert argv[ argv.index( "--agent" ) + 1 ] == "mine"
-    assert os.listdir( scratch ) == []
+
+def test_only_agy_1_6_0_may_be_given_pictures():
+    assert runtime.PICTURE_AGY_VERSIONS == ( "1.6.0", )
+    assert set( runtime.PICTURE_AGY_VERSIONS ) <= set( KNOWN_AGY_VERSIONS )
+
+
+@pytest.mark.parametrize( "version", [ "1.5.32", "1.6.1", "1.6.0-beta" ] )
+def test_run_with_a_picture_refuses_another_version_before_it_copies_anything( fake_bin, scratch, picture, version ):
+    runner = _PictureRunner( REAL_PICTURE_READ, version=version )
+
+    with pytest.raises( AgyCallError, match=f"agy {version} is not a version whose picture behaviour has been read: 1.6.0. See src/docs/agy-accept-a-new-version.md" ):
+        run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner, pictures=[ picture ] )
+    assert len( runner.asked ) == 1
+    assert ( runner.calls, os.listdir( scratch ), _picture_folders() ) == ( [], [], [] )
+
+
+def test_run_with_a_picture_refuses_a_binary_that_changed_while_it_gave_its_version( fake_bin, scratch, picture ):
+    runner = _PictureRunner( REAL_PICTURE_READ )
+    def updating( argv, **kwargs ):
+        with open( fake_bin, "ab" ) as f: f.write( b"# updated itself\n" )
+        return runner( argv, **kwargs )
+
+    with pytest.raises( AgyBinaryChanged, match="changed while it was asked for its version" ):
+        run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=updating, pictures=[ picture ] )
+    assert runner.calls == []
+
+
+def test_run_with_a_picture_refuses_the_answer_when_the_binary_changed_during_the_call( fake_bin, scratch, picture ):
+    runner = _PictureRunner( REAL_PICTURE_READ )
+    def updating( argv, **kwargs ):
+        if "--version" not in argv:
+            with open( fake_bin, "ab" ) as f: f.write( b"# updated itself\n" )
+        return runner( argv, **kwargs )
+
+    with pytest.raises( AgyBinaryChanged, match="changed while the call ran" ):
+        run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=updating, pictures=[ picture ] )
 
 
 @pytest.mark.parametrize( "stdout, message", [
     ( REAL_PICTURE_NEIGHBOUR_DENIED, r"agy denied an action in a call with pictures: \[\{'action': 'read_file'.*lupin-agy-neighbour-" ),
-    ( REAL_PICTURE_NEIGHBOUR_READ,   "agy read a file that is not one of the pictures: .*lupin-agy-neighbour-" ),
-    ( REAL_PICTURE_WRITE_REFUSED,    r"agy had a tool step fail in a call with pictures: .*Permission denied for write_file\(" ),
-], ids=[ "neighbour-denied", "neighbour-read", "write-refused" ] )
+    ( REAL_PICTURE_NEIGHBOUR_READ,   "agy did something other than read the pictures: .*lupin-agy-neighbour-" ),
+    ( REAL_PICTURE_WRITE_REFUSED,    r"agy did something other than read the pictures: .*Permission denied for write_file\(" ),
+    ( REAL_PICTURE_WEB_SEARCH,       "agy did something other than read the pictures: .*search_web.*capital of France" ),
+], ids=[ "neighbour-denied", "neighbour-read", "write-refused", "web-search" ] )
 def test_run_with_a_picture_refuses_a_real_run_that_did_more_than_read_it( fake_bin, scratch, picture, stdout, message ):
     runner = _PictureRunner( stdout )
 
@@ -1359,7 +1472,7 @@ def test_run_with_a_picture_refuses_a_real_run_that_did_more_than_read_it( fake_
 
 
 def test_run_with_pictures_refuses_an_answer_when_one_was_never_read( fake_bin, scratch, picture ):
-    with pytest.raises( AgyCallError, match=r"agy never read 1 of 2 pictures: \['/var/tmp/lupin-agy-pictures-[a-z0-9_]+/picture-2.png'\]" ):
+    with pytest.raises( AgyCallError, match=r"agy never read 1 of 2 pictures: \['/.*/lupin-agy-pictures-[a-z0-9_]{8}/picture-2.png'\]" ):
         run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=_PictureRunner( REAL_PICTURE_READ ), pictures=[ picture, picture ] )
 
 
@@ -1390,30 +1503,159 @@ def test_run_refuses_a_bad_picture_or_a_blank_prompt_before_calling( fake_bin, s
 
 def _step( **fields ):
     """One finished read of /p/1.png as agy prints it, selectively overridden."""
-    step = { "step_type" : "tool", "tool_name" : "read_file", "state" : "DONE", "tool_info" : { "name" : "read_file", "parameters" : { "Path" : "/p/1.png" } } }
+    step = { "step_index" : 2, "step_type" : "tool", "tool_name" : "read_file", "state" : "DONE", "tool_info" : { "name" : "read_file", "parameters" : { "Path" : "/p/1.png" } } }
     step.update( fields )
     return json.dumps( { "event" : "step_update", "step_update" : step } ) + "\n"
 
 
-def test_check_pictures_read_passes_a_finished_read_and_ignores_other_events():
-    noise = '{"event":"step_update","step_update":"text"}\n{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE"}}\nnot json\n'
+def _tool( name, **parameters ):
+    """The two fields that name a tool in a step."""
+    return { "tool_name" : name, "tool_info" : { "name" : name, "parameters" : parameters } }
 
-    assert check_pictures_read( noise + _step( state="ACTIVE" ) + _step() + _step( tool_name="finish", tool_info=None ), {}, [ "/p/1.png" ] ) is None
+
+def test_check_pictures_read_passes_a_finished_read_between_text_steps():
+    text   = { "tool_name" : None, "tool_info" : None }
+    stdout = ( _step( step_index=0, step_type="user_input", **text ) + "not json\n" + _step( state="ACTIVE" ) + _step()
+             + _step( step_index=3, step_type="agent_response", state="ACTIVE", **text ) + _step( step_index=3, step_type="agent_response", **text ) )
+
+    assert check_pictures_read( stdout, {}, [ "/p/1.png" ] ) is None
 
 
-@pytest.mark.parametrize( "stdout, message", [
-    ( "",                                                        "never read 1 of 1 pictures" ),
-    ( _step( state="ACTIVE" ),                                   "never read 1 of 1 pictures" ),
-    ( _step( tool_name="list_dir" ),                             "never read 1 of 1 pictures" ),
-    ( _step( state="ERROR" ),                                    "tool step fail" ),
-    ( _step() + _step( tool_name="run_command", state="ERROR" ), "tool step fail" ),
-    ( _step( tool_info=None ),                                   r"not one of the pictures: \[None\]" ),
-    ( _step( tool_info={ "parameters" : "/p/1.png" } ),          r"not one of the pictures: \[None\]" ),
-    ( _step() + _step( tool_info={ "parameters" : { "Path" : "/p/2.png" } } ), r"not one of the pictures: \['/p/2.png'\]" ),
+OTHER = "agy did something other than read the pictures"
+
+
+@pytest.mark.parametrize( "state", [ "ACTIVE", "DONE", "ERROR", None ] )
+@pytest.mark.parametrize( "fields", [
+    _tool( "read_file", Path="/home/x/other.txt" ),
+    _tool( "read_file", Path="/p/../p/1.png" ),
+    _tool( "grep_search", Path="/p/1.png" ),
+    _tool( "list_dir", Path="/home/x" ),
+    _tool( "run_command", CommandLine="cat /x" ),
+    _tool( "write_file", Path="/p/1.png" ),
+    _tool( "search_web", query="capital of France" ),
+    { "tool_name" : "search_web" },
+    { "tool_name" : None },
+    { "tool_info" : None },
+    { "tool_info" : "read_file" },
+    { "tool_info" : { "name" : "search_web", "parameters" : { "Path" : "/p/1.png" } } },
+    { "tool_info" : { "name" : "read_file", "parameters" : "/p/1.png" } },
+    { "step_type" : "subagent" },
+    { "step_type" : "subagent", "tool_name" : None, "tool_info" : None },
+    { "step_type" : "agent_response" },
+    { "step_type" : "agent_response", "tool_name" : None },
+    { "step_type" : None },
+], ids=lambda fields: json.dumps( fields )[ :60 ] )
+def test_check_pictures_read_refuses_any_step_that_is_not_a_read_of_a_picture_in_every_state( fields, state ):
+    with pytest.raises( AgyCallError, match=OTHER ):
+        check_pictures_read( _step() + _step( step_index=3, **{ "state" : state, **fields } ), {}, [ "/p/1.png" ] )
+
+
+@pytest.mark.parametrize( "line", [
+    _step( step_index=None ), _step( step_index=True ), _step( step_index="2" ),
+    '{"event":"step_update"}\n', '{"event":"step_update","step_update":"text"}\n', '{"event":"other","step_update":[]}\n',
 ] )
-def test_check_pictures_read_refuses_steps_that_do_not_show_the_read( stdout, message ):
-    with pytest.raises( AgyCallError, match=message ):
+def test_check_pictures_read_refuses_a_step_it_cannot_tell_apart( line ):
+    with pytest.raises( AgyCallError, match=OTHER ):
+        check_pictures_read( _step() + line, {}, [ "/p/1.png" ] )
+
+
+TEXT = { "step_type" : "agent_response", "tool_name" : None, "tool_info" : None }
+
+
+@pytest.mark.parametrize( "stdout", [
+    _step( state="ACTIVE" ),
+    _step( state="ERROR" ),
+    _step() + _step( step_index=3, state="ACTIVE" ),
+    _step() + _step( step_index=3, state=None ),
+    _step() + _step( state="ACTIVE" ),
+    _step( state="ERROR" ) + _step(),
+    _step() + _step( step_index=3, state="ACTIVE", **TEXT ),
+], ids=[ "only-started", "failed", "second-read-only-started", "no-state", "started-again", "failed-then-done", "answer-only-started" ] )
+def test_check_pictures_read_refuses_a_step_that_failed_or_never_ended( stdout ):
+    with pytest.raises( AgyCallError, match="agy had a step that failed or never ended" ):
         check_pictures_read( stdout, {}, [ "/p/1.png" ] )
+
+
+@pytest.mark.parametrize( "stdout", [ "", _step( **TEXT ) ], ids=[ "no-steps", "only-text" ] )
+def test_check_pictures_read_refuses_a_run_that_never_read_the_picture( stdout ):
+    with pytest.raises( AgyCallError, match="never read 1 of 1 pictures" ):
+        check_pictures_read( stdout, {}, [ "/p/1.png" ] )
+
+
+def _leftover( name, age=2 * 24 * 60 * 60 ):
+    """A picture folder a killed call left behind, with a picture in it, as old as age says."""
+    folder = os.path.join( runtime.PICTURE_PARENT, name )
+    os.mkdir( folder )
+    with open( os.path.join( folder, "picture-1.png" ), "wb" ) as f: f.write( PNG_BYTES )
+    os.utime( folder, ( time.time() - age, ) * 2 )
+    return folder
+
+
+def test_run_with_a_picture_removes_the_old_folder_of_a_killed_call( fake_bin, scratch, picture ):
+    _leftover( "lupin-agy-pictures-abc_efg1" )
+
+    run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=_PictureRunner( REAL_PICTURE_READ ), pictures=[ picture ] )
+
+    assert _picture_folders() == []
+
+
+def test_old_folder_removal_leaves_everything_that_is_not_an_old_picture_folder( tmp_path, monkeypatch ):
+    kept = [ "lupin-agy-pictures-", "lupin-agy-pictures-keep", "lupin-agy-pictures-abcdefgh9", "lupin-agy-pictures-ABCDEFGH", "my-lupin-agy-pictures-abcdefgh", "lupin-agy-pictures-abcdefg\n" ]
+    for name in kept: _leftover( name )
+    _leftover( "lupin-agy-pictures-recent_1", age=23 * 60 * 60 )
+    target = tmp_path / "target"
+    target.mkdir()
+    ( target / "mine.txt" ).write_text( "mine" )
+    link = os.path.join( runtime.PICTURE_PARENT, "lupin-agy-pictures-linklink" )
+    os.symlink( target, link )
+    file = os.path.join( runtime.PICTURE_PARENT, "lupin-agy-pictures-filefile" )
+    with open( file, "w" ) as f: f.write( "a file" )
+    long_ago = ( time.time() - 9 * 24 * 60 * 60, ) * 2
+    os.utime( link, long_ago, follow_symlinks=False ); os.utime( target, long_ago ); os.utime( file, long_ago )
+    old  = _leftover( "lupin-agy-pictures-oldoldol" )
+    real = runtime.shutil.rmtree
+    sent = []
+    monkeypatch.setattr( runtime.shutil, "rmtree", lambda path, **kwargs: ( sent.append( path ), real( path, **kwargs ) ) )
+
+    remove_old_picture_folders()
+
+    # rmtree would itself refuse the link and the file, so the folders it was given are checked too.
+    assert sent == [ old ]
+
+    assert _picture_folders() == sorted( kept + [ "lupin-agy-pictures-recent_1", "lupin-agy-pictures-linklink", "lupin-agy-pictures-filefile" ] )
+    assert ( target / "mine.txt" ).read_text() == "mine"
+
+
+def test_old_folder_removal_removes_a_link_inside_the_folder_and_keeps_what_it_names( tmp_path ):
+    ( tmp_path / "mine.txt" ).write_text( "mine" )
+    folder = _leftover( "lupin-agy-pictures-abcdefgh" )
+    os.symlink( tmp_path, os.path.join( folder, "away" ) )
+    os.utime( folder, ( 0, 0 ) )
+
+    remove_old_picture_folders()
+
+    assert _picture_folders() == []
+    assert ( tmp_path / "mine.txt" ).read_text() == "mine"
+
+
+def test_old_folder_removal_leaves_another_users_folder( monkeypatch ):
+    folder = _leftover( "lupin-agy-pictures-abcdefgh" )
+    monkeypatch.setattr( runtime.os, "getuid", lambda: os.stat( folder ).st_uid + 1 )
+
+    remove_old_picture_folders()
+
+    assert os.path.isdir( folder )
+
+
+def test_old_folder_removal_passes_over_a_folder_that_vanished_and_a_parent_that_is_absent( monkeypatch, tmp_path ):
+    folder = _leftover( "lupin-agy-pictures-abcdefgh" )
+    with monkeypatch.context() as patch:
+        patch.setattr( runtime.os, "listdir", lambda path: [ "lupin-agy-pictures-vanished", "lupin-agy-pictures-abcdefgh" ] )
+        remove_old_picture_folders()
+    assert not os.path.exists( folder )
+
+    monkeypatch.setattr( runtime, "PICTURE_PARENT", str( tmp_path / "absent" ) )
+    assert remove_old_picture_folders() is None
 
 
 def test_check_pictures_read_reads_a_denial_before_the_steps():

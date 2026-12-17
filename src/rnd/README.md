@@ -408,7 +408,7 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Demo replay runner (2026-12-16)**](v0.2.6/2026.12.16-demo-replay-reuse-review.md) — row `a96646b5`
 
-**Code reuse review**: [**Pictures for `run_agy` (2026-12-17)**](v0.2.6/2026.12.17-agy-pictures-reuse-review.md) — row `568465e3`. Outcome lines for the seven new definitions.
+**Code reuse review**: [**Pictures for `run_agy` (2026-12-17)**](v0.2.6/2026.12.17-agy-pictures-reuse-review.md) — row `568465e3`. Outcome lines for the eight new definitions.
 
 **Code reuse review**: [**Demo builder intake job (2026-12-17)**](v0.2.6/2026.12.17-demo-builder-intake-reuse-review.md) — row `e33d7c42`
 
