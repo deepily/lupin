@@ -20,8 +20,8 @@ TABLE_HEADING = "## Names this skill relies on"
 PATH_RE       = re.compile( r"(?:src|\.claude)/[\w./-]+" )
 CODE_RE       = re.compile( r"`([^`\n]+)`" )
 NAME_RE       = re.compile( r"_*[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*" )
-# Python's own names, a module name and a keyword argument: shaped like code names, defined in no one file.
-NOT_DEFINED_IN_A_FILE = { "ValueError", "cosa_interface", "job_id", "to_thread" }
+# Python's own names, a module, a folder and a keyword argument: shaped like code names, defined in no one file.
+NOT_DEFINED_IN_A_FILE = { "TypeError", "ValueError", "cosa_interface", "job_id", "node_modules", "to_thread" }
 
 
 def _skill_text():
@@ -51,12 +51,13 @@ def _table_rows( table ):
 
 
 def _defined_names_and_values( source ):
-    """The names a Python source defines, attributes included, and the strings it holds."""
+    """The names a Python source defines, arguments and attributes included, and its strings."""
     names, values = set(), set()
     for node in ast.walk( ast.parse( source ) ):
         if isinstance( node, ( ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef ) ): names.add( node.name )
         elif isinstance( node, ast.Name ) and isinstance( node.ctx, ast.Store ):        names.add( node.id )
         elif isinstance( node, ast.Attribute ) and isinstance( node.ctx, ast.Store ):   names.add( node.attr )
+        elif isinstance( node, ast.arg ):                                               names.add( node.arg )
         elif isinstance( node, ast.Constant ) and isinstance( node.value, str ):        values.add( node.value )
     return names, values
 
