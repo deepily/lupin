@@ -93,8 +93,10 @@ def test_demo_video_gallery_looks_like_the_other_pages( page, assert_snapshot ):
     _login( page )
     page.context.add_init_script( "window.localStorage.setItem('user_data', JSON.stringify({ email: 'frozen@example.test', role: 'user' }));" )
     page.route( "**/api/demo-videos", lambda route: route.fulfill( status=200, content_type="application/json", body=json.dumps( { "videos": videos } ) ) )
+    page.route( "**/api/config/client", lambda route: route.fulfill( status=200, content_type="application/json", body=json.dumps( { "app_timezone": "America/New_York" } ) ) )
     page.goto( f"{BASE_URL}/app/demo-videos", wait_until="networkidle", timeout=TIMEOUT_MS )
     expect( page.get_by_test_id( "gallery-row" ) ).to_have_count( 2, timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "gallery-row" ).first.locator( "td" ).first ).to_have_text( "1/1/2026, 7:00:00 AM" )
 
     park_mouse_for_capture( page )
     page.evaluate( "() => document.fonts.ready" )

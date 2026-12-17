@@ -99,6 +99,13 @@
     transform: translateY(-2px);
 }
 
+/* A card that holds content and is not itself clickable stays still */
+.admin-card.admin-card-static:hover {
+    border-color: #e5e7eb;
+    box-shadow: none;
+    transform: none;
+}
+
 .card-icon {
     width: 64px;
     height: 64px;

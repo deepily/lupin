@@ -105,6 +105,11 @@ body {
     display: none;
 }
 
+/* For a box its script shows and hides with the hidden attribute */
+.error-message.shown-by-hidden:not([hidden]) {
+    display: block;
+}
+
 .success-message {
     background-color: #d1fae5;
     border: 1px solid #a7f3d0;

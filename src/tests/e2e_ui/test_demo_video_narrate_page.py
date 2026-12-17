@@ -120,3 +120,15 @@ def test_demo_video_narrate_done_card_link_opens_the_video( page, recording ):
 
     page.goto( f"{BASE_URL}{link.get_attribute( 'href' )}", wait_until="networkidle", timeout=TIMEOUT_MS )
     expect( page.locator( ".doc-viewer-media video" ) ).to_be_attached( timeout=TIMEOUT_MS )
+
+
+def test_demo_video_narrate_page_shows_its_error_and_keeps_its_card_still( page, recording ):
+    _login( page )
+    page.goto( f"{BASE_URL}/app/tasks/narrate?row=bad", wait_until="networkidle", timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "narrate-error" ) ).to_be_visible( timeout=TIMEOUT_MS )
+
+    page.goto( f"{BASE_URL}/app/tasks/narrate?row={ROW}", wait_until="networkidle", timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "narrate-error" ) ).to_be_hidden()
+    card = page.get_by_test_id( "narrate-row" ).locator( ".admin-card" )
+    card.hover()
+    expect( card ).to_have_css( "transform", "none" )
