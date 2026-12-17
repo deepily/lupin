@@ -89,7 +89,7 @@ class Child:
 def vm( tmp_path, monkeypatch ):
     """Give the seat account a home, a profile folder and two fixed files, under the real client."""
     root     = tmp_path.resolve()
-    before   = os.umask( 0o022 )    # a file the seat could write would be refused, as on the VM
+    before   = os.umask( 0o022 )    # the install makes the folders and fixed files under this one
     home     = root / "lupin-seat"
     profiles = root / "profiles"
     fixed    = root / "fixed"
@@ -136,6 +136,7 @@ def vm( tmp_path, monkeypatch ):
         return types.SimpleNamespace( returncode=0, stderr="" )
 
     client = seat_client.SeatClient( command=( "wrapper", ), popen=popen, run=run, exists=lambda path : False )
+    os.umask( 0o002 )    # the VM's umask for the harness: a file it writes is group-writable, and the seat's check refuses that
     home.chmod( 0 )    # as on the VM: the admin user cannot look into the seat's home, so no harness code may
     yield types.SimpleNamespace( home=home, profiles=profiles, client=client, calls=calls, root=root, fleet_verbs=fleet_verbs, verbs=verbs )
     home.chmod( 0o750 )
@@ -200,6 +201,7 @@ def test_a_probe_whose_profile_or_tree_was_never_made_is_refused_as_on_the_vm( r
     tree = vm.home / "runs" / "run1" / "tree"
     ports.session.bind( str( tree ), { "url" : "http://127.0.0.1:0" } )
     ports.session.write_profile( config, str( tree ) )    # the tree is not there, and the harness cannot look: the profile is still written
+    assert stat.S_IMODE( os.stat( vm.profiles / "run1.json" ).st_mode ) == 0o644    # under umask 0002, which would have made it 0664
     with pytest.raises( err.HarnessError ) as caught: ports.session.probes.probe( config, arms.SURFACE_CHECK_EXISTS )
     assert caught.value.code == err.SEAT_WRAPPER and "cannot be honoured" in caught.value.detail    # the seat side keeps the full check
     with opened( vm.home ): tree.mkdir( parents=True )
