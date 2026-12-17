@@ -74,6 +74,8 @@
 
 **What the notifications page does**: it refreshes the token once for each refused socket. The first fresh token is tried at once, and later ones wait for the normal reconnect backoff. It goes to the login page only when the refresh token is missing or the refresh answers 401.
 
+Each socket gives up after 20 failed tries. When one socket signs in, the page brings the other back if it had given up. A socket closed with 4002 or 4003 stays closed.
+
 ### Correct Auth Request Format
 
 ```json

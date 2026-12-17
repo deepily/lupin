@@ -118,7 +118,7 @@ export function fullJitterDelay( attempt, base, cap ) {
  *   - opts.WebSocketCtor (optional) overrides the global WebSocket — used by tests
  *
  * Ensures:
- *   - Returns { connect, manualRetry, retryLater, close, destroy, state, attempts, name }
+ *   - Returns { connect, manualRetry, retryLater, revive, close, destroy, state, attempts, name }
  *   - Exactly one reconnect path: onclose -> scheduleReconnect (onerror NEVER schedules)
  *   - Counter resets only on `auth_success` envelope; never on TCP open, never on timer
  *   - readyState guard prevents `new WebSocket()` while the prior socket is
@@ -165,6 +165,7 @@ export function createChannel( opts ) {
     let watchdogTimerId  = null;
     let recentFailures   = [];
     let wasEverOpen      = false;
+    let circuitCode      = null;      // the close code that opened the circuit, or null
     let destroyed        = false;
 
     // -----------------------------------------------------------------------
@@ -401,12 +402,13 @@ export function createChannel( opts ) {
             cleanupSocket( ws );
             ws = null;
         }
+        circuitCode = ( typeof code === "number" ) ? code : null;
         setState( STATE.OPEN_CIRCUIT );
         const detail = {
             name     : name,
             attempts : attempts,
             reason   : reason || "budget-exhausted",
-            code     : ( typeof code === "number" ) ? code : null
+            code     : circuitCode
         };
         if ( typeof window !== "undefined" && typeof window.dispatchEvent === "function" ) {
             try {
@@ -463,6 +465,19 @@ export function createChannel( opts ) {
         }
         generation += 1;
         scheduleReconnect();
+    }
+
+    // -----------------------------------------------------------------------
+    // revive — the other channel has signed in, so the server is back. Retry
+    // at once if this channel gave up. A circuit opened by 4002 or 4003 stays
+    // open: the server closed that socket for good. With one session allowed
+    // per user, each sign-in closes the other socket with 4002, and reviving
+    // it would make the two channels close each other without end.
+    // -----------------------------------------------------------------------
+    function revive() {
+        if ( state !== STATE.OPEN_CIRCUIT ) return;
+        if ( circuitCode === 4002 || circuitCode === 4003 ) return;
+        manualRetry();
     }
 
     // -----------------------------------------------------------------------
@@ -570,6 +585,7 @@ export function createChannel( opts ) {
         connect       : connect,
         manualRetry   : manualRetry,
         retryLater    : retryLater,
+        revive        : revive,
         close         : close,
         destroy       : destroy,
         send          : send,

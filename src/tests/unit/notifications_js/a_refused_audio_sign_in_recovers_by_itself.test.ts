@@ -58,6 +58,7 @@ let refreshes     = 0;
 let loginVisits   = 0;
 let answerRefresh : ( answer?: Promise<Answer> ) => void = () => {};
 let banners       : unknown[] = [];
+let signedIn      : Set<FakeSocket> = new Set();
 let createChannel : unknown;
 let pages         : PageUI[] = [];
 
@@ -107,6 +108,7 @@ beforeEach( () => {
   refreshes   = 0;
   loginVisits = 0;
   banners     = [];
+  signedIn    = new Set();
   mock.method( AbortSignal, "timeout", ( ms: number ) => Object.assign( new AbortController().signal, { ms } ) );
   ( globalThis as Record<string, unknown> ).fetch = ( url: string ): Promise<unknown> => {
     assert.equal( url, "/auth/refresh" );
@@ -141,6 +143,7 @@ async function pageWithBothSocketsOpen(): Promise<{ ui: PageUI; queue: FakeSocke
   ui.getOrCreateSessionId = async ( kind: string ): Promise<string> => `${ kind } session`;
   ui.handleAuthFailure    = (): void => { loginVisits += 1; };
   ui._renderCircuitBanner = ( reason: string, code: number | null ): void => { banners.push( [ reason, code ] ); };
+  ui._hideCircuitBanner   = (): void => { banners = []; };
   ( ui._wireCircuitBanner as () => void )();
   ui._createChannel       = ( opts: object ): unknown =>
     ( createChannel as ( o: object ) => unknown )( { ...opts, WebSocketCtor: FakeSocket } );
@@ -394,4 +397,99 @@ test("the refresh request gives up after 30 seconds, so a silent server cannot h
 
   assert.equal( await ui.refreshAccessToken(), true );
   assert.equal( signal.ms, 30_000 );
+});
+
+/** The newest socket of one kind. */
+function latest( kind: "queue" | "audio" ): FakeSocket {
+  return sockets.filter( ( s ) => s.isAudio === ( kind === "audio" ) ).at( -1 )!;
+}
+
+/** Drop one socket after another until the channel has used up its tries. */
+function useUpTheTries( ui: PageUI, kind: "queue" | "audio" ): void {
+  const channel = kind === "queue" ? ui.queueChannel : ui.audioChannel;
+  for ( let i = 0; i < 30 && channel.state !== "OPEN_CIRCUIT"; i++ ) {
+    const socket = latest( kind );
+    if ( socket.readyState === 0 ) socket.open();
+    socket.readyState = 3;
+    socket.onclose?.( { code: 1006 } );
+    mock.timers.tick( 30_000 );
+  }
+  assert.equal( channel.state, "OPEN_CIRCUIT" );
+}
+
+for ( const [ back, stopped ] of [ [ "queue", "audio" ], [ "audio", "queue" ] ] as const ) {
+  test(`the ${ back } socket signs in after the ${ stopped } one gave up: it brings the ${ stopped } one back`, async () => {
+    mock.timers.enable( { apis: [ "setTimeout" ] } );
+    const { ui } = await pageWithBothSocketsOpen();
+    useUpTheTries( ui, stopped );
+    assert.deepEqual( banners, [ [ "budget-exhausted", null ] ] );
+    ui.authToken = freshToken;
+    const before = sockets.length;
+
+    latest( back ).token = freshToken;
+    latest( back ).answer();
+    assert.equal( sockets.length, before + 1 );
+    latest( stopped ).open();
+    latest( stopped ).answer();
+
+    assert.deepEqual( [ ui.queueChannel.state, ui.audioChannel.state ], [ "CONNECTED", "CONNECTED" ] );
+    assert.equal( sockets.length, before + 1, "the socket that was signed in is left alone" );
+    assert.deepEqual( banners, [] );
+  });
+}
+
+test("both sockets gave up: the banner stays and nothing reconnects", async () => {
+  mock.timers.enable( { apis: [ "setTimeout" ] } );
+  const { ui } = await pageWithBothSocketsOpen();
+  useUpTheTries( ui, "queue" );
+  useUpTheTries( ui, "audio" );
+  const before = sockets.length;
+  mock.timers.tick( 3_600_000 );
+
+  assert.equal( sockets.length, before );
+  assert.equal( banners.length, 2 );
+});
+
+test("a socket that is refused every time is brought back once per sign-in of the other, not without end", async () => {
+  mock.timers.enable( { apis: [ "setTimeout" ] } );
+  const { ui, queue } = await pageWithBothSocketsOpen();
+  useUpTheTries( ui, "audio" );
+  const before = sockets.length;
+  queue.token = freshToken;
+  queue.answer();
+  for ( let second = 0; second < 1_200; second++ ) {
+    const audio = latest( "audio" );
+    if ( audio.readyState === 0 ) {
+      audio.open();
+      audio.token = "refused";
+      audio.answer();
+      answerRefresh();
+      await settle();
+    }
+    mock.timers.tick( 1_000 );
+  }
+
+  assert.ok( sockets.length > before, "it was brought back" );
+  assert.ok( sockets.length - before <= 21, `${ sockets.length - before } sockets` );
+  assert.deepEqual( [ ui.queueChannel.state, ui.audioChannel.state ], [ "CONNECTED", "OPEN_CIRCUIT" ] );
+  assert.equal( latest( "queue" ), queue, "the queue socket is left alone" );
+  assert.equal( banners.length, 1, "the banner comes back when the audio gives up again" );
+});
+
+test("a server that allows one session per user closes the other socket at each sign-in: the two do not chase each other", async () => {
+  mock.timers.enable( { apis: [ "setTimeout" ] } );
+  const { ui } = await pageWithBothSocketsOpen();
+  ui.authToken = freshToken;
+  latest( "queue" ).token = latest( "audio" ).token = freshToken;
+  for ( let i = 0; i < 20; i++ ) {
+    const signingIn = sockets.find( ( s ) => s.readyState === 0 || ( s.readyState === 1 && s.onmessage !== null && !signedIn.has( s ) ) );
+    if ( !signingIn ) break;
+    if ( signingIn.readyState === 0 ) signingIn.open();
+    signedIn.add( signingIn );
+    const other = latest( signingIn.isAudio ? "queue" : "audio" );
+    if ( other.readyState === 1 ) { other.readyState = 3; other.onclose?.( { code: 4002 } ); }
+    signingIn.answer();
+  }
+
+  assert.equal( sockets.length, 2, "a socket the server closed with 4002 stays closed" );
 });
