@@ -49,7 +49,7 @@ case "$1" in -) cat > /dev/null; exit "${STUB_CRON_SET:-1}" ;; -l) exit "${STUB_
 case "$1" in enable-linger) exit "${STUB_ENABLE_LINGER:-1}" ;; show-user) exit "${STUB_ADMIN_LOGIND:-0}" ;; *) exit "${STUB_LINGER:-0}" ;; esac''',
     "curl"     : '''echo "curl $*" >> "$STUB_RAN"; [ -z "${STUB_NO_NET:-}" ] || exit 6; echo 'mkdir -p "$HOME/.local/bin"; cp "${STUB_UV}" "$HOME/.local/bin/uv"' ''',
     "systemd-run" : '''[ -z "${STUB_NO_SCOPE:-}" ] || exit 1; echo "0::/user.slice/user-${STUB_CGROUP_UID:-${STUB_UID:-0}}.slice/user@0.service/app.slice/run-1.scope"''',
-    "systemctl" : '''echo "systemctl $*" >> "$STUB_RAN"; [ "$1" = show ] || exit 0; echo "TasksMax=${STUB_TASKS:-4096}"; echo "MemoryMax=${STUB_MEMORY:-25769803776}"''',
+    "systemctl" : '''echo "systemctl $*" >> "$STUB_RAN"; [ "$1" = show ] || exit 0; if [ -n "${STUB_SHOW+x}" ]; then printf "%b" "$STUB_SHOW"; else echo "MemoryMax=${STUB_MEMORY:-25769803776}"; echo "TasksMax=${STUB_TASKS:-4096}"; fi''',
     "claude"   : '''printf '%s\\n' "$STUB_SESSION"''',
 }
 
@@ -262,6 +262,10 @@ def test_a_correct_account_passes_every_check( host ):
     ( { "STUB_CGROUP_UID": "1721846087" }, "a seat program runs under the limited slice" ),
     ( { "STUB_TASKS": "infinity" }, "the seat slice has a task and a memory limit" ),
     ( { "STUB_MEMORY": "infinity" }, "the seat slice has a task and a memory limit" ),
+    ( { "STUB_SHOW": "" }, "the seat slice has a task and a memory limit" ),
+    ( { "STUB_SHOW": "TasksMax=4096\\n" }, "the seat slice has a task and a memory limit" ),
+    ( { "STUB_SHOW": "MemoryMax=25769803776\\n" }, "the seat slice has a task and a memory limit" ),
+    ( { "STUB_SHOW": "MemoryMax=\\nTasksMax=4096\\n" }, "the seat slice has a task and a memory limit" ),
     ( { "ANTHROPIC_API_KEY": "x" }, "signed in on Max only" ),
     ( { "STUB_SESSION": "\n".join( SESSION[ 1: ] ) }, "headless session answers" ),
     ( { "STUB_SESSION": "\n".join( ( '{"subtype":"success","is_error":true,"result":"Not logged in"}', *SESSION[ 1: ] ) ) }, "headless session answers" ),
@@ -436,3 +440,10 @@ def test_the_rights_test_starts_the_accounts_manager_for_its_slice_check_and_sto
     assert host( RIGHTS ).returncode == 0
     ran = host.ran.read_text().splitlines()
     assert [ line for line in ran if "user@" in line ] == [ "systemctl start user@0.service", "systemctl stop user@0.service" ]
+
+
+def test_the_slice_limits_pass_in_the_order_the_real_systemctl_prints_them_and_in_the_other( host ):
+    """The real systemctl show printed MemoryMax then TasksMax on the test VM (17 Dec)."""
+    for shown in ( "MemoryMax=25769803776\\nTasksMax=4096\\n", "TasksMax=4096\\nMemoryMax=25769803776\\n" ):
+        done = host( RIGHTS, STUB_SHOW=shown )
+        assert done.returncode == 0 and failed( done ) == [], done.stdout + done.stderr

@@ -120,7 +120,7 @@ def build_spec( git, run_id, arm, model_id, frozen_sha, cap_working_days, main_r
         - the result passes run.check_spec
 
     Raises:
-        - HarnessError NOT_FROZEN if the sha names no commit, or main_ref does not hold it
+        - HarnessError NOT_FROZEN if the sha names no commit, main_ref does not hold it, or the clone has no main_ref to ask
         - HarnessError FEATURE_MAP for a map that does not close
         - HarnessError REDIRECT_ON when the commit's settings send /app/notifications to the multiplexer
         - HarnessError BAD_ARM or BAD_SPEC from check_spec
@@ -129,7 +129,11 @@ def build_spec( git, run_id, arm, model_id, frozen_sha, cap_working_days, main_r
         full = git.resolve( frozen_sha )
     except RuntimeError as error:
         raise err.HarnessError( err.NOT_FROZEN, f"{frozen_sha} names no commit: {error}" ) from error
-    if not git.is_ancestor( full, main_ref ): raise err.HarnessError( err.NOT_FROZEN, f"{full} is not on {main_ref}" )
+    try:
+        on_line = git.is_ancestor( full, main_ref )
+    except RuntimeError as error:
+        raise err.HarnessError( err.NOT_FROZEN, f"this clone has no {main_ref} to check {full} against: {error}" ) from error
+    if not on_line: raise err.HarnessError( err.NOT_FROZEN, f"{full} is not on {main_ref}" )
     sources = { path: git.file_at( full, path ) for path in git.list_at( full, TEST_DIR ) if path.endswith( ".py" ) }
     tests   = collect_tests( sources )
     check_feature_map( tests, feature_ids( git.file_at( full, FEATURE_LIST ) ) )

@@ -351,6 +351,22 @@ def test_main_dry_run_prints_the_answers_per_surface_and_exits_zero( repo, tmp_p
     assert json.loads( capsys.readouterr().out ) == { **{ surface : False for surface in arms.SURFACES }, "metadata_server_reachable" : None }
 
 
+def test_a_scored_run_needs_main_but_a_pilot_and_a_dry_run_need_only_the_clones_own_head( repo, tmp_path, capsys ):
+    git_in( repo[ "root" ], "branch", "-m", "main", "trunk" )
+    def factory( spec, repo_root, data_root, image, mcp_config, environ ):
+        return wire( repo, spec, StubSession(), tmp_path )[ 0 ]
+    assert driver.main( argv_of( repo ), factory=factory ) == driver.EXIT_REFUSED
+    refused = capsys.readouterr().out
+    assert refused.startswith( f"REFUSED {err.NOT_FROZEN}" ) or err.NOT_FROZEN in refused
+    assert "this clone has no main" in refused and "Traceback" not in refused
+    pilot = [ a for a in argv_of( repo, "--pilot" ) if a not in ( "--cap-working-days", "5" ) ]
+    assert driver.main( pilot, factory=factory ) == driver.EXIT_DONE
+    capsys.readouterr()
+    dry = argv_of( repo, "--dry-run", arm=arms.ARM_NOTHING )
+    dry[ dry.index( "run1" ) ] = "run2"
+    assert driver.main( dry, factory=factory ) == driver.EXIT_DONE
+
+
 def test_main_runs_an_arm_and_prints_its_result( repo, tmp_path, capsys ):
     seen = {}
     def factory( spec, repo_root, data_root, image, mcp_config, environ ):
