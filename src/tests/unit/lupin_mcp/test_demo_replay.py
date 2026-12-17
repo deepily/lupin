@@ -38,6 +38,9 @@ HOME = """<html><body>
 <button id="slow" disabled>Open</button>
 <button id="parent" title="Delete the row"><svg id="icon" width="20" height="20"><rect width="20" height="20"/></svg></button>
 <button id="sockets" onclick="for ( const path of [ '/ws/queue/a', '/api/ws/pcm-tts?voice_id=x' ] ) { const s = new WebSocket( location.origin.replace( 'http', 'ws' ) + path ); }">Sockets</button>
+<button id="init" onclick="fetch('/api/init').catch(()=>{})">Settings</button>
+<button id="worker" onclick="fetch('/api/seen-'+typeof Worker+'-'+typeof SharedWorker,{method:'POST'}).catch(()=>{})">Work</button>
+<button id="hover" onmouseover="this.textContent='Delete user'">Open</button>
 <script>
 setTimeout( () => { document.getElementById( 'late' ).textContent = 'Delete user'; }, 300 );
 setTimeout( () => { const slow = document.getElementById( 'slow' ); slow.textContent = 'Delete user'; slow.disabled = false; }, 600 );
@@ -196,6 +199,18 @@ def test_a_label_that_changes_while_the_click_is_held_is_refused( tmp_path ):
 
 def test_a_label_that_changes_before_the_button_is_enabled_is_refused( tmp_path ):
     assert blocked_by( tmp_path, "#slow" )[ "status" ] == "denied"
+
+
+def test_a_label_that_changes_on_hover_is_refused( tmp_path ):
+    assert blocked_by( tmp_path, "#hover" )[ "status" ] == "denied"
+
+
+def test_a_read_that_resets_the_server_is_turned_away_and_reported( tmp_path ):
+    assert blocked_by( tmp_path, "#init" )[ "blocked_requests" ] == [ f"GET {DEV_ORIGIN}/api/init" ]
+
+
+def test_a_page_cannot_start_a_worker( tmp_path ):
+    assert blocked_by( tmp_path, "#worker" )[ "blocked_requests" ] == [ f"POST {DEV_ORIGIN}/api/seen-undefined-undefined" ]
 
 
 def test_the_same_script_records_on_8000_through_the_login_form( tmp_path, capsys ):
@@ -445,6 +460,7 @@ class World:
 
 class Ctx:
     def __init__( self, world, kwargs ): self.world, self.kwargs, self.closed = world, kwargs, False
+    def add_init_script( self, script ): pass
     def route( self, pattern, handler ): self.world.handlers.append( ( pattern, handler ) )
     def route_web_socket( self, pattern, handler ): self.world.sockets.append( ( pattern, handler ) )
     def new_page( self ): return Page( self.world, self )
@@ -491,7 +507,7 @@ class Element:
     def __init__( self, world, selector ): self.world, self.selector = world, selector
     def wait_for_element_state( self, state ): self.world.log.append( ( state, self.selector ) )
     def evaluate( self, script ): self.world.log.append( ( "read", self.selector ) ); return self.world.words.get( self.selector, "" )
-    def click( self ): self.world.log.append( ( "click", self.selector ) )
+    def click( self, trial=False ): self.world.log.append( ( "tried" if trial else "click", self.selector ) )
     def fill( self, value ): self.world.log.append( ( "fill", self.selector, value ) )
 
 
@@ -532,7 +548,8 @@ def test_the_click_is_held_for_the_pause_and_the_hold_is_not_an_action( tmp_path
     fake_replay( tmp_path, world )
     assert ( "wait", 250.0 ) in world.log
     held = world.log.index( ( "wait", 250.0 ) )
-    assert world.log[ held:held + 5 ] == [ ( "wait", 250.0 ), ( "found", "#open" ), ( "enabled", "#open" ), ( "read", "#open" ), ( "click", "#open" ) ]
+    assert world.log[ held:held + 6 ] == [ ( "wait", 250.0 ), ( "found", "#open" ), ( "enabled", "#open" ), ( "tried", "#open" ), ( "read", "#open" ),
+                                          ( "click", "#open" ) ]
     assert world.contexts[ 0 ].kwargs[ "service_workers" ] == "block"
     timeline = json.loads( ( only_folder( tmp_path ) / "timeline.json" ).read_text( encoding="utf-8" ) )
     assert len( timeline[ "actions" ] ) == 4
@@ -585,7 +602,7 @@ def test_the_write_guard_passes_reads_on_and_aborts_everything_else():
 
     world, blocked = World(), []
     context = world.new_context()
-    demo_replay.guard_writes( context, blocked )
+    demo_replay.guard_writes( context, blocked, "http://v" )
     pattern, handler = world.handlers[ 0 ]
     assert pattern == "**/*"
     outcomes = []
@@ -596,6 +613,9 @@ def test_the_write_guard_passes_reads_on_and_aborts_everything_else():
     assert outcomes == [ ( "GET", "fallback" ), ( "HEAD", "fallback" ), ( "OPTIONS", "fallback" ), ( "POST", "abort" ),
                          ( "PUT", "abort" ), ( "DELETE", "abort" ), ( "PATCH", "abort" ) ]
     assert blocked == [ f"{method} http://v/admin/x" for method in ( "POST", "PUT", "DELETE", "PATCH" ) ]
+    blocked.clear()
+    for path in ( "/api/init", "/api/init/", "/api/%69nit", "/admin/snapshots/search?q=x", "/api/initial" ): handler( Route( "GET", f"http://v{path}" ) )
+    assert blocked == [ "GET http://v/api/init", "GET http://v/api/init/", "GET http://v/api/%69nit", "GET http://v/admin/snapshots/search" ]
 
 
 def test_only_the_pages_own_sockets_are_connected():
@@ -604,7 +624,7 @@ def test_only_the_pages_own_sockets_are_connected():
         def connect_to_server( self ): self.done = "connected"
 
     world, blocked = World(), []
-    demo_replay.guard_writes( world.new_context(), blocked )
+    demo_replay.guard_writes( world.new_context(), blocked, "http://v" )
     pattern, handler = world.sockets[ 0 ]
     outcomes = {}
     for path in ( "/ws/queue/a", "/ws/audio/a", "/api/ws/pcm-tts?voice_id=x", "/other/ws/queue/a" ):
@@ -614,6 +634,9 @@ def test_only_the_pages_own_sockets_are_connected():
         outcomes[ path ] = socket.done
     assert list( outcomes.values() ) == [ "connected", "connected", None, None ]
     assert blocked == [ "SOCKET ws://v/api/ws/pcm-tts", "SOCKET ws://v/other/ws/queue/a" ]
+    elsewhere = Socket( "ws://other/ws/queue/a" )
+    handler( elsewhere )
+    assert ( elsewhere.done, blocked[ -1 ] ) == ( None, "SOCKET ws://other/ws/queue/a" )
 
 
 def test_the_element_words_come_from_the_element_and_the_control_around_it():
@@ -624,6 +647,46 @@ def test_the_element_words_come_from_the_element_and_the_control_around_it():
         words = { name: demo_replay.element_words( page.locator( f"#{name}" ).element_handle() ) for name in ( "in", "plain", "lone" ) }
         browser.close()
     assert words == { "in": "tick in /app/tasks/approve", "plain": "Words plain /go", "lone": "x lone" }
+
+
+DELETE_BUTTON = "<button aria-label='Delete' style='width:90px;height:40px'></button>"
+
+
+@pytest.mark.parametrize( "html", [
+    "<input id='x' type='button' value='Delete'>",
+    "<div role='menuitem' title='Delete'><svg id='x' width='9' height='9'></svg></div>",
+    "<label title='Delete'><b id='x'>go</b></label>",
+    "<summary title='Delete'><b id='x'>go</b></summary>",
+    "<button id='x' style='padding-left:200px'><img alt='Delete' width='9' height='9'></button>",
+    "<button id='x'><svg width='9' height='9'><title>Delete</title></svg></button>",
+    "<i id='says'>Delete</i><button id='x' aria-labelledby='gone says'>go</button>",
+    "<label for='x'>Delete</label><input id='x' type='checkbox'>",
+    f"<div id='x' style='width:90px'>{DELETE_BUTTON}</div>",
+    f"<div id='x' style='width:90px'><template shadowrootmode='open'>{DELETE_BUTTON}</template></div>",
+    "<div><template shadowrootmode='open'><button title='Delete'><slot></slot></button></template><b id='x'>go</b></div>",
+    "<button title='Delete'><span><template shadowrootmode='open'><b id='x'>go</b></template></span></button>",
+    f"<iframe id='x' style='width:106px;height:56px' srcdoc=\"<body style='margin:8px'>{DELETE_BUTTON}</body>\"></iframe>",
+], ids=( "value", "menu-item", "label", "summary", "image", "svg-title", "labelled-by", "label-for", "wrapper", "shadow", "slotted", "shadow-icon", "frame" ) )
+def test_every_way_a_control_can_say_delete_is_read( html ):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page    = browser.new_page()
+        page.route( "**/*", lambda route: route.fulfill( status=200, content_type="text/html", body=f"<!DOCTYPE html><body>{html}</body>" ) )
+        page.goto( "http://words.test/" )
+        words = demo_replay.element_words( page.locator( "#x" ).element_handle() )
+        browser.close()
+    assert demo_script.denied_word( words ) == "delete"
+
+
+def test_words_beside_the_element_are_not_read():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page    = browser.new_page()
+        page.set_content( "<p>Delete</p><i id='empty'></i><button id='covered' style='width:90px'>Open</button>"
+                          "<div style='position:fixed;inset:0' title='Delete'></div>" )
+        words = [ demo_replay.element_words( page.locator( f"#{name}" ).element_handle() ) for name in ( "empty", "covered" ) ]
+        browser.close()
+    assert words == [ "empty", "Open covered" ]
 
 
 def test_main_builds_its_own_configuration_when_none_is_given( tmp_path, monkeypatch ):

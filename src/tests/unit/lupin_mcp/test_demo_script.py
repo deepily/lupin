@@ -91,6 +91,8 @@ def test_a_click_or_fill_on_a_denied_control_is_refused( selector ):
     ( "Purchase", "purchase" ), ( "checkout", "checkout" ), ( "Yes", "yes" ), ( "OK", "ok" ), ( "Post it", "post" ), ( "Reply", "reply" ), ( "Buy", "buy" ),
     ( "Accept", "accept" ), ( "Grant", "grant" ), ( "#reset", "reset" ), ( "runBtn", "run" ), ( "#startBtn", "start" ), ( "Kill 3", "kill" ),
     ( "cancel-job", "cancel" ), ( "▶ Play", "play" ), ( "Listen", "listen" ), ( "voice_on", "voice" ), ( "AUDIO", "audio" ), ( "hybrid-tts", "tts" ),
+    ( "↻ Reload", "reload" ), ( "#reinit-config-btn", "reinit" ), ( "Restart", "restart" ), ( "Resume", "resume" ), ( "Archive", "archive" ),
+    ( "Reject", "reject" ), ( "Stop", "stop" ), ( "Clear all", "clear" ), ( "TTSButton", "tts" ),
 ] )
 def test_the_wider_word_list_is_refused( text, word ):
     assert demo_script.denied_word( text ) == word
@@ -101,7 +103,7 @@ def test_a_short_word_inside_a_harmless_one_is_not_refused( text ):
     assert demo_script.denied_word( text ) is None
 
 
-@pytest.mark.parametrize( "url", [ "/app/../api/queue", "/app/%2e%2e/api/x", "/app\\..\\api\\x", "/./api/x?y=1", "/api", "/api#x", "/app/%2E%2E%2Fapi/x" ] )
+@pytest.mark.parametrize( "url", [ "/app/../api/queue", "/app/%2e%2e/api/x", "/app\\..\\api\\x", "/./api/x?y=1", "/api", "/api#x", "/a\tpi/x", "/ap\ni/x", "/app/%2E%2E%2Fapi/x" ] )
 def test_a_goto_whose_path_resolves_into_the_api_is_refused( url ):
     assert "reaches the API" in demo_script.step_denial( { "name": "n", "action": "goto", "url": url } )
 
