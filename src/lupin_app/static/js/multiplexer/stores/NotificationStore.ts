@@ -49,6 +49,7 @@ import type {
 // against the server's by test_broadcast_ack_type_spellings_agree.py. Never inline it.
 import { COMMONS_BROADCAST_ACK_TYPE } from "../shared/types";
 import { parseResponseQuestions } from "./responseQuestions";
+import { formatReplyText } from "../../shared/reply-format.js";
 import { firstPlayHereLink, playHereTitle } from "../shared/podcastAutoplayLink";
 // Cold-load hydration (2026-06-11): type-only import of the ONE canonical
 // senders-visible row shape (SessionStripStore owns the definition — WP9
@@ -1006,7 +1007,7 @@ class NotificationStoreImpl implements NotificationStore {
       id_hash         : `${id}-response`,
       ts              : Number.isNaN(answeredAt) ? this.nowFn() : answeredAt,
       sender_id       : n.sender_id,
-      message         : value,
+      message         : formatReplyText(value),
       action_required : false,
       direction       : "outgoing",
     };
@@ -1033,14 +1034,14 @@ class NotificationStoreImpl implements NotificationStore {
     this.active[idx] = reply;
     this.byId.set(reply.id_hash, reply);
     const filed = this.archived.findIndex(n => n.id_hash === idHash);
-    this.archived[filed] = { ...(this.archived[filed] as Notification), expired_default: applied };
+    this.archived[filed] = { ...(this.archived[filed] as Notification), expired_default: formatReplyText(applied) };
     this.emit("updated", reply.id_hash);
   }
 
   private expiredReplyText(idHash: string, applied: string): string {
     const refused = this.refusedText.get(idHash);
     const note    = refused === undefined || refused === applied ? "" : ` (typed text not delivered: ${refused})`;
-    return `[Default: ${applied}]${note}`;
+    return `[Default: ${formatReplyText(applied)}]${note}`;
   }
 
   private sweepExpired(): void {
@@ -1081,7 +1082,7 @@ class NotificationStoreImpl implements NotificationStore {
         direction       : "outgoing",
         was_expired     : true,
       };
-      n = { ...n, was_expired: true, expired_default: applied };
+      n = { ...n, was_expired: true, expired_default: formatReplyText(applied) };
       this.active.splice(idx, 1, prompt, reply);
       this.byId.set(idHash, prompt);
       this.byId.set(reply.id_hash, reply);
@@ -1195,7 +1196,7 @@ class NotificationStoreImpl implements NotificationStore {
       id_hash         : `${incoming.id_hash}-response`,
       ts              : Number.isNaN(respondedAt) ? incoming.ts : respondedAt,
       sender_id       : incoming.sender_id,
-      message         : timedOut ? `[Default: ${value || "none"}]` : value,
+      message         : timedOut ? `[Default: ${formatReplyText(value) || "none"}]` : formatReplyText(value),
       action_required : false,
       direction       : "outgoing",
     };
