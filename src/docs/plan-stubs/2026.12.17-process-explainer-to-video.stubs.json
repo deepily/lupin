@@ -1,0 +1,371 @@
+{
+  "plan_ref": "src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-implementation-plan.md",
+  "project": "lupin",
+  "prefix": "LUPIN",
+  "plan_name": "Process explainer",
+  "correlation_key": "epic:process-explainer-to-video",
+  "owner_persona": "mr radio",
+  "phases": [
+    {
+      "phase": 1,
+      "name": "Scene file",
+      "steps": [
+        {
+          "key": "ph1-s1",
+          "name": "The format and its reader",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [],
+          "acceptance": "a hand-written scene file for the cascaded review video loads, and each refusal listed above has a test that produces it and reads its message"
+        },
+        {
+          "key": "ph1-s2",
+          "name": "The format's page in the wiki",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph1-s1"
+          ],
+          "acceptance": "src/docs/wiki/capabilities/process-explainer.md describes every field, and a test loads the page's own example"
+        }
+      ]
+    },
+    {
+      "phase": 2,
+      "name": "Charts",
+      "steps": [
+        {
+          "key": "ph2-s1",
+          "name": "Boxes, arrows, labels and the style file",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph1-s1"
+          ],
+          "acceptance": "the hand-written scene file draws every kind of element; a label too long for its box is refused; changing the style file changes the look with no code edited"
+        },
+        {
+          "key": "ph2-s2",
+          "name": "Motion: build, trace, morph and still",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph2-s1"
+          ],
+          "acceptance": "a test for each motion checks what is on show at its start, middle and end; a trace scene carries the durations note"
+        },
+        {
+          "key": "ph2-s3",
+          "name": "The recorder",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph2-s2"
+          ],
+          "acceptance": "two renders give identical frames; the video's length is the last time in the list, to one frame; a 90-second video draws in under five minutes inside the server container"
+        },
+        {
+          "key": "ph2-s4",
+          "name": "The Mermaid text",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph2-s3"
+          ],
+          "acceptance": "it names every element and arrow of the scene, and a Mermaid parser accepts it"
+        },
+        {
+          "key": "ph2-s5",
+          "name": "A look at the stills",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph2-s4"
+          ],
+          "acceptance": "a still of each scene has been compared with the explainer's own charts, and the differences are listed for the reviewer"
+        }
+      ]
+    },
+    {
+      "phase": 3,
+      "name": "Voice and timing",
+      "steps": [
+        {
+          "key": "ph3-s1",
+          "name": "SavedVoice",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph2-s3"
+          ],
+          "acceptance": "with a counting stand-in for the paid client: a second run buys nothing, rewording one sentence buys one clip, changing the voice buys them all, and a failed sentence saves nothing"
+        },
+        {
+          "key": "ph3-s2",
+          "name": "PacingVoice",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph3-s1"
+          ],
+          "acceptance": "it makes no network call, and its lengths follow the INI rate"
+        },
+        {
+          "key": "ph3-s3",
+          "name": "times_for and the two paths",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph3-s2"
+          ],
+          "acceptance": "a drawn video joined by compose() has no held frame and no cut, for a preview and for a narrated run"
+        }
+      ]
+    },
+    {
+      "phase": 4,
+      "name": "Checks",
+      "steps": [
+        {
+          "key": "ph4-s1",
+          "name": "AGY on the host: accept 1.6.0",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [],
+          "acceptance": "the written procedure is followed and Lupin no longer refuses it"
+        },
+        {
+          "key": "ph4-s2",
+          "name": "AGY in the server: update it, keep its login outside git and the image, then Rick signs in once",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph4-s1"
+          ],
+          "acceptance": "a real call answers from inside the container, and still does after the container is restarted and re-created"
+        },
+        {
+          "key": "ph4-s3",
+          "name": "The quote check",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph1-s1"
+          ],
+          "acceptance": "a planted false quote stops the run and names its scene"
+        },
+        {
+          "key": "ph4-s4",
+          "name": "The judge and its three results",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph4-s1",
+            "ph4-s3"
+          ],
+          "acceptance": "each kind of bad answer gives \"could not check\"; a result for other words is never reused"
+        },
+        {
+          "key": "ph4-s5",
+          "name": "The measured run on the real model",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph4-s4"
+          ],
+          "acceptance": "ten planted faults (five invented claims, five misreadings), three times each, with every miss reported by name; a clean scene file passes three times out of three"
+        },
+        {
+          "key": "ph4-s6",
+          "name": "Stills for the judge, after ticket 568465e3",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph4-s5"
+          ],
+          "acceptance": "one planted fault that is visible only in the picture is refused"
+        }
+      ]
+    },
+    {
+      "phase": 5,
+      "name": "Job and preview viewer",
+      "steps": [
+        {
+          "key": "ph5-s1",
+          "name": "The preview run and its door",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph3-s3",
+            "ph4-s4"
+          ],
+          "acceptance": "a run makes a folder, checks it, draws the preview and sends the card; a refused check stops before drawing; a non-admin is refused"
+        },
+        {
+          "key": "ph5-s2",
+          "name": "The viewer: watch, edit, redraw",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph5-s1"
+          ],
+          "acceptance": "in a browser: the shown sentence lights up, a click plays from it, an edit is checked and redrawn, and a refusal appears beside its sentence"
+        },
+        {
+          "key": "ph5-s3",
+          "name": "Chart notes",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph5-s2"
+          ],
+          "acceptance": "in a browser: notes are sent and kept; the waiting command returns them; Narrate is not offered until they are dealt with"
+        },
+        {
+          "key": "ph5-s4",
+          "name": "The narrate run",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph5-s3"
+          ],
+          "acceptance": "in a browser with speech stubbed: No sends nothing, Yes sends one request, a second click buys nothing, and words that were not checked are refused by the server"
+        },
+        {
+          "key": "ph5-s5",
+          "name": "The gallery entry",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph5-s4"
+          ],
+          "acceptance": "a narrated explainer is listed and tagged, and an unfinished preview is not"
+        }
+      ]
+    },
+    {
+      "phase": 6,
+      "name": "Skill",
+      "steps": [
+        {
+          "key": "ph6-s1",
+          "name": "The host command: stills and checks for a scene file",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph5-s3"
+          ],
+          "acceptance": "it writes a still per scene and prints each check's result"
+        },
+        {
+          "key": "ph6-s2",
+          "name": "The skill, from an existing explainer",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph6-s1"
+          ],
+          "acceptance": "the cascaded review explainer reaches a scene file Rick has approved, and git diff shows the explainer unchanged"
+        },
+        {
+          "key": "ph6-s3",
+          "name": "The skill, from a topic",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph6-s2"
+          ],
+          "acceptance": "a trial on one small topic ends with an agreed explainer and a scene file that loads"
+        },
+        {
+          "key": "ph6-s4",
+          "name": "The skill, from viewer notes",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph6-s2"
+          ],
+          "acceptance": "a run with one edited sentence and one chart note ends with both changes in the scene file beside the explainer"
+        }
+      ]
+    },
+    {
+      "phase": 7,
+      "name": "First video",
+      "steps": [
+        {
+          "key": "ph7-s1",
+          "name": "Rick approves the story and the preview",
+          "item_class": "gate",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph5-s4",
+            "ph6-s2"
+          ],
+          "acceptance": "he was stopped only twice after the story was agreed"
+        },
+        {
+          "key": "ph7-s2",
+          "name": "Rick narrates it",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph7-s1"
+          ],
+          "acceptance": "the video is in the gallery, and its length is within 10% of the preview's"
+        },
+        {
+          "key": "ph7-s3",
+          "name": "Measure the speaking rate",
+          "item_class": "task",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph7-s2"
+          ],
+          "acceptance": "the setting holds the measured rate, with the run named beside it"
+        }
+      ]
+    },
+    {
+      "phase": 8,
+      "name": "The PR explainer",
+      "steps": [],
+      "expand_trigger": "Rick's narrative version of the PR explainer exists"
+    },
+    {
+      "phase": 9,
+      "name": "Faster changes",
+      "steps": [],
+      "expand_trigger": "both videos exist and Rick has picked which comes first"
+    }
+  ]
+}
