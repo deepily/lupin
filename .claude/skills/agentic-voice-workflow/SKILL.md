@@ -1,6 +1,6 @@
 ---
 name: agentic-voice-workflow
-description: Build a voice-driven agentic process in Lupin, a queue job that speaks its progress, asks the user questions on cards and reports its result. Use when creating a new agent or background job, adding spoken messages or question cards to one, registering a job command, adding a way for a Claude session or a page to start a job, or reviewing any of these.
+description: Build a voice-driven agentic process in Lupin, a queue job that reports its progress, asks the user questions on cards and speaks its result. Use when creating a new agent or background job, adding spoken messages or question cards to one, registering a job command, adding a way for a Claude session or a page to start a job, or reviewing any of these.
 metadata:
   author: lupin-team
   version: "3.0"
@@ -9,7 +9,7 @@ metadata:
 
 # Build a voice-driven agentic process
 
-A voice-driven process is a queue job that speaks its progress, asks questions on cards, and reports its result.
+A voice-driven process is a queue job that reports its progress, asks questions on cards, and speaks its result.
 It becomes available in two stages:
 
 1. **Build it so that a Claude session starts it.** This skill covers that stage.
@@ -117,7 +117,7 @@ A new agent is a folder in `src/cosa/agents/` with these files:
 - **Honour `interactive`.** When `self.interactive` is False, take the stated defaults and ask nothing. If no safe default exists, refuse in the builder function, before the job is queued. The base class stores the flag, but your code has to read it. `PodcastGeneratorJob` is the example.
 - **Ask once, early and together.** One card with four questions beats four cards.
 - **Lose no work to an unanswered card.** Save what exists, then end with a message that says where it is. Prefer this.
-- **Stall only when the user must be able to resume.** It needs your own `do_all`, as in `src/cosa/agents/test_fix_expediter/job.py`, because `_run_execute` files every return as completed. It also needs `artifacts[ "checkpoint" ]` and your type in `AGENTIC_JOB_TYPES`. Read `src/docs/wiki/capabilities/tfe-state-and-checkpoint.md`. Resuming goes through `/api/v2/resume-job`.
+- **Stall only when the user must be able to resume.** It needs your own `do_all`, as in `src/cosa/agents/test_fix_expediter/job.py`, because `_run_execute` files every return as completed. It also needs `artifacts[ "checkpoint" ]` and your type in `AGENTIC_JOB_TYPES`. Read `src/docs/wiki/capabilities/tfe-state-and-checkpoint.md`. Resuming goes through `/api/v2/resume-job`, and the resumed job finds its saved state in `self._resume_checkpoint`.
 
 The message functions and their failures are in `src/docs/wiki/capabilities/agent-voice-io.md`.
 

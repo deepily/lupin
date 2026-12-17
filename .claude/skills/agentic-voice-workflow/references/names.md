@@ -17,7 +17,7 @@ The skill's guard test reads this list. Each name must be defined in its file, a
 | `src/cosa/agents/runtime_argument_expeditor/expeditor.py` | `fallback_questions`, `file_args`, `special_handlers` |  |
 | `src/cosa/agents/notification_proxy/config.py` | `TEST_PROFILES` | `all_agents` |
 | `src/cosa/agents/test_suite/v2_client.py` | `read_reply` | `waiting` |
-| `src/cosa/rest/agentic_job_factory.py` | `_UNWRAPPED_JOB_BUILDERS`, `_finish` |  |
+| `src/cosa/rest/agentic_job_factory.py` | `_UNWRAPPED_JOB_BUILDERS`, `_finish`, `_resume_checkpoint` |  |
 | `src/cosa/rest/auth_middleware.py` | `require_admin` |  |
 | `src/cosa/rest/approved_jobs.py` | `JobKind`, `REGISTRY` |  |
 | `src/cosa/rest/job_persistence.py` | `AGENTIC_JOB_TYPES` |  |
