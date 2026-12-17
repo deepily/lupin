@@ -30,3 +30,6 @@ These are the checks behind [[reuse-run-harness-seat-fleet]]. The seat account c
 - `check_manager` refuses a start unless the account's own systemd manager is running. The harness starts it before a run and stops it after `stop_all`, with two fixed commands, and checks that `/run/user/2001` is gone before and after.
 - The kept folders `.local` and `.venvs` hold programs the seat can change, so no seat's search path includes them.
 - Known limit: the seat can write `.claude.json`, which can carry project trust and MCP entries. `--strict-mcp-config` already ignores MCP servers named there.
+- Known limits (review of 17 Dec): `.venvs` and `.cache` stay between runs, and the seat can write them. A later build or test can run what an earlier seat planted.
+- The hidden-seat count matches the process name only.
+- Before a scored run, the seat must not be able to load tree-level hooks, agents or skills.
