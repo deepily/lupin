@@ -157,12 +157,13 @@ def read_seat( data, path ):
     return dict( seat )
 
 
-def read_run_profile( path ):
+def read_run_profile( path, seat_tree=None ):
     """
     Read and check one run profile file.
 
     Requires:
         - path is the profile's path as text
+        - seat_tree is None, or the tree a seat account owns, which the reader may not be able to see
 
     Ensures:
         - returns a dict with keys path (absolute), run_id, run_tree (absolute), model,
@@ -170,7 +171,7 @@ def read_run_profile( path ):
         - the dict also holds answer_sheet when, and only when, the file has that object
         - run_id is one to 64 letters, digits, dots, dashes or underscores, starting
           with a letter or digit
-        - run_tree is an absolute path to an existing directory
+        - run_tree is an absolute path to an existing directory; given seat_tree, it must equal seat_tree and need not exist
         - model is not blank; every deny rule is non-blank text
 
     Raises:
@@ -193,7 +194,10 @@ def read_run_profile( path ):
 
     if not _RUN_ID_PATTERN.match( run_id ):
         raise RunProfileError( f"run profile {path}: run_id {run_id!r} must be 1 to 64 safe characters" )
-    if not os.path.isabs( run_tree ) or not os.path.isdir( run_tree ):
+    if seat_tree is not None:
+        if not os.path.isabs( run_tree ) or run_tree != seat_tree:
+            raise RunProfileError( f"run profile {path}: run_tree {run_tree!r} must be the seat account's tree {seat_tree!r}" )
+    elif not os.path.isabs( run_tree ) or not os.path.isdir( run_tree ):
         raise RunProfileError( f"run profile {path}: run_tree {run_tree!r} must be an absolute path to a directory" )
     if not model:
         raise RunProfileError( f"run profile {path}: model is blank" )
@@ -220,13 +224,14 @@ def read_run_profile( path ):
     return profile
 
 
-def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn, answer_sheet=None, model_route=None, seat=None ):
+def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn, answer_sheet=None, model_route=None, seat=None, seat_tree=None ):
     """
     Write a run's profile once, then read it back as a seat would.
 
     Requires:
         - path is where the profile goes, outside every tree; no file is there yet
         - the other arguments are the keys of the module docstring
+        - seat_tree is None, or the seat account's tree when the writer cannot look into the seat's home
 
     Ensures:
         - the file holds the five keys as JSON, and answer_sheet, model_route and seat when given
@@ -242,7 +247,7 @@ def write_run_profile( path, run_id, run_tree, model, deny_rules, may_spawn, ans
     if seat is not None: data[ "seat" ] = dict( seat )
     with open( path, "x", encoding="utf-8" ) as handle:
         json.dump( data, handle )
-    return read_run_profile( path )
+    return read_run_profile( path, seat_tree )
 
 
 def seat_deny_rules( profile ):

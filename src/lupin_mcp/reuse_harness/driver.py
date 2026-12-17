@@ -186,6 +186,7 @@ def dry_run( spec, ports ):
         - no server and no database are started
         - with seats of the seat account, its tree is made before the probes, and its processes are stopped and its leftovers moved aside at the end
         - the run profile the probes needed and the worktree are removed whether or not the proof holds
+        - when stopping the seat account fails, the refusal also says what the proof gave
         - returns { surface : answered } as verify_arm does
 
     Raises:
@@ -195,15 +196,23 @@ def dry_run( spec, ports ):
     config = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
     path   = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ], config[ "start" ] )
     given  = False
+    proof  = "was never reached"
     try:
         if hasattr( ports.tests, "prepare" ):    # the seat test port: the probes run in the seat account's own tree, as in a real run
             given = True
             ports.tests.prepare( path )
         ports.session.bind( path, { "url" : "http://127.0.0.1:0", "container" : harness.container_name( spec[ "run_id" ] ), "db_name" : harness.db_name( spec[ "run_id" ] ) } )
-        return arms.verify_arm( spec[ "arm" ], config, ports.session )
+        answers = arms.verify_arm( spec[ "arm" ], config, ports.session )
+        proof   = f"answered {answers}"
+        return answers
+    except Exception as error:
+        proof = f"failed with {type( error ).__name__}: {error}"
+        raise
     finally:
         try:
             if given: ports.tests.stop_seats()
+        except err.HarnessError as stop_failure:
+            raise err.HarnessError( stop_failure.code, f"{stop_failure.detail}; the arm proof {proof}" ) from stop_failure
         finally:
             try:
                 if hasattr( ports.session, "discard_profile" ): ports.session.discard_profile()
