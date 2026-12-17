@@ -279,3 +279,36 @@ def shutil_rmtree( path ):
     """Remove a folder of test trees."""
     import shutil
     shutil.rmtree( path )
+
+
+def test_one_whole_run_through_the_assembled_harness_makes_the_seats_tree_before_any_other_seat_step( world, tmp_path ):
+    """Real loop, port and client over a stand-in wrapper: put-start first, stop before final."""
+    import sys
+    from lupin_mcp.reuse_harness import run as harness
+    from lupin_mcp.reuse_harness import seat_client
+    from tests.unit.test_reuse_harness import Ports, TEST_IDS, spec
+    log, bundle, report, built = tmp_path / "verbs.log", tmp_path / "run.bundle", tmp_path / "junit.xml", tmp_path / "built.tar"
+    bundle.write_bytes( seat_commit( world ) )
+    built.write_bytes( tar_of( {} ) )
+    cases = "".join( f'<testcase classname="{test_id.split( "::" )[ 0 ][ :-3 ].replace( "/", "." )}" name="{test_id.split( "::" )[ 1 ]}"/>' for test_id in TEST_IDS )
+    report.write_text( f"<testsuites><testsuite>{cases}</testsuite></testsuites>" )
+    script = ( "import sys\nverb = sys.argv[ 1 ]\nopen( LOG, 'a' ).write( verb + '\\n' )\nsys.stdin.buffer.read()\n"
+               "files = { 'commits' : BUNDLE, 'build' : BUILT, 'test' : REPORT }\n"
+               "if verb in files: sys.stdout.buffer.write( open( files[ verb ], 'rb' ).read() )\n"
+               "if verb == 'stop-all': sys.stdout.write( 'NO_PROCESS_LEFT\\n' )\n" )
+    for name, value in { "LOG" : log, "BUNDLE" : bundle, "BUILT" : built, "REPORT" : report }.items(): script = script.replace( name, repr( str( value ) ) )
+    client = seat_client.SeatClient( command=( sys.executable, "-I", "-c", script ) )
+    ports  = Ports( per_slice=1 )
+    made   = ports.worktree.create
+    def create( *args ):
+        """Hand the run the harness's real tree, as the worktree port does."""
+        path = made( *args )
+        ports.worktree.made[ str( world[ "harness" ] ) ] = ports.worktree.made[ path ]
+        return str( world[ "harness" ] )
+    ports.worktree.create = create
+    ports.tests = seat_acceptance.SeatAcceptance( world[ "frozen" ], "the-key", str( world[ "reports" ] ), client, "pair01-a", world[ "trees" ] )
+    result = harness.run_one( spec(), ports )
+    verbs = log.read_text().split()
+    assert verbs[ 0 ] == "put-start" and verbs[ 1: ] == [ "commits", "build", "test", "stop-all", "commits", "build", "test" ]
+    assert ( result[ "stop" ], result[ "passing_tests" ], result[ "pass_rate" ] ) == ( harness.STOP_ALL_PASS, 4, 1.0 )
+    assert sorted( os.listdir( world[ "reports" ] ) ) == [ "junit-1.xml", "junit-final.xml" ]
