@@ -6,6 +6,7 @@ import pytest
 
 from cosa.agents.demo_builder import client as client_mod
 from cosa.agents.demo_builder import cosa_interface
+from cosa.agents.demo_builder import explore as explore_mod
 from cosa.agents.demo_builder import folder as folder_mod
 from cosa.agents.demo_builder import job as mod
 from cosa.agents.demo_builder.config import DemoBuilderConfig
@@ -29,6 +30,21 @@ def root( tmp_path, monkeypatch ):
     monkeypatch.setattr( folders, "demo_root", lambda project_root=None: path )
     monkeypatch.setattr( demo_replay, "demo_root", lambda project_root=None: path )
     return path
+
+
+SUMMARY = { "target_seconds": 120, "estimated_seconds": 94.6, "scenes": [ { "name": "Open menu" } ], "dropped": [ ], "refused": [ ] }
+
+
+@pytest.fixture( autouse=True )
+def tried( monkeypatch ):
+    """Stands in for trying the scenes in a browser; the test sets what it returns."""
+    tried = type( "Tried", ( ), { "calls": [ ], "summary": SUMMARY } )()
+    async def build( client, scene_list, directory, user_id, config, cancelled ):
+        tried.calls.append( ( scene_list[ "demo_id" ], directory.name, user_id, cancelled() ) )
+        if isinstance( tried.summary, Exception ): raise tried.summary
+        return tried.summary
+    monkeypatch.setattr( explore_mod, "build_script", build )
+    return tried
 
 
 class FakeClient:
@@ -93,7 +109,7 @@ def test_one_card_and_its_answers_make_the_scene_list( root, desk ):
     sentence = job.do_all()
     path, scene_list = _scene_list( root )
     demo_id = path.parent.name
-    assert sentence == f"Demo {demo_id} has 3 scenes, saved in scenes.json." and job.state == JobState.COMPLETED
+    assert sentence == f"Demo {demo_id} has a script of 1 scenes, about 95 seconds long." and job.state == JobState.COMPLETED
     assert [ ( s[ "number" ], s[ "name" ], s[ "kind" ] ) for s in scene_list[ "scenes" ] ] == [ ( 1, "Open menu", "facet" ), ( 2, "Click logout", "facet" ), ( 3, "Shortcut", "extra" ) ]
     assert ( scene_list[ "brief" ], scene_list[ "audience" ], scene_list[ "length_seconds" ], scene_list[ "rounds" ], scene_list[ "notes" ] ) == ( "Show the logout button", "operators", 120, 1, "" )
     assert len( desk.asked ) == 1 and client.asked == [ "Brief: Show the logout button" ]
@@ -108,13 +124,42 @@ def test_the_job_tells_the_owner_where_the_scene_list_is( root, desk ):
     job = _job( FakeClient( _reply( "Open menu" ) ) )
     job.do_all()
     path, _ = _scene_list( root )
-    link = f"[scenes.json](/app/docs?path=lupin/io/demo-videos/v1/{path.parent.name}/scenes.json)"
-    note = f"Scene list for {path.parent.name}: {link}\n\nFor operators, 2 minutes."
-    assert job.artifacts == { "scenes_path": f"demo-videos/v1/{path.parent.name}/scenes.json", "abstract": note }
+    def link( name ): return f"[{name}](/app/docs?path=lupin/io/demo-videos/v1/{path.parent.name}/{name})"
+    first = f"Scene list for {path.parent.name}: {link( 'scenes.json' )}\n\nFor operators, 2 minutes."
+    note  = first + f"\n\nDemo {path.parent.name} has a script of 1 scenes, about 95 seconds long. {link( 'script.json' )}, {link( 'narration.txt' )}, {link( 'exploration.json' )}"
+    assert job.artifacts == { "scenes_path": f"demo-videos/v1/{path.parent.name}/scenes.json", "script_path": f"demo-videos/v1/{path.parent.name}/script.json", "abstract": note }
     assert [ ( m, k[ "priority" ], k[ "job_id" ] ) for m, k, _, _ in desk.cards ] == [
-        ( "Reading the feature for the demo.", "low", job.id_hash ), ( "The demo scene list is ready, 1 scenes.", "low", job.id_hash ) ]
-    assert desk.cards[ -1 ][ 1 ][ "abstract" ] == note
+        ( "Reading the feature for the demo.", "low", job.id_hash ), ( "The demo scene list is ready, 1 scenes. Trying them out now.", "low", job.id_hash ),
+        ( "The demo script is ready.", "low", job.id_hash ) ]
+    assert [ card[ 1 ].get( "abstract" ) for card in desk.cards ] == [ None, first, note ]
     assert desk.cards[ 0 ][ 2 ] == "rick@example.com" and desk.cards[ 0 ][ 3 ].endswith( f"#{job.base_id}" )
+
+
+def test_the_note_names_every_scene_left_out_and_every_refused_step( root, desk, tried ):
+    desk.answers.append( _answers() )
+    tried.summary = { **SUMMARY, "dropped": [ { "number": 2, "name": "Footer", "reason": "it ran long" } ], "refused": [ { "scene": "Footer", "step": "2.1 press", "reason": "may delete" } ] }
+    job = _job( FakeClient( _reply( "Open menu" ) ) )
+    assert job.do_all().endswith( "has a script of 1 scenes, 1 left out, about 95 seconds long." )
+    assert job.artifacts[ "abstract" ].endswith( "\n\n- Left out: Footer. Why: it ran long.\n\n- Refused step in Footer: 2.1 press. Why: may delete." )
+    path, _ = _scene_list( root )
+    assert tried.calls == [ ( path.parent.name, path.parent.name, "u1", False ) ]
+
+
+def test_a_cancel_while_the_scenes_are_tried_keeps_the_scene_list( root, desk, tried ):
+    desk.answers.append( _answers() )
+    tried.summary = None
+    job  = _job( FakeClient( _reply( "Open menu" ) ) )
+    said = job.do_all()
+    path, _ = _scene_list( root )
+    assert said == f"Demo builder cancelled; only the scene list of {path.parent.name} was saved." and "script_path" not in job.artifacts
+
+
+def test_a_failed_exploration_fails_the_job_and_keeps_the_scene_list( root, desk, tried ):
+    desk.answers.append( _answers() )
+    tried.summary = explore_mod.ExploreError( "no scene could be shown" )
+    job = _job( FakeClient( _reply( "Open menu" ) ) )
+    with pytest.raises( explore_mod.ExploreError, match="no scene" ): job.do_all()
+    assert job.state == JobState.FAILED and _scene_list( root )[ 1 ][ "audience" ] == "operators"
 
 
 def test_something_new_in_the_free_text_sends_a_second_card_built_on_the_first( root, desk ):
@@ -139,7 +184,7 @@ def test_the_last_round_keeps_its_free_text_as_a_note_and_asks_no_more( root, de
     _job( FakeClient( _reply( "Open menu" ) ), config=DemoBuilderConfig( model="m", max_card_rounds=1 ) ).do_all()
     _, scene_list = _scene_list( root )
     assert len( desk.asked ) == 1 and scene_list[ "notes" ] == "leave out the footer" and scene_list[ "rounds" ] == 1
-    assert desk.cards[ -1 ][ 1 ][ "abstract" ].endswith( "\n\nNot acted on: leave out the footer" )
+    assert desk.cards[ 1 ][ 1 ][ "abstract" ].endswith( "\n\nNot acted on: leave out the footer" )
 
 
 def test_a_facet_he_kept_is_offered_again_when_the_model_forgets_it( root, desk ):

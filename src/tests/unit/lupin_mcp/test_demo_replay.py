@@ -557,7 +557,12 @@ class Page:
     def goto( self, url ): self.world.log.append( ( "goto", url ) )
     def locator( self, selector ): return Locator( self.world, selector, self )
     def wait_for_timeout( self, ms ): self.world.log.append( ( "wait", ms ) )
-    def screenshot( self, timeout ): self.world.log.append( ( "drawn", timeout ) )
+    def evaluate( self, script, limit ): return { "controls": [ ], "limit": limit }
+
+    def screenshot( self, timeout, path=None ):
+        self.world.log.append( ( "drawn", timeout ) )
+        if path is not None: path.write_bytes( b"png" )
+
     def get_by_test_id( self, test_id ): return Locator( self.world, test_id, self )
 
     def wait_for_url( self, check, timeout ):
@@ -583,7 +588,11 @@ class Element:
     def wait_for_element_state( self, state ): self.world.log.append( ( state, self.selector ) )
     def evaluate( self, script ): self.world.log.append( ( "read", self.selector ) ); return self.world.words.get( self.selector, "" )
     def hover( self ): self.world.log.append( ( "hovered", self.selector ) )
-    def click( self ): self.world.log.append( ( "click", self.selector ) )
+
+    def click( self ):
+        if self.selector == "#broken": raise TimeoutError( "no answer" )
+        self.world.log.append( ( "click", self.selector ) )
+
     def fill( self, value ): self.world.log.append( ( "fill", self.selector, value ) )
 
 
@@ -833,3 +842,21 @@ def test_main_builds_its_own_configuration_when_none_is_given( tmp_path, monkeyp
     world = World( video_file=tmp_path / "scratch.webm" )
     argv  = [ write_script( tmp_path, ALL_STEPS[ :1 ] ) ]
     assert demo_replay.main( argv, root=tmp_path / "root", environ={ demo_replay.TOKEN_ENV: TOKEN }, playwright_factory=world, targets=TARGETS ) == 0
+
+
+BROKEN = { "name": "stuck", "action": "click", "selector": "#broken" }
+
+
+@pytest.mark.parametrize( "last, flags, code, failed_step, written", [
+    ( ALL_STEPS[ 1 ], True, 0, None, [ "outline.json", "report.json", "still-1.png", "still-2.png", "timeline.json", "video.webm" ] ),
+    ( BROKEN, True, 1, "stuck", [ "outline.json", "report.json", "still-1.png", "timeline.json" ] ),
+    ( BROKEN, False, 1, "stuck", [ "report.json", "timeline.json" ] ),
+] )
+def test_exploring_writes_its_extra_files_and_a_failure_names_its_step( tmp_path, last, flags, code, failed_step, written ):
+    look = tmp_path / "look"
+    assert fake_replay( tmp_path, World( video_file=tmp_path / "scratch.webm" ), [ ALL_STEPS[ 0 ], last ], *( [ "--explore", str( look ) ] if flags else [ ] ) ) == code
+    folder = look if flags else only_folder( tmp_path )
+    assert sorted( path.name for path in folder.iterdir() ) == written
+    report = json.loads( ( folder / "report.json" ).read_text( encoding="utf-8" ) )
+    assert report.get( "failed_step" ) == failed_step
+    if flags: assert json.loads( ( folder / "outline.json" ).read_text( encoding="utf-8" ) ) == { "controls": [ ], "limit": demo_replay.OUTLINE_LIMIT }

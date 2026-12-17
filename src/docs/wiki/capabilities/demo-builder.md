@@ -1,6 +1,6 @@
 # Demo builder
 
-A plain-language brief becomes one clarification card, and the answers become a scene list. This is the first half of the demo builder: it records no video and buys no speech. The plan is `src/rnd/v0.2.6/2026.12.16-demo-builder-agent-plan.md`, slice 3.
+A plain-language brief becomes one clarification card, and the answers become a scene list. The job then tries the scenes out and writes a demo script ([[demo-builder-exploration]]). It buys no speech. The plan is `src/rnd/v0.2.6/2026.12.16-demo-builder-agent-plan.md`, slices 3 and 4.
 
 ## How it runs
 
@@ -22,8 +22,8 @@ Top-level keys: `demo_id`, `brief`, `summary`, `audience`, `length_seconds`, `ro
 
 ## Settings
 
-Nine INI keys start with `demo builder`. Their endings are `model`, `max turns`, `max facets`, `max extras`, `max brief characters`, `max card rounds`, `card timeout seconds`, `audiences` and `length targets seconds`. Each has an explainer in `lupin-app-splainer.ini`. The model has no default in code.
+Eleven INI keys start with `demo builder`. For the model calls: `model` and `max turns`. For the card: `max facets`, `max extras`, `max brief characters`, `max card rounds`, `card timeout seconds`, `audiences` and `length targets seconds`. For trying scenes out: `max scene tries` and `replay timeout seconds`. Each has an explainer in `lupin-app-splainer.ini`. The model has no default in code.
 
 ## Not here yet
 
-Live exploration, stills and the talk track are slice 4. The script card and the recording are slice 5. The landing and Narrate by demo id are slice 7.
+The script card and the recording are slice 5. The landing and Narrate by demo id are slice 7.

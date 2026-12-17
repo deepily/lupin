@@ -1,14 +1,16 @@
 """
-The demo builder job, first half: a brief becomes a clarification card and a scene list.
+The demo builder job: a brief becomes a clarification card, scenes and a demo script.
 
 It runs in the agentic pool on bounded Claude Code with read-only tools. It reads the feature, sends one
 clarification card, and saves the kept facets as scenes.json in the demo's own folder. It sends a second
-card only when Rick wrote something new into the first. It records no video and buys no speech.
+card only when Rick wrote something new into the first. It then tries each scene in the live app (see explore) and
+saves the steps that worked, the talk track and the stills beside it. It records no finished video and buys no speech.
 """
 
 from cosa.agents.agentic_job_base import AgenticJobBase
 from cosa.agents.demo_builder import card as cards
 from cosa.agents.demo_builder import cosa_interface
+from cosa.agents.demo_builder import explore
 from cosa.agents.demo_builder import folder as demo_folders
 from cosa.agents.demo_builder import scenes
 from cosa.agents.demo_builder.brief import carry_kept, understand
@@ -22,7 +24,7 @@ CANCELLED = "Demo builder cancelled; nothing was saved."
 
 class DemoBuilderJob( AgenticJobBase ):
     """
-    Turn a brief into a clarification card, then a scene list.
+    Turn a brief into a clarification card, then a scene list, then a demo script.
 
     Requires:
         - brief is the plain-language brief, spoken or typed
@@ -30,7 +32,8 @@ class DemoBuilderJob( AgenticJobBase ):
 
     Ensures:
         - scenes.json is written in a new folder under io/demo-videos/<release>/
-        - a run that fails or is cancelled before its answers are in makes no folder
+        - script.json, narration.txt, cards.json, exploration.json and stills/ are written beside it once the scenes replay
+        - a run that fails or is cancelled before its answers are in makes no folder; after that the scene list is kept
         - the job never asks more than `demo builder max card rounds` cards
     """
 
@@ -81,22 +84,24 @@ class DemoBuilderJob( AgenticJobBase ):
 
     async def _execute( self ):
         """
-        Send the card, read the answers and save the scene list.
+        Send the card, save the scene list, then try the scenes out and save the script.
 
         Ensures:
             - refuses a bad brief, release or card setting before any model call
             - sends one card per round: the first always, a later one only when the answers added something and a round remains
             - what was kept in one round is offered again in the next, even when the model leaves it out
             - writes scenes.json from the last round's kept facets and extras, in a folder made only then
-            - artifacts hold abstract (the note with the link) and scenes_path, relative to io/
-            - returns a sentence naming the demo and its scene count
-            - a cancel is seen before the first model call and after every model call and card; it saves nothing and the sentence says so
+            - then writes the demo script, talk track and stills, as explore.build_script does
+            - artifacts hold abstract (the note with the links), and scenes_path and script_path, relative to io/
+            - returns a sentence naming the demo, its scene count, its estimated length and how many scenes were left out
+            - a cancel is seen before the first model call, after every model call and card, and before every scene; the sentence says what was saved
 
         Raises:
             - ValueError for a bad brief, release or setting, or when nothing was kept and no round remains
             - PermissionError when the card was answered by anyone but the operator
             - VoiceGateTimeoutError when nobody answers the card
             - RuntimeError when the card's answers cannot be read
+            - explore.ExploreError when no scene could be shown; scenes.json stays
         """
         config = self.config or load_config()
         brief  = str( self.brief or "" ).strip()
@@ -139,10 +144,22 @@ class DemoBuilderJob( AgenticJobBase ):
         demo_id    = directory.name
         scene_list = scenes.build_scene_list( demo_id, brief, understanding, answers, round_number )
         path       = scenes.write_scene_list( directory, scene_list )
-        relative   = f"demo-videos/{folders.relative_name( directory )}/{scenes.SCENES_NAME}"
+        relative   = f"demo-videos/{folders.relative_name( directory )}"
         note       = f"Scene list for {demo_id}: {folders.view_link( directory, scenes.SCENES_NAME, 'scenes.json' )}\n\nFor {answers.audience}, {cards.length_label( answers.length_secs )}."
         if added: note += f"\n\nNot acted on: {added}"
-        self.artifacts[ "scenes_path" ] = relative
+        self.artifacts[ "scenes_path" ] = f"{relative}/{path.name}"
         self.artifacts[ "abstract" ]    = note
-        await cosa_interface.notify_progress( f"The demo scene list is ready, {len( scene_list[ 'scenes' ] )} scenes.", priority="low", abstract=note, job_id=self.id_hash )
-        return f"Demo {demo_id} has {len( scene_list[ 'scenes' ] )} scenes, saved in {path.name}."
+        await cosa_interface.notify_progress( f"The demo scene list is ready, {len( scene_list[ 'scenes' ] )} scenes. Trying them out now.", priority="low", abstract=note, job_id=self.id_hash )
+
+        summary = await explore.build_script( client, scene_list, directory, self.user_id, config, lambda: self._cancel_requested )
+        if summary is None: return f"Demo builder cancelled; only the scene list of {demo_id} was saved."
+        left_out = f", {len( summary[ 'dropped' ] )} left out" if summary[ "dropped" ] else ""
+        outcome  = f"Demo {demo_id} has a script of {len( summary[ 'scenes' ] )} scenes{left_out}, about {cards.length_label( round( summary[ 'estimated_seconds' ] ) )} long."
+        links    = ", ".join( folders.view_link( directory, name, name ) for name in ( explore.SCRIPT_NAME, folders.NARRATION, explore.EXPLORATION_NAME ) )
+        note    += f"\n\n{outcome} {links}"
+        for entry in summary[ "dropped" ]: note += f"\n\n- Left out: {entry[ 'name' ]}. Why: {entry[ 'reason' ]}."
+        for entry in summary[ "refused" ]: note += f"\n\n- Refused step in {entry[ 'scene' ]}: {entry[ 'step' ]}. Why: {entry[ 'reason' ]}."
+        self.artifacts[ "script_path" ] = f"{relative}/{explore.SCRIPT_NAME}"
+        self.artifacts[ "abstract" ]    = note
+        await cosa_interface.notify_progress( "The demo script is ready.", priority="low", abstract=note, job_id=self.id_hash )
+        return outcome

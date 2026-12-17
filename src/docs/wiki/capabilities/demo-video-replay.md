@@ -3,10 +3,10 @@ capability: demo-video-replay
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.demo_video.demo_replay.guard_writes@e28883c676
-  - lupin_mcp.demo_video.demo_replay.main@946bbe52f6
+  - lupin_mcp.demo_video.demo_replay.main@5a0d60ea9b
   - lupin_mcp.demo_video.demo_replay.make_login@483316b317
-  - lupin_mcp.demo_video.demo_replay.record@12bf10208e
-  - lupin_mcp.demo_video.demo_replay.record_in@218e7f9313
+  - lupin_mcp.demo_video.demo_replay.record@b7390c828a
+  - lupin_mcp.demo_video.demo_replay.record_in@6d7227963c
   - lupin_mcp.demo_video.demo_replay.sign_in@71e64ae30d
   - lupin_mcp.demo_video.demo_script.denied_steps@3ef4593210
   - lupin_mcp.demo_video.demo_script.step_denial@374c5240a8
@@ -34,4 +34,4 @@ The flag wins, then the script, then the INI key `demo script default venue`. Ad
 - The login's variables leave the environment before the browser starts. While a replay runs, its user counts as online. Service workers are blocked, because the guard cannot see their requests.
 
 ## The folder
-`io/demo-videos/<release>/<demo id>/` holds `video.webm`, `timeline.json` and `report.json` (the outcome, denied steps, turned-away requests). A folder is never overwritten. The runner reuses `timeline.ActionTimeline` and `recording_actions`.
+`io/demo-videos/<release>/<demo id>/` holds `video.webm`, `timeline.json` and `report.json` (the outcome, denied steps, turned-away requests). A failed report names its step. A folder is never overwritten. With `--explore <new folder>` the files go there, with a still after each step and `outline.json`, the controls the page shows at the end ([[demo-builder-exploration]]). The runner reuses `timeline.ActionTimeline` and `recording_actions`.
