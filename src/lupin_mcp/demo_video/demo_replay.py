@@ -59,6 +59,7 @@ PAUSE_KEY         = "demo video click pause seconds"
 TIMELINE_VERSION  = 1
 VIEWPORT          = { "width": 1280, "height": 720 }
 END_HOLD_MS       = 500
+DRAW_LIMIT_MS     = 5000   # how long a page may take to draw before the recording counts as failed
 SAFE_METHODS      = ( "GET", "HEAD", "OPTIONS" )
 # The live page reads its updates from these. Any other socket may buy speech, so it is never opened.
 SAFE_SOCKETS      = ( "/ws/queue/", "/ws/audio/" )
@@ -93,7 +94,7 @@ WORDS_SCRIPT      = """el => {
         node.innerText, node.value, ...NAMES.map( name => node.getAttribute( name ) ),
         ...( node.getAttribute( 'aria-labelledby' ) || '' ).split( ' ' ).filter( Boolean )
             .map( id => node.getRootNode().getElementById( id ) ).map( one => one && one.textContent ),
-        ...[ ...( node.labels || [] ) ].map( one => one.textContent ),
+        ...Array.from( node.labels || [] ).map( one => one.textContent ),
         ...[ ...node.querySelectorAll( '[alt], [aria-label], [title], title' ) ]
             .flatMap( one => [ one.getAttribute( 'alt' ), one.getAttribute( 'aria-label' ), one.getAttribute( 'title' ), one.localName === 'title' && one.textContent ] ),
     ];
@@ -254,8 +255,8 @@ def run_step( page, step, base_url, timeline, pause, seeded=False ):
 
     Ensures:
         - a click is held first; the element is then found, waited on until enabled, read, and that same element is clicked
-        - a click is tried without pressing before the read, so a label that changes while the button is covered, moving or
-          hovered over is read after it changed
+        - the mouse is moved onto the element before the read, so a label that changes while the button is covered, moving or
+          hovered over is read after it changed; nothing is pressed until the words have passed
         - a click or fill is refused when the element, or the control around it, names a denied word
         - a click or fill is noted on timeline as the Locator action it stands for, and its hold is not
         - goto joins the venue's address and the step's path
@@ -280,7 +281,8 @@ def run_step( page, step, base_url, timeline, pause, seeded=False ):
             timeline.holding = False
     element = locator.element_handle()
     element.wait_for_element_state( "enabled" )
-    if action == "click": element.click( trial=True )
+    # Not click( trial=True ): that really presses when the point lies inside a frame.
+    if action == "click": element.hover()
     word = demo_script.denied_word( element_words( element ), seeded=seeded )
     if word is not None: raise DeniedStep( f"{action} {step[ 'selector' ]} reaches a control that may {word}" )
     began = timeline.clock()
@@ -394,6 +396,9 @@ def record_in( playwright, script, base_url, login, folder, pause, report, timel
         - for a seeded account the venue's own writes go through, and a browser question is answered yes
         - a denied step sets report status to "denied", is listed in report["denied"], and ends the replay
         - the video is moved to folder/video.webm after the page closes
+
+    Raises:
+        - Playwright's error when a step fails, or when the page does not draw within DRAW_LIMIT_MS
     """
     browser = playwright.chromium.launch()
     try:
@@ -418,6 +423,8 @@ def record_in( playwright, script, base_url, login, folder, pause, report, timel
                     for entry in timeline.actions[ before: ]: entry[ "step" ] = step[ "name" ]
         page.wait_for_timeout( END_HOLD_MS )
         # Asked for while the page is open, the path waits for the first frame. A page closed before it leaves no file.
+        # That wait has no limit of its own, so a page that never draws must fail at the screenshot first.
+        page.screenshot( timeout=DRAW_LIMIT_MS )
         recorded = page.video.path()
         context.close()
         shutil.move( recorded, folder / VIDEO_NAME )
