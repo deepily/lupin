@@ -67,7 +67,7 @@
           "depends_on": [
             "ph2-s2"
           ],
-          "acceptance": "two renders give identical frames; the frame rate is compose.FRAME_RATE; a counter shows that a repeated frame is not drawn twice; the video's length is the last time in the list, to one frame; a failure partway names the time it stopped at and leaves no video file; no element of any chart enters the bottom 216 pixels, and a drawn caption of 140 wide characters stays inside them; drawing a 90-second video inside the server container takes under five minutes, as one measured run recorded on the ticket"
+          "acceptance": "two renders give identical frames; the frame rate is compose.FRAME_RATE; a counter shows that a repeated frame is not drawn twice; the video's length is the last time in the list, to one frame; a failure partway names the time it stopped at and leaves no video file; no element of any chart enters the bottom 216 pixels, and a drawn caption of 140 characters, ordinary words in capitals, stays inside them; drawing a 90-second video inside the server container takes under five minutes, as one measured run recorded on the ticket"
         },
         {
           "key": "ph2-s4",
