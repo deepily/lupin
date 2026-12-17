@@ -6,7 +6,7 @@ pins: [
   cosa.orchestration.agy.runtime.check_success_fields@117fc9e710, cosa.orchestration.agy.runtime.binary_fingerprint@cf6824ae86, cosa.orchestration.agy.runtime.agy_version@e95ea20cd0, cosa.orchestration.agy.runtime.agy_models@ff8cd918f5,
   cosa.orchestration.agy.runtime.AgyResult@3d9baf386d, cosa.orchestration.agy.runtime.AgyCallError@61dd254280, cosa.orchestration.agy.runtime.AgyUnavailable@9449e90231, cosa.orchestration.agy.runtime.AgyBinaryChanged@a400e6d663,
   cosa.orchestration.agy.runtime.read_picture@dfbd649ea1, cosa.orchestration.agy.runtime.copied_pictures@aa51f2c428, cosa.orchestration.agy.runtime.picture_settings@df98ac1f61, cosa.orchestration.agy.runtime.picture_prompt@c916b804a6,
-  cosa.orchestration.agy.runtime.write_picture_agent@61712f52c6, cosa.orchestration.agy.runtime.check_pictures_read@392d7a3e11, cosa.orchestration.agy.runtime.stream_events@279c526f68, cosa.orchestration.agy.runtime.remove_old_picture_folders@047ade2ddb,
+  cosa.orchestration.agy.runtime.write_picture_agent@61712f52c6, cosa.orchestration.agy.runtime.check_pictures_read@392d7a3e11, cosa.orchestration.agy.runtime.stream_events@279c526f68, cosa.orchestration.agy.runtime.remove_old_picture_folders@047ade2ddb, cosa.orchestration.agy.closed_call.ClosedCallError@8cc65b5d6d, cosa.orchestration.agy.closed_call.FolderChanged@b7ba80c94a, cosa.orchestration.agy.closed_call.ActionDenied@8024b57f6d, cosa.orchestration.agy.closed_call.run_closed_agy@bf41acf292,
 ]
 ---
 # Agy runtime
@@ -29,8 +29,8 @@ pins: [
 - Don't point `workspace_dir` at a repository. agy runs unsandboxed with that directory as its working directory. No flag that grants edits is passed. `LOCKDOWN_SETTINGS` turns Auto mode off and sets the tool permission to `strict` for each call without pictures, overriding the test VM's `always-proceed` settings file.
 - Don't rely on `denied_actions` alone. It leaves out an action a deny rule refused and a read that failed. Those show only as a step that ended in `ERROR`.
 - Don't expect the call to retry. The caller owns the retry policy.
-- Don't take the fingerprint before `agy_version`. Starting agy can trigger its updater, so ask for the version first. In the server image agy cannot update: root owns the program and its folder, and `AGY_CLI_DISABLE_AUTO_UPDATE` is `true`. No other value switches the updater off.
-- Don't expect a model to always write text. With the default agent it may try a tool, and print mode refuses it, so the answer is blank. Name a custom agent whose front matter says `tools: []` and `excludeDefaultComponents: true`.
+- Don't take the fingerprint before `agy_version`. Starting agy can trigger its updater, so ask for the version first. The explainer's judge does take it first, so that a program which updates itself then is refused. In the server image agy cannot update: root owns the program and its folder, and `AGY_CLI_DISABLE_AUTO_UPDATE` is `true`. No other value switches the updater off.
+- Don't expect a model to always write text. With the default agent it may try a tool, and print mode refuses it, so the answer is blank. Name a custom agent whose front matter says `tools: []` and `excludeDefaultComponents: true`. For text and nothing else, call `closed_call.run_closed_agy`. It gives the call a new folder that holds only such an agent. It raises `ActionDenied` when agy tried a tool and `FolderChanged` when the folder came back different, both a `ClosedCallError`.
 
 ## Invariants
 - A timeout, a non-zero exit, a missing or failed result and a blank answer all raise `AgyCallError`.
