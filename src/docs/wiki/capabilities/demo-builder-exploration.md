@@ -3,14 +3,14 @@ capability: demo-builder-exploration
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.demo_builder.explore.build_script@fe5a4c3163
-  - cosa.agents.demo_builder.explore.explore_demo@70de0e579a
+  - cosa.agents.demo_builder.explore.explore_demo@8360ceec06
   - cosa.agents.demo_builder.explore.explore_scene@0382457204
   - cosa.agents.demo_builder.explore.make_replay@5256cb4c7d
   - cosa.agents.demo_builder.explore.narrated_seconds@db71acb8cb
   - cosa.agents.demo_builder.explore.read_scene@9ca94ad230
   - cosa.agents.demo_builder.explore.run_replay@f1c1410fb5
   - cosa.agents.demo_builder.explore.write_demo@7c622ba6c2
-  - cosa.agents.demo_builder.explore.write_frame@8da486e883
+  - cosa.agents.demo_builder.explore.write_frame@5f7ffa5c8f
 ---
 # Demo builder: trying the scenes out
 

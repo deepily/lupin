@@ -2,7 +2,7 @@
 capability: demo-video-replay
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.demo_video.demo_replay.guard_writes@477e29d575
+  - lupin_mcp.demo_video.demo_replay.guard_writes@165467cd1b
   - lupin_mcp.demo_video.demo_replay.main@5a0d60ea9b
   - lupin_mcp.demo_video.demo_replay.make_login@483316b317
   - lupin_mcp.demo_video.demo_replay.record@b7390c828a
