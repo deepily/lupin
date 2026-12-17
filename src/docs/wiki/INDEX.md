@@ -320,6 +320,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[reuse-run-harness-frozen-spec]] — a run's spec from the frozen commit, and the map from tests to features. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-worktree]] — the tree a run builds in: cut at the frozen sha, client folder holding only the host. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-host-check]] — the host's tests run against a host-only tree before the freeze, with no session. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness-boot-run]] — the one sequence both server checks share, with three hooks for a check's own steps. `lupin_mcp.reuse_harness` (boot_run)
 - [[reuse-run-harness-server]] — a run's own server container and database, and the seeded sender key. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-tests-and-session]] — a run's acceptance tests with the tamper check, and each arm's headless session. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-seat-account]] — how a run's commits are built and tested as the seats' own account, and the proxy that keeps the model key. `lupin_mcp.reuse_harness` (seat_acceptance, seat_client, built_files), `scripts.lib` (reuse_key_proxy)
