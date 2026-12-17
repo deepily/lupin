@@ -20,9 +20,9 @@ STOPPED  = "import sys; sys.stdin.buffer.read(); sys.stdout.write( 'NO_PROCESS_L
 UNSTOPPED = "import sys; sys.stdin.buffer.read(); sys.stdout.write( 'one is left\\n' )"
 
 
-def client( script, **options ):
-    """Return a client whose wrapper is the given program."""
-    return seat_client.SeatClient( command=( sys.executable, "-I", "-c", script ), **options )
+def client( script, limits=None, seconds=None ):
+    """Return a client over the given program; limits and seconds replace table entries."""
+    return seat_client.SeatClient( command=( sys.executable, "-I", "-c", script ), limits={ **seat_client.LIMITS, **( limits or {} ) }, seconds={ **seat_client.SECONDS, **( seconds or {} ) } )
 
 
 def code_of( call ):
@@ -92,3 +92,20 @@ def test_a_wrapper_that_cannot_be_started_is_a_wrapper_error():
 def test_stop_all_succeeds_only_when_the_wrapper_says_no_process_is_left():
     client( STOPPED ).stop_all()
     assert code_of( client( UNSTOPPED ).stop_all ) == err.SEATS_NOT_STOPPED
+
+
+def test_a_kill_for_time_or_size_is_followed_by_a_stop_of_the_accounts_processes_and_a_refusal_there_changes_nothing():
+    stops = []
+    def watched( script, **options ):
+        port = client( script, **options )
+        port.stop_all = lambda: stops.append( "stop" ) or ( _ for _ in () ).throw( err.HarnessError( err.SEATS_NOT_STOPPED, "left" ) )
+        return port
+    assert code_of( lambda: watched( SLEEPS, seconds={ "commits" : 0.3 } ).call( "commits" ) ) == err.SEAT_WRAPPER
+    assert code_of( lambda: watched( LONG, limits={ "commits" : 1000 } ).call( "commits" ) ) == err.OUTPUT_TOO_BIG
+    assert stops == [ "stop", "stop" ]
+
+
+def test_a_stop_all_that_runs_out_of_time_does_not_ask_for_a_stop_again():
+    port = client( SLEEPS, seconds={ "stop-all" : 0.3 } )
+    port.stop_all = lambda: ( _ for _ in () ).throw( AssertionError( "stop_all called again" ) )
+    assert code_of( lambda: port.call( "stop-all" ) ) == err.SEAT_WRAPPER

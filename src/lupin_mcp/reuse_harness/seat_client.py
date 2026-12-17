@@ -53,10 +53,10 @@ class SeatClient:
 
         Ensures:
             - returns the output only when the wrapper exited 0 and wrote at most the verb's limit
-            - a wrapper still running after the verb's seconds is killed
+            - a wrapper still running after the verb's seconds is killed, and then every process of the account is stopped
 
         Raises:
-            - HarnessError OUTPUT_TOO_BIG when it writes more than the limit
+            - HarnessError OUTPUT_TOO_BIG when it writes more than the limit; the account's processes are stopped first
             - NotBuilt when it exits 3, which build uses for a client that did not build
             - HarnessError SEAT_WRAPPER for any other exit, or when it cannot be started or runs out of time
         """
@@ -66,7 +66,8 @@ class SeatClient:
                 child = self.popen( [ *self.command, verb, *arguments ], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors )
             except OSError as error:
                 raise err.HarnessError( err.SEAT_WRAPPER, f"{verb}: the wrapper could not be started: {error}" ) from error
-            timer = threading.Timer( self.seconds[ verb ], child.kill )
+            fired = threading.Event()
+            timer = threading.Timer( self.seconds[ verb ], lambda: ( fired.set(), child.kill() ) )
             timer.start()
             try:
                 self._send( child, data )
@@ -74,6 +75,7 @@ class SeatClient:
                 if len( output ) > limit:
                     child.kill()
                     child.wait()
+                    self._stop_what_the_kill_missed( verb )
                     raise err.HarnessError( err.OUTPUT_TOO_BIG, f"{verb} wrote more than {limit} bytes" )
                 code = child.wait()
             finally:
@@ -82,9 +84,20 @@ class SeatClient:
             end = errors.seek( 0, 2 )
             errors.seek( max( 0, end - TAIL ) )
             why = errors.read().decode( "utf-8", "replace" ).strip()
+        if fired.is_set():
+            self._stop_what_the_kill_missed( verb )
+            raise err.HarnessError( err.SEAT_WRAPPER, f"{verb} ran past {self.seconds[ verb ]} seconds and was killed" )
         if code == EXIT_NOT_BUILT and verb == "build": raise NotBuilt( why )
         if code != 0: raise err.HarnessError( err.SEAT_WRAPPER, f"{verb} answered {code}: {why}" )
         return output
+
+    def _stop_what_the_kill_missed( self, verb ):
+        """Stop the account's processes after a kill, which reaches only sudo."""
+        if verb == "stop-all": return
+        try:
+            self.stop_all()
+        except err.HarnessError:
+            pass    # the refusal already being raised is the one to report
 
     def _send( self, child, data ):
         """Write the input and close the stream; a wrapper that quits reading is judged by output."""

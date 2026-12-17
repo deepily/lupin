@@ -949,6 +949,10 @@ class FinalTests( StubTests ):
         self.final_passing = final_passing
         self.events        = events
 
+    def prepare( self, path ):
+        """Record that the seat's tree was made."""
+        self.events.append( "prepare" )
+
     def run( self, handle, path, test_ids ):
         """Run a slice, with the timings and hash a seat port adds."""
         self.events.append( "slice" )
@@ -970,9 +974,10 @@ def test_the_session_is_closed_and_the_seats_stopped_before_the_final_run_and_it
     events = []
     ports  = Ports( per_slice=1 )
     ports.session.close = lambda: events.append( "close" )
+    ports.session.bind  = lambda path, handle: events.append( "bind" )
     ports.tests = FinalTests( ports.session, ports.server, 2, events )
     result = harness.run_one( spec( cap_working_days=3 / 24 ), ports )
-    assert events == [ "slice", "slice", "slice", "close", "stop_seats", "finish" ]
+    assert events == [ "prepare", "bind", "slice", "slice", "slice", "close", "stop_seats", "finish" ]
     assert ( result[ "passing_tests" ], result[ "pass_rate" ] ) == ( 2, 0.5 )
     final = [ record for record in ports.log.records if record[ "event" ] == "final" ]
     assert len( final ) == 1 and ( final[ 0 ][ "passing_tests" ], final[ 0 ][ "report_sha256" ], final[ 0 ][ "build_seconds" ], final[ 0 ][ "test_seconds" ] ) == ( 2, "final-hash", 3.0, 4.0 )
@@ -999,3 +1004,32 @@ def test_a_final_run_that_cannot_stop_the_seats_scores_nothing_and_still_stops_t
     ports.tests.stop_seats = refuse
     with pytest.raises( err.HarnessError ) as caught: harness.run_one( spec( cap_working_days=1 / 24 ), ports )
     assert caught.value.code == err.SEATS_NOT_STOPPED and "finish" not in events and ports.session.closes == 1 and ports.server.dbs == {}
+
+
+def test_a_run_that_fails_midway_still_stops_the_seat_account_and_the_first_error_is_the_one_raised():
+    """A failed run stops the account's processes, and a refusal there keeps the first error."""
+    stops = []
+    ports = Ports( per_slice=1 )
+    ports.tests = FinalTests( ports.session, ports.server, 4, [] )
+    ports.tests.stop_seats = lambda: stops.append( "stop" ) or ( _ for _ in () ).throw( err.HarnessError( err.SEATS_NOT_STOPPED, "left" ) )
+    ports.session.work = lambda *args: ( _ for _ in () ).throw( err.HarnessError( err.SEAT_FAILED, "the seat died" ) )
+    with pytest.raises( err.HarnessError ) as caught: harness.run_one( spec( cap_working_days=1 / 24 ), ports )
+    assert caught.value.code == err.SEAT_FAILED and stops == [ "stop" ] and ports.server.dbs == {}
+
+
+def test_a_slice_that_passed_everything_but_a_final_run_that_does_not_is_not_reported_as_all_pass():
+    """Four slices pass but the final run passes 3: the stop is final_not_all_pass, with no time."""
+    ports = Ports( per_slice=1 )
+    ports.tests = FinalTests( ports.session, ports.server, 3, [] )
+    result = harness.run_one( spec(), ports )
+    assert ( result[ "stop" ], result[ "passing_tests" ], result[ "time_to_all_pass_working_days" ] ) == ( harness.STOP_FINAL_NOT_ALL_PASS, 3, None )
+    stop = [ record for record in ports.log.records if record[ "event" ] == "stop" ][ 0 ]
+    assert stop[ "stop" ] == harness.STOP_FINAL_NOT_ALL_PASS
+
+
+def test_a_final_run_that_also_passes_everything_keeps_the_all_pass_stop():
+    """The final run passing all four keeps the stop and the time to all-pass."""
+    ports = Ports( per_slice=1 )
+    ports.tests = FinalTests( ports.session, ports.server, 4, [] )
+    result = harness.run_one( spec(), ports )
+    assert ( result[ "stop" ], result[ "passing_tests" ] ) == ( harness.STOP_ALL_PASS, 4 ) and result[ "time_to_all_pass_working_days" ] == 4 / 24

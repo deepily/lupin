@@ -43,6 +43,7 @@ STOP_ALL_PASS      = "all_pass"
 STOP_CAP           = "cap"
 STOP_GUARD         = "guard_working_days"
 STOP_SESSION_ENDED = "session_ended"
+STOP_FINAL_NOT_ALL_PASS = "final_not_all_pass"
 
 SPEC_KEYS   = ( "run_id", "arm", "model_id", "server_commit", "cap_working_days", "test_ids" )
 SCORED_FILE = "src/tests/experiment_acceptance/test_notifications.py"
@@ -192,6 +193,14 @@ def _record( spec, config, event, **fields ):
     return { "event" : event, "run" : spec[ "run_id" ], "arm_label" : config[ "arm_label" ], **fields }
 
 
+def _stop_seats_after_failure( tests ):
+    """Stop the seat account's processes after a failed run, without hiding the first error."""
+    try:
+        tests.stop_seats()
+    except err.HarnessError:
+        pass
+
+
 def run_one( spec, ports ):
     """
     Run one arm of the experiment from a fresh worktree and database to its stop.
@@ -232,9 +241,11 @@ def run_one( spec, ports ):
     check_worktree( spec, config, path, ports.worktree )
     handle   = ports.server.start( spec[ "run_id" ], path )
     closed   = False
+    stopped  = False
     try:
         check_own_database( spec, handle, ports.server )
         ports.server.seed( handle )
+        if hasattr( ports.tests, "prepare" ): ports.tests.prepare( path )    # the seat test port gives the seat account its tree
         ports.session.bind( path, handle )
         arms.verify_arm( spec[ "arm" ], config, ports.session )
         seat_hours = 0.0
@@ -279,8 +290,10 @@ def run_one( spec, ports ):
         closed = True
         if hasattr( ports.tests, "finish" ):    # the seat test port; a port without the final run scores the last slice
             ports.tests.stop_seats()
+            stopped = True
             outcome = ports.tests.finish( handle, path, test_ids )
             passing, host_passing = _verdict( spec, scored, host, outcome )
+            if stop == STOP_ALL_PASS and ( passing != len( scored ) or host_passing != len( host ) ): stop = STOP_FINAL_NOT_ALL_PASS
             ports.log.write( _record( spec, config, "final", passing_tests=passing, total_tests=len( scored ), host_passing_tests=host_passing, host_tests=len( host ),
                                       report_sha256=outcome[ "report_sha256" ], build_seconds=outcome[ "build_seconds" ], test_seconds=outcome[ "test_seconds" ] ) )
         to_pass = measured[ "working_days" ] if stop == STOP_ALL_PASS else None
@@ -292,5 +305,6 @@ def run_one( spec, ports ):
     finally:
         try:
             if not closed: ports.session.close()
+            if not stopped and hasattr( ports.tests, "stop_seats" ): _stop_seats_after_failure( ports.tests )
         finally:
             ports.server.stop( handle )

@@ -90,6 +90,20 @@ class SeatAcceptance( Acceptance ):
         self.calls += 1
         return self._once( handle, path, test_ids, "junit-final.xml", self.calls, keep=True )
 
+    def prepare( self, path ):
+        """
+        Give the seat account its tree: the run's start commit, sent as a git bundle.
+
+        Requires:
+            - path is the harness's tree of the run, checked out at the start commit, and the seat has no tree for this run yet
+
+        Raises:
+            - HarnessError TESTS_TAMPERED when git cannot bundle the tree; SEAT_WRAPPER from the wrapper
+        """
+        done = self._git( path, "bundle", "create", "-", "HEAD" )
+        if done.returncode != 0: raise err.HarnessError( err.TESTS_TAMPERED, f"the start commit could not be bundled: {done.stderr.decode( 'utf-8', 'replace' ).strip()}" )
+        self.seat.put_start( self.run_id, done.stdout )
+
     def stop_seats( self ):
         """
         Stop every process of the seat account, and return only when none is left.
@@ -143,7 +157,7 @@ class SeatAcceptance( Acceptance ):
 
         Ensures:
             - returns a tree under test_root, named as the wrapper expects, checked out at the tip of the bundle's run branch
-            - the bundle was verified and its objects checked before the checkout; it is a descendant of start; the tree is under TREE_MAX_BYTES
+            - the bundle was verified and its objects checked before the checkout; it is a descendant of start; the tip's files are under TREE_MAX_BYTES, checked before they are written
             - no tree is left behind for a refusal
 
         Raises:
@@ -161,18 +175,14 @@ class SeatAcceptance( Acceptance ):
                 self._need( tree, f"the bundle has no {BRANCH}", "fetch", "-q", str( where ), f"{BRANCH}:{LOCAL_REF}" )
             if self._git( tree, "merge-base", "--is-ancestor", start, LOCAL_REF ).returncode != 0:
                 raise err.HarnessError( err.TESTS_TAMPERED, f"the run's commits do not descend from the start commit {start}" )
+            if self._tip_bytes( tree ) > TREE_MAX_BYTES: raise err.HarnessError( err.TESTS_TAMPERED, f"the tip's files are larger than {TREE_MAX_BYTES} bytes" )
             self._need( tree, "the checkout failed", "checkout", "-q", "--detach", LOCAL_REF )
-            if self._tree_bytes( tree ) > TREE_MAX_BYTES: raise err.HarnessError( err.TESTS_TAMPERED, f"the checkout is larger than {TREE_MAX_BYTES} bytes" )
         except BaseException:
             shutil.rmtree( tree, ignore_errors=True )
             raise
         return tree
 
-    def _tree_bytes( self, tree ):
-        """Return the bytes of the regular files under a tree, stopping once the limit is passed."""
-        total = 0
-        for where, _, names in os.walk( tree ):
-            for name in names:
-                total += os.lstat( os.path.join( where, name ) ).st_size
-                if total > TREE_MAX_BYTES: return total
-        return total
+    def _tip_bytes( self, tree ):
+        """Return the bytes of the files at the fetched tip, read before anything is written."""
+        listing = self._need( tree, "the tip could not be listed", "ls-tree", "-r", "-l", LOCAL_REF )
+        return sum( int( line.split( None, 4 )[ 3 ] ) for line in listing.splitlines() if line.split( None, 4 )[ 3 ].isdigit() )

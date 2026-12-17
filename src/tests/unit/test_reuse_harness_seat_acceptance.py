@@ -72,6 +72,11 @@ class FakeSeat:
         self.calls.append( ( "test", run_id, number, port, key ) )
         return self.report
 
+    def put_start( self, run_id, bundle ):
+        """Keep the start bundle."""
+        self.calls.append( ( "put_start", run_id ) )
+        self.start_bundle = bundle
+
     def stop_all( self ):
         """Record the stop."""
         self.calls.append( ( "stop_all", ) )
@@ -221,3 +226,56 @@ def test_the_seat_port_is_an_acceptance_port_that_no_longer_builds_as_the_admin_
     assert not hasattr( acceptance, "BUILD_COMMAND" ) and not hasattr( acceptance, "BUILD_TIMEOUT" )
     assert "build_command" not in acceptance.Acceptance.__init__.__code__.co_varnames
     assert built_files.MAX_BYTES == 64 * 1024 * 1024
+
+
+def test_prepare_sends_the_start_commit_of_the_harness_tree_as_a_bundle_that_a_clean_clone_can_check_out( world, tmp_path ):
+    seat = FakeSeat( b"" )
+    port( world, seat ).prepare( str( world[ "harness" ] ) )
+    assert seat.calls == [ ( "put_start", "run1" ) ]
+    bundle = tmp_path / "start.bundle"
+    bundle.write_bytes( seat.start_bundle )
+    fresh = tmp_path / "fresh"
+    git_in( tmp_path, "clone", "-q", str( bundle ), str( fresh ) )
+    assert text( fresh, "rev-parse", "HEAD" ) == text( world[ "harness" ], "rev-parse", "HEAD" )
+
+
+def test_a_tree_that_cannot_be_bundled_is_refused_and_nothing_is_sent( world, tmp_path ):
+    seat = FakeSeat( b"" )
+    assert code_of( lambda: port( world, seat ).prepare( str( tmp_path / "no-such-tree" ) ) ) == err.TESTS_TAMPERED
+    assert seat.calls == []
+
+
+def test_the_size_of_the_tip_is_read_from_git_before_any_file_is_written_and_a_submodule_line_counts_nothing( world, monkeypatch ):
+    bundle = seat_commit( world, body="x" * 1000 )
+    monkeypatch.setattr( seat_acceptance, "TREE_MAX_BYTES", 500 )
+    seat = FakeSeat( bundle )
+    assert code_of( lambda: port( world, seat ).run( HANDLE, str( world[ "harness" ] ), IDS ) ) == err.TESTS_TAMPERED
+    assert os.listdir( world[ "trees" ] ) == []
+    done = port( world, seat )
+    fetched = world[ "trees" ].parent / "listing"
+    fetched.mkdir()
+    done._need = lambda tree, what, *args: "160000 commit abc1234def5678abc1234def5678abc1234def56       -\tvendor/lib\n100644 blob abc1234def5678abc1234def5678abc1234def56      12\tfile.txt"
+    assert done._tip_bytes( fetched ) == 12
+
+
+def test_a_hook_in_the_trees_template_does_not_run_on_checkout_and_the_same_hook_does_when_git_is_not_told_to_ignore_it( world, tmp_path, monkeypatch ):
+    marker   = tmp_path / "hook-ran"
+    template = tmp_path / "template"
+    ( template / "hooks" ).mkdir( parents=True )
+    hook     = template / "hooks" / "post-checkout"
+    hook.write_text( f"#!/bin/sh\ntouch {marker}\n" )
+    hook.chmod( 0o755 )
+    monkeypatch.setattr( seat_acceptance, "GIT_ENV", { **seat_acceptance.GIT_ENV, "GIT_TEMPLATE_DIR" : str( template ) } )
+    bundle = seat_commit( world )
+    port( world, FakeSeat( bundle, built=tar_of( {} ) ) ).run( HANDLE, str( world[ "harness" ] ), IDS )
+    assert not marker.exists()
+    monkeypatch.setattr( seat_acceptance, "GIT", ( "git", ) )
+    shutil_rmtree( world[ "trees" ] )
+    port( world, FakeSeat( bundle, built=tar_of( {} ) ) ).run( HANDLE, str( world[ "harness" ] ), IDS )
+    assert marker.exists()
+
+
+def shutil_rmtree( path ):
+    """Remove a folder of test trees."""
+    import shutil
+    shutil.rmtree( path )
