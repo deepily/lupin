@@ -164,3 +164,54 @@ def test_claiming_refuses_a_linked_lock_file_and_creates_nothing_outside( tmp_pa
         folders.claim_narration( directory )
     assert not outside.exists()
     assert not ( directory / ".narrating" ).exists()
+
+
+@pytest.mark.parametrize( "full, short", [
+    ( "[LUPIN] Fix the gallery", "Fix the gallery" ),
+    ( "[A] [B]  Two   tags and spaces", "Two tags and spaces" ),
+    ( "No tag", "No tag" ),
+    ( "[LUPIN]", "" ),
+    ( "x" * 70, "x" * 70 ),
+    ( "word " * 30, " ".join( [ "word" ] * 13 ) + "…" ),
+    ( "y" * 100, "y" * 69 + "…" ),
+] )
+def test_short_title_drops_tags_and_cuts_at_a_word( full, short ):
+    assert folders.short_title( full ) == short
+    assert len( folders.short_title( full ) ) <= folders.TITLE_MAX
+
+
+def test_write_title_saves_the_short_form_and_reads_back( tmp_path ):
+    assert folders.write_title( tmp_path, "[LUPIN] Fix the gallery" ) == "Fix the gallery"
+    assert ( tmp_path / "title.txt" ).read_text() == "Fix the gallery\n"
+    assert folders.read_title( tmp_path ) == "Fix the gallery"
+
+
+def test_write_title_writes_nothing_for_an_empty_title( tmp_path ):
+    assert folders.write_title( tmp_path, "[LUPIN]" ) == "" and not ( tmp_path / "title.txt" ).exists()
+
+
+def test_read_title_without_a_saved_title_uses_the_folder_name( tmp_path ):
+    assert folders.read_title( tmp_path / "gone" ) == "gone"
+    assert folders.read_title( tmp_path, ROW ) == tmp_path.name, "no fetcher"
+    ( tmp_path / "title.txt" ).write_text( "  \n" )
+    assert folders.read_title( tmp_path, None, lambda row: "x" ) == tmp_path.name, "no row id"
+
+
+def test_read_title_fetches_and_saves_the_stores_title( tmp_path ):
+    assert folders.read_title( tmp_path, ROW, lambda row: f"[L] From {row[ :4 ]}" ) == "From 9cb4"
+    assert ( tmp_path / "title.txt" ).read_text() == "From 9cb4\n"
+
+
+@pytest.mark.parametrize( "fetched", [ None, 7, "[L]" ] )
+def test_read_title_falls_through_when_the_store_gives_nothing_usable( tmp_path, fetched ):
+    assert folders.read_title( tmp_path, ROW, lambda row: fetched ) == tmp_path.name
+
+
+def test_read_title_falls_through_when_the_fetch_raises( tmp_path ):
+    def down( row ): raise ConnectionError( "store down" )
+    assert folders.read_title( tmp_path, ROW, down ) == tmp_path.name
+
+
+def test_read_title_still_answers_when_the_folder_cannot_be_written( tmp_path, monkeypatch ):
+    monkeypatch.setattr( folders, "write_title", lambda directory, title: ( _ for _ in () ).throw( PermissionError( "read-only" ) ) )
+    assert folders.read_title( tmp_path, ROW, lambda row: "Kept" ) == "Kept"

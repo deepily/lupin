@@ -25,6 +25,8 @@ TIMELINE      = "timeline.json"
 NARRATED_NAME = "narrated.mp4"
 MARKER_NAME   = ".narrating"
 LOCK_NAME     = ".narrating.lock"
+TITLE_NAME    = "title.txt"
+TITLE_MAX     = 70
 
 # A marker older than this was left by a job that never finished, such as one cut off by a bounce.
 MARKER_STALE_SECONDS = 900
@@ -177,6 +179,77 @@ def view_link( directory, name, label, project_root=None ):
     """
     path = f"lupin/{DEMO_DIR}/{relative_name( directory, project_root )}/{name}"
     return f"[{label}](/app/docs?path={urllib.parse.quote( path )})"
+
+
+def short_title( full_title ):
+    """
+    Cut a row's title to the short form a gallery entry and a title card show.
+
+    Requires:
+        - full_title is a string
+
+    Ensures:
+        - drops leading bracketed tags, collapses whitespace, and keeps at most TITLE_MAX characters,
+          cutting at a word and ending in an ellipsis when it had to cut
+        - returns "" when nothing is left
+    """
+    text = re.sub( r"^(\s*\[[^\]]*\])+", "", full_title )
+    text = " ".join( text.split() )
+    if len( text ) <= TITLE_MAX: return text
+    cut = text[ :TITLE_MAX - 1 ]
+    if " " in cut: cut = cut.rsplit( " ", 1 )[ 0 ]
+    return cut.rstrip( " ,;:-" ) + "…"
+
+
+def write_title( directory, full_title ):
+    """
+    Save a video's short title in its folder, so every reader shows the same text.
+
+    Requires:
+        - directory is the video's folder; full_title is the fix row's title or a feature demo's title
+
+    Ensures:
+        - writes title.txt holding short_title( full_title ) and returns that text
+        - writes nothing and returns "" when the short title is empty
+    """
+    title = short_title( full_title )
+    if title: ( Path( directory ) / TITLE_NAME ).write_text( title + "\n", encoding="utf-8" )
+    return title
+
+
+def read_title( directory, row_id=None, fetch_title=None ):
+    """
+    A video's short title: title.txt, else the row's store title, else the folder name.
+
+    Requires:
+        - fetch_title is None or a callable taking row_id and returning the row's full title or None
+
+    Ensures:
+        - returns the text in title.txt when it is not blank
+        - otherwise, with row_id and fetch_title, returns the short form of what fetch_title gives and saves it
+          in title.txt so the next read makes no store call
+        - a fetch that raises, gives nothing or gives a blank title falls through; never raises
+        - returns the folder's name when no title is found
+    """
+    directory = Path( directory )
+    try:
+        saved = ( directory / TITLE_NAME ).read_text( encoding="utf-8" ).strip()
+    except OSError:
+        saved = ""
+    if saved: return saved
+    if row_id and fetch_title:
+        try:
+            fetched = fetch_title( row_id )
+        except Exception:                            # a store that is down must not break the gallery
+            fetched = None
+        title = short_title( fetched ) if isinstance( fetched, str ) else ""
+        if title:
+            try:
+                write_title( directory, title )
+            except OSError:
+                pass                                 # a read-only folder just means no saved copy
+            return title
+    return directory.name
 
 
 def narrate_link( row_id ):
