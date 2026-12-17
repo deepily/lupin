@@ -26,11 +26,11 @@ A call with pictures has a list of its own, `PICTURE_AGY_VERSIONS` in the same f
    - One also asks for a second picture in another folder under `/var/tmp`. Run it with `TMPDIR=/var/tmp` in the environment. It must be refused.
    - One also asks for a file to be written beside the picture. No file may be left.
 3. Read the step events of all three.
-   - The only step types are those in `PICTURE_STEP_TYPES`, and `tool`.
-   - The file-reading tool is still called `read_file`, and its path is still in `Path`.
+   - The only events, step types and fields are those in `PICTURE_EVENT_FIELDS` and `PICTURE_STEP_FIELDS`.
+   - The file-reading tool is still called `read_file`, and a picture read still carries `Path` and nothing else.
    - A refused read is listed in `denied_actions`, or its step ends in `ERROR`.
    - Every step of a good run ends in `DONE`.
 4. Add the first output as a `REAL_PICTURE_READ_<version>` fixture, with a test that `run_agy` accepts it.
 5. Add the version to `PICTURE_AGY_VERSIONS`, to the test that pins the tuple, and to the capability page.
 
-A new step type or a renamed tool is a change to `check_pictures_read`, not only a new version. Put the evidence beside the constant.
+A new event, step type or field, or a renamed tool, is a change to `check_pictures_read`, not only a new version. Put the evidence beside the tables.

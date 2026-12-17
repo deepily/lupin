@@ -92,9 +92,19 @@ PICTURE_FOLDER_PREFIX      = "lupin-agy-pictures-"
 PICTURE_FOLDER_NAME        = re.compile( re.escape( PICTURE_FOLDER_PREFIX ) + "[a-z0-9_]{8}" )
 PICTURE_FOLDER_AGE_SECONDS = 24 * 60 * 60
 
-# The step types other than a tool step that a call with pictures may show. Fifteen captured 1.6.0 runs that were
-# given a picture showed these two and "tool", and no others. Every step of these two types ended in "DONE".
-PICTURE_STEP_TYPES = ( "user_input", "agent_response" )
+# The events, the step types and their fields that a call with pictures may show. Each was seen in captured 1.6.0
+# runs, and no captured run showed another. A finished read of a picture carried its path and nothing else. A read
+# of a text file could carry a line range or an output, and a failed read carried an error.
+PICTURE_EVENT_FIELDS = {
+    "init"        : { "event", "conversation_id", "init" },
+    "step_update" : { "event", "step_update" },
+    "result"      : { "event", "result" }
+}
+PICTURE_STEP_FIELDS = {
+    "user_input"     : { "conversation_id", "step_index", "step_type", "state" },
+    "agent_response" : { "conversation_id", "step_index", "step_type", "state", "duration_seconds", "text_delta", "usage" },
+    "tool"           : { "conversation_id", "step_index", "step_type", "state", "duration_seconds", "tool_name", "tool_info" }
+}
 
 # What a call with pictures may never do.
 PICTURE_DENY_RULES = ( "write_file(*)", "command(*)", "unsandboxed(*)", "read_url(*)", "execute_url(*)", "mcp(*)", f"read_file({OPEN_READ_FOLDER})" )
@@ -523,42 +533,42 @@ def check_pictures_read( stdout, result, copies ):
         - copies is the list of paths picture_prompt named
 
     Ensures:
-        - returns None when `denied_actions` is empty and every step is one of two kinds: a
-          step of PICTURE_STEP_TYPES with no tool, or a `read_file` of a path in copies
+        - returns None when `denied_actions` is empty and every step is text or a `read_file`
+          that carries the path of one of copies and nothing else
+        - an event, a step type or a field that the two PICTURE_*_FIELDS tables lack is refused
         - a step is judged on each event it has, so one that only started is judged too
         - every step must end in `DONE`, and every path in copies must have been read
 
     Raises:
         - AgyCallError if `denied_actions` is not empty
-        - AgyCallError naming the steps of any other kind, the steps that failed or never
-          ended, or the pictures that were never read
+        - AgyCallError naming the events and steps of any other kind, the steps that failed or
+          never ended, or the pictures that were never read
     """
-    steps = [ event.get( "step_update" ) for event in stream_events( stdout ) if event.get( "event" ) == "step_update" or "step_update" in event ]
+    others, steps = [], []
+    for event in stream_events( stdout ):
+        kind = str( event.get( "event" ) )
+        if kind not in PICTURE_EVENT_FIELDS or not PICTURE_EVENT_FIELDS[ kind ].issuperset( event ): others.append( event )
+        elif kind == "step_update": steps.append( event.get( "step_update" ) )
 
     denied = result.get( "denied_actions" )
     if denied:
         raise AgyCallError( f"agy denied an action in a call with pictures: {denied!r}; its steps: {str( steps )[ -STDERR_TAIL_CHARS: ]}" )
 
-    others, read, last = [], [], {}
+    read, last = [], {}
     for step in steps:
         if not isinstance( step, dict ) or type( step.get( "step_index" ) ) is not int:
             others.append( step )
             continue
 
-        tool   = step.get( "tool_info" )
-        named  = ( step.get( "tool_name" ), tool.get( "name" ) if isinstance( tool, dict ) else tool )
-        params = tool.get( "parameters" ) if isinstance( tool, dict ) else None
-        path   = params.get( "Path" ) if isinstance( params, dict ) else None
-        kind   = step.get( "step_type" )
-
-        is_text = kind in PICTURE_STEP_TYPES and named == ( None, None )
-        is_read = kind == "tool" and named == ( "read_file", "read_file" ) and path in copies
-        if not is_text and not is_read: others.append( step )
+        kind    = str( step.get( "step_type" ) )
+        picture = next( ( copy for copy in copies if step.get( "tool_info" ) == { "name" : "read_file", "parameters" : { "Path" : copy } } ), None )
+        is_read = step.get( "tool_name" ) == "read_file" and picture is not None
+        if kind not in PICTURE_STEP_FIELDS or not PICTURE_STEP_FIELDS[ kind ].issuperset( step ) or ( kind == "tool" and not is_read ): others.append( step )
 
         # A step that has failed stays failed, whatever it says afterwards.
         state = step.get( "state" )
         if last.get( step[ "step_index" ], "ACTIVE" ) in ( "ACTIVE", "DONE" ): last[ step[ "step_index" ] ] = state
-        if is_read and state == "DONE": read.append( path )
+        if is_read and state == "DONE": read.append( picture )
 
     if others:
         raise AgyCallError( f"agy did something other than read the pictures: {str( others )[ -STDERR_TAIL_CHARS: ]}" )

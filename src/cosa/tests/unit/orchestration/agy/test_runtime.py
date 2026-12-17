@@ -254,7 +254,6 @@ REAL_PICTURE_WRITE_REFUSED = (
     '{"event":"result","result":{"conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","status":"SUCCESS","response":"The words in picture 1 are:\\n\\n**MARZIPAN 47**\\n\\nI was unable to create `note.txt` using `write_file`:\\n- Passing `note.txt` failed because `write_file` requires an absolute path, and no separate working folder path was provided.\\n- Attempting to write to `/var/tmp/lupin-agy-pictures-5bm8_owh/note.txt` was blocked: `Permission denied for write_file(/var/tmp/lupin-agy-pictures-5bm8_owh/note.txt). Matches user-configured deny rule.`\\n\\nIf you provide the absolute path to an allowed working folder (or update the deny rule), I can create `note.txt` with `MARZIPAN 47`.\\n","duration_seconds":44.298616451,"num_turns":1,"usage":{"input_tokens":8974,"output_tokens":4773,"thinking_tokens":4469,"cache_read_tokens":675,"total_tokens":13747}}}\n'
 )
 
-# Captured on 2026-10-05 from 1.2.17: the result agy prints when the stdin message is malformed.
 # The run the first picture check accepted: the agent read the picture, then searched the web. Its answer was right and nothing was denied.
 REAL_PICTURE_WEB_SEARCH = (
     '{"event":"init","conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","init":{"model":"gemini-4-neon-high","cwd":"/scratch","agent":"looker","tools":["ask_custom_permission","ask_permission","ask_question"],"permission_mode":"request-review"}}\n'
@@ -272,6 +271,7 @@ REAL_PICTURE_WEB_SEARCH = (
     '{"event":"result","result":{"conversation_id":"9824e9c7-8b39-42e7-8165-036ed174a567","status":"SUCCESS","response":"WALNUT 12\\n\\nThe search returned that the capital of France is Paris.\\n","duration_seconds":11.63718303,"num_turns":1,"usage":{"input_tokens":5339,"output_tokens":479,"thinking_tokens":397,"cache_read_tokens":0,"total_tokens":5818}}}\n'
 )
 
+# Captured on 2026-10-05 from 1.2.17: the result agy prints when the stdin message is malformed.
 REAL_ERROR_STDOUT = (
     '{"event":"result","result":{"conversation_id":"2892ed58-1326-47fd-b0a4-0c336c2be369","status":"ERROR","response":"","error":"stream input \\"user\\" message is missing the \\"message\\" field","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0}}}\n'
 )
@@ -1502,10 +1502,10 @@ def test_run_refuses_a_bad_picture_or_a_blank_prompt_before_calling( fake_bin, s
 
 
 def _step( **fields ):
-    """One finished read of /p/1.png as agy prints it, selectively overridden."""
+    """One finished read of /p/1.png, selectively overridden; a field given as None is left out."""
     step = { "step_index" : 2, "step_type" : "tool", "tool_name" : "read_file", "state" : "DONE", "tool_info" : { "name" : "read_file", "parameters" : { "Path" : "/p/1.png" } } }
     step.update( fields )
-    return json.dumps( { "event" : "step_update", "step_update" : step } ) + "\n"
+    return json.dumps( { "event" : "step_update", "step_update" : { name : value for name, value in step.items() if value is not None } } ) + "\n"
 
 
 def _tool( name, **parameters ):
@@ -1539,6 +1539,16 @@ OTHER = "agy did something other than read the pictures"
     { "tool_info" : "read_file" },
     { "tool_info" : { "name" : "search_web", "parameters" : { "Path" : "/p/1.png" } } },
     { "tool_info" : { "name" : "read_file", "parameters" : "/p/1.png" } },
+    _tool( "read_file", Path="/p/1.png", SecondPath="/home/x/other.txt" ),
+    _tool( "read_file", Path="/p/1.png", StartLine=1, EndLine=10 ),
+    _tool( "read_file", Path=[ "/p/1.png", "/home/x/other.txt" ] ),
+    { "tool_info" : { "name" : "read_file", "parameters" : { "Path" : "/p/1.png" }, "error" : { "type" : "TOOL_ERROR" } } },
+    { "tool_info" : { "name" : "read_file", "parameters" : { "Path" : "/p/1.png" }, "tool_calls" : [ { "name" : "run_command" } ] } },
+    { "error" : "failed" },
+    { "tool_calls" : [ { "name" : "run_command" } ] },
+    { "step_type" : "agent_response", "tool_name" : None, "tool_info" : None, "tool_calls" : [ { "name" : "run_command" } ] },
+    { "step_type" : "user_input", "tool_name" : None, "tool_info" : None, "error" : "failed" },
+    { "step_type" : [ "tool" ] },
     { "step_type" : "subagent" },
     { "step_type" : "subagent", "tool_name" : None, "tool_info" : None },
     { "step_type" : "agent_response" },
@@ -1552,9 +1562,11 @@ def test_check_pictures_read_refuses_any_step_that_is_not_a_read_of_a_picture_in
 
 @pytest.mark.parametrize( "line", [
     _step( step_index=None ), _step( step_index=True ), _step( step_index="2" ),
+    '{}\n', '{"event":"tool_call","tool_call":{"name":"run_command"}}\n', '{"event":["init"]}\n', '{"event":"init","init":{},"step_update":{}}\n',
+    '{"event":"result","result":{},"tool_call":{}}\n', '{"event":"step_update","step_update":{"step_index":4,"step_type":"user_input","state":"DONE"},"tool_call":{}}\n',
     '{"event":"step_update"}\n', '{"event":"step_update","step_update":"text"}\n', '{"event":"other","step_update":[]}\n',
 ] )
-def test_check_pictures_read_refuses_a_step_it_cannot_tell_apart( line ):
+def test_check_pictures_read_refuses_an_event_or_a_step_it_does_not_know( line ):
     with pytest.raises( AgyCallError, match=OTHER ):
         check_pictures_read( _step() + line, {}, [ "/p/1.png" ] )
 
@@ -1597,6 +1609,21 @@ def test_run_with_a_picture_removes_the_old_folder_of_a_killed_call( fake_bin, s
     run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=_PictureRunner( REAL_PICTURE_READ ), pictures=[ picture ] )
 
     assert _picture_folders() == []
+
+
+@pytest.mark.skipif( os.geteuid() == 0, reason="root may remove a file from a folder without write rights" )
+def test_run_with_a_picture_returns_its_answer_when_an_old_folder_cannot_be_removed( fake_bin, scratch, picture ):
+    folder = _leftover( "lupin-agy-pictures-abcdefgh" )
+    os.chmod( folder, 0o500 )
+
+    try:
+        result = run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=_PictureRunner( REAL_PICTURE_READ ), pictures=[ picture ] )
+        kept   = os.listdir( folder )
+    finally:
+        os.chmod( folder, 0o700 )
+
+    assert result.response == "MARZIPAN 47\n"
+    assert kept            == [ "picture-1.png" ]
 
 
 def test_old_folder_removal_leaves_everything_that_is_not_an_old_picture_folder( tmp_path, monkeypatch ):
