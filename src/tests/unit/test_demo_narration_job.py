@@ -214,6 +214,8 @@ def test_amend_row_appends_the_note( store ):
     call = store.calls[ 0 ]
     assert ( call[ "item" ], call[ "note" ], call[ "actor" ], call[ "authority" ] ) == ( store.item, "a note", "demo narration job", "standing" )
     assert call[ "now" ].tzinfo is not None
+    mod.amend_row( ROW, "a note", "demo builder job" )
+    assert store.calls[ 1 ][ "actor" ] == "demo builder job"
 
 
 def test_amend_row_refuses_an_unknown_row( store ):

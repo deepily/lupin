@@ -3,7 +3,8 @@ The demo video folder on disk: where it is, what it holds and who is narrating i
 
 One folder holds one demo video, at io/demo-videos/<release>/<name>/. A fix's folder is named by
 the first eight characters of its row id. It holds `video.webm`, the seat's `narration.txt`, an
-optional `timeline.json` and, once narrated, `narrated.mp4`. A feature demo uses any folder name.
+optional `timeline.json` and, once narrated, `narrated.mp4`. A feature demo's folder is named by its
+whole demo id. A folder with any other name is listed, but has no Narrate link.
 
 A marker file beside the video says a narration is running, so two clicks buy speech once.
 """
@@ -32,7 +33,8 @@ TITLE_MAX     = 70
 # A marker older than this was left by a job that never finished, such as one cut off by a bounce.
 MARKER_STALE_SECONDS = 900
 
-ROW_ID_RE = re.compile( r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" )
+ROW_ID_RE  = re.compile( r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" )
+DEMO_ID_RE = re.compile( r"demo-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4}" )   # what demo_replay.make_demo_id makes
 
 
 def demo_root( project_root=None ):
@@ -82,24 +84,46 @@ def relative_name( directory, project_root=None ):
     return Path( directory ).resolve().relative_to( demo_root( project_root ) ).as_posix()
 
 
-def find_row_folder( row_id, project_root=None ):
+def is_feature_demo( name ):
+    """Say whether a folder's name, or a video id, is a feature demo's id."""
+    return DEMO_ID_RE.fullmatch( name ) is not None
+
+
+def folder_name_of( video_id ):
     """
-    Find the folder holding a row's recording, across releases.
+    Name the folder a video id stands for.
 
     Requires:
-        - row_id is a full lowercase hyphenated row id
+        - video_id is a full lowercase hyphenated row id, or a feature demo's id
 
     Ensures:
-        - returns the <release>/<first eight characters> directory holding video.webm
-        - with more than one release, the one whose video is newest
-        - returns None when no release holds a recording for the row
+        - returns a row id's first eight characters, or the demo id itself
 
     Raises:
-        - ValueError when row_id is not a full row id, so nothing else reaches a path
+        - ValueError when video_id is neither, so nothing else reaches a path
     """
-    if ROW_ID_RE.fullmatch( row_id ) is None:
-        raise ValueError( f"not a full row id: {row_id!r}" )
-    videos = list( demo_root( project_root ).glob( f"*/{row_id[ :8 ]}/{VIDEO_NAME}" ) )
+    if is_feature_demo( video_id ): return video_id
+    if ROW_ID_RE.fullmatch( video_id ) is None:
+        raise ValueError( f"not a full row id or a demo id: {video_id!r}" )
+    return video_id[ :8 ]
+
+
+def find_video_folder( video_id, project_root=None ):
+    """
+    Find the folder holding a recording, across releases.
+
+    Requires:
+        - video_id is a full lowercase hyphenated row id, or a feature demo's id
+
+    Ensures:
+        - returns the <release>/<folder_name_of( video_id )> directory holding video.webm
+        - with more than one release, the one whose video is newest
+        - returns None when no release holds that recording
+
+    Raises:
+        - ValueError when video_id is neither kind of id
+    """
+    videos = list( demo_root( project_root ).glob( f"*/{folder_name_of( video_id )}/{VIDEO_NAME}" ) )
     if not videos: return None
     return max( videos, key=lambda video: video.stat().st_mtime ).parent
 
@@ -269,17 +293,17 @@ def read_title( directory, row_id=None, fetch_title=None ):
     return directory.name
 
 
-def narrate_link( row_id ):
-    """The markdown link that opens the Narrate page for a row."""
-    return f"[Narrate ▶](/app/tasks/narrate?row={row_id})"
+def narrate_link( video_id ):
+    """The markdown link that opens the Narrate page for a row's video or a feature demo."""
+    return f"[Narrate ▶](/app/tasks/narrate?{'demo' if is_feature_demo( video_id ) else 'row'}={video_id})"
 
 
-def describe_row( row_id, project_root=None ):
+def describe_video( video_id, project_root=None ):
     """
-    Say where a row's demo video stands.
+    Say where a demo video stands.
 
     Requires:
-        - row_id is a full lowercase hyphenated row id
+        - video_id is a full lowercase hyphenated row id, or a feature demo's id
 
     Ensures:
         - returns { found, folder, has_narration, narrated, narrating, video_link, narrated_link }
@@ -287,9 +311,9 @@ def describe_row( row_id, project_root=None ):
         - narrated_link is None until narrated.mp4 is current
 
     Raises:
-        - ValueError when row_id is not a full row id
+        - ValueError when video_id is neither kind of id
     """
-    directory = find_row_folder( row_id, project_root )
+    directory = find_video_folder( video_id, project_root )
     if directory is None:
         return { "found": False, "folder": None, "has_narration": False, "narrated": False,
                  "narrating": False, "video_link": None, "narrated_link": None }

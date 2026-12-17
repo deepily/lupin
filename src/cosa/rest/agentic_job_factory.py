@@ -783,15 +783,18 @@ def _build_demo_builder( command, args_dict, user_id, user_email, session_id, de
         - args_dict carries brief, and may carry release, a `demo video release` folder name
 
     Ensures:
-        - the job is built only for an admin person
+        - the job is built only for an admin person whose login is the operator's, because nobody else may answer its cards
         - `_finish` records this command on the job
 
     Raises:
-        - ValueError when the submitter is not an admin person, or the brief is not a non-blank string
+        - ValueError when the submitter is not that person, or the brief is not a non-blank string
     """
     from cosa.agents.demo_builder.job import DemoBuilderJob
+    from cosa.rest.task_promotion_gate import answer_posted_by_the_operator
 
     _require_admin_person( user_email )
+    if not answer_posted_by_the_operator( { "method": "jwt", "account_email": user_email } ):
+        raise ValueError( "only the operator may answer the demo builder's cards, so only the operator's login may start it" )
     brief = args_dict.get( "brief" )
     if not isinstance( brief, str ) or not brief.strip():
         raise ValueError( "the demo builder needs a brief: a sentence or two naming the feature to show" )

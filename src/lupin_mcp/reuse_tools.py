@@ -1165,6 +1165,8 @@ def _candidate_of( stage ):
     """Ensures: returns the part of a candidate_stage block that a receipt id holds."""
     out = { "manifest_hash": stage[ "manifest_hash" ], "K": stage[ "K" ], "ids": sha( canonical( stage[ "ids" ] ), 16 ) }
     if "widened_ids" in stage and stage[ "widened_ids" ]: out[ "widened_ids" ] = sha( canonical( stage[ "widened_ids" ] ), 16 )       # only a widened run has the key, so no other id moves
+    for key in ( "widened_manifest_hash", "widened_freshness" ):
+        if key in stage: out[ key ] = stage[ key ]                                                                                    # only a wide search that met another set or another freshness has them
     return out
 
 
@@ -1544,6 +1546,7 @@ def _widen( ctx, client, stage, routed, need, entries, every, whole, flags, poli
         - a stage that fails answers the first sweep's decision with CALL_FAILED added, and error names the failure
         - no extra entries leaves routed and stage as they were
         - otherwise the stage dict gains K, widened and widened_ids, and routed holds both sweeps
+        - a wide search answered from another vector set than the first adds widened_manifest_hash, and one whose freshness differs from the first's adds widened_freshness, a refreshed state counting as fresh; neither key is added otherwise
     """
     try:
         wide = client.shortlist( ranking_text, whole, index_sha, ctx.pages, exclude_id=exclude_id, K=WIDE_K, wiki_ids=stage[ "wiki_ids" ], index_manifest=index_manifest, refresh=False, **_expansion_of( stage ) )
@@ -1553,7 +1556,12 @@ def _widen( ctx, client, stage, routed, need, entries, every, whole, flags, poli
     first = set( stage[ "ids" ] )
     extra = [ i for i in _stage_in_language( wide, every, language )[ "ids" ] if i not in first ]
     if not extra: return routed, stage, None
-    return _widened_route( ctx, routed, need, entries, flags, extra, policy=policy ), { **stage, "K": wide[ "K" ], "widened": True, "widened_ids": extra }, None
+    widened = { **stage, "K": wide[ "K" ], "widened": True, "widened_ids": extra }
+    if wide[ "manifest_hash" ] != stage[ "manifest_hash" ]: widened[ "widened_manifest_hash" ] = wide[ "manifest_hash" ]
+    marks = [ s[ "freshness" ] if "freshness" in s else None for s in ( stage, wide ) ]
+    marks = [ { **m, "state": "fresh" } if m is not None and m[ "state" ] == "refreshed" else m for m in marks ]                      # a set the first call refreshed is the set the wide call finds fresh
+    if "freshness" in wide and marks[ 1 ] != marks[ 0 ]: widened[ "widened_freshness" ] = wide[ "freshness" ]
+    return _widened_route( ctx, routed, need, entries, flags, extra, policy=policy ), widened, None
 
 
 def _candidate_receipt( stage, error, client, ranking_text, redactions, total, routed, widen_error=None ):
@@ -1569,6 +1577,7 @@ def _candidate_receipt( stage, error, client, ranking_text, redactions, total, r
         - an error block names it and holds no manifest hash, so a failed stage never claims a vector set
         - ranking_text and wiki_ids are the two inputs a replay cannot rebuild from the snapshot
         - a widened run records K as the wide size, the extra ids as widened_ids, and a failed widening as widen_error
+        - a widened run whose wide search met another vector set records that set's hash as widened_manifest_hash, and one whose freshness differs from the first search's records it as widened_freshness; a run on one set adds neither key
         - a lookup that was expanded records the expansion and the protected head, the other inputs a replay cannot rebuild; a lookup without one adds no key
         - a lookup that refreshed the vector set, or answered from a stale one, records freshness: the state, and for a stale set the
           error, the count of lost ids and the note "answered from a stale set, N ids lost"; a fresh set adds no key
@@ -1581,6 +1590,8 @@ def _candidate_receipt( stage, error, client, ranking_text, redactions, total, r
             "ids": stage[ "ids" ], "widened_ids": stage[ "widened_ids" ] if "widened_ids" in stage else [], "ranking_hash": stage[ "ranking_hash" ],
             "stage_key": stage[ "stage_key" ], "wiki": stage[ "wiki" ], "wiki_ids": stage[ "wiki_ids" ] }
     if widen_error is not None: out[ "widen_error" ] = widen_error
+    for key in ( "widened_manifest_hash", "widened_freshness" ):
+        if key in stage: out[ key ] = stage[ key ]
     if "expansion" in stage: out[ "expansion" ] = stage[ "expansion" ]
     if "protected_head" in stage: out[ "protected_head" ] = stage[ "protected_head" ]
     if "freshness" in stage and stage[ "freshness" ][ "state" ] in ( "refreshed", "stale" ): out[ "freshness" ] = stage[ "freshness" ]
@@ -1967,6 +1978,7 @@ def _frozen_candidate_ids( ctx, stored, entries, left_out, language ):
 
     Raises:
         - ReuseError CANDIDATE_STAGE_UNAVAILABLE when the context has no candidate stage
+        - ReuseError WIDENED_FROM_ANOTHER_SET when the receipt records a wide search answered from another vector set, because its extra ids cannot be rebuilt from the first set
         - ReuseError VECTOR_SET_REPLACED when the vector set on disk has another manifest hash
         - ReuseError CANDIDATES_CHANGED when the rebuilt ids differ from the recorded ones, the widened ones included
         - ReuseError PACKS_CHANGED when a recorded pack is not a cut of the sorted ids
@@ -1977,6 +1989,8 @@ def _frozen_candidate_ids( ctx, stored, entries, left_out, language ):
     client       = copy.copy( ctx.candidate_stage )
     client.arm   = cs[ "arm" ]
     client.K     = cs[ "K" ]
+    if "widened_manifest_hash" in cs:
+        raise ReuseError( "WIDENED_FROM_ANOTHER_SET", f"the wide search was answered from vector set {cs[ 'widened_manifest_hash' ][ :12 ]}, the first from {cs[ 'manifest_hash' ][ :12 ]}, so the widened ids cannot be rebuilt from one set" )
     try:
         if client.manifest()[ "manifest_hash" ] != cs[ "manifest_hash" ]:
             raise ReuseError( "VECTOR_SET_REPLACED", f"the vector set on disk is not {cs[ 'manifest_hash' ][ :12 ]}" )

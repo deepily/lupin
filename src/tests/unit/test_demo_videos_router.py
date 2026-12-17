@@ -143,3 +143,23 @@ def test_narrate_passes_a_suite_lineage_to_the_job( folder, body, parent ):
     response = _client( flow ).post( f"/api/demo-videos/{ROW}/narrate", **( { } if body is None else { "json": body } ) )
     assert response.status_code == 200, response.text
     assert flow.calls[ 0 ][ "parent_id_hash" ] == parent
+
+
+DEMO = "demo-20261217T170000Z-a1b2"
+
+
+def test_a_feature_demo_is_described_and_narrated_by_its_own_id( folder ):
+    folder.rename( folder.parent / DEMO )
+    flow   = _Flow()
+    client = _client( flow )
+    assert client.get( f"/api/demo-videos/{DEMO}" ).json()[ "folder" ] == f"v1/{DEMO}"
+    assert client.post( f"/api/demo-videos/{DEMO}/narrate" ).status_code == 200
+    ( call, ) = flow.calls
+    assert call[ "args" ] == { "folder": f"v1/{DEMO}", "row_id": None } and call[ "session_id" ] == f"demo-narration-{DEMO}"
+
+
+@pytest.mark.parametrize( "bad", [ "demo-1", DEMO.upper(), DEMO + "x", "x" + DEMO, DEMO + "%0A", "9cb4f3d7", ROW + "0", "x" + ROW ] )
+def test_both_doors_refuse_anything_that_is_neither_kind_of_id( folder, bad ):
+    flow = _Flow()
+    assert _client( flow ).get( f"/api/demo-videos/{bad}" ).status_code == 422
+    assert _client( flow ).post( f"/api/demo-videos/{bad}/narrate" ).status_code == 422 and flow.calls == [ ]

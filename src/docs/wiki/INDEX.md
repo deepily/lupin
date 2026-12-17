@@ -320,6 +320,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[reuse-run-harness-frozen-spec]] — a run's spec from the frozen commit, and the map from tests to features. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-worktree]] — the tree a run builds in: cut at the frozen sha, client folder holding only the host. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-host-check]] — the host's tests run against a host-only tree before the freeze, with no session. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness-boot-run]] — the one sequence both server checks share, with three hooks for a check's own steps. `lupin_mcp.reuse_harness` (boot_run)
 - [[reuse-run-harness-server]] — a run's own server container and database, and the seeded sender key. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-tests-and-session]] — a run's acceptance tests with the tamper check, and each arm's headless session. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-seat-account]] — how a run's commits are built and tested as the seats' own account, and the proxy that keeps the model key. `lupin_mcp.reuse_harness` (seat_acceptance, seat_client, built_files), `scripts.lib` (reuse_key_proxy)
@@ -374,6 +375,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[submit-test-suite]] — the sanctioned command that submits one test-suite job to a server. `scripts` (submit-test-suite)
 - [[demo-video-recording]] — the silent video and action timeline of the test that proves a P0 or P1 UI fix, and the seat's narration file. `cosa` (demo_recording), `lupin_mcp` (demo_video)
 - [[demo-builder]] — turns a brief into a clarification card and a scene list in the demo's own folder, on bounded Claude Code. `cosa.agents.demo_builder` (job, card, scenes)
+- [[demo-builder-exploration]] — tries a demo's scenes in the live app and writes the script, the talk track and the stills. `cosa.agents.demo_builder` (explore)
 - [[demo-video-replay]] — replays a JSON demo script of named steps into a silent video and a step-named timeline, with venue, login and an action deny-list. `lupin_mcp` (demo_video)
 - [[demo-seeded-recording]] — records a demo that writes, as an account made for it on the test server and removed afterwards. `cosa` (demo_seed)
 - [[embedding-cost-and-training-distribution]] — the query-embedding cost measurement and the training-data distribution analysis. `scripts` (v2_embedding_cost, analyze-training-distribution)

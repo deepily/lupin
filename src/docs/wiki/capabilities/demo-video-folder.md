@@ -4,11 +4,11 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.demo_narration.video_folder.claim_narration@b326a09945
   - cosa.agents.demo_narration.video_folder.demo_root@e34365c1f1
-  - cosa.agents.demo_narration.video_folder.describe_row@c970b1faa3
-  - cosa.agents.demo_narration.video_folder.find_row_folder@29983f9533
+  - cosa.agents.demo_narration.video_folder.describe_video@d1be58f131
+  - cosa.agents.demo_narration.video_folder.find_video_folder@7f552def2c
   - cosa.agents.demo_narration.video_folder.is_narrated@1c902e2896
   - cosa.agents.demo_narration.video_folder.is_narrating@4abd9e3370
-  - cosa.agents.demo_narration.video_folder.narrate_link@0f55286e47
+  - cosa.agents.demo_narration.video_folder.narrate_link@b5238e89e2
   - cosa.agents.demo_narration.video_folder.read_title@4070da4f3b
   - cosa.agents.demo_narration.video_folder.relative_name@d4e609242a
   - cosa.agents.demo_narration.video_folder.release_narration@fc743af71e
@@ -25,7 +25,8 @@ pins:
 The rules every reader of a demo video folder shares, and the sweep that deletes old ones. The gallery is [[demo-video-gallery-and-narration]].
 ## The folder
 - `demo_root` is `io/demo-videos` in the project root. `resolve_folder` turns a caller's text into a folder confined there. `relative_name` is the reverse.
-- `find_row_folder` finds a row's recording across releases, and takes the newest. `describe_row` says what it holds. Both refuse an id that is not a full row id.
+- A video's id is a full row id, or a feature demo's own id, such as `demo-20261217T170000Z-a1b2`. `is_feature_demo` tells them apart and `folder_name_of` names the folder.
+- `find_video_folder` finds an id's recording across releases, and takes the newest. `describe_video` says what it holds. Both refuse any other id.
 - `is_narrated` is true only when `narrated.mp4` is no older than the video, narration, timeline and cards file. So a changed file allows a new narration.
 - `claim_narration` writes a marker under a file lock, so one of several callers wins. `is_narrating` reads it and `release_narration` removes it. A marker older than 15 minutes no longer counts.
 - `read_title` takes `title.txt`, then the row's title from the store, then the folder name. `write_title` saves the short form that `short_title` cuts. `view_link` and `narrate_link` build the links.

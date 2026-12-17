@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from cosa.agents.demo_narration import video_folder as folders
+from lupin_mcp.demo_video.demo_replay import make_demo_id
 
 ROW = "9cb4f3d7-b075-4cf5-a9c5-5cc2dd657fd6"
 
@@ -48,22 +49,22 @@ def test_resolve_folder_refuses_a_folder_that_is_not_there( tmp_path ):
         folders.resolve_folder( "v9/nothing", tmp_path )
 
 
-def test_find_row_folder_takes_the_newest_recording_across_releases( tmp_path ):
+def test_find_video_folder_takes_the_newest_recording_across_releases( tmp_path ):
     _folder( tmp_path, "v1/9cb4f3d7", mtime=1000 )
     newest = _folder( tmp_path, "v2/9cb4f3d7", mtime=2000 )
     _folder( tmp_path, "v3/aaaaaaaa", mtime=3000 )
-    assert folders.find_row_folder( ROW, tmp_path ) == newest.resolve()
+    assert folders.find_video_folder( ROW, tmp_path ) == newest.resolve()
 
 
-def test_find_row_folder_is_none_without_a_recording( tmp_path ):
+def test_find_video_folder_is_none_without_a_recording( tmp_path ):
     _folder( tmp_path, files=( "narration.txt", ) )
-    assert folders.find_row_folder( ROW, tmp_path ) is None
+    assert folders.find_video_folder( ROW, tmp_path ) is None
 
 
 @pytest.mark.parametrize( "bad", [ "9cb4f3d7", "*", ROW.upper(), ROW + "/.." ] )
-def test_find_row_folder_refuses_anything_but_a_full_row_id( tmp_path, bad ):
+def test_find_video_folder_refuses_anything_but_a_full_row_id( tmp_path, bad ):
     with pytest.raises( ValueError, match="not a full row id" ):
-        folders.find_row_folder( bad, tmp_path )
+        folders.find_video_folder( bad, tmp_path )
 
 
 def test_is_narrated_needs_an_output_no_older_than_its_inputs( tmp_path ):
@@ -111,20 +112,20 @@ def test_narrate_link_names_the_page_and_the_row():
     assert folders.narrate_link( ROW ) == f"[Narrate ▶](/app/tasks/narrate?row={ROW})"
 
 
-def test_describe_row_without_a_recording( tmp_path ):
-    state = folders.describe_row( ROW, tmp_path )
+def test_describe_video_without_a_recording( tmp_path ):
+    state = folders.describe_video( ROW, tmp_path )
     assert state == { "found": False, "folder": None, "has_narration": False, "narrated": False, "narrating": False,
                       "video_link": None, "narrated_link": None }
 
 
-def test_describe_row_follows_the_files( tmp_path ):
+def test_describe_video_follows_the_files( tmp_path ):
     directory = _folder( tmp_path, files=( "video.webm", ) )
-    state     = folders.describe_row( ROW, tmp_path )
+    state     = folders.describe_video( ROW, tmp_path )
     assert ( state[ "found" ], state[ "folder" ], state[ "has_narration" ], state[ "narrated_link" ] ) == ( True, "v1/9cb4f3d7", False, None )
     ( directory / "narration.txt" ).write_text( "Hi." )
     os.utime( directory / "narration.txt", ( 1000, 1000 ) )
     ( directory / "narrated.mp4" ).write_text( "x" )
-    state = folders.describe_row( ROW, tmp_path )
+    state = folders.describe_video( ROW, tmp_path )
     assert state[ "has_narration" ] is True and state[ "narrated" ] is True
     assert state[ "narrated_link" ].endswith( "v1/9cb4f3d7/narrated.mp4)" )
     assert state[ "video_link" ].endswith( "v1/9cb4f3d7/video.webm)" )
@@ -273,3 +274,22 @@ def test_a_saved_title_with_no_video_keeps_its_own_time( tmp_path ):
 def test_read_title_does_not_open_a_named_pipe( tmp_path ):
     os.mkfifo( tmp_path / "title.txt" )
     assert folders.read_title( tmp_path ) == tmp_path.name
+
+
+DEMO = "demo-20261217T170000Z-a1b2"
+
+
+def test_a_feature_demo_is_found_by_its_own_id( tmp_path ):
+    directory = _folder( tmp_path, f"v1/{DEMO}" )
+    assert folders.find_video_folder( DEMO, tmp_path ) == directory.resolve()
+    assert folders.describe_video( DEMO, tmp_path )[ "folder" ] == f"v1/{DEMO}"
+    assert folders.narrate_link( DEMO ) == f"[Narrate ▶](/app/tasks/narrate?demo={DEMO})"
+
+
+@pytest.mark.parametrize( "name", [ "demo-1", "demo-20261217T170000Z-A1B2", f"{DEMO}/..", f"x{DEMO}", f"{DEMO}\n", ROW, "9cb4f3d7" ] )
+def test_only_an_id_the_runner_makes_is_a_feature_demo( name ):
+    assert folders.is_feature_demo( name ) is False
+
+
+def test_the_runners_own_ids_are_feature_demos():
+    assert folders.is_feature_demo( make_demo_id() )

@@ -865,6 +865,14 @@ last -x reboot | head -20      # then read the morning boot times yourself
 
 > ⚠️ **Re-seeded 2026-08-26.** This section was carried out of the live file by TODO archival and never re-created — **67 entries, newest 2026-07-07, now live only in `todo-history/2026-04-15-to-2026-06-16-todo.md`**. Every ruling between then and today went unlogged here. Look there for anything older than this heading.
 
+- 2026-12-17 — **Process explainer to video (row `9993fe2e`): eight decisions** (Rick, by card, 13:05 to 13:25 EST). Why each: `src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-implementation-plan.md`.
+  - Preview → **a dedicated viewer with the words in editable boxes**; the gallery is for playback. Chart notes go in the viewer too.
+  - Scope → **any process**; the morph only with two states.
+  - Outside judge → **an element-named Gemini model through a bounded AGY job**. He signs AGY in on the server once.
+  - AGY pictures → **a separate P0 ticket** (`568465e3`), so the judge can see the charts.
+  - Files → **code and skill in Lupin**; outputs in any repo Lupin serves.
+  - First video → **the cascaded review**; the PR explainer waits for his narrative version.
+  - Hosting outside Lupin → **decide after the first video**.
 - 2026-12-04 — **Packaging and plugin work for the code-health abstraction: wait for 14 green days?** → **Go now** (Rick, about 13:00, voice). Why: the cron failures behind his 9 Nov ruling were fixed. Every job now runs through the shared launcher with a switch on the Jobs page. The package, onboarding command and port 8000 job landed, then the reuse server and the plugin.
 - 2026-12-04 — **How a new repo enforces its merge checks** → **Both** (Rick, card). Git hooks run the quick checks, and a port 8000 job runs the full gate list before a PR to main. The four packaging design questions went to the recommended options. The package lives inside Lupin, and the installer prints a line for a repo with its own hooks. Refusals go to the run folder, and the plugin server runs from Lupin's checkout.
 - 2026-12-04 — **Green-day gates (rows `0e41bfde`, `ff41ff91`, `e1778814`)** → **14 days becomes 7** (Rick, card relayed by Maria). The plan text was changed to match in `d39fd60c2`.

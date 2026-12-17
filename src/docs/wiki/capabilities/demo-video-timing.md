@@ -11,10 +11,10 @@ pins:
   - lupin_mcp.demo_video.cards.read_chapters@01190f8789
   - lupin_mcp.demo_video.compose.build_cue_srt@db3ca3f4ec
   - lupin_mcp.demo_video.compose.chain_starts@aac0d0c0a9
-  - lupin_mcp.demo_video.compose.find_anchor_times@635950df52
+  - lupin_mcp.demo_video.compose.find_anchor_times@c8104b1480
   - lupin_mcp.demo_video.compose.pad_speech@5d7af8a90f
   - lupin_mcp.demo_video.compose.place_sentences@b525a63672
-  - lupin_mcp.demo_video.compose.read_actions@51ba6fc967
+  - lupin_mcp.demo_video.compose.read_actions@6a1229cdaf
   - lupin_mcp.demo_video.compose.read_trim_seconds@dd8ee0d837
   - lupin_mcp.demo_video.compose.read_video_seconds@59b3819a42
   - lupin_mcp.demo_video.compose.read_video_size@8bf2e5c8d8
@@ -24,7 +24,7 @@ pins:
 How a narration and its cards are timed against the recording. The join itself is [[demo-video]] and the cards file is [[demo-video-cards]].
 ## Marks in the narration
 - `split_anchored` takes the `[at <text>]` mark off the start of a paragraph and returns it as that sentence's anchor. A blank or misplaced mark is an error, so a mark is never voiced.
-- `read_actions` reads `timeline.json`. `find_anchor_times` gives each anchor the start of the first later action whose target contains it.
+- `read_actions` reads `timeline.json`. `find_anchor_times` gives each anchor the start of the first later action whose step has that name, or else whose target contains it.
 - `place_sentences` says when each sentence starts, and which frames are held for a late voice. `pad_speech` puts silence in front of an early one.
 - `read_trim_seconds` is where the picture is cut: the last action plus the tail. `read_video_seconds` and `read_video_size` ask `ffprobe`.
 ## Cards

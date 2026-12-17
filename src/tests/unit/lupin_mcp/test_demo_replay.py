@@ -19,6 +19,7 @@ from playwright.sync_api import sync_playwright
 
 from cosa.config.configuration_manager import MissingConfigKeyError
 from lupin_mcp.demo_video import demo_replay, demo_script
+from lupin_mcp.demo_video.compose import read_actions, read_trim_seconds
 
 DEV_ORIGIN  = "http://dev-venue.test"
 TEST_ORIGIN = "http://test-venue.test"
@@ -47,6 +48,8 @@ HOME = """<html><body>
 <button id="s1" onclick="fetch('/api/x',{method:'POST'})">Speak</button>
 <iframe id="frame" style="width:106px;height:56px" srcdoc="<body style='margin:8px'><button aria-label='Delete' style='width:90px;height:40px' onclick=&quot;fetch('/api/pressed')&quot;></button></body>"></iframe>
 <iframe id="toggle" style="width:106px;height:56px" srcdoc="<body style='margin:8px'><button style='width:90px;height:40px' onclick=&quot;fetch('/api/toggled')&quot;>Panel</button></body>"></iframe>
+<a id="leave" href="http://outside.test/api/page">Elsewhere</a>
+<a id="leave-tab" href="http://outside.test/api/page" target="_blank">Elsewhere in a tab</a>
 <button id="hover" onmouseover="this.textContent='Delete user'">Open</button>
 <script>
 setTimeout( () => { document.getElementById( 'late' ).textContent = 'Delete user'; }, 300 );
@@ -68,6 +71,7 @@ def stub_pages( route ):
     if path == "/app/auth/login": route.fulfill( status=200, content_type="text/html", body=LOGIN )
     elif path == "/app/home":     route.fulfill( status=200, content_type="text/html", body=HOME )
     elif path == "/app/spin":     route.fulfill( status=200, content_type="text/html", body="<script>setTimeout( () => { for ( ;; ); }, 50 )</script>" )
+    elif path == "/app/gone":     route.abort()
     elif path.startswith( "/api/" ):
         ARRIVED.append( f"{route.request.method} {route.request.url}" )
         route.fulfill( status=200, content_type="application/json", body="{}" )
@@ -164,6 +168,9 @@ def test_a_three_step_script_records_on_7999_with_a_token( tmp_path, capsys ):
         ( "Locator.wait_for", "#panel", "see the panel" ),
     ]
     assert timeline[ "last_action_seconds" ] == max( a[ "end" ] for a in timeline[ "actions" ] ) > 0
+    # The narration step's own readers must take the file, or a replayed demo could never be narrated.
+    assert read_trim_seconds( folder / "timeline.json" ) == pytest.approx( timeline[ "last_action_seconds" ] + 0.5 )
+    assert read_actions( folder / "timeline.json" ) == [ { key: a[ key ] for key in ( "target", "t", "step" ) } for a in timeline[ "actions" ] ]
     report = json.loads( ( folder / "report.json" ).read_text( encoding="utf-8" ) )
     assert ( report[ "status" ], report[ "venue" ], report[ "denied" ], report[ "blocked_requests" ] ) == ( "recorded", "7999", [], [] )
 
@@ -239,6 +246,96 @@ def test_a_page_that_never_draws_fails_instead_of_hanging( monkeypatch, tmp_path
     monkeypatch.setattr( demo_replay, "DRAW_LIMIT_MS", 1000 )
     assert replay( tmp_path, [ { "name": "open", "action": "goto", "url": "/app/spin" } ], environ={ demo_replay.TOKEN_ENV: TOKEN } ) == 1
     assert "demo replay failed" in capsys.readouterr().err
+
+
+def explore( tmp_path, steps ):
+    """Replay into the test's own folder; return the code, folder, report and outline."""
+    folder = tmp_path / "look"
+    code   = replay( tmp_path, steps, "--explore", str( folder ), environ={ demo_replay.TOKEN_ENV: TOKEN } )
+    assert not ( tmp_path / "root" ).exists()
+    return code, folder, *( json.loads( ( folder / name ).read_text( encoding="utf-8" ) ) for name in ( "report.json", "outline.json" ) )
+
+
+def test_exploring_keeps_a_still_per_step_and_lists_the_controls_on_show( tmp_path ):
+    code, folder, report, outline = explore( tmp_path, OPEN_STEPS[ :4 ] )
+    assert ( code, report[ "status" ] ) == ( 0, "recorded" )
+    assert sorted( path.name for path in folder.glob( "*.png" ) ) == [ "still-1.png", "still-2.png", "still-3.png", "still-4.png" ]
+    assert ( folder / "still-1.png" ).read_bytes() != ( folder / "still-2.png" ).read_bytes()
+    assert ( outline[ "address" ], outline[ "left_out" ] ) == ( "/app/home", 0 )
+    assert { "tag": "button", "id": "open", "testid": "", "label": "", "text": "Open panel" } in outline[ "controls" ]
+    assert { "tag": "button", "id": "parent", "testid": "", "label": "Delete the row", "text": "" } in outline[ "controls" ]
+    assert "hello-typed-value" not in json.dumps( outline )
+    assert [ a[ "step" ] for a in json.loads( ( folder / "timeline.json" ).read_text( encoding="utf-8" ) )[ "actions" ] ] == [ s[ "name" ] for s in OPEN_STEPS[ :4 ] ]
+
+
+def test_exploring_names_the_step_that_failed_and_what_the_page_showed( tmp_path ):
+    steps = [ OPEN_STEPS[ 0 ], { "name": "two of them", "action": "click", "selector": "button" } ]
+    code, folder, report, outline = explore( tmp_path, steps )
+    assert ( code, report[ "status" ], report[ "failed_step" ] ) == ( 1, "failed", "two of them" )
+    assert outline[ "title" ] == "" and any( control[ "id" ] == "open" for control in outline[ "controls" ] )
+    assert [ path.name for path in folder.glob( "*.png" ) ] == [ "still-1.png" ]
+
+
+def test_exploring_lists_the_controls_after_a_refused_step( tmp_path ):
+    code, _, report, outline = explore( tmp_path, [ OPEN_STEPS[ 0 ], { "name": "press", "action": "click", "selector": "#danger" } ] )
+    assert ( code, report[ "denied" ][ 0 ][ "step" ] ) == ( 3, "press" ) and outline[ "controls" ]
+
+
+@pytest.mark.parametrize( "selector", [ "#leave", "#leave-tab" ] )
+def test_a_link_to_another_server_is_not_followed( tmp_path, selector ):
+    ARRIVED.clear()
+    code, _, report, outline = explore( tmp_path, [ OPEN_STEPS[ 0 ], { "name": "go", "action": "click", "selector": selector }, OPEN_STEPS[ 2 ] | { "selector": "#open" } ] )
+    assert ( code, report[ "status" ], outline[ "address" ] ) == ( 0, "recorded", "/app/home" ), "the page stays, so the scene goes on"
+    assert report[ "blocked_requests" ] == [ "GET http://outside.test/api/page" ] and not any( "outside" in line for line in ARRIVED )
+
+
+def test_the_outline_lists_what_is_on_show_cut_to_size( monkeypatch, tmp_path ):
+    monkeypatch.setattr( demo_replay, "OUTLINE_LIMIT", 3 )
+    body = ( '<button data-testid="first">' + "long " * 20 + '</button><button style="display:none">gone</button><button style="visibility:hidden">unseen</button>'
+             '<p>plain words</p><a href="/x" title="A link">go</a><h2>Head</h2><button>fourth</button><button>fifth</button>' )
+    with stubbed_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page    = browser.new_context().new_page()
+        page.set_content( body )
+        demo_replay.save_outline( page, tmp_path )
+        browser.close()
+    outline = json.loads( ( tmp_path / "outline.json" ).read_text( encoding="utf-8" ) )
+    assert [ ( line[ "tag" ], line[ "testid" ], line[ "label" ], line[ "text" ] ) for line in outline[ "controls" ] ] == [
+        ( "button", "first", "", ( "long " * 12 ).strip() + " " ), ( "a", "", "A link", "go" ), ( "h2", "", "", "Head" ) ]
+    assert outline[ "left_out" ] == 2
+
+
+def test_a_page_that_cannot_answer_costs_only_its_outline( monkeypatch, tmp_path ):
+    monkeypatch.setattr( demo_replay, "DRAW_LIMIT_MS", 400 )
+    with stubbed_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page    = browser.new_context().new_page()
+        page.goto( DEV_ORIGIN + "/app/spin" )
+        page.wait_for_timeout( 300 )
+        demo_replay.save_outline( page, tmp_path )
+        browser.close()
+    assert list( tmp_path.iterdir() ) == [ ]
+
+
+def test_whatever_the_browser_raises_the_outline_is_only_skipped( tmp_path ):
+    # A stand-in page: coverage loses its trace when the real browser call above raises.
+    class Page:
+        def locator( self, selector ): return self
+        def evaluate( self, script, limit, timeout ): raise RuntimeError( f"gone after {timeout}" )
+    demo_replay.save_outline( Page(), tmp_path )
+    assert list( tmp_path.iterdir() ) == [ ]
+
+
+def test_a_page_that_cannot_be_reached_keeps_its_own_error( tmp_path ):
+    folder = tmp_path / "look"
+    code   = replay( tmp_path, [ { "name": "go", "action": "goto", "url": "/app/gone" } ], "--explore", str( folder ), environ={ demo_replay.TOKEN_ENV: TOKEN } )
+    report = json.loads( ( folder / "report.json" ).read_text( encoding="utf-8" ) )
+    assert ( code, report[ "failed_step" ] ) == ( 1, "go" ) and "ERR_FAILED" in report[ "error" ]
+
+
+def test_a_plain_replay_takes_no_stills_and_no_outline( tmp_path ):
+    replay( tmp_path, OPEN_STEPS[ :2 ], environ={ demo_replay.TOKEN_ENV: TOKEN } )
+    assert sorted( path.name for path in only_folder( tmp_path ).iterdir() ) == [ "report.json", "timeline.json", "video.webm" ]
 
 
 def test_a_read_that_resets_the_server_is_turned_away_and_reported( tmp_path ):
@@ -519,7 +616,11 @@ class Page:
     def goto( self, url ): self.world.log.append( ( "goto", url ) )
     def locator( self, selector ): return Locator( self.world, selector, self )
     def wait_for_timeout( self, ms ): self.world.log.append( ( "wait", ms ) )
-    def screenshot( self, timeout ): self.world.log.append( ( "drawn", timeout ) )
+
+    def screenshot( self, timeout, path=None ):
+        self.world.log.append( ( "drawn", timeout ) )
+        if path is not None: path.write_bytes( b"png" )
+
     def get_by_test_id( self, test_id ): return Locator( self.world, test_id, self )
 
     def wait_for_url( self, check, timeout ):
@@ -533,6 +634,7 @@ class Locator:
     @property
     def first( self ): return self
     def wait_for( self ): self.world.log.append( ( "wait_for", self.selector ) )
+    def evaluate( self, script, limit, timeout ): return { "controls": [ ], "limit": limit, "timeout": timeout }
     def element_handle( self ): self.world.log.append( ( "found", self.selector ) ); return Element( self.world, self.selector )
     def click( self ): self.world.log.append( ( "click", self.selector ) )
     def fill( self, value ): self.world.log.append( ( "fill", self.selector, value ) )
@@ -545,7 +647,11 @@ class Element:
     def wait_for_element_state( self, state ): self.world.log.append( ( state, self.selector ) )
     def evaluate( self, script ): self.world.log.append( ( "read", self.selector ) ); return self.world.words.get( self.selector, "" )
     def hover( self ): self.world.log.append( ( "hovered", self.selector ) )
-    def click( self ): self.world.log.append( ( "click", self.selector ) )
+
+    def click( self ):
+        if self.selector == "#broken": raise TimeoutError( "no answer" )
+        self.world.log.append( ( "click", self.selector ) )
+
     def fill( self, value ): self.world.log.append( ( "fill", self.selector, value ) )
 
 
@@ -632,11 +738,11 @@ def test_a_missing_video_file_is_a_failure_not_a_pass( tmp_path, capsys ):
 
 def test_the_write_guard_passes_reads_on_and_aborts_everything_else():
     class Route:
-        def __init__( self, method, url ):
-            self.request = type( "Request", (), { "method": method, "url": url } )()
+        def __init__( self, method, url, opens=False ):
+            self.request = type( "Request", (), { "method": method, "url": url, "is_navigation_request": lambda self: opens } )()
             self.done    = None
         def fallback( self ): self.done = "fallback"
-        def abort( self ): self.done = "abort"
+        def abort( self, code ): self.done, self.code = "abort", code
 
     world, blocked = World(), []
     context = world.new_context()
@@ -654,6 +760,9 @@ def test_the_write_guard_passes_reads_on_and_aborts_everything_else():
     blocked.clear()
     for path in ( "/api/init", "/api/init/", "/api/%69nit", "/admin/snapshots/search?q=x", "/api/initial" ): handler( Route( "GET", f"http://v{path}" ) )
     assert blocked == [ "GET http://v/api/init", "GET http://v/api/init/", "GET http://v/api/%69nit", "GET http://v/admin/snapshots/search" ]
+    blocked.clear()
+    for url, opens in ( ( "http://v/app", True ), ( "http://cdn/font.css", False ), ( "http://w/page?q=x", True ) ): handler( Route( "GET", url, opens ) )
+    assert blocked == [ "GET http://w/page" ], "only opening a page of another server is turned away"
 
 
 def test_only_the_pages_own_sockets_are_connected():
@@ -795,3 +904,21 @@ def test_main_builds_its_own_configuration_when_none_is_given( tmp_path, monkeyp
     world = World( video_file=tmp_path / "scratch.webm" )
     argv  = [ write_script( tmp_path, ALL_STEPS[ :1 ] ) ]
     assert demo_replay.main( argv, root=tmp_path / "root", environ={ demo_replay.TOKEN_ENV: TOKEN }, playwright_factory=world, targets=TARGETS ) == 0
+
+
+BROKEN = { "name": "stuck", "action": "click", "selector": "#broken" }
+
+
+@pytest.mark.parametrize( "last, flags, code, failed_step, written", [
+    ( ALL_STEPS[ 1 ], True, 0, None, [ "outline.json", "report.json", "still-1.png", "still-2.png", "timeline.json", "video.webm" ] ),
+    ( BROKEN, True, 1, "stuck", [ "outline.json", "report.json", "still-1.png", "timeline.json" ] ),
+    ( BROKEN, False, 1, "stuck", [ "report.json", "timeline.json" ] ),
+] )
+def test_exploring_writes_its_extra_files_and_a_failure_names_its_step( tmp_path, last, flags, code, failed_step, written ):
+    look = tmp_path / "look"
+    assert fake_replay( tmp_path, World( video_file=tmp_path / "scratch.webm" ), [ ALL_STEPS[ 0 ], last ], *( [ "--explore", str( look ) ] if flags else [ ] ) ) == code
+    folder = look if flags else only_folder( tmp_path )
+    assert sorted( path.name for path in folder.iterdir() ) == written
+    report = json.loads( ( folder / "report.json" ).read_text( encoding="utf-8" ) )
+    assert report.get( "failed_step" ) == failed_step
+    if flags: assert json.loads( ( folder / "outline.json" ).read_text( encoding="utf-8" ) ) == { "controls": [ ], "limit": demo_replay.OUTLINE_LIMIT, "timeout": demo_replay.DRAW_LIMIT_MS }

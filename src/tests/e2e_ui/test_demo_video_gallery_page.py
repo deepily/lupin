@@ -25,7 +25,7 @@ from playwright.sync_api import expect
 import cosa.utils.util as cu
 
 from .conftest import BASE_URL
-from .test_demo_video_narrate_page import _login
+from .test_demo_video_narrate_page import _login, _sign_in_with_roles
 from .test_visual_regression import park_mouse_for_capture
 
 RELEASE    = "e2e-gallery-page"
@@ -53,23 +53,6 @@ def recordings():
     os.utime( os.path.join( release, ROW[ :8 ], "narrated.mp4" ) )
     yield release
     shutil.rmtree( release, ignore_errors=True )
-
-
-def _sign_in_with_roles( page, roles ):
-    """
-    Sign in, then fix the roles the page reads.
-
-    The shared test account is not an admin on every server.
-
-    Requires:
-        - page has not loaded a Lupin page yet
-
-    Ensures:
-        - every page loaded afterwards reads exactly these roles for the signed-in user
-    """
-    _login( page )
-    user = json.dumps( { "email" : "frozen@example.test", "roles" : roles } )
-    page.context.add_init_script( f"window.localStorage.setItem('user_data', {json.dumps( user )});" )
 
 
 def test_demo_video_gallery_lists_the_videos_newest_first( page, recordings ):

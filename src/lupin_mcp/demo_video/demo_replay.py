@@ -10,6 +10,9 @@ The folder is io/demo-videos/<release>/<demo id>/. It holds three files.
 - timeline.json holds the actions, each carrying the name of its step.
 - report.json holds the outcome (recorded, denied or failed), any denied step and any write or socket turned away.
 
+With --explore the files go to a folder of the caller's instead, with a still after each step and outline.json. The
+outline lists the controls the page shows at the end, so whoever writes the script can correct a step that failed.
+
 A demo has its own id, so it needs no row. Passwords, tokens and typed values are never written to the folder.
 
 Venues: 7999 is the dev server, where the demo runs as the submitting user. 8000 is the test server, where it
@@ -24,6 +27,7 @@ memory, goes into the recording context.
 
 Usage:
     python -m lupin_mcp.demo_video.demo_replay <script.json> [--venue 7999|8000] [--demo-id <id>] [--pause <seconds>]
+        [--explore <new folder>]
 """
 
 import argparse
@@ -37,6 +41,7 @@ import shutil
 import sys
 import tempfile
 import urllib.parse
+from pathlib import Path
 
 import cosa.utils.util as cu
 from cosa.agents.demo_narration.video_folder import TIMELINE, VIDEO_NAME, demo_root
@@ -53,6 +58,7 @@ TOKEN_ENV         = "LUPIN_DEMO_TOKEN"
 EMAIL_ENV         = "LUPIN_DEMO_EMAIL"
 PASSWORD_ENV      = "LUPIN_DEMO_PASSWORD"
 REPORT_NAME       = "report.json"
+OUTLINE_NAME      = "outline.json"
 DEFAULT_VENUE_KEY = "demo script default venue"
 RELEASE_KEY       = "demo video release"
 PAUSE_KEY         = "demo video click pause seconds"
@@ -108,6 +114,18 @@ SEEDED_VENUE      = "8000"
 SEEDED_WRITES     = ( "/api/notify/response", )
 # The address cosa.agents.test_suite.demo_seed gives the account it makes. No real user has one.
 SEEDED_EMAIL_RE   = re.compile( r"demo-[A-Za-z0-9-]{1,40}@test\.com" )
+# What a script writer needs to pick a selector: each control on show, with its names and first words. Typed values are left out.
+OUTLINE_SCRIPT    = """( page, limit ) => {
+    const WANTED = 'button, a, input, select, textarea, summary, [role=button], [role=tab], [role=menuitem], [data-testid], h1, h2, h3';
+    const shown  = node => { const box = node.getBoundingClientRect(); return box.width > 0 && box.height > 0 && getComputedStyle( node ).visibility !== 'hidden'; };
+    const found  = [ ...document.querySelectorAll( WANTED ) ].filter( shown );
+    const line   = node => ( {
+        tag: node.localName, id: node.id, testid: node.getAttribute( 'data-testid' ) || '', label: node.getAttribute( 'aria-label' ) || node.title || '',
+        text: ( node.innerText || '' ).replace( /\\s+/g, ' ' ).trim().slice( 0, 60 ),
+    } );
+    return { address: location.pathname, title: document.title, controls: found.slice( 0, limit ).map( line ), left_out: Math.max( 0, found.length - limit ) };
+}"""
+OUTLINE_LIMIT     = 150
 EXIT_OK, EXIT_FAILED, EXIT_DENIED = 0, 1, 3
 
 
@@ -297,6 +315,16 @@ def run_step( page, step, base_url, timeline, pause, seeded=False ):
         timeline.record( f"Locator.{action}", describe_target( "Locator", action, locator, () ), began )
 
 
+def still_name( number ):
+    """
+    Name the still taken after a step.
+
+    Ensures:
+        - returns "still-<number>.png", numbering the script's steps from 1
+    """
+    return f"still-{number}.png"
+
+
 def guard_writes( context, blocked, base_url, allowed=None ):
     """
     Turn away every request that is not a read, and every socket but the page's own.
@@ -309,6 +337,7 @@ def guard_writes( context, blocked, base_url, allowed=None ):
 
     Ensures:
         - reads (get, head, options) are passed on to whatever handles them next, or the network, except ACTING_READS
+        - opening a page of any other server, in this tab, a new one or a frame, is turned away like a write, and the page stays as it was
         - with allowed given, a DELETE or a path in SEEDED_WRITES, sent to the venue itself, also goes on and is noted there
         - a redirect of a request that went on is followed by the browser and not seen here
         - any other request, to any address, is aborted and noted without its query or body
@@ -322,12 +351,13 @@ def guard_writes( context, blocked, base_url, allowed=None ):
         reads   = request.method in SAFE_METHODS
         venue   = urllib.parse.urlsplit( address ).netloc == urllib.parse.urlsplit( base_url ).netloc
         own     = allowed is not None and venue and ( request.method == "DELETE" or path in SEEDED_WRITES )
-        if own or ( reads and path not in ACTING_READS ):
+        leaves  = request.is_navigation_request() and not venue
+        if own or ( reads and path not in ACTING_READS and not leaves ):
             if not reads: allowed.append( f"{request.method} {address}" )
             route.fallback()
             return
         blocked.append( f"{request.method} {address}" )
-        route.abort()
+        route.abort( "aborted" if leaves else "failed" )   # any other code replaces the page with an empty error page
 
     def on_socket( socket ):
         address = socket.url.partition( "?" )[ 0 ]
@@ -343,7 +373,22 @@ def guard_writes( context, blocked, base_url, allowed=None ):
     context.route_web_socket( re.compile( "" ), on_socket )
 
 
-def record( script, venue, base_url, login, folder, pause, playwright_factory=None, targets=None, seeded=False ):
+def save_outline( page, folder ):
+    """
+    Write outline.json, the controls the page shows now, when the page can still say.
+
+    Ensures:
+        - waits at most DRAW_LIMIT_MS, so a frozen page cannot hold the replay
+        - a page that is frozen or moving on writes nothing and raises nothing, so the replay's own result stands
+    """
+    try:
+        outline = page.locator( "html" ).evaluate( OUTLINE_SCRIPT, OUTLINE_LIMIT, timeout=DRAW_LIMIT_MS )
+    except Exception:   # whatever the browser says here, the outline is only a help to the script's writer
+        return
+    write_json_atomic( folder / OUTLINE_NAME, outline, indent=2 )
+
+
+def record( script, venue, base_url, login, folder, pause, playwright_factory=None, targets=None, seeded=False, explore=False ):
     """
     Record a script into a folder.
 
@@ -355,6 +400,7 @@ def record( script, venue, base_url, login, folder, pause, playwright_factory=No
 
     Ensures:
         - writes video.webm, timeline.json and report.json into folder
+        - with explore, also writes a still after each step that worked, and outline.json for the page as the replay left it
         - every timeline action carries the name of the step that made it
         - the timeline names no typed value and no credential
         - returns the report dict, whose status is "recorded", "denied" or "failed"
@@ -373,7 +419,7 @@ def record( script, venue, base_url, login, folder, pause, playwright_factory=No
     scratch  = tempfile.mkdtemp( prefix="demo-video-" )
     try:
         with playwright_factory() as playwright:
-            record_in( playwright, script, base_url, login, folder, pause, report, timeline, scratch, targets, seeded )
+            record_in( playwright, script, base_url, login, folder, pause, report, timeline, scratch, targets, seeded, explore )
     except ReplayError:
         shutil.rmtree( folder )
         raise
@@ -387,7 +433,7 @@ def record( script, venue, base_url, login, folder, pause, playwright_factory=No
     return report
 
 
-def record_in( playwright, script, base_url, login, folder, pause, report, timeline, scratch, targets, seeded=False ):
+def record_in( playwright, script, base_url, login, folder, pause, report, timeline, scratch, targets, seeded=False, explore=False ):
     """
     Open the browser, sign in, replay every step and save the video.
 
@@ -402,6 +448,7 @@ def record_in( playwright, script, base_url, login, folder, pause, report, timel
         - for a seeded account the writes guard_writes allows go through, and a browser question is answered yes
         - a denied step sets report status to "denied", is listed in report["denied"], and ends the replay
         - the video is moved to folder/video.webm after the page closes
+        - with explore, outline.json is written also when a step is denied or fails, if the page can still be read
 
     Raises:
         - Playwright's error when a step fails, or when the page does not draw within DRAW_LIMIT_MS
@@ -417,16 +464,22 @@ def record_in( playwright, script, base_url, login, folder, pause, report, timel
         if seeded: page.on( "dialog", lambda dialog: dialog.accept() )
         timeline.started = timeline.clock()
         with recording_actions( timeline, targets=targets, pause=0 ):   # run_step holds its own clicks
-            for step in script[ "steps" ]:
+            for number, step in enumerate( script[ "steps" ], start=1 ):
                 before = len( timeline.actions )
                 try:
                     run_step( page, step, base_url, timeline, pause, seeded )
+                    if explore: page.screenshot( path=folder / still_name( number ), timeout=DRAW_LIMIT_MS )
                 except DeniedStep as error:
                     report[ "status" ] = "denied"
                     report[ "denied" ].append( { "step": step[ "name" ], "reason": str( error ) } )
                     break
+                except Exception:
+                    report[ "failed_step" ] = step[ "name" ]
+                    if explore: save_outline( page, folder )
+                    raise
                 finally:
                     for entry in timeline.actions[ before: ]: entry[ "step" ] = step[ "name" ]
+        if explore: save_outline( page, folder )
         page.wait_for_timeout( END_HOLD_MS )
         # Asked for while the page is open, the path waits for the first frame. A page closed before it leaves no file.
         # That wait has no limit of its own, so a page that never draws must fail at the screenshot first.
@@ -443,7 +496,8 @@ def write_timeline( folder, script, venue, timeline ):
     Write timeline.json in the shape the narration step reads.
 
     Ensures:
-        - holds version, demo_id, venue, title, recorded_at, video, last_action_seconds and actions
+        - holds version, demo_id, venue, title, recorded_at, video, last_action_seconds, tail_seconds and actions
+        - tail_seconds is how long the page was filmed after the last action, which the narration step needs
         - each action has t, end, action, target and step, and never a typed value
     """
     data = {
@@ -454,6 +508,7 @@ def write_timeline( folder, script, venue, timeline ):
         "recorded_at"         : datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ),
         "video"               : VIDEO_NAME,
         "last_action_seconds" : timeline.last_action_seconds,
+        "tail_seconds"        : END_HOLD_MS / 1000,
         "actions"             : timeline.actions,
     }
     write_json_atomic( folder / TIMELINE, data, indent=2 )
@@ -498,6 +553,7 @@ def main( argv=None, config=None, root=None, environ=os.environ, playwright_fact
         - never prints a token, password or typed value
         - --seeded lets the steps delete and answer, only on 8000 and only for an account with a demo seed's address; that
           account exists in the test database alone, so any other server refuses its login
+        - --explore names the folder to write, which must not exist, in place of the demo's own
         - --base-url is refused without --seeded, so a person's login never goes to an address from the command line
         - the login's variables are removed from environ once read, so the browser process does not inherit them
     """
@@ -506,6 +562,7 @@ def main( argv=None, config=None, root=None, environ=os.environ, playwright_fact
     parser.add_argument( "--venue", choices=demo_script.VENUES, help="the server to run on; overrides the script and the INI default" )
     parser.add_argument( "--demo-id", help="the demo's id, which names its folder; default is made from the time" )
     parser.add_argument( "--pause", type=float, help=f"seconds to hold the picture before each click; default is the INI key '{PAUSE_KEY}'" )
+    parser.add_argument( "--explore", help="write to this new folder instead, with a still after each step and the page's controls" )
     parser.add_argument( "--seeded", action="store_true", help="the login is a seeded demo account on 8000, so steps may write there" )
     parser.add_argument( "--base-url", help="with --seeded, the test server's address as seen from here" )
     args = parser.parse_args( argv )
@@ -528,8 +585,9 @@ def main( argv=None, config=None, root=None, environ=os.environ, playwright_fact
         for name in ( TOKEN_ENV, EMAIL_ENV, PASSWORD_ENV ): environ.pop( name, None )
         if args.seeded and not SEEDED_EMAIL_RE.fullmatch( login[ "email" ] ): raise ReplayError( "--seeded needs the account a demo seed made" )
         folder = demo_folder( root or cu.get_project_root(), release, args.demo_id or make_demo_id() )
+        if args.explore: folder = Path( args.explore )
         report = record( script, venue, ( args.base_url or urls[ venue ] ).rstrip( "/" ), login, folder, pause,
-                         playwright_factory=playwright_factory, targets=targets, seeded=args.seeded )
+                         playwright_factory=playwright_factory, targets=targets, seeded=args.seeded, explore=bool( args.explore ) )
     except ( demo_script.ScriptError, ReplayError, ValueError ) as error:
         print( f"demo replay: {error}", file=sys.stderr )
         return EXIT_FAILED
