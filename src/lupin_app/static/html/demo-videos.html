@@ -21,7 +21,7 @@
         <div class="table-scroll">
             <table id="gallery-table" class="data-table" data-testid="gallery-table" hidden>
                 <thead>
-                    <tr><th>Recorded</th><th>Release</th><th>Row</th><th>Sound</th><th>Videos</th></tr>
+                    <tr><th>Video</th><th>Recorded</th><th>Release</th><th>Row</th><th>Sound</th><th>Videos</th></tr>
                 </thead>
                 <tbody id="gallery-rows"></tbody>
             </table>
@@ -82,14 +82,39 @@
                 return td;
             }
 
-            function addRow( video ) {
+            // Words first: the glyph is decoration, so the tooltip and the accessible label carry the state.
+            function soundMark( video ) {
+                const state = video.narrated ? [ "🔊", "Narrated" ] : video.narrating ? [ "⏳", "Being narrated" ] : [ "🔇", "Silent" ];
+                const mark  = document.createElement( "span" );
+                mark.textContent = state[ 0 ];
+                mark.title       = state[ 1 ];
+                mark.setAttribute( "role", "img" );
+                mark.setAttribute( "aria-label", state[ 1 ] );
+                mark.dataset.testid = "gallery-sound";
+                return mark;
+            }
+
+            // Narrate opens the Narrate page, where the click buys the speech. The server refuses anyone but an admin.
+            function narrateLink( video ) {
+                const anchor = anchorOf( video.narrate_link );
+                anchor.textContent = "🎙️";
+                const label  = "Open the Narrate page";
+                anchor.title = label;
+                anchor.setAttribute( "aria-label", label + ": " + video.title );
+                anchor.dataset.testid = "gallery-narrate";
+                return anchor;
+            }
+
+            function addRow( video, admin ) {
                 const row = document.getElementById( "gallery-rows" ).insertRow();
                 row.dataset.testid  = "gallery-row";
                 row.dataset.release = video.release;
+                cell( row, video.title ).dataset.testid = "gallery-title";
                 cell( row, LupinAppZone.dateTime( new Date( video.recorded_at ) ) );
                 cell( row, video.release );
                 cell( row, video.row_link ? anchorOf( video.row_link ) : video.name );
-                cell( row, video.narrated ? "Narrated" : video.narrating ? "Being narrated" : "Silent" );
+                const sound = cell( row, soundMark( video ) );
+                if ( admin && video.narrate_link && !video.narrating ) sound.append( " ", narrateLink( video ) );
                 const links = cell( row, "" );
                 for ( const markdown of [ video.narrated_link, video.video_link ] ) {
                     if ( markdown ) links.append( anchorOf( markdown ), " " );
@@ -105,7 +130,8 @@
                 }
                 const videos = ( await resp.json() ).videos;
                 await LupinAppZone.load();
-                videos.forEach( addRow );
+                const admin = await isAdmin();
+                videos.forEach( ( video ) => addRow( video, admin ) );
                 document.getElementById( videos.length ? "gallery-table" : "gallery-empty" ).hidden = false;
             }
 

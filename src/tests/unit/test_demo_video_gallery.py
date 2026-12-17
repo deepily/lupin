@@ -43,8 +43,8 @@ def test_the_list_is_newest_first_with_release_name_and_status( root ):
     videos = gallery.list_videos( root )
     assert [ ( v[ "release" ], v[ "name" ], v[ "narrated" ] ) for v in videos ] == [ ( "v1", "bbbbbbbb", True ), ( "v2", "feature demo", True ), ( "v1", "aaaaaaaa", False ) ]
     assert videos[ 0 ][ "recorded_at" ] == datetime.datetime.fromtimestamp( 3000, datetime.timezone.utc ).isoformat()
-    assert videos[ 0 ][ "video_link" ] == "[Silent video](/app/docs?path=lupin/io/demo-videos/v1/bbbbbbbb/video.webm)"
-    assert videos[ 0 ][ "narrated_link" ] == "[Narrated video](/app/docs?path=lupin/io/demo-videos/v1/bbbbbbbb/narrated.mp4)"
+    assert videos[ 0 ][ "video_link" ] == "[Silent](/app/docs?path=lupin/io/demo-videos/v1/bbbbbbbb/video.webm)"
+    assert videos[ 0 ][ "narrated_link" ] == "[Narrated](/app/docs?path=lupin/io/demo-videos/v1/bbbbbbbb/narrated.mp4)"
     assert videos[ 1 ][ "video_link" ] is None and videos[ 2 ][ "narrated_link" ] is None
 
 
@@ -62,8 +62,8 @@ def test_a_folder_that_links_outside_the_demo_videos_is_not_listed( root, tmp_pa
 def test_the_pr_list_names_the_releases_videos_with_links_and_says_they_are_dead( root ):
     text = gallery.pr_list( "v1", "http://localhost:7999/", root, NOW )
     assert text.startswith( "## Demo videos\n" ) and "do not work outside the dev host" in text
-    assert "- `bbbbbbbb` (narrated): [Narrated video](http://localhost:7999/app/docs?path=lupin/io/demo-videos/v1/bbbbbbbb/narrated.mp4)" in text
-    assert "- `aaaaaaaa` (silent): [Silent video](http://localhost:7999/app/docs?path=lupin/io/demo-videos/v1/aaaaaaaa/video.webm)" in text
+    assert "- `bbbbbbbb` (narrated): [Narrated](http://localhost:7999/app/docs?path=lupin/io/demo-videos/v1/bbbbbbbb/narrated.mp4)" in text
+    assert "- `aaaaaaaa` (silent): [Silent](http://localhost:7999/app/docs?path=lupin/io/demo-videos/v1/aaaaaaaa/video.webm)" in text
     assert "feature demo" not in text and text.index( "bbbbbbbb" ) < text.index( "aaaaaaaa" )
 
 
@@ -128,10 +128,17 @@ def test_a_pr_listed_link_to_a_missing_file_is_not_written_through( root, tmp_pa
 FULL = "bbbbbbbb-1111-4222-8333-444444444444"
 
 
+def _no_store( row_id ):
+    """A store that knows no row."""
+    return None
+
+
 def test_each_video_links_its_ticket_from_the_timelines_row_id( root ):
     ( root / "io/demo-videos/v1/bbbbbbbb/timeline.json" ).write_text( json.dumps( { "row_id" : FULL } ) )
-    links = { v[ "name" ] : v[ "row_link" ] for v in gallery.list_videos( root ) }
+    links = { v[ "name" ] : v[ "row_link" ] for v in gallery.list_videos( root, fetch_title=_no_store ) }
     assert links[ "bbbbbbbb" ] == f"[bbbbbbbb](/app/tasks/view?row={FULL})" and links[ "aaaaaaaa" ] is None
+    narrate = { v[ "name" ] : v[ "narrate_link" ] for v in gallery.list_videos( root, fetch_title=_no_store ) }
+    assert narrate[ "bbbbbbbb" ] == f"[Narrate ▶](/app/tasks/narrate?row={FULL})" and narrate[ "aaaaaaaa" ] is None
     text = gallery.pr_list( "v1", "http://h", root, NOW )
     assert f"[ticket](http://h/app/tasks/view?row={FULL})" in text
     assert text.count( "[ticket]" ) == 1, "a video with no full row id gets no ticket link"
@@ -141,4 +148,79 @@ def test_each_video_links_its_ticket_from_the_timelines_row_id( root ):
                                        json.dumps( { "row_id" : "cccccccc-1111-4222-8333-444444444444" } ) ] )
 def test_a_timeline_that_names_no_row_of_this_folder_gives_no_ticket_link( root, content ):
     ( root / "io/demo-videos/v1/bbbbbbbb/timeline.json" ).write_text( content )
-    assert { v[ "name" ] : v[ "row_link" ] for v in gallery.list_videos( root ) }[ "bbbbbbbb" ] is None
+    assert { v[ "name" ] : v[ "row_link" ] for v in gallery.list_videos( root, fetch_title=_no_store ) }[ "bbbbbbbb" ] is None
+
+
+def test_each_video_carries_its_saved_title_else_the_stores_else_the_folder_name( root ):
+    ( root / "io/demo-videos/v1/aaaaaaaa/title.txt" ).write_text( "Saved title\n" )
+    ( root / "io/demo-videos/v1/bbbbbbbb/timeline.json" ).write_text( json.dumps( { "row_id" : FULL } ) )
+    asked  = []
+    titles = { v[ "name" ] : v[ "title" ] for v in gallery.list_videos( root, fetch_title=lambda row_id: asked.append( row_id ) or "[LUPIN] Fix the gallery" ) }
+    assert titles == { "aaaaaaaa": "Saved title", "bbbbbbbb": "Fix the gallery", "feature demo": "feature demo" }
+    assert asked == [ FULL ], "only a video with a row id and no saved title asks the store"
+    asked.clear()
+    gallery.list_videos( root, fetch_title=lambda row_id: asked.append( row_id ) )
+    assert asked == [], "the store title was saved, so the second listing makes no store call"
+
+
+def test_an_unreachable_store_leaves_the_folder_name_as_the_title( root, monkeypatch ):
+    ( root / "io/demo-videos/v1/bbbbbbbb/timeline.json" ).write_text( json.dumps( { "row_id" : FULL } ) )
+    monkeypatch.setattr( gallery, "store_title", lambda row_id, project_root=None: None )
+    assert { v[ "name" ] : v[ "title" ] for v in gallery.list_videos( root ) }[ "bbbbbbbb" ] == "bbbbbbbb"
+
+
+class _Config:
+    def __init__( self, env_var_name=None ): pass
+    def get( self, key, default="" ): return "http://store"
+
+
+def test_store_title_reads_the_row_title( monkeypatch, tmp_path ):
+    import cosa.config.configuration_manager as cm
+    monkeypatch.setattr( cm, "ConfigurationManager", _Config )
+    monkeypatch.setattr( gallery.task_store_client, "read_api_key", lambda env: "key" )
+    seen = {}
+    def get_task( settings, key, row_id ):
+        seen.update( settings=settings, key=key, row=row_id )
+        return True, 200, { "title": "A title" }
+    monkeypatch.setattr( gallery.task_store_client, "get_task", get_task )
+    assert gallery.store_title( FULL, tmp_path ) == "A title"
+    assert seen == { "settings": { "api_base_url": "http://store", "timeout_seconds": 5.0 }, "key": "key", "row": FULL }
+
+
+def test_store_title_is_none_when_the_store_refuses( monkeypatch, tmp_path ):
+    import cosa.config.configuration_manager as cm
+    monkeypatch.setattr( cm, "ConfigurationManager", _Config )
+    monkeypatch.setattr( gallery.task_store_client, "read_api_key", lambda env: "key" )
+    monkeypatch.setattr( gallery.task_store_client, "get_task", lambda *a: ( False, 404, {} ) )
+    assert gallery.store_title( FULL, tmp_path ) is None
+
+
+def test_store_title_is_none_when_anything_raises( monkeypatch ):
+    import cosa.config.configuration_manager as cm
+    monkeypatch.setattr( cm, "ConfigurationManager", _Config )
+    monkeypatch.setattr( gallery.cu, "get_project_root", lambda: "/nowhere" )
+    monkeypatch.setattr( gallery.task_store_client, "read_api_key", lambda env: ( _ for _ in () ).throw( ValueError( "no key" ) ) )
+    assert gallery.store_title( FULL ) is None
+
+
+def test_the_default_fetcher_is_store_title_for_this_project_root( root, monkeypatch ):
+    ( root / "io/demo-videos/v1/bbbbbbbb/timeline.json" ).write_text( json.dumps( { "row_id" : FULL } ) )
+    monkeypatch.setattr( gallery, "store_title", lambda row_id, project_root=None: f"Title of {row_id[ :4 ]} in {project_root.name}" )
+    assert { v[ "name" ] : v[ "title" ] for v in gallery.list_videos( root ) }[ "bbbbbbbb" ] == f"Title of bbbb in {root.name}"
+
+
+def test_one_page_load_reads_the_store_for_a_limited_time_in_all( root ):
+    for name in ( "aaaaaaaa", "bbbbbbbb" ):
+        ( root / "io/demo-videos/v1" / name / "timeline.json" ).write_text( json.dumps( { "row_id" : f"{name}-1111-4222-8333-444444444444" } ) )
+    ticks = iter( [ 0.0, 1.0, gallery.STORE_BUDGET + 1 ] )
+    asked = []
+    titles = { v[ "name" ] : v[ "title" ] for v in gallery.list_videos( root, fetch_title=lambda row_id: asked.append( row_id ) or "Store title", clock=lambda: next( ticks ) ) }
+    assert len( asked ) == 1, "the second untitled video found the budget spent"
+    assert sorted( [ titles[ "aaaaaaaa" ], titles[ "bbbbbbbb" ] ] ) == sorted( [ "Store title", "aaaaaaaa" if titles[ "bbbbbbbb" ] == "Store title" else "bbbbbbbb" ] )
+
+
+def test_the_pr_list_asks_the_store_for_nothing( root, monkeypatch ):
+    ( root / "io/demo-videos/v1/bbbbbbbb/timeline.json" ).write_text( json.dumps( { "row_id" : FULL } ) )
+    monkeypatch.setattr( gallery, "store_title", lambda *a, **k: pytest.fail( "the PR list must not read the store" ) )
+    gallery.pr_list( "v1", "http://h", root, NOW, mark=False )
+    assert not ( root / "io/demo-videos/v1/bbbbbbbb/title.txt" ).exists()
