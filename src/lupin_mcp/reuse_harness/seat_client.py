@@ -5,6 +5,7 @@ What comes back is the seat's own output, so it is read under a size cap and onl
 A wrapper that exits with anything but 0 has not done what was asked, whatever it printed.
 """
 import json
+import os
 import subprocess
 import tempfile
 import threading
@@ -22,6 +23,11 @@ LIMITS         = { "put-start" : 4096, "commits" : 512 * MIB, "transcript" : 256
 SECONDS        = { "put-start" : 600, "commits" : 600, "transcript" : 600, "stop-all" : 120, "test" : 2400, "build" : 1500,
                    "start" : 420, "seats" : 120, "wake" : 120, "dismiss" : 420, "probe" : 520 }
 TAIL           = 600
+# The only two commands the harness runs as root. The admin user already holds the sudo right, and no sudoers line is added for them.
+MANAGER        = "user@2001.service"
+SYSTEMCTL      = ( "sudo", "-n", "/usr/bin/systemctl" )
+MANAGER_SECONDS = 60
+RUNTIME_FOLDER = "/run/user/2001"
 
 
 class NotBuilt( Exception ):
@@ -31,7 +37,7 @@ class NotBuilt( Exception ):
 class SeatClient:
     """Runs the wrapper's verbs as the seat account."""
 
-    def __init__( self, command=COMMAND, popen=subprocess.Popen, limits=None, seconds=None ):
+    def __init__( self, command=COMMAND, popen=subprocess.Popen, limits=None, seconds=None, run=subprocess.run, exists=os.path.exists ):
         """
         Remember how to reach the wrapper.
 
@@ -46,6 +52,9 @@ class SeatClient:
         self.popen   = popen
         self.limits  = LIMITS if limits is None else limits
         self.seconds = SECONDS if seconds is None else seconds
+        self.run     = run
+        self.run_id  = None
+        self.exists  = exists
 
     def call( self, verb, arguments=(), data=b"" ):
         """
@@ -130,14 +139,29 @@ class SeatClient:
         """Return the junit report of the tests run on a fresh copy of tree number, the key on input."""
         return self.call( "test", ( run_id, str( number ), str( port ) ), key.encode( "utf-8" ) )
 
-    def stop_all( self ):
+    def stop_all( self, run_id=None ):
         """
         Stop every process of the seat account.
 
         Raises:
             - HarnessError SEATS_NOT_STOPPED unless the wrapper answered that none is left
         """
-        if self.call( "stop-all" ) != b"NO_PROCESS_LEFT\n": raise err.HarnessError( err.SEATS_NOT_STOPPED, "the wrapper did not answer NO_PROCESS_LEFT" )
+        if self.call( "stop-all", ( run_id or self.run_id or "none", ) ) != b"NO_PROCESS_LEFT\n": raise err.HarnessError( err.SEATS_NOT_STOPPED, "the wrapper did not answer NO_PROCESS_LEFT" )
+        self.manager( "stop" )
+        if self.exists( RUNTIME_FOLDER ): raise err.HarnessError( err.SEATS_NOT_STOPPED, f"{RUNTIME_FOLDER} is still there after the manager stopped" )
+
+    def manager( self, action ):
+        """
+        Start or stop the seat account's own systemd manager, which carries the account's limits.
+
+        Requires:
+            - action is start or stop
+
+        Raises:
+            - HarnessError SEAT_FAILED when the command does not finish with exit 0
+        """
+        done = self.run( [ *SYSTEMCTL, action, MANAGER ], capture_output=True, text=True, timeout=MANAGER_SECONDS )
+        if done.returncode != 0: raise err.HarnessError( err.SEAT_FAILED, f"{action} of {MANAGER} failed: {( done.stderr or '' ).strip()[ :TAIL ]}" )
 
     def start( self, run_id, port, key, password, brief ):
         """
@@ -145,6 +169,9 @@ class SeatClient:
 
         The key, the run account's password and the brief travel on input, one line each for the first two; none is ever an argument.
         """
+        if self.exists( RUNTIME_FOLDER ): raise err.HarnessError( err.SEAT_FAILED, f"{RUNTIME_FOLDER} is there before the manager starts, so a past run left it" )
+        self.manager( "start" )
+        self.run_id = run_id
         return self.call( "start", ( run_id, str( port ) ), f"{key}\n{password}\n{brief}".encode( "utf-8" ) ).decode( "utf-8" ).strip()
 
     def seats( self, run_id ):

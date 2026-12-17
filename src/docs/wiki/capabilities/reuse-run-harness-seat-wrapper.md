@@ -10,7 +10,7 @@ pins:
   - lupin_mcp.reuse_harness.seat_wrapper.transcript@b9b3cd4e8f
   - lupin_mcp.reuse_harness.seat_wrapper.build@dc24a1b48f
   - lupin_mcp.reuse_harness.seat_wrapper.test@b84e99bea5
-  - lupin_mcp.reuse_harness.seat_wrapper.stop_all@444935d36b
+  - lupin_mcp.reuse_harness.seat_wrapper.stop_all@e073c6e1dd
   - lupin_mcp.reuse_harness.seat_wrapper.run_fleet@57a419a04a
   - lupin_mcp.reuse_harness.seat_wrapper.fleet_verb@dc8b01e83e
   - lupin_mcp.reuse_harness.seat_wrapper.check_seat_caller@632e55d816
@@ -27,7 +27,7 @@ pins:
 - `put_start` makes the run's tree from a git bundle, and refuses when the run already has one. `commits` writes the run branch out as a bundle. `transcript` writes one session's transcript.
 - `build` builds the client from its lockfile on a copy. It returns a tar of what changed, found by size and time.
 - `test` runs the acceptance tests on a fresh copy, with an empty home folder and a cleared environment.
-- `stop_all` removes the account's crontab and queued jobs, then stops its processes. It answers only after a look finds none of them.
+- `stop_all` takes the run id. It removes the account's crontab and queued jobs, then stops its processes, then moves what a run left in the home aside ([[reuse-run-harness-seat-wrapper-checks]]). It answers only after a look finds none of them.
 
 ## The fleet verbs
 - `start`, `seats`, `wake`, `dismiss` and `probe` start and drive a run's seats. Each is made by `fleet_verb`: every argument must whole-match its pattern, then `run_fleet` runs `seat_fleet` from the admin-owned checkout with a built environment. The logic is on [[reuse-run-harness-seat-fleet]].

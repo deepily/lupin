@@ -34,6 +34,9 @@ DUMPABLE       = 4    # prctl's PR_SET_DUMPABLE
 SUBREAPER      = 36   # prctl's PR_SET_CHILD_SUBREAPER
 SEAT_USER      = "lupin-seat"
 LINGER_DIR     = Path( "/var/lib/systemd/linger" )
+# What stays in the home between runs: Rick's two login files, and the folders the account keeps its programs and runs in.
+KEEP           = frozenset( { ".claude/.credentials.json", ".claude.json", ".venvs", ".local", ".cache", "rights-clone", "runs" } )
+MOVE_ALWAYS    = ( ".local/share/systemd", )
 # The fleet verbs run a module of the harness's own checkout, which the seat account cannot write, as the seat account.
 CHECKOUT       = "/mnt/lupin-data/reuse-experiment/lupin"
 FLEET_MODULE   = "lupin_mcp.reuse_harness.seat_fleet"
@@ -152,13 +155,51 @@ def check_seat_account( caller, target ):
         raise Refused( f"only {SEAT_USER} may stop its own processes: run by {caller}, aimed at {target}" )
 
 
-def stop_all( home, source, sink, find=processes_of, kill=os.kill, clock=time.monotonic, sleep=time.sleep, run=subprocess.run, linger=LINGER_DIR, caller=name_of_caller ):
+def leave_behind( home, run_id, keep=KEEP, move_always=MOVE_ALWAYS, stamp=None ):
+    """
+    Move what is not on the keep list into the run's left-behind folder; delete nothing.
+
+    Requires:
+        - run_id has been checked against the run id pattern
+
+    Ensures:
+        - a name on the keep list stays; a name that only holds a kept path is entered and its other entries are moved
+        - the paths in move_always are moved even when they sit inside a kept folder
+        - a link is moved as a link and never followed, and the two login files are never touched
+        - returns the folder the things were moved into, or None when nothing moved
+    """
+    target = home / "runs" / run_id / "left-behind" / ( f"{time.strftime( '%Y%m%dT%H%M%S' )}-{time.monotonic_ns()}" if stamp is None else stamp )
+    moved  = []
+
+    def move( path ):
+        destination = target / path.relative_to( home )
+        destination.parent.mkdir( parents=True, exist_ok=True )
+        os.rename( path, destination )
+        moved.append( path )
+
+    for relative in move_always:
+        if os.path.lexists( home / relative ): move( home / relative )
+
+    def sweep( folder, prefix ):
+        for entry in sorted( folder.iterdir() ):
+            relative = prefix + entry.name
+            if relative in keep: continue
+            holds = any( name.startswith( relative + "/" ) for name in keep )
+            if holds and entry.is_dir() and not entry.is_symlink(): sweep( entry, relative + "/" )
+            else: move( entry )
+
+    sweep( home, "" )
+    return target if moved else None
+
+
+def stop_all( home, run_id, source, sink, find=processes_of, kill=os.kill, clock=time.monotonic, sleep=time.sleep, run=subprocess.run, linger=LINGER_DIR, caller=name_of_caller, home_keep=KEEP, move_always=MOVE_ALWAYS ):
     """
     Stop the seat account's other processes, and answer only when none remains.
 
     Ensures:
         - nothing is touched unless the running account and the home's account are both lupin-seat
         - the account's crontab and queued jobs are removed first, so neither starts a process again
+        - once no process is left, everything in the home off the keep list is moved to runs/<run id>/left-behind/, never deleted
         - NO_PROCESS_LEFT is written only after a look finds no process, crontab, queued job or lingering
 
     Raises:
@@ -182,6 +223,7 @@ def stop_all( home, source, sink, find=processes_of, kill=os.kill, clock=time.mo
         if not alive: break
         if clock() >= deadline: raise Refused( f"still running after {STOP_SECONDS} seconds: {alive}" )
         sleep( 0.2 )
+    leave_behind( home, check_id( RUN_ID, run_id, "run id" ), home_keep, move_always )
     table = run( [ "crontab", "-l" ], capture_output=True, text=True )
     later = [ name for name, there in ( ( "crontab", table.returncode == 0 and table.stdout.strip() ),
                                         ( "at jobs", run( [ "atq" ], capture_output=True, text=True ).stdout.strip() ),
@@ -415,7 +457,7 @@ def hide_from_own_account( libc=None ):
     if libc.prctl( SUBREAPER, 1, 0, 0, 0 ) != 0: raise Refused( "this process could not adopt orphans" )
 
 
-VERBS = { "put-start" : ( put_start, 1 ), "commits" : ( commits, 1 ), "transcript" : ( transcript, 2 ), "stop-all" : ( stop_all, 0 ), "test" : ( test, 3 ), "build" : ( build, 2 ),
+VERBS = { "put-start" : ( put_start, 1 ), "commits" : ( commits, 1 ), "transcript" : ( transcript, 2 ), "stop-all" : ( stop_all, 1 ), "test" : ( test, 3 ), "build" : ( build, 2 ),
           "start" : ( fleet_verb( "start", ( RUN_ID, NUMBER ) ), 2 ), "seats" : ( fleet_verb( "seats", ( RUN_ID, ) ), 1 ),
           "wake" : ( fleet_verb( "wake", ( RUN_ID, SESSION_ID, NUMBER ) ), 3 ), "dismiss" : ( fleet_verb( "dismiss", ( RUN_ID, SESSION_ID ) ), 2 ),
           "probe" : ( fleet_verb( "probe", ( RUN_ID, SURFACE, NUMBER ) ), 3 ) }

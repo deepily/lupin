@@ -17,6 +17,7 @@ pins:
   - lupin_mcp.reuse_harness.seat_wrapper.run_step@9d580e0ae4
   - lupin_mcp.reuse_harness.seat_wrapper.stamps_of@53c2a31db8
   - lupin_mcp.reuse_harness.seat_wrapper.tree_of@13483cfb34
+  - lupin_mcp.reuse_harness.seat_wrapper.leave_behind@d924038bc5
 ---
 # Reuse run harness: the seat wrapper's checks
 The helpers behind the verbs of [[reuse-run-harness-seat-wrapper]].
@@ -28,3 +29,4 @@ The helpers behind the verbs of [[reuse-run-harness-seat-wrapper]].
 - `descendants_of`, `end_descendants` and `reap` stop what a build left running. `processes_of` lists a user's processes.
 
 - The fleet verbs check their arguments with the same whole-match rule. What each seat verb checks on its own side is on [[reuse-run-harness-seat-fleet]].
+- `leave_behind` runs in `stop_all` once no process is left. It moves everything in the home that is not on the keep list into `runs/<run id>/left-behind/`, deleting nothing and following no link. The keep list is the two login files, `.venvs`, `.local`, `.cache`, `rights-clone` and `runs`; `.local/share/systemd` is moved as well.

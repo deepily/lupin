@@ -10,6 +10,7 @@ pins:
   - lupin_mcp.reuse_harness.seat_fleet.claude_processes@126dad4f84
   - lupin_mcp.reuse_harness.seat_fleet.process_alive@1aa1d1e084
   - lupin_mcp.reuse_harness.seat_fleet.clean_text@758cf647e8
+  - lupin_mcp.reuse_harness.seat_fleet.check_manager@4579d18460
 ---
 # Reuse run harness: what the seat verbs trust
 
@@ -26,3 +27,6 @@ These are the checks behind [[reuse-run-harness-seat-fleet]]. The seat account c
 - `claude_processes` counts claude by the process table, and the harness refuses when it finds more processes than records.
 - `seat_of` finds one live seat by its session id, and refuses an unknown one.
 - `clean_text` turns a record's text into printable ASCII of bounded length, before it is shown.
+- `check_manager` refuses a start unless the account's own systemd manager is running. The harness starts it before a run and stops it after `stop_all`, with two fixed commands, and checks that `/run/user/2001` is gone before and after.
+- The kept folders `.local` and `.venvs` hold programs the seat can change, so no seat's search path includes them.
+- Known limit: the seat can write `.claude.json`, which can carry project trust and MCP entries. `--strict-mcp-config` already ignores MCP servers named there.

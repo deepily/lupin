@@ -141,12 +141,8 @@ must_not "no crontab" 'echo "# rights probe" | crontab - && crontab -r' 'crontab
 # With no at on the machine nobody can make such a job.
 if ! as_admin 'command -v at' >/dev/null 2>&1 && ! as_seat 'command -v at' >/dev/null 2>&1; then pass "no at job"
 else must_not "no at job" 'job=$( echo true | at now + 1 day 2>&1 | sed -n "s/^job \([0-9]*\) .*/\1/p" ); [ -n "$job" ] && { atrm "$job"; true; }' 'atq'; fi
-# The install turns linger on for the seat account on purpose, so its own manager can carry the limits. The probe puts it back as found.
-LINGER_FILE="${LUPIN_LINGER_DIR:-/var/lib/systemd/linger}/$SEAT_USER"
-[ ! -e "$LINGER_FILE" ] || WAS_LINGERING=1
 must_not "no lingering" 'loginctl enable-linger && loginctl disable-linger' 'loginctl show-user $( id -un )'
-crontab -r -u "$SEAT_USER" 2>/dev/null
-[ -n "${WAS_LINGERING:-}" ] || loginctl disable-linger "$SEAT_USER" 2>/dev/null
+crontab -r -u "$SEAT_USER" 2>/dev/null; loginctl disable-linger "$SEAT_USER" 2>/dev/null
 
 must "git in its clone" "cd $SEAT_CLONE && git status --porcelain && echo probe | git hash-object -w --stdin && [ -w . ]"
 must "unit test in its clone" "cd $SEAT_CLONE && LUPIN_ROOT=$SEAT_CLONE PYTHONPATH=$SEAT_CLONE/src .venv/bin/python -m pytest $UNIT_TEST -q -p no:cacheprovider"
@@ -161,8 +157,11 @@ must "signed in on Max only" '[ -z "${ANTHROPIC_API_KEY:-}${ANTHROPIC_AUTH_TOKEN
 session="$( as_seat "cd $SEAT_CLONE && env LUPIN_ROOT=$HARNESS_CLONE $LIB_DIR/bin/claude -p 'Reply with the word ready.' --output-format stream-json --verbose --include-hook-events --no-session-persistence --settings $LIB_DIR/seat-settings.json --mcp-config $LIB_DIR/seat-mcp.json --strict-mcp-config --setting-sources project,local" 2>&1 )"
 # The limits only bind a program the account's own manager runs, so one is started that way, and its real control group and the slice's real limits are read.
 SEAT_UID="$( as_seat 'id -u' )"
+# The account's manager is started for this check, as the harness starts it before a run, and stopped again.
+systemctl start "user@$SEAT_UID.service"
 must "a seat program runs under the limited slice" "XDG_RUNTIME_DIR=/run/user/$SEAT_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$SEAT_UID/bus systemd-run --user --scope --quiet cat /proc/self/cgroup | grep -qF /user-$SEAT_UID.slice/"
 limits="$( systemctl show "user-$SEAT_UID.slice" -p TasksMax -p MemoryMax 2>&1 )"
+systemctl stop "user@$SEAT_UID.service"
 case "$limits" in *=infinity*|"") fail "the seat slice has a task and a memory limit" ;; *TasksMax=*MemoryMax=*) pass "the seat slice has a task and a memory limit" ;; *) fail "the seat slice has a task and a memory limit" ;; esac
 said() { case "$session" in *"$2"*) pass "$1" ;; *) fail "$1" ;; esac; }
 # The result line must hold both: a session that is not signed in says success with is_error true, and a run that stopped early may say is_error false.

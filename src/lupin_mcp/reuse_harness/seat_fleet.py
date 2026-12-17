@@ -239,7 +239,18 @@ def check_slice( session_name, runner=session_spawner.default_runner, uid=None, 
     if not pids: raise Refused( "the seat has no pane to read the control group of" )
 
 
-def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_sessions, check=check_claude, free=shutil.disk_usage, root=None, own=None, runner=session_spawner.default_runner, in_slice=check_slice ):
+def check_manager( uid=None, exists=os.path.exists ):
+    """
+    Refuse unless the account's own systemd manager is running.
+
+    Raises:
+        - Refused when the manager's bus is not there, because a seat started without it would not be under the limits
+    """
+    uid = os.getuid() if uid is None else uid
+    if not exists( f"/run/user/{uid}/bus" ): raise Refused( "the account's systemd manager is not running; the harness starts it before a run" )
+
+
+def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_sessions, check=check_claude, free=shutil.disk_usage, root=None, own=None, runner=session_spawner.default_runner, in_slice=check_slice, manager=check_manager ):
     """
     Start the run's first seat as a real fleet seat, and print its tmux session name.
 
@@ -247,7 +258,7 @@ def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_se
         - source holds the run's key on its first line, the run's account password on its second and the brief after them
 
     Ensures:
-        - nothing starts unless the claude program, the profile and its two files pass their checks and the disk has room
+        - nothing starts unless the account's systemd manager is running and the claude program, the profile and its two files pass their checks and the disk has room
         - the key goes into runs/<run id>/key of the seat's home, mode 0600, and the hook credentials into runs/<run id>/config; neither is an argument, and the environment holds only the config file's name
         - the seat is spawned by the fleet's own path under the profile, so its children get the same files
         - the seat is spawned in the account's own systemd user scope, and is stopped and refused unless its panes run under the account's limited slice
@@ -258,6 +269,7 @@ def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_se
     home    = Path( os.path.expanduser( "~" ) ) if home is None else home
     profile = read_profile( run_id ) if root is None else read_profile( run_id, root )
     check()
+    manager()
     if profile[ "seat" ][ "server_url" ] != f"http://127.0.0.1:{port}": raise Refused( "the port is not the profile's server" )
     if free( home ).free < MIN_FREE_BYTES: raise Refused( "the disk has too little room for a run" )
     text  = source.read( BRIEF_BYTES + 512 ).decode( "utf-8" )
@@ -269,7 +281,7 @@ def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_se
     if not tree.is_dir() or seat_records( run_id ): raise Refused( f"run {run_id} has no tree, or already has a seat" )
     write_private( tree.parent / "key", key )
     write_private( tree.parent / "config", credentials_text( port, password ) )
-    scoped = scoped_runner( runner, extra={ "LUPIN_CONFIG_FILE" : str( tree.parent / "config" ) } )
+    scoped = scoped_runner( runner, extra={ "LUPIN_CONFIG_FILE" : str( tree.parent / "config" ), "PATH" : ENVIRONMENT[ "PATH" ] } )
     try:
         result = spawn( 1, brief, run_id, script_path=str( Path( os.environ[ "LUPIN_ROOT" ] ) / LAUNCHER ), role=session.SEAT_ROLE, run_profile=profile[ "path" ], seat_tree=str( tree ), runner=scoped )
     except ValueError as error:

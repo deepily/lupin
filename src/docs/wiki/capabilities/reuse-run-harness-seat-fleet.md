@@ -2,7 +2,7 @@
 capability: reuse-run-harness-seat-fleet
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_harness.seat_fleet.start@62469de82f
+  - lupin_mcp.reuse_harness.seat_fleet.start@7c3634ca45
   - lupin_mcp.reuse_harness.seat_fleet.list_seats@abc98b862d
   - lupin_mcp.reuse_harness.seat_fleet.wake@420f8421cd
   - lupin_mcp.reuse_harness.seat_fleet.dismiss@e6efeda5a9

@@ -56,7 +56,7 @@ def test_a_run_gets_one_tree_and_a_bad_bundle_is_refused( tmp_path, capsys ):
 
 
 @pytest.mark.parametrize( "argv, said", [
-    ( [], "the verbs are" ), ( [ "shell" ], "the verbs are" ), ( [ "commits" ], "takes 1 arguments" ), ( [ "stop-all", "now" ], "takes 0" ),
+    ( [], "the verbs are" ), ( [ "shell" ], "the verbs are" ), ( [ "commits" ], "takes 1 arguments" ), ( [ "stop-all" ], "takes 1" ),
     ( [ "commits", "../x" ], "not a run id" ), ( [ "commits", "a;b" ], "not a run id" ), ( [ "commits", "Run" ], "not a run id" ),
     ( [ "transcript", "run-1", "*" ], "not a session id" ), ( [ "test", "run-1", "1/../2", "8000" ], "not a number" ),
 ] )
@@ -114,17 +114,17 @@ class Host:
     def sleep( self, seconds ):
         self.now += 10
 
-    def stop_all( self, home, source, sink, caller="lupin-seat" ):
+    def stop_all( self, home, run_id, source, sink, caller="lupin-seat", **kwargs ):
         # Every process and command is a stand-in; nothing here can reach this machine.
-        wrapper.stop_all( home, source, sink, find=self.find, kill=self.kill, clock=lambda : self.now, sleep=self.sleep, run=self.run, linger=home / "linger",
-                          caller=lambda : caller )
+        wrapper.stop_all( home, run_id, source, sink, find=self.find, kill=self.kill, clock=lambda : self.now, sleep=self.sleep, run=self.run, linger=home.parent / "linger",
+                          caller=lambda : caller, **kwargs )
 
 
-def stopped( host, home, caller="lupin-seat", account="lupin-seat" ):
+def stopped( host, home, caller="lupin-seat", account="lupin-seat", **kwargs ):
     """Run stop-all over the stand-ins, in a home folder of the given account."""
     ( home / account ).mkdir( exist_ok=True )
-    verb = lambda h, source, sink : host.stop_all( h, source, sink, caller=caller )
-    return call( home / account, "stop-all", verbs={ "stop-all" : ( verb, 0 ) } )
+    verb = lambda h, run_id, source, sink : host.stop_all( h, run_id, source, sink, caller=caller, **kwargs )
+    return call( home / account, "stop-all", "run-1", verbs={ "stop-all" : ( verb, 1 ) } )
 
 
 @pytest.mark.parametrize( "caller, account", [ ( "rruiz", "lupin-seat" ), ( "lupin-seat", "rruiz" ), ( "root", "root" ) ] )
@@ -165,8 +165,9 @@ def test_stop_all_refuses_a_process_that_outlives_the_deadline( tmp_path, capsys
 
 @pytest.mark.parametrize( "kwargs, linger, said", [ ( { "table" : "* * * * * x\n" }, False, "crontab" ), ( { "queue" : "4 x\n" }, False, "at jobs" ), ( {}, True, "lingering" ) ] )
 def test_stop_all_refuses_anything_that_could_start_a_process_later( tmp_path, capsys, kwargs, linger, said ):
-    ( tmp_path / "lupin-seat" / "linger" ).mkdir( parents=True )
-    if linger: ( tmp_path / "lupin-seat" / "linger" / "lupin-seat" ).write_text( "" )
+    ( tmp_path / "lupin-seat" ).mkdir( parents=True )
+    ( tmp_path / "linger" ).mkdir()
+    if linger: ( tmp_path / "linger" / "lupin-seat" ).write_text( "" )
     assert stopped( Host( [ [] ], **kwargs ), tmp_path ) == ( 2, b"" )
     assert said in capsys.readouterr().err
 
@@ -417,10 +418,55 @@ def test_the_program_refuses_root_and_any_account_but_the_seat( name, uid ):
 
 def test_the_seat_account_is_let_through_and_main_stops_for_anyone_else( capsys ):
     wrapper.check_seat_caller( caller=lambda : "lupin-seat", uid=lambda : 2001 )
-    code = wrapper.main( [ "stop-all" ], isolated=1, hide=lambda : None, check_caller=lambda : wrapper.check_seat_caller( caller=lambda : "admin", uid=lambda : 1000 ) )
+    code = wrapper.main( [ "stop-all", "run-1" ], isolated=1, hide=lambda : None, check_caller=lambda : wrapper.check_seat_caller( caller=lambda : "admin", uid=lambda : 1000 ) )
     assert code == 2 and "runs only as lupin-seat" in capsys.readouterr().err
 
 
 def test_the_default_caller_check_reads_the_real_account( capsys ):
-    assert wrapper.main( [ "stop-all" ], isolated=1, hide=lambda : None ) == 2
+    assert wrapper.main( [ "stop-all", "run-1" ], isolated=1, hide=lambda : None ) == 2
     assert "runs only as lupin-seat" in capsys.readouterr().err
+
+
+def lay_out_a_used_home( tmp_path ):
+    """Make a home as a run leaves it: login files, kept folders and what a run could leave."""
+    home = tmp_path / "lupin-seat"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    ( elsewhere / "keep" ).write_text( "k" )
+    for path in ( ".claude/skills", ".claude/projects", ".config/systemd/user", ".local/share/systemd/user", ".local/bin", ".venvs/a", ".cache/x", "rights-clone", "runs/old" ): ( home / path ).mkdir( parents=True )
+    for path in ( ".claude/.credentials.json", ".claude/CLAUDE.md", ".claude.json", ".bashrc", ".gitconfig", ".tmux.conf", ".config/systemd/user/run.service", ".local/share/systemd/user/u.service", ".local/bin/tool", "runs/old/key" ):
+        ( home / path ).write_text( path )
+    ( home / ".config/systemd/user/link" ).symlink_to( elsewhere )
+    ( home / ".profile" ).symlink_to( elsewhere / "keep" )
+    return home, elsewhere
+
+
+def test_stop_all_moves_everything_off_the_keep_list_into_the_runs_left_behind_folder_and_deletes_nothing( tmp_path ):
+    home, elsewhere = lay_out_a_used_home( tmp_path )
+    assert stopped( Host( [ [] ] ), tmp_path ) == ( 0, b"NO_PROCESS_LEFT\n" )
+    for kept in ( ".claude/.credentials.json", ".claude.json", ".venvs/a", ".cache/x", "rights-clone", "runs/old/key", ".local/bin/tool" ): assert os.path.lexists( home / kept ), kept
+    assert ( home / ".claude.json" ).read_text() == ".claude.json" and ( home / ".claude/.credentials.json" ).read_text() == ".claude/.credentials.json"
+    for gone in ( ".bashrc", ".gitconfig", ".tmux.conf", ".profile", ".config", ".claude/skills", ".claude/projects", ".claude/CLAUDE.md", ".local/share/systemd" ): assert not os.path.lexists( home / gone ), gone
+    left = next( ( home / "runs" / "run-1" / "left-behind" ).iterdir() )
+    for there in ( ".bashrc", ".gitconfig", ".tmux.conf", ".claude/CLAUDE.md", ".claude/skills", ".config/systemd/user/run.service", ".local/share/systemd/user/u.service" ): assert os.path.lexists( left / there ), there
+    assert ( left / ".profile" ).is_symlink() and ( left / ".config/systemd/user/link" ).is_symlink() and ( elsewhere / "keep" ).read_text() == "k"
+
+
+def test_a_home_with_nothing_off_the_keep_list_moves_nothing_and_a_name_collision_goes_to_its_own_stamp( tmp_path ):
+    home = tmp_path / "lupin-seat"
+    ( home / "runs" ).mkdir( parents=True )
+    ( home / ".claude.json" ).write_text( "j" )
+    assert wrapper.leave_behind( home, "run-1" ) is None and not ( home / "runs" / "run-1" ).exists()
+    ( home / ".bashrc" ).write_text( "1" )
+    first = wrapper.leave_behind( home, "run-1", stamp="a" )
+    ( home / ".bashrc" ).write_text( "2" )
+    second = wrapper.leave_behind( home, "run-1", stamp="b" )
+    assert ( first / ".bashrc" ).read_text() == "1" and ( second / ".bashrc" ).read_text() == "2"
+
+
+def test_a_second_run_can_start_after_the_first_has_stopped( tmp_path ):
+    home, _ = lay_out_a_used_home( tmp_path )
+    assert stopped( Host( [ [] ] ), tmp_path ) == ( 0, b"NO_PROCESS_LEFT\n" )
+    ( home / ".bashrc" ).write_text( "a second run's" )
+    assert stopped( Host( [ [] ] ), tmp_path ) == ( 0, b"NO_PROCESS_LEFT\n" )
+    assert len( list( ( home / "runs" / "run-1" / "left-behind" ).iterdir() ) ) == 2

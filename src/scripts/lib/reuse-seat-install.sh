@@ -116,8 +116,8 @@ install -d -o root -g root -m 755 "$SLICE_DIR/user-$seat_uid.slice.d"
 printf '%s\n' "[Slice]" "TasksMax=$TASKS_MAX" "MemoryMax=$MEMORY_MAX" > "$new"
 install -o root -g root -m 644 "$new" "$SLICE_DIR/user-$seat_uid.slice.d/reuse-seat.conf"
 systemctl daemon-reload
-# A program started through sudo stays in the caller's session, so the limits only bind a seat the account's own manager starts. Linger keeps that manager running.
-loginctl enable-linger "$SEAT_USER"
+# A program started through sudo stays in the caller's session, so the limits only bind a seat the account's own manager starts.
+# The harness starts that manager before a run and stops it after stop-all. Linger stays off, so nothing outlives a run.
 echo "SEAT_LIMITS_INSTALLED tasks=$TASKS_MAX memory=$MEMORY_MAX"
 # The harness's copies of fetched commits: the admin user writes them and the seat account only reads them.
 install -d -o "$ADMIN_USER" -m 755 "$EXPERIMENT_DIR/test-trees"

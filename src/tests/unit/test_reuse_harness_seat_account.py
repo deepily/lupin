@@ -49,7 +49,7 @@ case "$1" in -) cat > /dev/null; exit "${STUB_CRON_SET:-1}" ;; -l) exit "${STUB_
 case "$1" in enable-linger) exit "${STUB_ENABLE_LINGER:-1}" ;; show-user) exit "${STUB_ADMIN_LOGIND:-0}" ;; *) exit "${STUB_LINGER:-0}" ;; esac''',
     "curl"     : '''echo "curl $*" >> "$STUB_RAN"; [ -z "${STUB_NO_NET:-}" ] || exit 6; echo 'mkdir -p "$HOME/.local/bin"; cp "${STUB_UV}" "$HOME/.local/bin/uv"' ''',
     "systemd-run" : '''[ -z "${STUB_NO_SCOPE:-}" ] || exit 1; echo "0::/user.slice/user-${STUB_CGROUP_UID:-${STUB_UID:-0}}.slice/user@0.service/app.slice/run-1.scope"''',
-    "systemctl" : '''[ "$1" = show ] || exit 0; echo "TasksMax=${STUB_TASKS:-4096}"; echo "MemoryMax=${STUB_MEMORY:-25769803776}"''',
+    "systemctl" : '''echo "systemctl $*" >> "$STUB_RAN"; [ "$1" = show ] || exit 0; echo "TasksMax=${STUB_TASKS:-4096}"; echo "MemoryMax=${STUB_MEMORY:-25769803776}"''',
     "claude"   : '''printf '%s\\n' "$STUB_SESSION"''',
 }
 
@@ -382,7 +382,7 @@ def test_the_run_container_probes_run_on_the_run_network_with_the_runs_own_mount
 def test_whatever_a_probe_made_is_undone_at_the_end( host ):
     assert host( RIGHTS ).returncode == 0
     ran = host.ran.read_text().splitlines()
-    assert ran[ -2: ] == [ "crontab -r -u lupin-seat", "loginctl disable-linger lupin-seat" ]
+    assert ran.index( "crontab -r -u lupin-seat" ) + 1 == ran.index( "loginctl disable-linger lupin-seat" )
 
 
 @pytest.mark.parametrize( "proxy, run, why", [
@@ -432,12 +432,7 @@ def test_the_session_starts_with_roots_claude_and_the_same_files_and_flags_a_pil
     assert "user" not in calls[ 0 ].split( "--setting-sources" )[ 1 ]
 
 
-def test_linger_the_install_turned_on_is_left_on_and_linger_that_was_off_is_put_back( host ):
-    linger = host.tmp / "linger"
-    linger.mkdir()
-    assert host( RIGHTS, LUPIN_LINGER_DIR=str( linger ) ).returncode == 0
-    assert "loginctl disable-linger lupin-seat" in host.ran.read_text()
-    host.ran.write_text( "" )
-    ( linger / "lupin-seat" ).write_text( "" )
-    assert host( RIGHTS, LUPIN_LINGER_DIR=str( linger ) ).returncode == 0
-    assert "disable-linger lupin-seat" not in host.ran.read_text()
+def test_the_rights_test_starts_the_accounts_manager_for_its_slice_check_and_stops_it_again( host ):
+    assert host( RIGHTS ).returncode == 0
+    ran = host.ran.read_text().splitlines()
+    assert [ line for line in ran if "user@" in line ] == [ "systemctl start user@0.service", "systemctl stop user@0.service" ]

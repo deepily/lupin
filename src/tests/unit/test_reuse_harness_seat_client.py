@@ -5,6 +5,7 @@ The "wrapper" here is a small Python program run by the real subprocess machiner
 Nothing runs sudo or any account verb.
 """
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,9 +21,22 @@ STOPPED  = "import sys; sys.stdin.buffer.read(); sys.stdout.write( 'NO_PROCESS_L
 UNSTOPPED = "import sys; sys.stdin.buffer.read(); sys.stdout.write( 'one is left\\n' )"
 
 
-def client( script, limits=None, seconds=None ):
+def manager_run( code=0, stderr="" ):
+    """Return a stand-in for the root commands that records its calls and answers one exit code."""
+    calls = []
+
+    def run( argv, **kwargs ):
+        calls.append( argv )
+        return SimpleNamespace( returncode=code, stderr=stderr )
+
+    run.calls = calls
+    return run
+
+
+def client( script, limits=None, seconds=None, run=None ):
     """Return a client over the given program; limits and seconds replace table entries."""
-    return seat_client.SeatClient( command=( sys.executable, "-I", "-c", script ), limits={ **seat_client.LIMITS, **( limits or {} ) }, seconds={ **seat_client.SECONDS, **( seconds or {} ) } )
+    return seat_client.SeatClient( command=( sys.executable, "-I", "-c", script ), limits={ **seat_client.LIMITS, **( limits or {} ) }, seconds={ **seat_client.SECONDS, **( seconds or {} ) },
+                                   run=manager_run() if run is None else run, exists=lambda path : False )
 
 
 def code_of( call ):
@@ -135,3 +149,38 @@ def test_wake_dismiss_and_probe_pass_only_ids_and_the_probe_returns_the_sessions
 
 def test_a_transcript_comes_back_as_text():
     assert client( "import sys; sys.stdin.buffer.read(); sys.stdout.write( 'line' )" ).transcript_text( "run1", "sid" ) == "line"
+
+
+def test_the_account_manager_is_started_before_a_seat_and_stopped_after_stop_all_by_two_fixed_commands():
+    run = manager_run()
+    port = client( "import sys; sys.stdin.buffer.read(); sys.stdout.write( 'tmux-1' )", run=run )
+    assert port.start( "run1", 8123, "ck_live_k", "pw", "brief" ) == "tmux-1"
+    stopper = client( STOPPED, run=run )
+    stopper.stop_all()
+    assert run.calls == [ [ "sudo", "-n", "/usr/bin/systemctl", "start", "user@2001.service" ], [ "sudo", "-n", "/usr/bin/systemctl", "stop", "user@2001.service" ] ]
+
+
+def test_a_manager_that_will_not_start_stops_the_start_and_one_not_stopped_is_reported():
+    run = manager_run( 1, " no unit " )
+    assert code_of( lambda : client( ECHO, run=run ).start( "run1", 8123, "k", "p", "b" ) ) == err.SEAT_FAILED
+    assert len( run.calls ) == 1
+    assert code_of( lambda : client( STOPPED, run=run ).stop_all() ) == err.SEAT_FAILED
+
+
+def test_a_runtime_folder_left_by_a_past_run_stops_the_start_and_one_that_stays_after_the_stop_is_reported():
+    run = manager_run()
+    left = seat_client.SeatClient( command=( sys.executable, "-I", "-c", ECHO ), run=run, exists=lambda path : path == seat_client.RUNTIME_FOLDER )
+    assert code_of( lambda : left.start( "run1", 8123, "k", "p", "b" ) ) == err.SEAT_FAILED and run.calls == []
+    stays = seat_client.SeatClient( command=( sys.executable, "-I", "-c", STOPPED ), run=run, exists=lambda path : True )
+    assert code_of( stays.stop_all ) == err.SEATS_NOT_STOPPED
+
+
+def test_stop_all_names_the_run_it_belongs_to_and_none_when_it_does_not_know():
+    seen = "import sys; sys.stdin.buffer.read(); open( sys.argv[ 2 ] if False else '/dev/null' ); sys.stdout.write( 'NO_PROCESS_LEFT\\n' if sys.argv[ 1: ] == [ 'stop-all', 'RUN' ] else 'wrong' )"
+    port = client( seen.replace( "RUN", "none" ) )
+    port.stop_all()
+    port = client( seen.replace( "RUN", "run9" ) )
+    port.stop_all( "run9" )
+    port = client( "import sys; sys.stdin.buffer.read(); sys.stdout.write( 'tmux-1' if sys.argv[ 1: ] == [ 'start', 'run7', '1' ] else 'NO_PROCESS_LEFT\\n' if sys.argv[ 1: ] == [ 'stop-all', 'run7' ] else 'wrong' )" )
+    port.start( "run7", 1, "k", "p", "b" )
+    port.stop_all()

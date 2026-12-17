@@ -243,9 +243,9 @@ def test_the_hash_is_asked_for_and_must_be_a_sha256( host ):
     assert "sha256" in host( "admin_user", str( host.tmp / "trusted/claude" ) ).stderr
 
 
-def test_linger_is_enabled_so_the_accounts_own_manager_carries_the_limits_and_a_missing_mcp_file_names_its_command( host ):
+def test_linger_stays_off_and_a_missing_mcp_file_names_its_command( host ):
     assert host( "admin_user" ).returncode == 0
-    assert "loginctl enable-linger lupin-seat" in ( host.tmp / "ran.log" ).read_text()
+    assert "enable-linger" not in ( host.tmp / "ran.log" ).read_text()
     ( host.tmp / "experiment/mcp.json" ).unlink()
     done = host( "admin_user" )
     assert done.returncode == 3 and "lupin_mcp.reuse_harness.mcp_config" in done.stderr and "as the admin user" in done.stderr

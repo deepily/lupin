@@ -9,6 +9,7 @@ import io
 import os
 import subprocess
 import tarfile
+from types import SimpleNamespace
 
 import pytest
 
@@ -297,7 +298,7 @@ def test_one_whole_run_through_the_assembled_harness_makes_the_seats_tree_before
                "if verb in files: sys.stdout.buffer.write( open( files[ verb ], 'rb' ).read() )\n"
                "if verb == 'stop-all': sys.stdout.write( 'NO_PROCESS_LEFT\\n' )\n" )
     for name, value in { "LOG" : log, "BUNDLE" : bundle, "BUILT" : built, "REPORT" : report }.items(): script = script.replace( name, repr( str( value ) ) )
-    client = seat_client.SeatClient( command=( sys.executable, "-I", "-c", script ) )
+    client = seat_client.SeatClient( command=( sys.executable, "-I", "-c", script ), run=lambda argv, **kwargs : SimpleNamespace( returncode=0, stderr="" ), exists=lambda path : False )
     ports  = Ports( per_slice=1 )
     made   = ports.worktree.create
     def create( *args ):

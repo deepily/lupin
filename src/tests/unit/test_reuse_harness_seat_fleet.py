@@ -62,6 +62,7 @@ def start_in( world, text, **kwargs ):
     kwargs.setdefault( "spawn", spawned() )
     kwargs.setdefault( "check", lambda : None )
     kwargs.setdefault( "in_slice", lambda name, runner : None )
+    kwargs.setdefault( "manager", lambda : None )
     kwargs.setdefault( "free", lambda path : SimpleNamespace( free=fleet.MIN_FREE_BYTES ) )
     fleet.start( "run-1", "8123", io.BytesIO( text.encode() ), sink, home=world.home, root=world.root, **kwargs )
     return sink.getvalue()
@@ -421,3 +422,30 @@ def test_the_config_file_reaches_the_seats_program_through_its_runner_and_not_th
     argv, env = inner.calls[ 0 ]
     assert env[ "LUPIN_CONFIG_FILE" ] == str( world.home / "runs" / "run-1" / "config" ) and env[ "A" ] == "1" and argv[ -2: ] == [ "tmux", "new-session" ]
     assert "LUPIN_CONFIG_FILE" not in os.environ
+
+
+def test_start_refuses_without_the_accounts_manager_and_the_check_reads_its_bus():
+    with pytest.raises( fleet.Refused, match="manager is not running" ): fleet.check_manager( 2001, exists=lambda path : False )
+    seen = []
+    fleet.check_manager( 2001, exists=lambda path : seen.append( path ) or True )
+    assert seen == [ "/run/user/2001/bus" ] and fleet.check_manager.__defaults__[ 0 ] is None
+    fleet.check_manager( exists=lambda path : str( os.getuid() ) in path )
+
+
+def test_a_start_with_no_manager_writes_nothing( world ):
+    def none(): raise fleet.Refused( "the account's systemd manager is not running" )
+    with pytest.raises( fleet.Refused ): start_in( world, f"{KEY}\n{SIGNIN}\nthe brief\n", manager=none )
+    assert not ( world.home / "runs" / "run-1" / "key" ).exists()
+
+
+def test_the_environment_start_builds_names_no_folder_the_seat_can_change( world ):
+    inner = answers()
+
+    def spawn( *args, **kwargs ):
+        kwargs[ "runner" ]( [ "tmux", "new-session" ], env={ "PATH" : "/home/lupin-seat/.local/bin:/home/lupin-seat/.venvs/x/bin" } )
+        return { "spawned" : [ { "status" : "spawned", "session_name" : "tmux-run-1" } ] }
+
+    start_in( world, f"{KEY}\n{SIGNIN}\nthe brief\n", spawn=spawn, runner=inner )
+    entries = inner.calls[ 0 ][ 1 ][ "PATH" ].split( ":" )
+    assert entries == [ f"{fleet.FOLDER}/bin", "/usr/bin", "/bin" ]
+    for entry in entries: assert ".local" not in entry and ".venvs" not in entry and not entry.startswith( "/home" )

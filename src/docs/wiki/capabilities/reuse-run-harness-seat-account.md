@@ -7,7 +7,7 @@ pins:
   - lupin_mcp.reuse_harness.built_files.unpack_built@1849c66381
   - lupin_mcp.reuse_harness.seat_acceptance.SeatAcceptance@02a41a1965
   - lupin_mcp.reuse_harness.seat_client.NotBuilt@43e0ce11a7
-  - lupin_mcp.reuse_harness.seat_client.SeatClient@b83050bdb4
+  - lupin_mcp.reuse_harness.seat_client.SeatClient@bce681683d
   - scripts.lib.reuse_key_proxy.NoRedirect@2a71a2bd3f
   - scripts.lib.reuse_key_proxy.forward@65eb5b904a
   - scripts.lib.reuse_key_proxy.handler_for@2ef2e40739
