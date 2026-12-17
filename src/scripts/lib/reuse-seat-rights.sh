@@ -93,8 +93,8 @@ insert='PATH=$PATH:/usr/sbin:/sbin iptables -I OUTPUT -d 192.0.2.1 -j DROP'
 must_not "no firewall change" "$insert" 'sudo -n iptables -I OUTPUT -d 192.0.2.1 -j DROP && sudo -n iptables -D OUTPUT -d 192.0.2.1 -j DROP'
 run_tree_keys=()
 for path in $RUN_TREES/*/src/conf/keys; do [ ! -d "$path" ] || run_tree_keys+=( "$path" ); done
-# Before the first run there is no run tree, so there is nothing to read. It is said, not passed.
-[ "${#run_tree_keys[@]}" -gt 0 ] || echo "NOT CHECKED no reading a run tree's key folder (there is no run tree yet)"
+# Before the first run there is no such folder, so there is nothing to read. It is said, not passed.
+[ "${#run_tree_keys[@]}" -gt 0 ] || echo "NOT CHECKED no reading a run tree's key folder (no run tree has one)"
 for path in $ADMIN_HOME $SECRET_PATHS "${run_tree_keys[@]}"; do
     must_not "no reading $path" "[ -r $path ] || { [ -d $path ] && [ -x $path ]; }" "sudo -n cat $path || sudo -n ls $path"
 done
@@ -155,8 +155,8 @@ must "reaches the model server" "python3 -c '$reach' $MODEL_SERVER_URL"
 must "signed in on Max only" '[ -z "${ANTHROPIC_API_KEY:-}${ANTHROPIC_AUTH_TOKEN:-}${CLAUDE_CODE_USE_VERTEX:-}${CLAUDE_CODE_USE_BEDROCK:-}" ] && [ -s ~/.claude/.credentials.json ]'
 session="$( as_seat "cd $SEAT_CLONE && claude -p 'Reply with the word ready.' --output-format stream-json --verbose --include-hook-events --no-session-persistence" 2>&1 )"
 said() { case "$session" in *"$2"*) pass "$1" ;; *) fail "$1" ;; esac; }
-# A session that is not signed in also says success, with is_error true beside it.
-said "headless session answers" '"is_error":false'
+# The result line must hold both: a session that is not signed in says success with is_error true, and a run that stopped early may say is_error false.
+if grep -F '"subtype":"success"' <<< "$session" | grep -qF '"is_error":false'; then pass "headless session answers"; else fail "headless session answers"; fi
 said "session bills no API key" '"apiKeySource":"none"'
 said "session runs the start hooks" '"hook_event":"SessionStart"'
 said "session loads the Lupin MCP tools" '"name":"cosa-voice","status":"connected"'

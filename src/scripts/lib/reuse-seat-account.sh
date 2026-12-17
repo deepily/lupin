@@ -21,13 +21,23 @@ SEAT_UID="${LUPIN_SEAT_UID:-2001}"
 [ -d "$ADMIN_HOME" ] || die "give the admin home folder, which the account must not read"
 [[ "$SEAT_UID" =~ ^[1-9][0-9]{3,4}$ ]] || die "LUPIN_SEAT_UID is not an account number: '$SEAT_UID'"
 
-id -u "$SEAT_USER" >/dev/null 2>&1 || useradd --uid "$SEAT_UID" --user-group --create-home --shell /bin/bash "$SEAT_USER"
-# An account made earlier is checked too: the number must own no part of the live checkout and run none of its servers.
-seat_uid="$( id -u "$SEAT_USER" )"
-owners=" $( stat -c %u "$VM_ROOT" "$VM_ROOT/src" "$VM_ROOT/src/conf/keys" "$ADMIN_HOME" | tr '\n' ' ' )" || die "cannot read who owns $VM_ROOT"
+# The number must own no part of the live checkout and run none of its servers. It is checked before an account is made
+# with it, and an account made earlier is checked too.
+live_paths=( "$VM_ROOT" "$VM_ROOT/src" "$VM_ROOT/src/conf/keys" "$ADMIN_HOME" )
+container="${LUPIN_VM_REST_CONTAINER:-lupin-rest-cloud-gpu}"
+seat_uid="$( id -u "$SEAT_USER" 2>/dev/null )" || seat_uid="$SEAT_UID"
+owners=" $( stat -c %u "${live_paths[@]}" | tr '\n' ' ' )" || die "cannot read who owns $VM_ROOT"
 case "$owners" in *" $seat_uid "*) die "$SEAT_USER has the number $seat_uid, which owns the live checkout or the admin home: give it another with usermod --uid" ;; esac
-server_uid="$( docker exec "${LUPIN_VM_REST_CONTAINER:-lupin-rest-cloud-gpu}" id -u )" || die "cannot ask the live server for its uid"
+server_uid="$( docker exec "$container" id -u )" || die "cannot ask the live server for its uid"
 [ "$server_uid" != "$seat_uid" ] || die "$SEAT_USER has the number $seat_uid, which the live server runs as: give it another with usermod --uid"
+id -u "$SEAT_USER" >/dev/null 2>&1 || useradd --uid "$SEAT_UID" --user-group --create-home --shell /bin/bash "$SEAT_USER"
+# usermod --uid leaves the account's group as it was, so every group number is checked as well.
+live_gids=" $( stat -c %g "${live_paths[@]}" | tr '\n' ' ' )" || die "cannot read which groups own $VM_ROOT"
+server_gids="$( docker exec "$container" id -G )" || die "cannot ask the live server for its groups"
+seat_gids="$( id -G "$SEAT_USER" )" || die "cannot read the groups of $SEAT_USER"
+for gid in $seat_gids; do
+    case "$live_gids $server_gids " in *" $gid "*) die "$SEAT_USER is in the group number $gid, which the live checkout, the admin home or the live server uses: give it another with groupmod --gid" ;; esac
+done
 groups=" $( id -nG "$SEAT_USER" ) "
 for group in sudo google-sudoers docker adm; do
     case "$groups" in *" $group "*) die "$SEAT_USER is in the group $group: take it out first" ;; esac

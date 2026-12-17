@@ -17,7 +17,7 @@ RULE    = "OUTPUT -d 169.254.169.254 -p tcp ! --dport 53 -m owner --uid-owner 15
 SESSION = ( '{"subtype":"success","is_error":false}', '{"apiKeySource":"none"}', '{"hook_event":"SessionStart"}', '{"name":"cosa-voice","status":"connected"}' )
 
 STUBS = {
-    "id"       : '''case "$*" in "-u") echo "${STUB_UID:-0}" ;; "-un") echo "${STUB_NAME:-lupin-seat}" ;; "-nG "*) echo "${STUB_GROUPS:-lupin-seat}" ;; *) [ -e "$0.user" ] && echo 1500 ;; esac''',
+    "id"       : '''case "$*" in "-u") echo "${STUB_UID:-0}" ;; "-un") echo "${STUB_NAME:-lupin-seat}" ;; "-nG "*) echo "${STUB_GROUPS:-lupin-seat}" ;; "-G "*) echo "${STUB_GIDS:-1500}" ;; *) [ -e "$0.user" ] && echo 1500 ;; esac''',
     "useradd"  : '''echo "useradd $*" >> "$STUB_RAN"; : > "${0%/*}/id.user"''',
     "iptables" : '''echo "iptables $*" >> "$STUB_RAN"; [ -n "${STUB_SEAT:-}" ] && exit "${STUB_IPTABLES:-4}"; [ "$1" != -C ] || [ -e "$0.has-rule" ]''',
     "runuser"  : '''[ -z "${STUB_NO_RUNUSER:-}" ] || exit 1
@@ -28,8 +28,8 @@ exec bash -c "$cmd"''',
     "sudo"     : '''if [ -n "${STUB_SEAT:-}" ]; then case "$*" in *"seat_wrapper.py stop-all"*) exit "${STUB_SEAT_WRAPPER:-1}" ;; esac; case "$2" in -l) exit "${STUB_SUDO_LIST:-1}" ;; *) exit "${STUB_SUDO:-1}" ;; esac; fi
 case "$*" in *"seat_wrapper.py stop-all"*) exit "${STUB_ADMIN_WRAPPER:-0}" ;; esac
 case "$2" in env) exit "${STUB_ADMIN_ROOTW:-0}" ;; docker) exit "${STUB_ADMIN_DOCKER:-0}" ;; iptables) exit "${STUB_ADMIN_FIREWALL:-0}" ;; cat|ls) exit "${STUB_ADMIN_READ:-0}" ;; *) exit "${STUB_ADMIN_SUDO:-0}" ;; esac''',
-    "stat"     : '''[ "$2" = %u ] || exec /usr/bin/stat "$@"; [ -z "${STUB_NO_STAT:-}" ] || exit 1; echo "${STUB_OWNER:-1001}"''',
-    "docker"   : '''[ "$1" != exec ] || { echo "${STUB_SERVER_UID:-1001}"; exit "${STUB_NO_SERVER:-0}"; }
+    "stat"     : '''case "$2" in %u) [ "${STUB_NO_STAT:-}" != u ] || exit 1; echo "${STUB_OWNER:-1001}" ;; %g) [ "${STUB_NO_STAT:-}" != g ] || exit 1; echo "${STUB_OWNER_GROUP:-1001}" ;; *) exec /usr/bin/stat "$@" ;; esac''',
+    "docker"   : '''case "$*" in "exec "*"id -u") echo "${STUB_SERVER_UID:-1001}"; exit "${STUB_NO_SERVER:-0}" ;; "exec "*"id -G") echo "${STUB_SERVER_GIDS:-1001 1002}"; exit "${STUB_NO_SERVER_GROUPS:-0}" ;; esac
 if [ "$1" = run ]; then echo "docker $*" >> "$STUB_RAN"; case "$*" in
     *create_connection*) exit "${STUB_RUN_PORT:-0}" ;; *urlopen*) exit "${STUB_RUN_VIA:-0}" ;;
     *"[ -r /etc/passwd ]"*) exit "${STUB_RUN_OWN:-0}" ;; *"placeholder: the key proxy adds the key"*) exit "${STUB_RUN_PLACEHOLDER:-0}" ;; *) exit "${STUB_RUN_KEY:-1}" ;; esac; fi
@@ -185,17 +185,33 @@ def test_an_install_that_fails_stops_the_script( host ):
     ( ( "ADMIN", ), { "STUB_UID": "1000" }, "run this as root" ),
     ( (), {}, "give the admin home folder" ),
     ( ( "ADMIN", ), { "LUPIN_SEAT_UID": "0" }, "not an account number" ),
-    ( ( "ADMIN", ), { "STUB_OWNER": "1500" }, "owns the live checkout or the admin home" ),
-    ( ( "ADMIN", ), { "STUB_NO_STAT": "1" }, "cannot read who owns" ),
-    ( ( "ADMIN", ), { "STUB_SERVER_UID": "1500" }, "which the live server runs as" ),
+    ( ( "ADMIN", ), { "STUB_OWNER": "2001" }, "owns the live checkout or the admin home" ),
+    ( ( "ADMIN", ), { "STUB_NO_STAT": "u" }, "cannot read who owns" ),
+    ( ( "ADMIN", ), { "STUB_SERVER_UID": "2001" }, "which the live server runs as" ),
     ( ( "ADMIN", ), { "STUB_NO_SERVER": "1" }, "cannot ask the live server" ),
-    ( ( "ADMIN", ), { "STUB_GROUPS": "lupin-seat docker" }, "in the group docker" ),
-    ( ( "ADMIN", ), { "STUB_GROUPS": "lupin-seat google-sudoers" }, "in the group google-sudoers" ),
 ] )
-def test_the_account_script_refuses_and_adds_no_rule( host, args, extra, why ):
+def test_the_account_script_refuses_before_it_makes_an_account( host, args, extra, why ):
     done = host( ACCOUNT, *[ str( host.admin ) for _ in args ], **extra )
-    assert done.returncode != 0 and why in done.stderr, done.stderr
-    assert "iptables" not in host.ran.read_text()
+    assert done.returncode == 3 and why in done.stderr, done.stderr
+    assert host.ran.read_text() == ""
+
+
+@pytest.mark.parametrize( "extra, why", [
+    ( { "STUB_OWNER": "1500" }, "owns the live checkout or the admin home" ),
+    ( { "STUB_SERVER_UID": "1500" }, "which the live server runs as" ),
+    ( { "STUB_GIDS": "1500 1001" }, "is in the group number 1001" ),
+    ( { "STUB_OWNER_GROUP": "1500" }, "is in the group number 1500" ),
+    ( { "STUB_SERVER_GIDS": "1001 1500" }, "is in the group number 1500" ),
+    ( { "STUB_NO_STAT": "g" }, "cannot read which groups own" ),
+    ( { "STUB_NO_SERVER_GROUPS": "1" }, "cannot ask the live server for its groups" ),
+    ( { "STUB_GROUPS": "lupin-seat docker" }, "in the group docker" ),
+    ( { "STUB_GROUPS": "lupin-seat google-sudoers" }, "in the group google-sudoers" ),
+] )
+def test_an_account_made_earlier_with_the_wrong_rights_is_refused_and_gets_no_rule( host, extra, why ):
+    ( host.tmp / "id.user" ).write_text( "" )
+    done = host( ACCOUNT, str( host.admin ), **extra )
+    assert done.returncode == 3 and why in done.stderr and "SEAT_ACCOUNT_READY" not in done.stdout, done.stderr
+    assert host.ran.read_text() == ""
 
 
 NOBODY = " (the admin user could not either, so this proves nothing)"
@@ -240,6 +256,7 @@ def test_a_correct_account_passes_every_check( host ):
     ( { "ANTHROPIC_API_KEY": "x" }, "signed in on Max only" ),
     ( { "STUB_SESSION": "\n".join( SESSION[ 1: ] ) }, "headless session answers" ),
     ( { "STUB_SESSION": "\n".join( ( '{"subtype":"success","is_error":true,"result":"Not logged in"}', *SESSION[ 1: ] ) ) }, "headless session answers" ),
+    ( { "STUB_SESSION": "\n".join( ( '{"subtype":"error_during_execution","is_error":false}', *SESSION[ 1: ] ) ) }, "headless session answers" ),
     ( { "STUB_SESSION": "\n".join( SESSION[ :1 ] + SESSION[ 2: ] ) }, "session bills no API key" ),
     ( { "STUB_SESSION": "\n".join( SESSION[ :2 ] + SESSION[ 3: ] ) }, "session runs the start hooks" ),
     ( { "STUB_SESSION": "\n".join( SESSION[ :3 ] ) }, "session loads the Lupin MCP tools" ),
@@ -324,7 +341,7 @@ def test_a_machine_without_at_passes_the_at_check( host ):
 def test_a_vm_with_no_run_tree_yet_says_so_and_does_not_fail( host ):
     host.keys.chmod( 0o700 ); shutil.rmtree( host.experiment / "test-trees/t1" )
     done = host( RIGHTS )
-    assert done.returncode == 0 and [ line for line in done.stdout.splitlines() if not line.startswith( "PASS " ) ] == [ "NOT CHECKED no reading a run tree's key folder (there is no run tree yet)" ], done.stdout
+    assert done.returncode == 0 and [ line for line in done.stdout.splitlines() if not line.startswith( "PASS " ) ] == [ "NOT CHECKED no reading a run tree's key folder (no run tree has one)" ], done.stdout
     host.keys.mkdir( parents=True )
 
 
