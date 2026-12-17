@@ -165,6 +165,13 @@ def test_a_long_opening_and_the_voice_over_the_scenes_count_towards_the_length( 
     assert found.seconds == pytest.approx( mod.card_length( 4.0, 60 ) + 4 + 100 * 60 / mod.WORDS_PER_MINUTE )
 
 
+def test_spoken_seconds_keeps_the_podcasts_rate_unless_given_another():
+    words = "word " * 30
+    assert mod.spoken_seconds( words ) == 12.0
+    assert mod.spoken_seconds( words, 204 ) == 30 * 60 / 204
+    assert mod.spoken_seconds( "", 204 ) == 0
+
+
 def test_a_closing_line_longer_than_its_card_counts_towards_the_length( browser ):
     found, _ = _explore( Model( { **FRAME, "closing": "word " * mod.WORDS_PER_MINUTE }, _steps( "", "" ) ), browser, _scenes( "Menu", length=300 ) )
     assert found.seconds == pytest.approx( 4 + mod.card_length( 4.0, 60 ) + 10 )
