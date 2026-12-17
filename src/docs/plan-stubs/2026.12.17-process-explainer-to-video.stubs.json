@@ -140,23 +140,23 @@
       "steps": [
         {
           "key": "ph4-s1",
-          "name": "AGY on the host: accept 1.6.0 (done by ticket 568465e3)",
-          "item_class": "task",
+          "name": "Ticket 568465e3: AGY 1.6.0 and pictures",
+          "item_class": "gate",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [],
-          "acceptance": "1.6.0 is in KNOWN_AGY_VERSIONS, with its two captured outputs"
+          "acceptance": "the ticket is closed; 1.6.0 is in KNOWN_AGY_VERSIONS, with its two captured outputs"
         },
         {
           "key": "ph4-s2",
-          "name": "AGY in the server: update it, give its login a volume, then Rick signs in once",
+          "name": "AGY in the server, with a login that lasts",
           "item_class": "task",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
             "ph4-s1"
           ],
-          "acceptance": "the container's version is in KNOWN_AGY_VERSIONS; after a real call and a restart, the program the job runs still has the version and the SHA-256 of the file that was staged, so it did not update itself; a real call to gemini-4-neon-high answers from inside the container, and still does after docker compose up -d --force-recreate and after an image rebuild; a container started from the image without the volume answers \"not signed in\", and git ls-files lists no file of the login"
+          "acceptance": "the container's version is in KNOWN_AGY_VERSIONS; after a restart, the program the job runs still has the version and the SHA-256 of the file that was staged, so it did not update itself; a container started from the image without the volume answers \"not signed in\""
         },
         {
           "key": "ph4-s3",
@@ -199,9 +199,30 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
+            "ph4-s1",
             "ph4-s5"
           ],
           "acceptance": "one planted fault that is visible only in the picture passes without the stills and is refused with them; reading a still is not counted as a denied action; the folder check passes with the stills in it"
+        },
+        {
+          "key": "ph4-s7",
+          "name": "Rick signs AGY in on the server, once",
+          "item_class": "gate",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph4-s2"
+          ],
+          "acceptance": "a real call to gemini-4-neon-high answers from inside the container, and still does after docker compose up -d --force-recreate and after an image rebuild; the program still has the staged SHA-256 after that call; git ls-files lists no file of the login"
+        },
+        {
+          "key": "ph4-s8",
+          "name": "Rick decides: may he accept a sentence the judge refused?",
+          "item_class": "decision",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [],
+          "acceptance": "his answer is in the rulings table. A yes adds the acceptance to checks.json, the viewer and the finished card; until he answers, the sentence is reworded"
         }
       ]
     },
@@ -217,9 +238,10 @@
           "owner_role": "implementer",
           "depends_on": [
             "ph3-s3",
-            "ph4-s4"
+            "ph4-s5",
+            "ph4-s7"
           ],
-          "acceptance": "a run makes a folder, checks it, draws the preview and sends the card; a refused check stops before drawing; the folder holds preview.mp4 and no video.webm; a failed check and a failed drawing each leave the folder free to claim. Every explainer endpoint (view, redraw, notes, narrate) refuses a non-admin. Each also refuses, with the same answer and no file changed: an ordinary demo video's id, an id that does not exist, one with ../ in it, a folder that holds only a preview, and one whose scene file cannot be read"
+          "acceptance": "a run makes a folder, checks it, draws the preview and sends the card; a refused check stops before drawing; the folder holds preview.mp4 and no video.webm; a failed check and a failed drawing each leave the folder free to claim. Every explainer endpoint (view, redraw, notes, narrate) refuses a non-admin. Each also refuses, with the same answer and no file changed: an ordinary demo video's id, an id that does not exist, one with ../ in it, a folder that holds only a preview, and one whose scene file cannot be read. The process_explainer kind is registered: its card names the explainer, its one option is the run being answered and is checked, a scene file in a worktree is refused with the message, and the podcast kind's own tests still pass"
         },
         {
           "key": "ph5-s2",
@@ -273,13 +295,14 @@
       "steps": [
         {
           "key": "ph6-s1",
-          "name": "The host command: stills and checks for a scene file, and edited words copied back",
+          "name": "The host command",
           "item_class": "task",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
             "ph2-s3",
-            "ph4-s4"
+            "ph4-s4",
+            "ph5-s1"
           ],
           "acceptance": "it writes a still per scene with Phase 2's draw, prints each check's result and exits non-zero when one fails; given a run's id, it copies that run's edited scene file beside the explainer, records it in run.json, and refuses when the hash of the file there is not the starting hash in run.json, and while a run is busy; the word budget for 90 seconds with two 4-second cards, at 204 words a minute, is 278 words, and the preview of a script that long, cards included, comes to within 5% of 90 seconds. The command is covered at 100%"
         },
@@ -290,7 +313,8 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
-            "ph6-s1"
+            "ph6-s1",
+            "ph5-s1"
           ],
           "acceptance": "the cascaded review explainer has a scene file that passes every check, with a still per scene ready for Rick; git -C <planning-is-prompting> diff shows the explainer unchanged; the skill's commit holds the scene file only, even with another changed file in that repo, and the skill names that commit. One real process_explainer request gets a card id, and job_request_status shows it asked and then started. That preview run is expected, and it is the one Rick is shown in 7.1. A scene file in a worktree is refused with a message"
         },
@@ -338,7 +362,7 @@
         {
           "key": "ph7-s2",
           "name": "Rick narrates it",
-          "item_class": "task",
+          "item_class": "gate",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
@@ -363,13 +387,13 @@
       "phase": 8,
       "name": "The PR explainer",
       "steps": [],
-      "expand_trigger": "Rick's narrative version of the PR explainer exists"
+      "expand_trigger": "Rick's narrative exists"
     },
     {
       "phase": 9,
       "name": "Faster changes",
       "steps": [],
-      "expand_trigger": "both videos exist and Rick has picked which comes first"
+      "expand_trigger": "both videos exist"
     }
   ]
 }
