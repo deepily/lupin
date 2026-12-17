@@ -3,7 +3,8 @@ The demo video folder on disk: where it is, what it holds and who is narrating i
 
 One folder holds one demo video, at io/demo-videos/<release>/<name>/. A fix's folder is named by
 the first eight characters of its row id. It holds `video.webm`, the seat's `narration.txt`, an
-optional `timeline.json` and, once narrated, `narrated.mp4`. A feature demo uses any folder name.
+optional `timeline.json` and, once narrated, `narrated.mp4`. A feature demo's folder is named by its
+whole demo id. A folder with any other name is listed, but has no Narrate link.
 
 A marker file beside the video says a narration is running, so two clicks buy speech once.
 """

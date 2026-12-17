@@ -504,28 +504,30 @@ def test_only_the_operator_may_approve_the_script( root, desk, tried, monkeypatc
 
 # ---- the ticket the brief names --------------------------------------------------------------------------------
 
-ROW = "9cb4f3d7-b075-4cf5-a9c5-5cc2dd657fd6"
+ROW   = "9cb4f3d7-b075-4cf5-a9c5-5cc2dd657fd6"
+OTHER = "11111111-b075-4cf5-a9c5-5cc2dd657fd6"
 
 
 @pytest.fixture
 def amended( monkeypatch ):
     """Keeps what the job writes on tickets."""
     amended = [ ]
-    monkeypatch.setattr( mod, "amend_row", lambda row_id, note: amended.append( ( row_id, note ) ) )
+    monkeypatch.setattr( mod, "amend_row", lambda row_id, note, actor: amended.append( ( row_id, note, actor ) ) )
     return amended
 
 
-@pytest.mark.parametrize( "brief, rows", [ ( f"Show row {ROW.upper()}, the logout button", [ ROW ] ), ( "Show row 9cb4f3d7", [ ] ) ] )
+@pytest.mark.parametrize( "brief, rows", [ ( f"Show row {ROW.upper()}, the logout button", [ ROW ] ), ( "Show row 9cb4f3d7", [ ] ),
+                                           ( f"Show {ROW}, then {OTHER}, then {ROW} again", [ ROW, OTHER ] ) ] )
 def test_the_video_is_linked_on_the_ticket_the_brief_names_in_full( root, desk, amended, brief, rows ):
     desk.answers.append( _answers() )
     _job( FakeClient( _reply( "Open menu" ) ), brief=brief ).do_all()
     demo_id = _scene_list( root )[ 0 ].parent.name
-    assert amended == [ ( row, f"Demo video {demo_id}: {_ready( demo_id )}" ) for row in rows ]
+    assert amended == [ ( row, f"Demo video {demo_id}: {_ready( demo_id )}", "demo builder job" ) for row in rows ]
 
 
 def test_a_ticket_that_cannot_be_written_is_named_and_the_job_still_ends_well( root, desk, monkeypatch ):
     desk.answers.append( _answers() )
-    def refuse( row_id, note ): raise ValueError( f"no task row {row_id}" )
+    def refuse( row_id, note, actor ): raise ValueError( f"no task row {row_id}" )
     monkeypatch.setattr( mod, "amend_row", refuse )
     job = _job( FakeClient( _reply( "Open menu" ) ), brief=f"Show {ROW}" )
     assert job.do_all().endswith( "The silent video is in the gallery." )
@@ -537,3 +539,15 @@ def test_a_demo_that_was_not_recorded_is_not_linked_on_the_ticket( root, desk, a
     desk.edits.append( { "Record": "no" } )
     _job( FakeClient( _reply( "Open menu" ) ), brief=f"Show {ROW}" ).do_all()
     assert amended == [ ]
+
+
+def test_an_id_that_is_no_ticket_does_not_keep_the_link_from_the_real_one( root, desk, monkeypatch ):
+    desk.answers.append( _answers() )
+    amended = [ ]
+    def amend( row_id, note, actor ):
+        if row_id == OTHER: raise ValueError( f"no task row {row_id}" )
+        amended.append( row_id )
+    monkeypatch.setattr( mod, "amend_row", amend )
+    job = _job( FakeClient( _reply( "Open menu" ) ), brief=f"Show /app/console?seat={OTHER} for ticket {ROW}" )
+    job.do_all()
+    assert amended == [ ROW ] and f"could not be written on row {OTHER}: " in job.artifacts[ "abstract" ] and f"on row {ROW}" not in job.artifacts[ "abstract" ]

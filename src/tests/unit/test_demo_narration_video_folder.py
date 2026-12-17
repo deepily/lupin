@@ -286,7 +286,7 @@ def test_a_feature_demo_is_found_by_its_own_id( tmp_path ):
     assert folders.narrate_link( DEMO ) == f"[Narrate ▶](/app/tasks/narrate?demo={DEMO})"
 
 
-@pytest.mark.parametrize( "name", [ "demo-1", "demo-20261217T170000Z-A1B2", f"{DEMO}/..", f"x{DEMO}", ROW, "9cb4f3d7" ] )
+@pytest.mark.parametrize( "name", [ "demo-1", "demo-20261217T170000Z-A1B2", f"{DEMO}/..", f"x{DEMO}", f"{DEMO}\n", ROW, "9cb4f3d7" ] )
 def test_only_an_id_the_runner_makes_is_a_feature_demo( name ):
     assert folders.is_feature_demo( name ) is False
 

@@ -27,6 +27,7 @@ from cosa.agents.test_fix_expediter.state import VoiceGateTimeoutError
 from cosa.agents.utils.agent_notification_dispatcher import take_last_ask_answer_source
 
 CANCELLED    = "Demo builder cancelled; nothing was saved."
+ROW_ACTOR    = "demo builder job"   # signs the notes it writes on tickets
 POLL_SECONDS = 5   # how often a wait between two cards looks for a cancel
 
 
@@ -185,19 +186,19 @@ class DemoBuilderJob( AgenticJobBase ):
 
     def _link_on_row( self, demo_id, links ):
         """
-        Write the video's links on the ticket the brief names.
+        Write the video's links on every ticket the brief names by its full id.
 
         Ensures:
-            - returns "" when the brief names no full row id, or the note was written
-            - returns a paragraph saying what went wrong otherwise, because the video exists either way
+            - returns "" when the brief names no full id, or every note was written
+            - returns a paragraph for each id that could not be written, because the video exists either way
         """
-        named = folders.ROW_ID_RE.search( str( self.brief ).lower() )
-        if named is None: return ""
-        try:
-            amend_row( named[ 0 ], f"Demo video {demo_id}: {links}" )
-        except Exception as failure:
-            return f"\n\nThe link could not be written on row {named[ 0 ]}: {describe_failure( failure )}"
-        return ""
+        trouble = ""
+        for row_id in dict.fromkeys( folders.ROW_ID_RE.findall( str( self.brief ).lower() ) ):
+            try:
+                amend_row( row_id, f"Demo video {demo_id}: {links}", ROW_ACTOR )
+            except Exception as failure:
+                trouble += f"\n\nThe link could not be written on row {row_id}: {describe_failure( failure )}"
+        return trouble
 
     async def _approve_script( self, directory, summary, config ):
         """

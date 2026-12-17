@@ -6,7 +6,7 @@ pins:
   - cosa.agents.demo_builder.explore.explore_demo@87fa7264dc
   - cosa.agents.demo_builder.explore.explore_scene@e0bad4809a
   - cosa.agents.demo_builder.explore.make_replay@5256cb4c7d
-  - cosa.agents.demo_builder.explore.narrated_seconds@94587b6fff
+  - cosa.agents.demo_builder.explore.narrated_seconds@db71acb8cb
   - cosa.agents.demo_builder.explore.read_scene@586a3242df
   - cosa.agents.demo_builder.explore.run_replay@a3193ea21d
   - cosa.agents.demo_builder.explore.write_demo@61db24f5b7

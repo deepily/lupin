@@ -20,7 +20,7 @@ A card nobody answers, or that anyone but the operator answers, fails the job. S
 
 `script_card.py` builds it and `edit_texts` sends it: one text box per spoken line, filled in, then a last box for yes or no. The abstract links each scene's stills and names what was left out or refused. A lone dash makes a line silent. Only a plain yes records. Any other answer, or a talk track over `demo narration max characters`, sends the card again with his edits and the reason.
 
-An unanswered card is sent again every `card timeout seconds`, `script card asks` times in all. After that the job fails and the script stays. A no saves his edits and records nothing. A yes replays `script.json` once more. `record_demo` moves `video.webm`, `timeline.json` and `title.txt` into the folder. The gallery then lists it as a feature demo ([[demo-video-gallery-and-narration]]). The card that follows has the video, the Narrate link and the scene list. A ticket the brief names by its full id gets both links.
+An unanswered card is sent again every `card timeout seconds`, `script card asks` times in all. After that the job fails and the script stays. A no saves his edits and records nothing. A yes replays `script.json` once more. `record_demo` moves `video.webm`, `timeline.json` and `title.txt` into the folder. The gallery then lists it as a feature demo ([[demo-video-gallery-and-narration]]). The card that follows has the video, the Narrate link and the scene list. Every ticket the brief names by its full id gets both links.
 
 ## `scenes.json`
 
