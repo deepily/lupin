@@ -47,7 +47,7 @@ def test_every_key_the_config_reads_has_a_splainer_line():
     for key in config_mod.KEY_MAP.values(): assert f"\n{key} " in text, key
 
 
-@pytest.mark.parametrize( "bad", [ "", "0,60", "sixty,90", "60", ",".join( [ "60" ] * 21 ) ] )
+@pytest.mark.parametrize( "bad", [ "", "0,60", "sixty,90", "60", "60,7200", ",".join( [ "60" ] * 21 ) ] )
 def test_a_length_list_without_positive_whole_numbers_is_refused( bad ):
     with pytest.raises( ValueError ): _config( length_targets_seconds=bad ).length_list()
 
@@ -184,7 +184,7 @@ def test_length_labels( seconds, label ):
 @pytest.mark.parametrize( "text, seconds", [
     ( "1 minute", 60 ), ( "90 seconds", 90 ), ( "1.5 min", 90 ), ( "1 minute 30 seconds", 90 ), ( "1m30s", 90 ), ( "1:30", 90 ), ( "About 2 Minutes", 120 ),
     ( "60 minutes", 3600 ), ( "61 minutes", None ), ( "1 minute 30", None ), ( "1,5 min", None ), ( "1 hour 5 minutes", None ),
-    ( "90", None ), ( "0 seconds", None ), ( "0:00", None ), ( "3 months", None ), ( "", None ), ( None, None ),
+    ( "9" * 400 + " minutes", None ), ( "9" * 5000 + ":00", None ), ( "90", None ), ( "0 seconds", None ), ( "0:00", None ), ( "3 months", None ), ( "", None ), ( None, None ),
 ] )
 def test_a_written_length_is_read_when_it_names_a_unit( text, seconds ):
     assert card_mod.length_seconds( text ) == seconds

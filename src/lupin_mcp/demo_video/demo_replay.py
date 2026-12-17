@@ -100,6 +100,9 @@ WORDS_SCRIPT      = """el => {
     const hit = under();
     return [ ...new Set( [ el, around( el ), hit, around( hit ) ].filter( Boolean ).flatMap( said ).filter( Boolean ) ) ].join( ' ' );
 }"""
+SEEDED_VENUE      = "8000"
+# The address cosa.agents.test_suite.demo_seed gives the account it makes. No real user has one.
+SEEDED_EMAIL_RE   = re.compile( r"demo-[A-Za-z0-9-]{1,40}@test\.com" )
 EXIT_OK, EXIT_FAILED, EXIT_DENIED = 0, 1, 3
 
 
@@ -240,13 +243,14 @@ def element_words( element ):
     return element.evaluate( WORDS_SCRIPT )
 
 
-def run_step( page, step, base_url, timeline, pause ):
+def run_step( page, step, base_url, timeline, pause, seeded=False ):
     """
     Do one step on the page.
 
     Requires:
         - step passed the static deny-list check
         - timeline is the recording's ActionTimeline, and pause the seconds to hold the picture before a click
+        - seeded says the demo runs as a seeded account, whose steps may write
 
     Ensures:
         - a click is held first; the element is then found, waited on until enabled, read, and that same element is clicked
@@ -277,7 +281,7 @@ def run_step( page, step, base_url, timeline, pause ):
     element = locator.element_handle()
     element.wait_for_element_state( "enabled" )
     if action == "click": element.click( trial=True )
-    word = demo_script.denied_word( element_words( element ) )
+    word = demo_script.denied_word( element_words( element ), seeded=seeded )
     if word is not None: raise DeniedStep( f"{action} {step[ 'selector' ]} reaches a control that may {word}" )
     began = timeline.clock()
     try:
@@ -287,7 +291,7 @@ def run_step( page, step, base_url, timeline, pause ):
         timeline.record( f"Locator.{action}", describe_target( "Locator", action, locator, () ), began )
 
 
-def guard_writes( context, blocked, base_url ):
+def guard_writes( context, blocked, base_url, allowed=None ):
     """
     Turn away every request that is not a read, and every socket but the page's own.
 
@@ -295,9 +299,11 @@ def guard_writes( context, blocked, base_url ):
         - context is a Playwright browser context
         - blocked is a list the turned-away requests are added to, as "METHOD path"
         - base_url is the venue's address
+        - allowed is None, or for a seeded account a list its own writes are noted in
 
     Ensures:
         - reads (get, head, options) are passed on to whatever handles them next, or the network, except ACTING_READS
+        - with allowed given, a write to the venue itself also goes on, and is noted there
         - any other request, to any address, is aborted and noted without its query or body
         - a page cannot start a worker, whose requests this guard would not see
         - a socket under SAFE_SOCKETS on the venue itself is connected; any other never reaches the server and is noted as "SOCKET address"
@@ -306,7 +312,10 @@ def guard_writes( context, blocked, base_url ):
         request = route.request
         address = request.url.partition( "?" )[ 0 ]
         acting  = urllib.parse.unquote( urllib.parse.urlsplit( address ).path ).rstrip( "/" ) in ACTING_READS
-        if request.method in SAFE_METHODS and not acting:
+        reads   = request.method in SAFE_METHODS
+        own     = allowed is not None and urllib.parse.urlsplit( address ).netloc == urllib.parse.urlsplit( base_url ).netloc
+        if ( reads or own ) and not acting:
+            if not reads: allowed.append( f"{request.method} {address}" )
             route.fallback()
             return
         blocked.append( f"{request.method} {address}" )
@@ -326,7 +335,7 @@ def guard_writes( context, blocked, base_url ):
     context.route_web_socket( re.compile( "" ), on_socket )
 
 
-def record( script, venue, base_url, login, folder, pause, playwright_factory=None, targets=None ):
+def record( script, venue, base_url, login, folder, pause, playwright_factory=None, targets=None, seeded=False ):
     """
     Record a script into a folder.
 
@@ -334,6 +343,7 @@ def record( script, venue, base_url, login, folder, pause, playwright_factory=No
         - script passed validate_script and no step is denied
         - playwright_factory returns Playwright's sync context manager, or None to use the real one
         - targets is the list of classes and methods the timeline watches, or None for Playwright's own
+        - seeded is True only for an account demo_seed made on the test server
 
     Ensures:
         - writes video.webm, timeline.json and report.json into folder
@@ -350,12 +360,12 @@ def record( script, venue, base_url, login, folder, pause, playwright_factory=No
         folder.mkdir( parents=True )
     except FileExistsError as error:
         raise ReplayError( f"the demo folder {folder} already exists" ) from error
-    report   = { "status": "recorded", "demo_id": folder.name, "venue": venue, "denied": [], "blocked_requests": [] }
+    report   = { "status": "recorded", "demo_id": folder.name, "venue": venue, "denied": [], "blocked_requests": [], "allowed_writes": [] }
     timeline = ActionTimeline()
     scratch  = tempfile.mkdtemp( prefix="demo-video-" )
     try:
         with playwright_factory() as playwright:
-            record_in( playwright, script, base_url, login, folder, pause, report, timeline, scratch, targets )
+            record_in( playwright, script, base_url, login, folder, pause, report, timeline, scratch, targets, seeded )
     except ReplayError:
         shutil.rmtree( folder )
         raise
@@ -369,7 +379,7 @@ def record( script, venue, base_url, login, folder, pause, playwright_factory=No
     return report
 
 
-def record_in( playwright, script, base_url, login, folder, pause, report, timeline, scratch, targets ):
+def record_in( playwright, script, base_url, login, folder, pause, report, timeline, scratch, targets, seeded=False ):
     """
     Open the browser, sign in, replay every step and save the video.
 
@@ -381,6 +391,7 @@ def record_in( playwright, script, base_url, login, folder, pause, report, timel
     Ensures:
         - the browser is closed on every path
         - the timeline's clock starts when the recording page opens, so login time is never in it
+        - for a seeded account the venue's own writes go through, and a browser question is answered yes
         - a denied step sets report status to "denied", is listed in report["denied"], and ends the replay
         - the video is moved to folder/video.webm after the page closes
     """
@@ -390,14 +401,15 @@ def record_in( playwright, script, base_url, login, folder, pause, report, timel
         # A service worker's requests would pass the guard unseen, so none may start.
         context = browser.new_context( storage_state=state, viewport=VIEWPORT, record_video_dir=scratch, record_video_size=VIEWPORT,
                                        service_workers="block" )
-        guard_writes( context, report[ "blocked_requests" ], base_url )
+        guard_writes( context, report[ "blocked_requests" ], base_url, report[ "allowed_writes" ] if seeded else None )
         page    = context.new_page()
+        if seeded: page.on( "dialog", lambda dialog: dialog.accept() )
         timeline.started = timeline.clock()
         with recording_actions( timeline, targets=targets, pause=0 ):   # run_step holds its own clicks
             for step in script[ "steps" ]:
                 before = len( timeline.actions )
                 try:
-                    run_step( page, step, base_url, timeline, pause )
+                    run_step( page, step, base_url, timeline, pause, seeded )
                 except DeniedStep as error:
                     report[ "status" ] = "denied"
                     report[ "denied" ].append( { "step": step[ "name" ], "reason": str( error ) } )
@@ -471,6 +483,8 @@ def main( argv=None, config=None, root=None, environ=os.environ, playwright_fact
         - returns 0 recorded, 1 could not run or failed, 3 a step was denied
         - a step the static deny-list refuses stops the run before any browser opens, and no folder is made
         - never prints a token, password or typed value
+        - --seeded lets the steps write, only on 8000 and only for an account with a demo seed's address
+        - --base-url is refused without --seeded, so a person's login never goes to an address from the command line
         - the login's variables are removed from environ once read, so the browser process does not inherit them
     """
     parser = argparse.ArgumentParser( prog="python -m lupin_mcp.demo_video.demo_replay", description="Replay a demo script into a silent video." )
@@ -478,10 +492,12 @@ def main( argv=None, config=None, root=None, environ=os.environ, playwright_fact
     parser.add_argument( "--venue", choices=demo_script.VENUES, help="the server to run on; overrides the script and the INI default" )
     parser.add_argument( "--demo-id", help="the demo's id, which names its folder; default is made from the time" )
     parser.add_argument( "--pause", type=float, help=f"seconds to hold the picture before each click; default is the INI key '{PAUSE_KEY}'" )
+    parser.add_argument( "--seeded", action="store_true", help="the login is a seeded demo account on 8000, so steps may write there" )
+    parser.add_argument( "--base-url", help="with --seeded, the test server's address as seen from here" )
     args = parser.parse_args( argv )
     try:
         script = demo_script.load_script( args.script )
-        denied = demo_script.denied_steps( script )
+        denied = demo_script.denied_steps( script, seeded=args.seeded )
         if denied:
             for name, reason in denied: print( f"demo replay refused step '{name}': {reason}", file=sys.stderr )
             return EXIT_DENIED
@@ -492,10 +508,14 @@ def main( argv=None, config=None, root=None, environ=os.environ, playwright_fact
         pause  = non_negative_seconds( pause if args.pause is None else args.pause, "the pause before a click" )
         venue  = choose_venue( args.venue, script, default )
         if venue not in urls: raise ReplayError( f"the venue '{venue}' is not one of {', '.join( urls )}" )
+        if args.base_url and not args.seeded: raise ReplayError( "--base-url goes only with --seeded" )
+        if args.seeded and venue != SEEDED_VENUE: raise ReplayError( f"--seeded runs only on {SEEDED_VENUE}, not {venue}" )
         login  = make_login( venue, environ )
         for name in ( TOKEN_ENV, EMAIL_ENV, PASSWORD_ENV ): environ.pop( name, None )
+        if args.seeded and not SEEDED_EMAIL_RE.fullmatch( login[ "email" ] ): raise ReplayError( "--seeded needs the account a demo seed made" )
         folder = demo_folder( root or cu.get_project_root(), release, args.demo_id or make_demo_id() )
-        report = record( script, venue, urls[ venue ], login, folder, pause, playwright_factory=playwright_factory, targets=targets )
+        report = record( script, venue, ( args.base_url or urls[ venue ] ).rstrip( "/" ), login, folder, pause,
+                         playwright_factory=playwright_factory, targets=targets, seeded=args.seeded )
     except ( demo_script.ScriptError, ReplayError, ValueError ) as error:
         print( f"demo replay: {error}", file=sys.stderr )
         return EXIT_FAILED

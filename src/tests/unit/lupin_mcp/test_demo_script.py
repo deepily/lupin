@@ -139,3 +139,19 @@ def test_denied_steps_lists_each_in_order():
 def test_denied_word_ignores_missing_text():
     assert demo_script.denied_word( None, "", "calm" ) is None
     assert demo_script.denied_word( None, "Please Pay" ) == "pay"
+
+
+@pytest.mark.parametrize( "word", demo_script.DENIED_WORDS + demo_script.DENIED_WHOLE )
+def test_a_seeded_account_is_refused_only_the_words_that_may_cost_money( word ):
+    assert demo_script.denied_word( word ) == word
+    assert demo_script.denied_word( word, seeded=True ) == ( word if word in demo_script.ALWAYS_DENIED else None )
+
+
+def test_every_word_that_may_cost_money_is_on_the_full_list():
+    assert set( demo_script.ALWAYS_DENIED ) <= set( demo_script.DENIED_WORDS + demo_script.DENIED_WHOLE )
+
+
+def test_a_seeded_script_still_may_not_open_the_api():
+    script = { "steps": [ { "name": "a", "action": "goto", "url": "/api/x" }, { "name": "b", "action": "click", "selector": "#delete" } ] }
+    assert [ name for name, _ in demo_script.denied_steps( script, seeded=True ) ] == [ "a" ]
+    assert [ name for name, _ in demo_script.denied_steps( script ) ] == [ "a", "b" ]

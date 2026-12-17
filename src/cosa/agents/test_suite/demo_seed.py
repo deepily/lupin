@@ -5,8 +5,8 @@ A feature demo recorded on :8000 needs a user and believable rows to show.
 This module creates them from a per-demo JSON seed and records the id of every row it writes.
 When the recording is over it deletes the demo user, jobs and notifications it recorded, each by its own id.
 Deleting the user also cascades to the rows that hang off it, such as its notifications and tokens.
-Job history has no foreign key to the user, so a job the demo itself creates outlives the user.
-The between-suite reset of the test database clears those.
+Job history has no foreign key to the user, so the jobs the demo itself made are deleted by the user's id.
+A job still running when the recording ends can write its history afterwards; the between-suite reset clears that.
 A process killed mid-recording keeps its ids only in memory and leaves the demo user behind.
 A rerun is then refused until that reset.
 It refuses to run unless the connected database is exactly lupin_db_test, so :7999's real data is out of reach.
@@ -19,16 +19,23 @@ The demo user is `demo-<demo_id>@test.com`.
 """
 
 import json
+import os
 import re
+import secrets
+import subprocess
+import sys
 import uuid
 
 from sqlalchemy import text
+
+from cosa.rest.password_service import hash_password
 
 TEST_DATABASE   = "lupin_db_test"
 DEMO_DOMAIN     = "test.com"
 DEMO_SENDER     = "demo-seed"
 DEMO_ID_PATTERN = re.compile( r"^[A-Za-z0-9-]{1,40}$" )
 JOB_DEFAULTS    = { "job_type": "demo job", "status": "done", "question_text": "", "duration_seconds": 1.0 }
+REPLAY_MODULE   = "lupin_mcp.demo_video.demo_replay"
 NOTE_DEFAULTS   = { "title": "", "message": "", "type": "task", "priority": "medium" }
 
 
@@ -180,6 +187,7 @@ class DemoSeed:
         Ensures:
             - the session is rolled back first, so a transaction aborted by a failed write cannot block cleanup
             - notifications, jobs and the user are deleted by id, never by pattern
+            - every job the demo user owns goes too, so a job made during the recording is not left behind
             - the recorded lists are emptied once the check passes; calling it twice is harmless
 
         Raises:
@@ -191,6 +199,7 @@ class DemoSeed:
         for id_hash in self.job_ids:
             self.session.execute( text( "DELETE FROM job_history WHERE id_hash = :id" ), { "id": id_hash } )
         if self.user_id is not None:
+            self.session.execute( text( "DELETE FROM job_history WHERE user_id = :id" ), { "id": self.user_id } )
             self.session.execute( text( "DELETE FROM users WHERE id = :id" ), { "id": self.user_id } )
         self.session.commit()
         left = self._count_left()
@@ -202,7 +211,7 @@ class DemoSeed:
         Count the recorded ids that still exist.
 
         Ensures:
-            - returns how many of the recorded ids still exist
+            - returns how many of the recorded ids, and of the demo user's jobs, still exist
         """
         left = 0
         for note_id in self.note_ids:
@@ -210,5 +219,34 @@ class DemoSeed:
         for id_hash in self.job_ids:
             left += self.session.execute( text( "SELECT count(*) FROM job_history WHERE id_hash = :id" ), { "id": id_hash } ).scalar()
         if self.user_id is not None:
+            left += self.session.execute( text( "SELECT count(*) FROM job_history WHERE user_id = :id" ), { "id": self.user_id } ).scalar()
             left += self.session.execute( text( "SELECT count(*) FROM users WHERE id = :id" ), { "id": self.user_id } ).scalar()
         return left
+
+
+def record_seeded( session, script_path, seed_path, base_url, demo_id, run=subprocess.run ):
+    """
+    Record one demo script as a freshly seeded account, then remove the account.
+
+    Requires:
+        - session is connected to the test database, and base_url is the server that uses it
+        - script_path and seed_path name the demo's JSON files, and demo_id its folder
+        - run is subprocess.run, or a stand-in
+
+    Ensures:
+        - the replay runs in its own process, as the seeded account, with writes to base_url allowed
+        - the account's password is made for this run and reaches the replay through its environment only
+        - the seeded rows are gone afterwards, also when the replay failed
+        - returns the finished process: code 0 recorded, 1 failed, 3 a step was denied
+
+    Raises:
+        - DemoSeedRefused for a bad seed, a database that is not the test one, or rows left behind
+        - subprocess.TimeoutExpired after ten minutes
+    """
+    seed     = load_seed( seed_path )
+    password = secrets.token_urlsafe( 24 )
+    with DemoSeed( session, seed, hash_password( password ) ) as demo:
+        return run(
+            [ sys.executable, "-m", REPLAY_MODULE, str( script_path ), "--venue", "8000", "--seeded", "--base-url", base_url, "--demo-id", demo_id ],
+            env={ **os.environ, "LUPIN_DEMO_EMAIL": demo.email, "LUPIN_DEMO_PASSWORD": password }, capture_output=True, text=True, timeout=600,
+        )

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from cosa.agents.shared.config_loader import load_dataclass_from_ini, model_field
 from cosa.utils.csv_text import split_csv
 
+LONGEST = 3600   # seconds; a longer demo video is a mistyped setting or answer
 KEY_MAP = {
     "model"                  : "demo builder model",
     "max_turns"              : "demo builder max turns",
@@ -81,11 +82,11 @@ class DemoBuilderConfig:
             - returns the entries of length_targets_seconds as ints, in order
 
         Raises:
-            - ValueError when an entry is not a positive whole number, or there are fewer than two or more than twenty
+            - ValueError when an entry is not a whole number from 1 to 3600, or there are fewer than two or more than twenty
         """
         lengths = _offered( [ int( entry ) for entry in split_csv( self.length_targets_seconds ) ], KEY_MAP[ "length_targets_seconds" ] )
-        if any( length < 1 for length in lengths ):
-            raise ValueError( f"'demo builder length targets seconds' needs positive whole numbers, got {self.length_targets_seconds!r}" )
+        if any( not 1 <= length <= LONGEST for length in lengths ):
+            raise ValueError( f"'demo builder length targets seconds' needs whole numbers from 1 to {LONGEST}, got {self.length_targets_seconds!r}" )
         return lengths
 
 

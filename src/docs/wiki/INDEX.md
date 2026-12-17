@@ -362,6 +362,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[demo-video-recording]] — the silent video and action timeline of the test that proves a P0 or P1 UI fix, and the seat's narration file. `cosa` (demo_recording), `lupin_mcp` (demo_video)
 - [[demo-builder]] — turns a brief into a clarification card and a scene list in the demo's own folder, on bounded Claude Code. `cosa.agents.demo_builder` (job, card, scenes)
 - [[demo-video-replay]] — replays a JSON demo script of named steps into a silent video and a step-named timeline, with venue, login and an action deny-list. `lupin_mcp` (demo_video)
+- [[demo-seeded-recording]] — records a demo that writes, as an account made for it on the test server and removed afterwards. `cosa` (demo_seed)
 - [[embedding-cost-and-training-distribution]] — the query-embedding cost measurement and the training-data distribution analysis. `scripts` (v2_embedding_cost, analyze-training-distribution)
 - [[bounce-probe-and-memory-peak]] — the busy probe behind the dev-server bounce guard and the memory-peak derivation. `scripts` (bounce_busy_probe, derive_cc_memory_peak)
 - [[api-keys-table-creator]] — creating the api_keys table in the auth database and validating its schema. `scripts` (create_api_keys_table)

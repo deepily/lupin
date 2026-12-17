@@ -239,8 +239,8 @@ def test_a_real_run_plans_first_and_collects_after_each_suite( tmp_path, monkeyp
     from cosa.agents.test_suite import voice_io
     for name in ( "notify", "reconfigure", "set_job_id", "clear_job_id" ):
         monkeypatch.setattr( voice_io, name, AsyncMock() if name == "notify" else lambda *a, **k: None )
+    job   = make_job()   # before the root moves: building a job reads the settings file
     monkeypatch.setattr( job_mod.cu, "get_project_root", lambda: str( tmp_path ) )
-    job   = make_job()
     calls = []
     for name in ( "_preflight_assert_exclusive_test_db", "_set_chain_identity", "_attest_tier_run" ):
         monkeypatch.setattr( job, name, lambda *args: None )
