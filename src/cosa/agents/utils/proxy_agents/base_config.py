@@ -33,6 +33,7 @@ CLOSE_CODE_SESSION_IN_USE = 4005
 RECONNECT_INITIAL_DELAY  = 1.0     # seconds
 RECONNECT_MAX_DELAY      = 10.0    # seconds
 RECONNECT_MAX_ATTEMPTS   = 10
+REFUSED_PAUSE_SECONDS    = 60    # how long a listener that never gives up waits after that many refusals
 RECONNECT_BACKOFF_FACTOR = 2.0
 
 # Jitter is DOWNWARD ONLY: delay is drawn from [ (1-fraction)*base, base ]. Symmetric

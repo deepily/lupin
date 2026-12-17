@@ -47,6 +47,8 @@ Warning: **Two id spaces, never interchangeable**: the registry's **key** is a C
 |--------|-----------|---------|-------------|
 | `is_connected` | `(session_id)` | `bool` | Whether session has an active WebSocket |
 | `is_user_connected` | `(user_id)` | `bool` | Whether user has at least one active session |
+| `owns_listener` | `(session_id, user_id, email)` | `Optional[bool]` | Whether the account owns a `cc-listener-` id: the seat bridge's `user_id`, or the AGY key's email. `None` when nobody can name the owner |
+| `reachable_listener` | `(job_id)` | `Optional[str]` | The listener's session id when a message to it reaches its owner. `None` when nobody is connected, or another account holds it |
 | `get_connection_count` | `()` | `int` | Total active WebSocket connections |
 | `get_user_connection_count` | `(user_id)` | `int` | Active connections for a specific user |
 | `get_session_info` | `(session_id)` | `Optional[dict]` | Returns `session_id`, `connected`, `user_id`, `connected_at`, `duration_seconds` |

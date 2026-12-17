@@ -361,6 +361,7 @@ class TestQueueEndpointAuthOutcomes( unittest.IsolatedAsyncioTestCase ):
         # post-auth: a message that is neither sys_ping nor update_subscriptions
         mgr = _mgr()
         ws  = _ws()
+        mgr.active_connections[ _SID ] = ws      # still the id's socket, so the loop acts on its messages
         ws.receive_json.return_value = { "type": "auth_request", "token": "good" }
         other = json.dumps( { "type": "noop" } )
         ws.receive_text.side_effect = [ other, WebSocketDisconnect() ]
@@ -392,14 +393,15 @@ class TestQueueEndpointAuthOutcomes( unittest.IsolatedAsyncioTestCase ):
         auth = { "type": "auth_request", "token": "good" }
         ws.receive_json.return_value = auth
         # non-JSON text → json.loads raises → generic except → break
+        mgr.active_connections[ _SID ] = ws
         ws.receive_text.side_effect = [ "not json", ]
         with _patch_fastapi_main( _main( mgr ) ), \
              patch( "cosa.rest.auth.verify_token", new=AsyncMock( return_value={ "uid": "u1" } ) ), \
              patch( "cosa.utils.util.get_current_datetime_iso", return_value=_TS ), \
              patch( "builtins.print" ):
             await websocket_queue_endpoint( websocket=ws, session_id=_SID )
-        # finally ran; our socket not registered → skip disconnect
-        mgr.disconnect.assert_not_called()
+        # finally ran; our socket is still registered → disconnected
+        mgr.disconnect.assert_called_once_with( _SID )
 
     async def test_token_expired_inner( self ):
         mgr = _mgr()

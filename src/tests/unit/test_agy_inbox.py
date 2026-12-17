@@ -16,7 +16,7 @@ import pytest
 from websockets.exceptions import ConnectionClosedError
 from websockets.frames import Close
 
-from cosa.agents.utils.proxy_agents.base_config import CLOSE_CODE_SESSION_IN_USE, RECONNECT_MAX_ATTEMPTS
+from cosa.agents.utils.proxy_agents.base_config import CLOSE_CODE_SESSION_IN_USE, RECONNECT_MAX_ATTEMPTS, REFUSED_PAUSE_SECONDS
 from cosa.rest import websocket_manager
 from lupin_cli.agy_inbox import INBOX_TAG
 from lupin_cli.agy_inbox import listener as lst
@@ -262,9 +262,12 @@ class TestListenerKeepsRetrying:
             if calls[ "n" ] >= calls_before_stop: listener._running = False
             each_call()
 
+        sleep = AsyncMock()
+
         listener._connect_and_listen = connect
-        with patch( "cosa.agents.utils.proxy_agents.base_listener.asyncio.sleep", new=AsyncMock() ):
+        with patch( "cosa.agents.utils.proxy_agents.base_listener.asyncio.sleep", new=sleep ):
             asyncio.run( listener.run() )
+        self.waits = [ c.args[ 0 ] for c in sleep.await_args_list ]
         return [ c.args[ 0 ] for c in listener._log.call_args_list ], calls[ "n" ]
 
     def test_an_outage_longer_than_the_shared_limit_does_not_stop_it( self, tmp_path ):
@@ -276,18 +279,32 @@ class TestListenerKeepsRetrying:
         assert not any( "Giving up" in line for line in lines )
 
     @pytest.mark.parametrize( "status_code", [ 401, 403 ] )
-    def test_refused_logins_stop_it_at_the_shared_limit( self, tmp_path, status_code ):
+    def test_refused_logins_make_it_pause_and_try_again( self, tmp_path, status_code ):
         listener = _listener( tmp_path )
         response = MagicMock( status_code=status_code, text="no" )
 
         with patch( "cosa.agents.utils.proxy_agents.base_listener.requests.post", return_value=response ):
-            lines, calls = self._drive( listener, 1000, listener._login )
-        assert calls == RECONNECT_MAX_ATTEMPTS
-        assert "Login or session id refused 10 times. Giving up." in lines[ -1 ]
+            lines, calls = self._drive( listener, 3 * RECONNECT_MAX_ATTEMPTS + 1, listener._login )
+        assert calls == 3 * RECONNECT_MAX_ATTEMPTS + 1
+        assert sum( "Login or session id refused 10 times. Trying again in 60s..." in line for line in lines ) == 3
+        assert self.waits.count( REFUSED_PAUSE_SECONDS ) == 3
+        assert not any( "Giving up" in line for line in lines )
 
-    @pytest.mark.parametrize( "close, stops", [ ( Close( CLOSE_CODE_SESSION_IN_USE, "session_id_in_use" ), True ),
+    def test_a_stop_during_the_pause_ends_it( self, tmp_path ):
+        listener = _listener( tmp_path )
+
+        async def pause( seconds ):
+            if seconds == REFUSED_PAUSE_SECONDS: listener._running = False
+
+        connect = AsyncMock( side_effect=lambda: setattr( listener, "_refused_logins", listener._refused_logins + 1 ) )
+        with patch.object( listener, "_connect_and_listen", connect ), \
+             patch( "cosa.agents.utils.proxy_agents.base_listener.asyncio.sleep", pause ):
+            asyncio.run( listener.run() )
+        assert connect.await_count == RECONNECT_MAX_ATTEMPTS
+
+    @pytest.mark.parametrize( "close, pauses", [ ( Close( CLOSE_CODE_SESSION_IN_USE, "session_id_in_use" ), True ),
                                                 ( Close( 1012, "restart" ), False ), ( None, False ) ] )
-    def test_a_session_id_another_account_holds_stops_it_and_any_other_close_does_not( self, tmp_path, close, stops ):
+    def test_a_session_id_another_account_holds_makes_it_pause_and_any_other_close_does_not( self, tmp_path, close, pauses ):
         listener              = _listener( tmp_path )
         socket                = MagicMock()
         socket.send           = AsyncMock()
@@ -305,10 +322,11 @@ class TestListenerKeepsRetrying:
 
         with patch.object( listener, "_connect_and_listen", side_effect=counted ), \
              patch.object( listener, "_login", return_value="t" ), \
-             patch( "cosa.agents.utils.proxy_agents.base_listener.asyncio.sleep", AsyncMock() ), \
+             patch( "cosa.agents.utils.proxy_agents.base_listener.asyncio.sleep", AsyncMock() ) as sleep, \
              patch( "cosa.agents.utils.proxy_agents.base_listener.websockets.connect", return_value=connection ):
             asyncio.run( listener.run() )
-        assert len( tries ) == ( RECONNECT_MAX_ATTEMPTS if stops else 40 )
+        assert len( tries ) == 40
+        assert [ c.args[ 0 ] for c in sleep.await_args_list ].count( REFUSED_PAUSE_SECONDS ) == ( 3 if pauses else 0 )
 
     def test_the_listeners_know_the_servers_close_code( self ):
         assert CLOSE_CODE_SESSION_IN_USE == websocket_manager.CLOSE_CODE_SESSION_IN_USE == 4005

@@ -28,9 +28,17 @@ def read_logins( credentials_file ):
     Ensures:
         - returns { section name: { "email", "password" } } for the sections that have both
         - an account that several sections name is returned once, under the first of them
+
+    Raises:
+        - SystemExit for a malformed file. It names the line numbers only, as a line can hold a password
     """
     config = configparser.ConfigParser( interpolation=None )
-    config.read( credentials_file )
+    try:
+        config.read( credentials_file )
+    except configparser.Error as problem:
+        # Only a plain ParsingError lists several lines; the others carry one number
+        numbers = [ number for number, _ in problem.errors ] if type( problem ) is configparser.ParsingError else [ problem.lineno ]
+        raise SystemExit( f"The credentials file is malformed at line {', '.join( map( str, numbers ) )}." ) from None
 
     logins = { }
     for name in config.sections():

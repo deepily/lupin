@@ -106,6 +106,23 @@ def test_an_account_that_cannot_sign_in_is_named_by_its_section_and_the_others_s
     for secret in ( "gone@example.com", FIRST, SECOND, "lupin@example.com" ): assert secret not in said
 
 
+@pytest.mark.parametrize( "text, lines", [
+    ( f"[lupin]\nemail = lupin@example.com\n{FIRST}\n{SECOND}\n", "3, 4" ),
+    ( f"{FIRST}\n[lupin]\n", "1" ),
+    ( f"[lupin]\npassword = {FIRST}\npassword = {SECOND}\n", "3" ),
+    ( f"[{FIRST}]\n[{FIRST}]\n", "2" ),
+], ids=[ "no equals sign", "no section", "option twice", "section twice" ] )
+def test_a_malformed_line_is_named_by_its_number_only( tmp_path, text, lines ):
+    ( tmp_path / "config" ).write_text( text )
+    ran = subprocess.run( [ sys.executable, str( SCRIPT.with_name( "cc_listener_sessions.py" ) ), str( tmp_path / "config" ) ],
+                          capture_output=True, text=True, timeout=60 )
+
+    said = ran.stdout + ran.stderr
+    assert ran.returncode == 1
+    assert said.strip() == f"The credentials file is malformed at line {lines}."
+    assert FIRST not in said and SECOND not in said
+
+
 def test_the_shell_script_runs_the_module_with_the_credentials_file( tmp_path ):
     """With no server call: an empty credentials file leaves the module nobody to sign in as."""
     ( tmp_path / ".lupin" ).mkdir()
@@ -115,3 +132,11 @@ def test_the_shell_script_runs_the_module_with_the_credentials_file( tmp_path ):
 
     assert ran.returncode == 0, ran.stderr
     assert "Total: 0 sessions, 0 unique users" in ran.stdout
+
+
+def test_read_logins_names_the_line_without_its_text( tmp_path ):
+    ( tmp_path / "config" ).write_text( f"[lupin]\npassword = {FIRST}\npassword = {SECOND}\n" )
+    with pytest.raises( SystemExit ) as stopped:
+        read_logins( tmp_path / "config" )
+
+    assert str( stopped.value ) == "The credentials file is malformed at line 3."

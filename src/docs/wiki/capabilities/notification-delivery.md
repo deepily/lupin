@@ -2,7 +2,7 @@
 capability: notification-delivery
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.rest.routers.notifications.notify_user@6e8d672844
+  - cosa.rest.routers.notifications.notify_user@58c4bac634
   - cosa.rest.routers.notifications.submit_notification_response@40e084277f
   - cosa.rest.notification_fifo_queue.NotificationFifoQueue.push@a403944495
   - cosa.rest.notify_rate_limiter.check_notify_allowed@e189f2ade6

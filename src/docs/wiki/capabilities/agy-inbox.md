@@ -26,7 +26,8 @@ A polled mailbox for a planner process that is not a fleet seat. A seat sends to
 - `new_entries` skips a last line with no newline, and reports a line that does not parse on stderr.
 - `read_mark` and `write_mark` keep the mark in `~/.lupin/agy-inbox.last-read`. The write is atomic.
 
-- A server that stays down does not stop the listener. It retries with the shared capped wait until the server is back. Ten refused logins (401 or 403) without a connect in between do stop it, so a wrong password cannot keep locking the hook account.
+- A server that stays down does not stop the listener. It retries with the shared capped wait until the server is back. After ten refusals without a connect it logs one line and pauses 60 seconds.
+- The server gives its id to the account in `websocket agy listener account email`. With the key empty, any account may take the id while the listener is away.
 
 ## Don't
 - Don't use an 8-hex tag. The letter prefix keeps any seat's own listener from acting on it.

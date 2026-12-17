@@ -14,14 +14,16 @@ Venue: :7999 (in-process TestClient, a private manager, no server and no databas
 """
 
 import asyncio
+import json
 import time
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
 from cosa.rest import auth, websocket_manager
 from cosa.rest.routers import speech
+from cosa.rest.routers import websocket as websocket_router
 from lupin_app import main
 from tests.unit import test_websocket_session_claims_and_admin_routes as claims
 from tests.unit.test_websocket_session_claims_and_admin_routes import (  # noqa: F401 (page and world are fixtures)
@@ -88,6 +90,33 @@ def test_a_refusal_tells_nothing_about_who_holds_the_session( world, user ):
         world.manager.connect( MagicMock(), ALICES, user[ "uid" ] )
 
     assert str( refusal.value ) == "session_id_in_use"
+
+
+def test_a_caller_with_no_user_does_not_get_a_held_session( world ):
+    with pytest.raises( websocket_manager.SessionHeldByAnotherUser ):
+        world.manager.connect( MagicMock(), ALICES )
+
+    assert world.manager.session_to_user[ ALICES ] == ALICE[ "uid" ]
+
+
+def test_an_owner_left_behind_by_a_socket_that_is_gone_does_not_hold_the_id( world ):
+    del world.manager.active_connections[ ALICES ]
+    world.manager.connect( MagicMock(), ALICES, BOB[ "uid" ] )
+
+    assert world.manager.session_to_user[ ALICES ] == BOB[ "uid" ]
+
+
+def test_a_refused_audio_sign_in_ends_the_endpoint( world, monkeypatch ):
+    """The socket is not read after its close; a second read would be a second sign-in."""
+    async def verify( token ): return BOB
+    monkeypatch.setattr( auth, "verify_token", verify )
+    ask    = json.dumps( { "type": "auth_request", "token": "t", "session_id": ALICES } )
+    socket = MagicMock( accept=AsyncMock(), close=AsyncMock(), send_json=AsyncMock(),
+                        receive_text=AsyncMock( side_effect=[ ask, ask, WebSocketDisconnect( 1006 ) ] ) )
+    asyncio.run( websocket_router.websocket_audio_endpoint( socket, ALICES ) )
+
+    socket.close.assert_awaited_once_with( code=4005, reason="session_id_in_use" )
+    assert socket.receive_text.await_count == 1
 
 
 @SOCKETS

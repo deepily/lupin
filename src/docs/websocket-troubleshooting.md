@@ -78,7 +78,11 @@ Each socket gives up after 20 failed tries. When one socket signs in, the page b
 
 ### Problem: Closed with 4005
 
-Another user is connected on the session id this client asked for. The token is good, so do not sign in again: ask for a new id with `GET /api/get-session-id` and reconnect. The web pages do this by themselves. A Claude Code listener has a fixed id, so it stops after 10 refusals in a row.
+Another user is connected on the session id this client asked for, or the id is a listener's that belongs to another account. The token is good, so do not sign in again: ask for a new id with `GET /api/get-session-id` and reconnect. The web pages do this by themselves.
+
+A listener has a fixed id. A Claude Code listener and the AGY inbox listener keep trying. After 10 refusals in a row, each logs one line, pauses 60 seconds and starts again. A Claude Code listener also writes its account to its seat's bridge before it starts again.
+
+A seat's listener id belongs to the account named by `user_id` in the seat's bridge. The AGY inbox's id belongs to the account in `websocket agy listener account email`. When that owner signs in, the server closes any other holder with 4005. When nobody can name the owner, the server logs `its owner is not known` and lets the sign-in through.
 
 ### Correct Auth Request Format
 

@@ -647,6 +647,8 @@ async def websocket_queue_endpoint(websocket: WebSocket, session_id: str):
     if app_debug:
         print( f"[WEBSOCKET] New connection on /ws/queue/{session_id} endpoint (authenticated queue WebSocket)" )
     
+    welcomed = False
+
     # Wait for authentication message
     try:
         # SECURITY: Handle malformed JSON gracefully
@@ -792,6 +794,7 @@ async def websocket_queue_endpoint(websocket: WebSocket, session_id: str):
                 "session_id": session_id,
                 "undelivered_count": undelivered_count
             })
+            welcomed = True
 
         except SessionHeldByAnotherUser as refusal:
             # No auth_error: the token is good, and clients answer auth_error with a token refresh
@@ -866,6 +869,10 @@ async def websocket_queue_endpoint(websocket: WebSocket, session_id: str):
         except Exception:
             pass  # Socket already closed
         return
+    finally:
+        # A socket that died between its registration and its welcome
+        if not welcomed and websocket_manager.active_connections.get( session_id ) is websocket:
+            websocket_manager.disconnect( session_id )
     
     try:
         # Send connection confirmation
@@ -882,6 +889,10 @@ async def websocket_queue_endpoint(websocket: WebSocket, session_id: str):
             try:
                 # Listen for any incoming messages (for future bidirectional communication)
                 data = await websocket.receive_text()
+                # A newer socket has the id, perhaps another user's: this one may no longer act on it
+                if websocket_manager.active_connections.get( session_id ) is not websocket:
+                    await websocket.close( code=CLOSE_CODE_SESSION_IN_USE, reason="session_id_in_use" )
+                    break
                 message = json.loads(data)
                 if app_debug and app_verbose: print(f"[WS-QUEUE] Received message from {session_id}: {message}")
                 

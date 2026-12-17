@@ -2,13 +2,13 @@
 capability: websocket-events
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.rest.websocket_manager.WebSocketManager@77ebdf5d96
-  - cosa.rest.websocket_manager.WebSocketManager.connect@1fbc5217f2
-  - cosa.rest.websocket_manager.WebSocketManager.disconnect@e929df41f2
+  - cosa.rest.websocket_manager.WebSocketManager@6400c31345
+  - cosa.rest.websocket_manager.WebSocketManager.connect@088f9be1ca
+  - cosa.rest.websocket_manager.WebSocketManager.disconnect@ed93c6ea18
   - cosa.rest.websocket_manager.WebSocketManager.emit_to_user@a15c34054b
   - cosa.rest.websocket_manager.WebSocketManager.emit_to_user_and_admins_sync@d18f15ffd3
   - cosa.rest.websocket_manager.WebSocketManager.replay_and_resume@4e1de083ec
-  - cosa.rest.routers.websocket.websocket_queue_endpoint@d6b0cb0ede
+  - cosa.rest.routers.websocket.websocket_queue_endpoint@5b85e25ce7
   - cosa.rest.routers.websocket.is_valid_session_id@a201f51c51
   - src.lupin_app.static.js.multiplexer.transport.ConnectionStateMachine.backoffDelayMs@9176d68c5b
 ---
@@ -33,7 +33,7 @@ pins:
 ## Invariants
 - A client that asks only for unknown events stores `[]` and receives nothing, and the server logs a warning. A client that asks for none gets `*`.
 - The `WebSocketManager` constructor raises `ValueError` when `websocket available events` is empty.
-- A session id connected under one user is refused to every other user, admins included. The same user replaces their own socket. The check and the registration have no `await` between them.
+- A session id connected under one user is refused to every other user, admins included. The same user replaces their own socket. The check and the registration have no `await` between them. A `cc-listener-` id belongs to the account `owns_listener` names, connected or not: the seat bridge's `user_id`, or the AGY key. That owner displaces any other holder with 4005. `reachable_listener` counts a message as delivered only to that owner, or when nobody can name one.
 - Only mobile sessions hold a device slot. A newer connection for the same user and device closes the older one with 4004.
 - Frame buffers are keyed by slot and survive `disconnect`. When over the cap, the least recently emitted-to slot without a live holder is evicted first.
 - `disconnect` drops that session's transcript watches. `emit_to_session` applies no subscription check, so the watcher set is the only filter on console frames.
