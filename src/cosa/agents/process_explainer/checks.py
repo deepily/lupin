@@ -42,11 +42,12 @@ _JUDGED_FIELDS = ( { "scene_file": scenes._TEXT, "explainer": scenes._TEXT, "sti
 _QUOTE_FIELDS  = ( { "scene": scenes._TEXT, "quote": scenes._TEXT, "fault": scenes._TEXT, "nearest": _STRING }, {} )
 _LINE_FIELDS   = ( { "scene": scenes._TEXT, "line": scenes._WHOLE, "text": scenes._TEXT, "result": _RESULT, "fault": _NOTE, "reason": _NOTE,
                      "acceptance": _GIVEN, "rests_on": scenes._TEXT }, {} )
-_GIVEN_FIELDS  = ( { "by": scenes._TEXT, "at": scenes._TEXT }, {} )
+_GIVEN_FIELDS  = ( { "by": scenes._TEXT, "at": scenes._TEXT, "rests_on": scenes._TEXT, "fault": _NOTE }, {} )
 
-# What makes a saved line one of the scene file's own lines, and what an acceptance was given for.
+# What makes a saved line one of the scene file's own lines, what a person was shown, and what an acceptance is bound to.
 _WHICH = operator.itemgetter( "scene", "line", "text", "rests_on" )
 _SHOWN = operator.itemgetter( "rests_on", "fault", "reason" )
+_BOUND = operator.itemgetter( "rests_on", "fault" )
 
 
 class ChecksFailed( Exception ):
@@ -177,6 +178,20 @@ def find_false_quotes( data, explainer ):
     return faults
 
 
+def is_accepted( line ):
+    """
+    Say whether a person's acceptance counts for a line.
+
+    Requires:
+        - line is one entry of the lines of a checks.json
+
+    Ensures:
+        - returns True when the line has an acceptance, and the acceptance's rests_on and fault are the line's own
+        - an acceptance that is kept but does not count waits for a judgement that gives its fault again
+    """
+    return line[ "acceptance" ] is not None and _BOUND( line[ "acceptance" ] ) == _BOUND( line )
+
+
 def may_be_narrated( checks ):
     """
     Say whether a checked explainer may be voiced.
@@ -186,11 +201,12 @@ def may_be_narrated( checks ):
           also one that check_explainer returned, because the files may have changed since
 
     Ensures:
-        - returns True when there is a check with no false quote, with lines, and each one passed or was accepted by a person
+        - returns True when there is a check with no false quote, with lines, and each one passed or has an
+          acceptance that is_accepted counts
     """
     if checks is None: return False
     lines = checks[ "lines" ]
-    return not checks[ "quotes" ] and bool( lines ) and all( line[ "result" ] == PASS or line[ "acceptance" ] is not None for line in lines )
+    return not checks[ "quotes" ] and bool( lines ) and all( line[ "result" ] == PASS or is_accepted( line ) for line in lines )
 
 
 def accept_line( scene_path, repos, folder, scene, line, *, rests_on, fault, reason, person ):
@@ -204,7 +220,7 @@ def accept_line( scene_path, repos, folder, scene, line, *, rests_on, fault, rea
         - person names the signed-in user whose own click this is; a caller with no such user must not call this
 
     Ensures:
-        - returns the content of checks.json after the line got its acceptance, { by, at }, with at in UTC
+        - returns the content of checks.json after the line got its acceptance, { by, at, rests_on, fault }, with at in UTC
         - the judge's result, fault and reason stay as they were, on the line and on the whole
 
     Raises:
@@ -220,7 +236,7 @@ def accept_line( scene_path, repos, folder, scene, line, *, rests_on, fault, rea
     if not found: raise ValueError( f"scene '{scene}' has no line {line}" )
     if found[ 0 ][ "result" ] == PASS: raise ValueError( f"line {line} of scene '{scene}' passed, so there is nothing to accept" )
     if _SHOWN( found[ 0 ] ) != ( rests_on, fault, reason ): raise ValueError( f"line {line} of scene '{scene}' is not as it was shown, so show it again" )
-    found[ 0 ][ "acceptance" ] = { "by": person.strip(), "at": datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ) }
+    found[ 0 ][ "acceptance" ] = { "by": person.strip(), "at": datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ), "rests_on": rests_on, "fault": fault }
     write_json_atomic( os.path.join( folder, CHECKS_NAME ), checks, indent=2, trailing_newline=True )
     return checks
 
@@ -244,11 +260,14 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
         - a saved pass or refusal, or a result whose open lines were all accepted, is used again with no call, only when
           all of judged is the same
         - a malformed checks.json, or one whose lines are not the scene file's own, counts as none
-        - a line keeps its acceptance, also one given while the judge worked, while its rests_on, fault and reason are the
-          same
+        - a line keeps its acceptance, also one given while the judge worked, while its rests_on and fault are the same. A
+          new wording of the reason keeps it, and the newest reason is saved. A run that could not check carries it by its
+          rests_on, and it counts again only when a later judgement gives the same fault
         - a saved result that could be used again stays as it is when this run could not check, and the run still stops
         - false quotes refuse the run before the judge is asked, so lines is empty then
         - each agy call that could not be trusted is kept beside checks.json, as agy printed it
+        - a check can take 675 seconds: the version call, two judge calls and the wait between them. A caller that holds
+          the folder's claim renews it right after the check
 
     Raises:
         - ChecksFailed when a quote is false, or a line was refused or not checked and nobody accepted it; checks.json is
@@ -283,6 +302,7 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
         return ( found[ "judged" ] == wanted and [ *map( _WHICH, found[ "lines" ] ) ] == [ *map( _WHICH, lines ) ]
                  and ( found[ "result" ] != COULD_NOT_CHECK or may_be_narrated( found ) ) )
 
+    changed            = False   # an acceptance covers the words it was given for, so a change during this run stops it
     checks[ "quotes" ] = find_false_quotes( data, explainer )
     if checks[ "quotes" ]:
         checks.update( result=REFUSED, lines=[] )
@@ -298,7 +318,8 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
                 now = read_checked_files( scene_path, repos )[ 2 ]
             except ScriptError:
                 now = None
-            if now != hashes: raise judge.CouldNotCheck( judge.CHANGED_FILE, "the scene file or the explainer changed during the check" )
+            changed = now != hashes
+            if changed: raise judge.CouldNotCheck( judge.CHANGED_FILE, "the scene file or the explainer changed during the check" )
             if rulings is None:
                 checks = saved
             else:
@@ -312,15 +333,17 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
     if stands and checks is saved:
         checks = latest
     elif not ( stands and checks[ "result" ] == COULD_NOT_CHECK ):
-        accepted = { _SHOWN( line ): line[ "acceptance" ] for line in latest[ "lines" ] } if latest is not None else {}
-        for line in checks[ "lines" ]: line[ "acceptance" ] = accepted.get( _SHOWN( line ) )
+        given = { line[ "rests_on" ]: line[ "acceptance" ] for line in latest[ "lines" ] } if latest is not None else {}
+        for line in checks[ "lines" ]:
+            line[ "acceptance" ] = given.get( line[ "rests_on" ] )
+            if line[ "result" ] != COULD_NOT_CHECK and not is_accepted( line ): line[ "acceptance" ] = None
         write_json_atomic( path, checks, indent=2, trailing_newline=True )
-    if may_be_narrated( checks ) and checks[ "cause" ] != judge.CHANGED_FILE: return checks   # an acceptance covers the old words only
+    if may_be_narrated( checks ) and not changed: return checks
 
     faults  = [ f"could not check: {checks[ 'cause' ]}. {checks[ 'detail' ]}" ] if checks[ "result" ] == COULD_NOT_CHECK else []
     faults += [ f"scene '{fault[ 'scene' ]}' quotes \"{fault[ 'quote' ]}\", which {fault[ 'fault' ]}. The nearest text is: {fault[ 'nearest' ]}" for fault in checks[ "quotes" ] ]
     faults += [ f"scene '{line[ 'scene' ]}', line {line[ 'line' ]}, {line[ 'fault' ]}: \"{line[ 'text' ]}\" {line[ 'reason' ]}" for line in checks[ "lines" ]
-                if line[ "result" ] == REFUSED and line[ "acceptance" ] is None ]
+                if line[ "result" ] == REFUSED and not is_accepted( line ) ]
     failure        = ChecksFailed( "\n".join( faults ) )
     failure.checks = checks
     raise failure

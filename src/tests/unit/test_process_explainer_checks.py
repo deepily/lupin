@@ -406,6 +406,17 @@ def test_a_file_that_changes_during_the_call_stops_the_run_although_every_unchec
     with pytest.raises( checks.ChecksFailed, match="^could not check: changed file. " ): site.check( agy )
 
 
+def test_a_file_put_back_after_it_changed_during_a_check_may_be_narrated_once_every_line_is_accepted( site ):
+    def answer( cwd ):
+        site.write( edited( LOSES[ "the sentence" ] ) )
+        return said( json.dumps( rulings( "ok", "ok", "ok" ) ) )
+    assert site.fails( StandIn( answer ) ).checks[ "cause" ] == "changed file"
+    site.write( scene_data() )
+    for scene, line in ( ( "a-tap", 1 ), ( "a-tap", 2 ), ( "a-restart", 1 ) ): given = accept( site, line, scene )
+    agy = StandIn()
+    assert ( site.check( agy ), agy.prompts ) == ( given, [] )
+
+
 def test_a_file_that_changes_while_a_saved_pass_is_used_again_is_could_not_check( site ):
     before = site.check( StandIn() )
     def change( argv ):
@@ -438,6 +449,7 @@ def test_the_whole_check_with_its_second_try_ends_before_the_jobs_claim_is_taken
     site.fails( agy, config=None )
     assert ( len( agy.limits ), len( site.waits ) ) == ( 3, 1 )
     assert sum( agy.limits ) + sum( site.waits ) < MARKER_STALE_SECONDS == 15 * 60
+    assert f"{sum( agy.limits ) + sum( site.waits ):.0f} seconds" in " ".join( checks.check_explainer.__doc__.split() )
 
 
 def real_program( site, body ):
@@ -580,6 +592,7 @@ SPOILED = {
     "an unknown result"       : lambda data: data[ "lines" ][ 1 ].update( result="fine" ),
     "an acceptance by nobody" : lambda data: data[ "lines" ][ 1 ].update( result="refused", acceptance={ "at": "now" } ),
     "an acceptance of true"   : lambda data: data[ "lines" ][ 1 ].update( result="refused", acceptance=True ),
+    "an acceptance, no fault" : lambda data: data[ "lines" ][ 1 ].update( result="refused", acceptance={ "by": "rick", "at": "now", "rests_on": "x" } ),
     "no quotes"               : without( "quotes" ),
     "a quote that is a word"  : lambda data: data.update( quotes=[ "x" ] ),
     "no result"               : without( "result" ),
@@ -685,6 +698,8 @@ def test_an_accepted_refused_line_may_be_narrated_and_the_judges_reason_is_still
     assert line[ "acceptance" ][ "by" ] == "rick@example.com"
     assert re.fullmatch( r"20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00", line[ "acceptance" ][ "at" ] )
     assert { **line, "acceptance": None } == refused[ "lines" ][ 1 ]
+    assert ( line[ "acceptance" ][ "rests_on" ], line[ "acceptance" ][ "fault" ] ) == ( line[ "rests_on" ], "adds" )
+    assert checks.is_accepted( line ) is True
     assert ( line[ "result" ], line[ "fault" ], line[ "reason" ], given[ "result" ] ) == ( "refused", "adds", "reason 2", "refused" )
     assert checks.may_be_narrated( given ) is True
     agy = StandIn()
@@ -746,12 +761,60 @@ def test_an_acceptance_of_one_fault_does_not_cover_the_other( site, before, afte
     assert site.fails( finding( after ) ).checks[ "lines" ][ 1 ][ "acceptance" ] is None
 
 
-def test_an_acceptance_does_not_cover_another_reason( site ):
+def test_an_acceptance_outlasts_a_new_wording_of_the_reason_and_the_newest_reason_is_kept( site ):
     site.fails( refuse_line_two() )
-    accept( site )
+    given = accept( site )[ "lines" ][ 1 ][ "acceptance" ]
     site.config.model = "another-model"
     answer = { "lines": [ *rulings( "ok" )[ "lines" ], { "id": 2, "verdict": "adds", "reason": "a new reason" }, rulings( "ok", "ok", "ok" )[ "lines" ][ 2 ] ] }
-    assert site.fails( StandIn( said( json.dumps( answer ) ) ) ).checks[ "lines" ][ 1 ][ "acceptance" ] is None
+    line   = site.check( StandIn( said( json.dumps( answer ) ) ) )[ "lines" ][ 1 ]
+    assert ( line[ "acceptance" ], line[ "reason" ] ) == ( given, "a new reason" )
+
+
+def blank_then_accept_the_rest( site ):
+    """Refuse line 2, accept it, then lose the judge's answer and accept the two unchecked lines."""
+    site.fails( refuse_line_two() )
+    given = accept( site )[ "lines" ][ 1 ][ "acceptance" ]
+    site.config.model = "another-model"
+    site.fails( StandIn( said( "" ) ) )
+    for scene, line in ( ( "a-tap", 1 ), ( "a-restart", 1 ) ): saved = accept( site, line, scene )
+    return given, saved
+
+
+def test_an_acceptance_is_carried_through_a_run_that_could_not_check_and_does_not_count_there( site ):
+    given, saved = blank_then_accept_the_rest( site )
+    line = saved[ "lines" ][ 1 ]
+    assert ( line[ "result" ], line[ "fault" ], line[ "acceptance" ] ) == ( "could not check", None, given )
+    assert ( checks.is_accepted( line ), checks.may_be_narrated( checks.read_checks( site.scene, site.repos, site.folder ) ) ) == ( False, False )
+    again = site.fails( StandIn( said( "" ) ) ).checks
+    assert ( again[ "cause" ], again[ "lines" ][ 1 ][ "acceptance" ], checks.may_be_narrated( again ) ) == ( "blank answer", given, False )
+
+
+def test_a_carried_acceptance_counts_again_when_the_judge_gives_the_same_fault( site ):
+    given, _ = blank_then_accept_the_rest( site )
+    site.config.model = "a-third-model"
+    after = site.check( refuse_line_two() )
+    assert ( after[ "result" ], after[ "lines" ][ 1 ][ "acceptance" ] ) == ( "refused", given )
+
+
+@pytest.mark.parametrize( "verdict", [ "misleads", "ok" ] )
+def test_a_carried_acceptance_falls_away_when_the_judge_gives_another_finding( site, verdict ):
+    blank_then_accept_the_rest( site )
+    site.config.model = "a-third-model"
+    agy   = StandIn( said( json.dumps( rulings( "ok", verdict, "ok" ) ) ) )
+    lines = site.fails( agy ).checks[ "lines" ] if verdict != "ok" else site.check( agy )[ "lines" ]
+    assert lines[ 1 ][ "acceptance" ] is None
+
+
+def test_an_acceptance_of_other_words_or_another_fault_does_not_count( site ):
+    site.fails( refuse_line_two() )
+    line = accept( site )[ "lines" ][ 1 ]
+    for other in ( { "rests_on": "0" * 64 }, { "fault": "misleads" } ):
+        assert checks.is_accepted( { **line, "acceptance": { **line[ "acceptance" ], **other } } ) is False
+        spoil_saved( site, lambda data: data[ "lines" ][ 1 ][ "acceptance" ].update( other ) )
+        assert checks.may_be_narrated( checks.read_checks( site.scene, site.repos, site.folder ) ) is False
+        assert str( site.fails( StandIn() ) ) == "scene 'a-tap', line 2, adds: \"The server keeps the reminder.\" reason 2"
+        spoil_saved( site, lambda data: data[ "lines" ][ 1 ].update( acceptance=line[ "acceptance" ] ) )
+    assert checks.is_accepted( { **line, "acceptance": None } ) is False
 
 
 LOSES = {
