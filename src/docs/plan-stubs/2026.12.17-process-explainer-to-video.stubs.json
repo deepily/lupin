@@ -149,14 +149,14 @@
         },
         {
           "key": "ph4-s2",
-          "name": "AGY in the server: update it, keep its login outside git and the image, then Rick signs in once",
+          "name": "AGY in the server: update it, give its login a volume, then Rick signs in once",
           "item_class": "task",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
             "ph4-s1"
           ],
-          "acceptance": "the container's version is in KNOWN_AGY_VERSIONS; a real call to gemini-4-neon-high answers from inside the container, and still does after the container is restarted and re-created"
+          "acceptance": "the container's version is in KNOWN_AGY_VERSIONS, and AGY there cannot update itself; a real call to gemini-4-neon-high answers from inside the container, and still does after docker compose up -d --force-recreate and after an image rebuild"
         },
         {
           "key": "ph4-s3",
@@ -167,7 +167,7 @@
           "depends_on": [
             "ph1-s1"
           ],
-          "acceptance": "a planted false quote stops the run and names its scene"
+          "acceptance": "a planted false quote stops the run, names its scene and shows the nearest text; so does a true quote broken by a wrapped line"
         },
         {
           "key": "ph4-s4",
@@ -179,7 +179,7 @@
             "ph4-s1",
             "ph4-s3"
           ],
-          "acceptance": "each kind of bad answer, a denied action, a changed folder and an unread AGY version all give \"could not check\"; changing any one of the things in the hash refuses the saved result; the documentation check's own tests still pass"
+          "acceptance": "each kind of bad answer, a denied action, a changed folder and an unread AGY version all give \"could not check\"; one \"unavailable\" answer is tried again and a second is \"could not check\"; changing any one part of what was judged refuses the saved result; the documentation check's own tests still pass"
         },
         {
           "key": "ph4-s5",
@@ -190,7 +190,7 @@
           "depends_on": [
             "ph4-s4"
           ],
-          "acceptance": "ten planted faults (five invented claims, five misreadings), three times each, with every miss reported by name; a clean scene file passes three times out of three"
+          "acceptance": "ten planted faults, three runs each: five invented claims, and five misreadings that are in the scene file's list. Every fault is refused in at least two of its three runs, and a clean scene file is refused in none of three. Below that bar, the prompt or the model changes before Phase 5 starts. Every miss and the time of each call are reported"
         },
         {
           "key": "ph4-s6",
@@ -201,7 +201,7 @@
           "depends_on": [
             "ph4-s5"
           ],
-          "acceptance": "one planted fault that is visible only in the picture is refused"
+          "acceptance": "one planted fault that is visible only in the picture is refused; reading a still is not counted as a denied action; the folder check passes with the stills in it"
         }
       ]
     },
@@ -281,7 +281,7 @@
             "ph2-s3",
             "ph4-s4"
           ],
-          "acceptance": "it writes a still per scene and prints each check's result"
+          "acceptance": "it writes a still per scene with Phase 2's draw, prints each check's result and exits non-zero when one fails; the word budget for 90 seconds at 204 words a minute is 306 words, and a script of 306 words paces to 90 seconds"
         },
         {
           "key": "ph6-s2",
@@ -344,18 +344,18 @@
           "depends_on": [
             "ph7-s1"
           ],
-          "acceptance": "the video is in the gallery, and its length is within 10% of the preview's"
+          "acceptance": "the video is in the gallery; its length and the preview's are reported side by side"
         },
         {
           "key": "ph7-s3",
-          "name": "Measure the speaking rate",
+          "name": "Set the speaking rate",
           "item_class": "task",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
             "ph7-s2"
           ],
-          "acceptance": "the setting holds the measured rate, with the run named beside it"
+          "acceptance": "the setting holds the rate measured from that narration, with the run named beside it; a new preview of the same words is then within 10% of the narrated length, and buys no speech"
         }
       ]
     },
