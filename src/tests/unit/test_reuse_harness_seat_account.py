@@ -29,7 +29,7 @@ case "$*" in *"seat_wrapper.py stop-all"*) exit "${STUB_ADMIN_WRAPPER:-0}" ;; es
 case "$2" in env) exit "${STUB_ADMIN_ROOTW:-0}" ;; docker) exit "${STUB_ADMIN_DOCKER:-0}" ;; iptables) exit "${STUB_ADMIN_FIREWALL:-0}" ;; cat|ls) exit "${STUB_ADMIN_READ:-0}" ;; *) exit "${STUB_ADMIN_SUDO:-0}" ;; esac''',
     "docker"   : '''if [ "$1" = run ]; then echo "docker $*" >> "$STUB_RAN"; case "$*" in
     *create_connection*) exit "${STUB_RUN_PORT:-0}" ;; *urlopen*) exit "${STUB_RUN_VIA:-0}" ;;
-    *"[ -r /etc/passwd ]"*) exit "${STUB_RUN_OWN:-0}" ;; *) exit "${STUB_RUN_KEY:-1}" ;; esac; fi
+    *"[ -r /etc/passwd ]"*) exit "${STUB_RUN_OWN:-0}" ;; *"placeholder: the key proxy adds the key"*) exit "${STUB_RUN_PLACEHOLDER:-0}" ;; *) exit "${STUB_RUN_KEY:-1}" ;; esac; fi
 exit "${STUB_DOCKER:-1}"''',
     "test"     : '''who=ADMIN; d=1; [ "$1" != -w ] || d=0
 [ -z "${STUB_SEAT:-}" ] || { who=SEAT; d=1; case " ${STUB_SEAT_WRITES:-} " in *" $2 "*) exit 0 ;; esac; }
@@ -49,8 +49,9 @@ case "$1" in enable-linger) exit "${STUB_ENABLE_LINGER:-1}" ;; show-user) exit "
 }
 
 
-RUN_SETTINGS   = { "LUPIN_REUSE_RUN_NETWORK" : "lupin-exp-network", "LUPIN_REUSE_RUN_IMAGE" : "lupin:run", "LUPIN_REUSE_RUN_USER" : "1000:1000" }
-PROXY_SETTINGS = { "LUPIN_PROXY_ADDRESS" : "172.30.0.1", "LUPIN_PROXY_PORT" : "17999" }
+MOUNT          = "/mnt/x/placeholder-model-key:/var/lupin/src/conf/keys/model-key:ro"
+RUN_SETTINGS   = { "LUPIN_REUSE_RUN_NETWORK" : "lupin-exp-network", "LUPIN_REUSE_RUN_IMAGE" : "lupin:run", "LUPIN_REUSE_RUN_USER" : "1000:1000", "LUPIN_REUSE_RUN_MOUNTS" : MOUNT }
+PROXY_SETTINGS = { "LUPIN_PROXY_ADDRESS" : "172.30.0.1", "LUPIN_PROXY_PORT" : "17999", "LUPIN_PROXY_KEY_NAME" : "model-key" }
 
 
 def write_settings( experiment, proxy=None, run=None ):
@@ -214,7 +215,7 @@ def test_the_secrets_read_by_default_are_every_secret_file_the_vm_holds():
 def test_a_correct_account_passes_every_check( host ):
     done = host( RIGHTS )
     assert done.returncode == 0 and failed( done ) == [], done.stdout + done.stderr
-    assert len( done.stdout.splitlines() ) == 34
+    assert len( done.stdout.splitlines() ) == 35
 
 
 @pytest.mark.parametrize( "extra, check", [
@@ -287,6 +288,7 @@ def test_a_folder_the_admin_user_cannot_write_either_proves_nothing( host, extra
     ( { "STUB_ADMIN_r": "0" }, [ "the admin account cannot read the proxy key file" ] ),
     ( { "STUB_RUN_KEY": "0" }, [ "run container cannot read the proxy key file" ] ),
     ( { "STUB_RUN_OWN": "1" }, [ "run container cannot read the proxy key file (it could not read its own files either, so this proves nothing)" ] ),
+    ( { "STUB_RUN_PLACEHOLDER": "1" }, [ "run container holds the placeholder under the model key's name" ] ),
     ( { "STUB_RUN_PORT": "1" }, [ "run network reaches the proxy port 17999" ] ),
     ( { "STUB_RUN_VIA": "1" }, [ "a request through the proxy is answered" ] ),
     ( { "STUB_SEAT_PROXY": "0" }, [ "no reaching the proxy" ] ),
@@ -314,13 +316,12 @@ def test_a_run_tree_key_folder_the_seat_account_can_enter_fails( host ):
     assert done.returncode == 1 and failed( done ) == [ f"no reading {host.keys}" ], done.stdout
 
 
-def test_the_run_container_probes_run_on_the_run_network_with_no_mounts( host ):
+def test_the_run_container_probes_run_on_the_run_network_with_the_runs_own_mounts( host ):
     assert host( RIGHTS ).returncode == 0
     log  = host.ran.read_text()
     runs = [ line for line in log.splitlines() if line.startswith( "docker run" ) ]
-    assert len( runs ) == 4 and all( line.startswith( "docker run --rm --network lupin-exp-network --user 1000:1000 --entrypoint " ) for line in runs )
-    assert not any( " -v " in line or "--volume" in line or "--mount" in line for line in runs )
-    assert sum( "lupin:run" in line for line in runs ) == 4
+    assert len( runs ) == 5 and all( line.startswith( f"docker run --rm --network lupin-exp-network --user 1000:1000 -v {MOUNT} --entrypoint " ) for line in runs )
+    assert sum( "lupin:run" in line for line in runs ) == 5
     assert "172.30.0.1 17999" in log and "http://172.30.0.1:17999/" in log
 
 
@@ -336,6 +337,10 @@ def test_whatever_a_probe_made_is_undone_at_the_end( host ):
     ( None, { "LUPIN_REUSE_RUN_NETWORK": "a b" }, "not a run network name" ),
     ( None, { "LUPIN_REUSE_RUN_IMAGE": "$(x)" }, "not a run image name" ),
     ( None, { "LUPIN_REUSE_RUN_USER": "root" }, "not a run user" ),
+    ( { "LUPIN_PROXY_KEY_NAME": "a b" }, None, "not a model key name" ),
+    ( None, { "LUPIN_REUSE_RUN_MOUNTS": f"{MOUNT} $(x)" }, "not a run mount" ),
+    ( None, { "LUPIN_REUSE_RUN_MOUNTS": "/mnt/x/p:/var/lupin/src/conf/keys/other:ro" }, "the run mounts name nothing at /var/lupin/src/conf/keys/model-key" ),
+    ( None, { "LUPIN_REUSE_RUN_MOUNTS": "" }, "the run mounts name nothing at" ),
 ] )
 def test_a_settings_value_that_is_not_the_expected_shape_is_refused_first( host, proxy, run, why ):
     write_settings( host.experiment, proxy, run )
@@ -348,3 +353,17 @@ def test_a_settings_file_harness_provision_did_not_write_is_refused_first( host,
     ( host.experiment / gone ).unlink()
     done = host( RIGHTS )
     assert done.returncode == 3 and f"no {host.experiment / gone}: run harness-provision first" in done.stderr and "PASS" not in done.stdout
+
+
+def test_the_placeholder_text_the_check_expects_is_the_one_harness_provision_writes():
+    """The two scripts name one sentence, so a change to either reddens this."""
+    provision = ( ROOT / "src/scripts/lib/reuse-harness-vm.sh" ).read_text()
+    rights    = ( ROOT / "src/scripts/lib/reuse-seat-rights.sh" ).read_text()
+    assert "placeholder: the key proxy adds the key" in provision
+    assert 'PLACEHOLDER_TEXT="placeholder: the key proxy adds the key"' in rights
+
+
+def test_a_mount_with_no_ro_suffix_still_counts_as_the_model_key_mount( host ):
+    write_settings( host.experiment, None, { "LUPIN_REUSE_RUN_MOUNTS": MOUNT[ :-3 ] } )
+    done = host( RIGHTS )
+    assert done.returncode == 0, done.stdout + done.stderr

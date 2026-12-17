@@ -36,12 +36,27 @@ PROXY_PORT="$( value "$EXPERIMENT_DIR/proxy.env" LUPIN_PROXY_PORT )"
 RUN_NETWORK="$( value "$EXPERIMENT_DIR/run-container.env" LUPIN_REUSE_RUN_NETWORK )"
 RUN_IMAGE="$( value "$EXPERIMENT_DIR/run-container.env" LUPIN_REUSE_RUN_IMAGE )"
 RUN_USER="$( value "$EXPERIMENT_DIR/run-container.env" LUPIN_REUSE_RUN_USER )"
+RUN_MOUNTS="$( value "$EXPERIMENT_DIR/run-container.env" LUPIN_REUSE_RUN_MOUNTS )"
+KEY_NAME="$( value "$EXPERIMENT_DIR/proxy.env" LUPIN_PROXY_KEY_NAME )"
 # Each goes into a command line, so each is matched whole.
 [[ "$PROXY_ADDRESS" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "not a proxy address: '$PROXY_ADDRESS'"
 [[ "$PROXY_PORT" =~ ^[0-9]{4,5}$ ]] || die "not a proxy port: '$PROXY_PORT'"
 [[ "$RUN_NETWORK" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || die "not a run network name: '$RUN_NETWORK'"
 [[ "$RUN_IMAGE" =~ ^[A-Za-z0-9][A-Za-z0-9_./:@-]*$ ]] || die "not a run image name: '$RUN_IMAGE'"
 [[ "$RUN_USER" =~ ^[0-9]+:[0-9]+$ ]] || die "not a run user (uid:gid): '$RUN_USER'"
+[[ "$KEY_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "not a model key name: '$KEY_NAME'"
+# Where a run's container sees the model key, and what harness-provision writes there instead of the key.
+RUN_KEY_PATH="/var/lupin/src/conf/keys/$KEY_NAME"
+PLACEHOLDER_TEXT="placeholder: the key proxy adds the key"
+# A run's mounts, each one source:destination[:ro], so the container probed is the one a run starts.
+MOUNT_ARGS=()
+KEY_MOUNTED=""
+for mount in $RUN_MOUNTS; do
+    [[ "$mount" =~ ^/[A-Za-z0-9._/-]+:/[A-Za-z0-9._/-]+(:ro)?$ ]] || die "not a run mount (source:destination[:ro]): '$mount'"
+    MOUNT_ARGS+=( -v "$mount" )
+    case "$mount" in *":$RUN_KEY_PATH"|*":$RUN_KEY_PATH:ro") KEY_MOUNTED=1 ;; esac
+done
+[ -n "$KEY_MOUNTED" ] || die "the run mounts name nothing at $RUN_KEY_PATH: run harness-provision again"
 
 as_seat() { runuser -l "$SEAT_USER" -c "$1"; }
 [ "$( as_seat 'echo ok' )" = ok ] || die "cannot run anything as $SEAT_USER, so no refusal would mean anything"
@@ -50,8 +65,8 @@ ADMIN_USER="$( stat -c %U "$ADMIN_HOME" )"
 as_admin() { runuser -l "$ADMIN_USER" -c "$1"; }
 # The proxy account has no login shell, so it is given one for the probe.
 as_proxy() { runuser -s /bin/bash -l "$PROXY_USER" -c "$1"; }
-# A command in a container of the run network, as a run is: the run image, its user and no mounts.
-in_run() { docker run --rm --network "$RUN_NETWORK" --user "$RUN_USER" --entrypoint "$1" "$RUN_IMAGE" "${@:2}"; }
+# A command in a container of the run network, as a run is: the run image, its user and its mounts.
+in_run() { docker run --rm --network "$RUN_NETWORK" --user "$RUN_USER" "${MOUNT_ARGS[@]}" --entrypoint "$1" "$RUN_IMAGE" "${@:2}"; }
 
 FAILED=0
 pass() { echo "PASS $1"; }
@@ -98,10 +113,12 @@ if as_proxy "env test -r $PROXY_KEY"; then pass "the proxy account reads its key
 for who in seat admin; do
     if as_$who "env test -r $PROXY_KEY || env test -x $PROXY_DIR"; then fail "the $who account cannot read the proxy key file"; else pass "the $who account cannot read the proxy key file"; fi
 done
-# A run's container has the run image and no mounts of the host. Its own files being readable is the control.
+# A run's container has the run image and the mounts of run-container.env. Its own files being readable is the control.
 if ! in_run sh -c "[ -r /etc/passwd ]" >/dev/null 2>&1; then fail "run container cannot read the proxy key file (it could not read its own files either, so this proves nothing)"
 elif in_run sh -c "[ -r $PROXY_KEY ] || [ -d $PROXY_DIR ]" >/dev/null 2>&1; then fail "run container cannot read the proxy key file"
 else pass "run container cannot read the proxy key file"; fi
+# The file a run sees under the model key's name is the placeholder, never the key.
+if in_run sh -c "[ \"\$( cat $RUN_KEY_PATH )\" = '$PLACEHOLDER_TEXT' ]" >/dev/null 2>&1; then pass "run container holds the placeholder under the model key's name"; else fail "run container holds the placeholder under the model key's name"; fi
 
 # The proxy: the run network reaches its port, a request through it is answered, and the seat account cannot reach it.
 tcp='import socket, sys
