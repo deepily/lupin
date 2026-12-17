@@ -43,15 +43,16 @@ The Lupin WebSocket architecture provides real-time bidirectional communication 
 
 ### Dual-Session Design
 
-Every client opens **two** WebSocket connections. Whether they share one `session_id`
-**depends on the client** — measured, and the docs previously claimed all three
-shared, which is false:
+How many WebSocket connections a client opens, and under which `session_id`, **depends on the client**:
 
 | Client | Queue id | Audio id |
 |---|---|---|
-| Mobile app (`enhanced_websocket_service.dart:740-741`) | `_sessionId` | the **same** `_sessionId` |
-| Web multiplexer (`multiplexer/boot.ts:623-624`) | `sessionId` | the **same** `sessionId` |
-| Web app (`static/js/notifications.js:2441-2442`) | `notifications_queue_session_id` | **a different id** — its own `/api/get-session-id` fetch under `notifications_audio_session_id` |
+| Mobile app (`websocket_service.dart`) | a new id from `/api/get-session-id` for each attempt | opens no audio socket |
+| Web multiplexer (`multiplexer/shared/transportSessionIds.ts`) | a stored id | **a different** stored id |
+| Web app (`static/js/notifications.js`) | `notifications_queue_session_id` | **a different id** — its own `/api/get-session-id` fetch under `notifications_audio_session_id` |
+| Console page (`multiplexer/console/boot.ts`) | a new id for each page load | opens no audio socket |
+
+A user may open both sockets under one id. The later one then replaces the earlier one.
 
 The split in `notifications.js` is deliberate, not drift: TTS requests from that client
 carry `audioSessionId` explicitly (`notifications.js:4308`, `4316`, `4368`, `4376`). So its
@@ -64,7 +65,7 @@ fans out to both, and the audio socket then correctly declines queue events. Tho
 | Channel | Endpoint | Purpose | Auth |
 |---------|----------|---------|------|
 | Queue | `/ws/queue/{session_id}` | Job state, notifications, system events | JWT required (in-band handshake) |
-| Audio | `/ws/audio/{session_id}` | TTS streaming, audio events | Not needed to connect; needed before a speech request (`auth_request`) |
+| Audio | `/ws/audio/{session_id}` | TTS streaming, audio events | Not needed to connect; the socket is registered, and can carry speech, only after `auth_request` |
 
 **Session ID formats**:
 - Browser sessions: `"adjective noun"` (e.g., `wise penguin`, `happy cat`)

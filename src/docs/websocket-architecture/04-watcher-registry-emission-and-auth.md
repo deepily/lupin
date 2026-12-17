@@ -114,6 +114,7 @@ The `/ws/queue/{session_id}` endpoint uses **in-band auth** (not HTTP headers), 
 | Single-session displaced | (no in-band message; displaced session sees 4002 close frame) | 4002 |
 | RBAC subscription denied | _(reserved — not currently emitted)_ | 4003 |
 | Device-slot superseded | (no in-band message; displaced socket sees a 4004 close frame, reason `superseded`) | 4004 |
+| Session id connected under another user (both endpoints) | (no `auth_error` frame, because the token is good; reason `session_id_in_use`) | 4005 |
 | Resume replay failed **after** auth succeeded | (no `auth_error` frame; reason `resume_failed`; the real exception is logged at error level with the session id) | **1011** — not 4001, by choice |
 
 A 1011 is **not** an auth outcome.
@@ -124,14 +125,15 @@ It used to be sent as `auth_error` + 4001, and the mobile client answers 4001 wi
 All 4001/4002/4003 codes are permanent from the client's perspective —
 the browser-side `ws-channel.js` state machine routes them straight to
 `OPEN_CIRCUIT` and does not auto-retry. NotificationsUI attempts a single
-token refresh on 4001 before showing the auth-permanent banner. See
+token refresh on 4001 before showing the auth-permanent banner.
+On 4005 a client keeps its token and asks again under a new session id, with its normal backoff. See
 [WebSocket Events §Close Code Semantics](../websocket-events/06-close-codes-and-related-docs.md#close-code-semantics)
 for the full reaction matrix and design source.
 
 ### Audio WebSocket Authentication
 
-The `/ws/audio/{session_id}` endpoint accepts connections **without** upfront auth. The session gets its user when the client sends an `auth_request` on that socket.
-A speech request (`POST /api/get-speech` or `POST /api/get-speech-elevenlabs`) needs a connected session that already belongs to its caller. When the session is connected but has no user yet, the request waits up to three seconds for the sign-in. Another user's session and an unknown id are refused at once. Every refusal is the same 404 and registers nothing. Audio subscriptions are fixed: `audio_streaming_status`, `audio_streaming_complete`, `sys_ping`.
+The `/ws/audio/{session_id}` endpoint accepts connections **without** upfront auth. The socket is registered when the client sends a valid `auth_request` on it. Until then it replaces no other socket, receives no event and cannot end a running speech stream.
+A speech request (`POST /api/get-speech` or `POST /api/get-speech-elevenlabs`) needs a connected session that already belongs to its caller. When a socket is open for the id but has not signed in yet, the request waits up to three seconds for the sign-in. Another user's session and an unknown id are refused at once. Every refusal is the same 404 and registers nothing. Audio subscriptions are fixed: `audio_streaming_status`, `audio_streaming_complete`, `sys_ping`.
 
 ---
 

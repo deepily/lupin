@@ -149,6 +149,8 @@ GET /api/websocket-sessions
 Authorization: Bearer <jwt_token>
 ```
 
+A plain user gets their own sessions, and an admin gets every user's.
+
 ### View Session Statistics
 
 ```
