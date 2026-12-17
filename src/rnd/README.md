@@ -380,7 +380,7 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Demo video gallery (2026-12-16)**](v0.2.6/2026.12.16-demo-video-gallery-reuse-review.md) — row `bd7df530`. Rulings for eight definitions; `_mark_listed` duplicates `write_once`.
 
-**Plan**: [**Process explainer to video (2026-12-17)**](v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-implementation-plan.md) — row `9993fe2e`. Rick's rulings, nine phases in five review sections.
+**Plan**: [**Process explainer to video (2026-12-17)**](v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-implementation-plan.md) — row `9993fe2e`. Rick's rulings, nine phases in five review sections. [Review handoff](v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-review-handoff.md): what the cascade review changed and what is open, with the reuse rulings of Phase 1's scene file and Phase 2's charts.
 
 **Plan**: [**Demo builder agent (2026-12-16)**](v0.2.6/2026.12.16-demo-builder-agent-plan.md) — row `06fe81cf`. Rick's seven rulings, the flow, the seven build slices and three open questions.
 
@@ -407,6 +407,10 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**Demo video retention sweep (2026-12-16)**](v0.2.6/2026.12.16-demo-video-retention-reuse-review.md) — row `884b9cb5`. Rulings and outcome lines for its four new functions.
 
 **Code reuse review**: [**Demo replay runner (2026-12-16)**](v0.2.6/2026.12.16-demo-replay-reuse-review.md) — row `a96646b5`
+
+**Code reuse review**: [**Pictures for `run_agy` (2026-12-17)**](v0.2.6/2026.12.17-agy-pictures-reuse-review.md) — row `568465e3`. Outcome lines for the eight new definitions.
+
+**Code reuse review**: [**The collision scan sees detached worktrees and pins (2026-12-17)**](v0.2.6/2026.12.17-collision-scan-worktrees-and-pins-reuse-review.md) — row `c558544b`. Rulings and outcome lines for its three new functions.
 
 **Code reuse review**: [**Demo builder intake job (2026-12-17)**](v0.2.6/2026.12.17-demo-builder-intake-reuse-review.md) — row `e33d7c42`
 

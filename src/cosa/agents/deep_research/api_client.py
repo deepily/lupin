@@ -31,10 +31,9 @@ from dataclasses import dataclass, field
 from functools import partial
 
 from .config import ResearchConfig
-from .cost_tracker import CostTracker, BudgetExceededError
+from .cost_tracker import CostTracker
 from .rate_limiter import WebSearchRateLimiter
 from cosa.agents.shared.bounded_cc_client import BoundedCCClientBase, temperature_to_steer
-from cosa.agents.shared.sdk_error_result import raise_error_result
 
 # Claude Agent SDK — graceful fallback (mirrors the BFE/TFE/Podcast import guard)
 try:
@@ -466,80 +465,33 @@ class ResearchAPIClient( BoundedCCClientBase ):
         Returns:
             APIResponse: Structured response
         """
-        steer            = _temperature_to_steer( temperature )
-        effective_system = system_prompt or ""
-        if steer:
-            effective_system = ( effective_system + "\n\n" + steer ).strip()
-
         effective_tools = tools if tools is not None else LEAD_TOOLS
-        option_kwargs = {
-            "model"           : model,
-            "system_prompt"   : effective_system or None,
-            "tools"           : effective_tools,
-            # Derived from the tool list, not hardcoded — see the constants above.
-            # With no tools "plan" guards nothing and only corrupts the output.
-            "permission_mode" : RESEARCH_PERMISSION_MODE_WITH_TOOLS if effective_tools
-                                else RESEARCH_PERMISSION_MODE_NO_TOOLS,
-            "max_turns"       : self.config.max_research_turns,
-        }
-        if use_extended_thinking:
-            option_kwargs[ "max_thinking_tokens" ] = self.config.extended_thinking_budget
+        # Derived from the tool list, not hardcoded — see the constants above.
+        # With no tools "plan" guards nothing and only corrupts the output.
+        permission_mode = RESEARCH_PERMISSION_MODE_WITH_TOOLS if effective_tools else RESEARCH_PERMISSION_MODE_NO_TOOLS
+        extra_options   = { "max_thinking_tokens": self.config.extended_thinking_budget } if use_extended_thinking else None
 
-        options = ClaudeAgentOptions( **option_kwargs )
+        def response_of( **fields ):
+            """Build the APIResponse, reading a missing stop reason as "end_turn"."""
+            return APIResponse( **{ **fields, "stop_reason": fields[ "stop_reason" ] or "end_turn" } )
 
-        if self.debug:
-            print( f"[ResearchAPIClient] sdk_query {model} for {call_type} (tools={option_kwargs['tools']}, max_turns={self.config.max_research_turns})" )
-
-        collected      = []
-        input_tokens   = 0
-        output_tokens  = 0
-        sdk_cost_usd   = 0.0
-        stop_reason    = "end_turn"
-
-        async for message in sdk_query( prompt=user_message, options=options ):
-            if isinstance( message, AssistantMessage ):
-                for block in message.content:
-                    if isinstance( block, TextBlock ):
-                        collected.append( block.text )
-            elif isinstance( message, TextBlock ):
-                collected.append( message.text )
-            elif isinstance( message, ResultMessage ):
-                if message.is_error: raise_error_result( message, f"ResearchAPIClient {call_type}", logger )
-                usage         = message.usage or {}
-                input_tokens  = usage.get( "input_tokens", 0 )
-                output_tokens = usage.get( "output_tokens", 0 )
-                sdk_cost_usd  = message.total_cost_usd or 0.0
-                stop_reason   = message.stop_reason or "end_turn"
-
-        content = "".join( collected ).strip()
+        response = await self._call_bounded(
+            model, system_prompt, user_message, call_type, temperature, _temperature_to_steer,
+            ( ClaudeAgentOptions, sdk_query, AssistantMessage, TextBlock, ResultMessage ),
+            effective_tools, permission_mode, self.config.max_research_turns, response_of,
+            extra_options=extra_options,
+        )
 
         # Record token-estimate usage via CostTracker (existing cost surface).
         if self.cost_tracker:
-            try:
-                self.cost_tracker.record_from_response(
-                    model          = model,
-                    response_usage = {
-                        "input_tokens"  : input_tokens,
-                        "output_tokens" : output_tokens,
-                    },
-                    call_type      = call_type,
-                    subquery_index = subquery_index,
-                )
-            except BudgetExceededError:
-                raise  # Let budget errors propagate
+            self.cost_tracker.record_from_response(
+                model          = model,
+                response_usage = { "input_tokens": response.input_tokens, "output_tokens": response.output_tokens },
+                call_type      = call_type,
+                subquery_index = subquery_index,
+            )
 
-        if self.debug:
-            print( f"[ResearchAPIClient] Response: {input_tokens} in, {output_tokens} out, sdk_cost_usd=${sdk_cost_usd:.4f} (Max-plan telemetry)" )
-
-        return APIResponse(
-            content       = content,
-            model         = model,
-            input_tokens  = input_tokens,
-            output_tokens = output_tokens,
-            stop_reason   = stop_reason,
-            sdk_cost_usd  = sdk_cost_usd,
-            raw_response  = None,
-        )
+        return response
 
     async def close( self ):
         """

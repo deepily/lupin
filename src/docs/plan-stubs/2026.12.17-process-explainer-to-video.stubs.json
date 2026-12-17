@@ -17,7 +17,7 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [],
-          "acceptance": "a hand-written scene file for the cascaded review video loads, and each refusal listed above has a test that produces it and reads its message"
+          "acceptance": "a hand-written scene file for the cascaded review video loads; each refusal listed above has a test that produces it and reads its message; a file with three faults reports all three; a line with \"e.g.\" counts as one sentence; each optional field is left out in one test and set in another; a one-state file loads; it loads the same file with the server's repos and with a host caller's one; a group may overlap another element and no other kind may"
         },
         {
           "key": "ph1-s2",
@@ -38,14 +38,14 @@
       "steps": [
         {
           "key": "ph2-s1",
-          "name": "Boxes, arrows, labels and the style file",
+          "name": "Boxes, arrows, labels, the font and the style file",
           "item_class": "task",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
             "ph1-s1"
           ],
-          "acceptance": "the hand-written scene file draws every kind of element; a label too long for its box is refused; changing the style file changes the look with no code edited"
+          "acceptance": "the hand-written scene file draws every kind of element; a label too long for its box is refused; the measured width of a long label with pairs like \"AV\" equals the width Chromium reports, to one pixel; changing the style file changes the look with no code edited; the font and its licence are in git, and the SVG names that font"
         },
         {
           "key": "ph2-s2",
@@ -56,7 +56,7 @@
           "depends_on": [
             "ph2-s1"
           ],
-          "acceptance": "a test for each motion checks what is on show at its start, middle and end; a trace scene carries the durations note"
+          "acceptance": "a test for each motion checks what is on show at its start, middle and end; a still is the same at all three; an element in both states moves, one in a single state fades, and a split starts from its source's place; the durations note is on a trace scene and on a scene that sets scale_note, and on no other"
         },
         {
           "key": "ph2-s3",
@@ -67,7 +67,7 @@
           "depends_on": [
             "ph2-s2"
           ],
-          "acceptance": "two renders give identical frames; the video's length is the last time in the list, to one frame; a 90-second video draws in under five minutes inside the server container"
+          "acceptance": "two renders give identical frames; the frame rate is compose.FRAME_RATE; a counter shows that a repeated frame is not drawn twice; the video's length is the last time in the list, to one frame; a failure partway names the time it stopped at and leaves no video file; no element of any chart enters the bottom 216 pixels, and a drawn caption of 140 characters, ordinary words in capitals, stays inside them; drawing a 90-second video inside the server container takes under five minutes, as one measured run recorded on the ticket"
         },
         {
           "key": "ph2-s4",
@@ -78,7 +78,7 @@
           "depends_on": [
             "ph2-s3"
           ],
-          "acceptance": "it names every element and arrow of the scene, and a Mermaid parser accepts it"
+          "acceptance": "it names every element and arrow of the scene and equals a committed text; the implementer draws that text once with npx @mermaid-js/mermaid-cli, which must exit 0, and puts the picture in the review request; the tool is not added as a dependency"
         },
         {
           "key": "ph2-s5",
@@ -89,7 +89,7 @@
           "depends_on": [
             "ph2-s4"
           ],
-          "acceptance": "a still of each scene has been compared with the explainer's own charts, and the differences are listed for the reviewer"
+          "acceptance": "the implementer draws a still of each scene, with a caption and a title card at 1920 by 1080, compares them with the explainer's own charts, and lists the differences; the reviewer rules on the list"
         }
       ]
     },
@@ -104,9 +104,9 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
-            "ph2-s3"
+            "ph1-s1"
           ],
-          "acceptance": "with a counting stand-in for the paid client: a second run buys nothing, rewording one sentence buys one clip, changing the voice buys them all, and a failed sentence saves nothing"
+          "acceptance": "with a counting stand-in for the paid client: a second run buys nothing; rewording one sentence buys one clip; changing any one of the voice, language, stability, similarity, style, model or sound format buys again, each in its own case; changing only the speaker's name, or a sentence's place, buys nothing; a failed sentence saves nothing, the error names the sentence, and the next run buys only the rest; a write interrupted before its rename leaves no clip. The request the client really sends equals describe_request, and the client's own tests still pass. The sweep clears a planted old clip and keeps a planted new one"
         },
         {
           "key": "ph3-s2",
@@ -115,9 +115,9 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
-            "ph3-s1"
+            "ph1-s1"
           ],
-          "acceptance": "it makes no network call, and its lengths follow the INI rate"
+          "acceptance": "its lengths follow the INI rate; spoken_seconds without a rate answers as before. The implementer measures the rate on every narrated demo video on disk, and the setting is the average, 185 words a minute. The figures go in the review request"
         },
         {
           "key": "ph3-s3",
@@ -126,9 +126,11 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
+            "ph2-s3",
+            "ph3-s1",
             "ph3-s2"
           ],
-          "acceptance": "a drawn video joined by compose() has no held frame and no cut, for a preview and for a narrated run"
+          "acceptance": "the line starts from times_for equal the caption starts that compose() writes, to the frame, and with a title card they differ by exactly the card's length; place_sentences returns no holds for them; the joined video's length equals the last end time plus the cards, to one frame; the whole preview path runs with a paid client that raises when touched; joining the 90-second video in the server container takes under half of the 300 seconds run_command allows, as one measured run recorded on the ticket. If it takes longer, the step is not done until the limit is raised for this call"
         }
       ]
     },
@@ -138,23 +140,23 @@
       "steps": [
         {
           "key": "ph4-s1",
-          "name": "AGY on the host: accept 1.6.0",
-          "item_class": "task",
+          "name": "Ticket 568465e3: AGY 1.6.0 and pictures",
+          "item_class": "gate",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [],
-          "acceptance": "the written procedure is followed and Lupin no longer refuses it"
+          "acceptance": "the ticket is closed; 1.6.0 is in KNOWN_AGY_VERSIONS, with its two captured outputs"
         },
         {
           "key": "ph4-s2",
-          "name": "AGY in the server: update it, keep its login outside git and the image, then Rick signs in once",
+          "name": "AGY in the server, with a login that lasts",
           "item_class": "task",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
             "ph4-s1"
           ],
-          "acceptance": "a real call answers from inside the container, and still does after the container is restarted and re-created"
+          "acceptance": "the container's version is in KNOWN_AGY_VERSIONS; after a restart, the program the job runs still has the version and the SHA-256 of the file that was staged, so it did not update itself; a container started from the image without the volume answers \"not signed in\""
         },
         {
           "key": "ph4-s3",
@@ -165,7 +167,7 @@
           "depends_on": [
             "ph1-s1"
           ],
-          "acceptance": "a planted false quote stops the run and names its scene"
+          "acceptance": "a planted false quote stops the run and names its scene; a true quote broken by a wrapped line also stops it, and the text shown is the paragraph it came from"
         },
         {
           "key": "ph4-s4",
@@ -177,7 +179,7 @@
             "ph4-s1",
             "ph4-s3"
           ],
-          "acceptance": "each kind of bad answer gives \"could not check\"; a result for other words is never reused"
+          "acceptance": "a clean answer passes; one refused line among passing lines stops the run and shows that line and its reason. Each of these is its own case, gives \"could not check\", and records its own cause: a blank answer, a broken one, a missing line, a repeated line, an extra field, a missing reason, a denied action, a changed folder, an unread AGY version, not signed in, and \"unavailable\" twice. \"Unavailable\" once is tried again. Changing any one part of what was judged refuses the saved result. The documentation check's own tests still pass"
         },
         {
           "key": "ph4-s5",
@@ -188,7 +190,7 @@
           "depends_on": [
             "ph4-s4"
           ],
-          "acceptance": "ten planted faults (five invented claims, five misreadings), three times each, with every miss reported by name; a clean scene file passes three times out of three"
+          "acceptance": "the ten planted faults and the clean scene file are committed test fixtures, so a later change of prompt or model is measured on the same ones: five invented claims, and five misreadings that are in the scene file's list. Each runs three times. Every fault is refused in at least two of its three runs, and the clean file passes in all three; \"could not check\" counts as a miss for both. Below that bar, the prompt or the model changes before Phase 5 starts. Every miss and the time of each call are reported"
         },
         {
           "key": "ph4-s6",
@@ -197,9 +199,30 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
+            "ph4-s1",
             "ph4-s5"
           ],
-          "acceptance": "one planted fault that is visible only in the picture is refused"
+          "acceptance": "one planted fault that is visible only in the picture passes without the stills and is refused with them; reading a still is not counted as a denied action; the folder check passes with the stills in it"
+        },
+        {
+          "key": "ph4-s7",
+          "name": "Rick signs AGY in on the server, once",
+          "item_class": "gate",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [
+            "ph4-s2"
+          ],
+          "acceptance": "a real call to gemini-4-neon-high answers from inside the container, and still does after docker compose up -d --force-recreate and after an image rebuild; the program still has the staged SHA-256 after that call; git ls-files lists no file of the login"
+        },
+        {
+          "key": "ph4-s8",
+          "name": "Rick decides: may he accept a sentence the judge refused?",
+          "item_class": "decision",
+          "priority": "P1",
+          "owner_role": "implementer",
+          "depends_on": [],
+          "acceptance": "his answer is in the rulings table. A yes adds the acceptance to checks.json, the viewer and the finished card; until he answers, the sentence is reworded"
         }
       ]
     },
@@ -215,9 +238,10 @@
           "owner_role": "implementer",
           "depends_on": [
             "ph3-s3",
-            "ph4-s4"
+            "ph4-s5",
+            "ph4-s7"
           ],
-          "acceptance": "a run makes a folder, checks it, draws the preview and sends the card; a refused check stops before drawing; a non-admin is refused"
+          "acceptance": "a run makes a folder, checks it, draws the preview and sends the card; a refused check stops before drawing; the folder holds preview.mp4 and no video.webm; a failed check and a failed drawing each leave the folder free to claim. The view endpoint refuses a non-admin. It also refuses, with the same answer and no file changed, these five bad ids: an ordinary demo video's id, an id that does not exist, one with ../ in it, a folder that holds only a preview, and one whose scene file cannot be read. The process_explainer kind is registered: its card names the scene file, its one option is the run being answered and is checked, a scene file in a worktree is refused with the message, and the podcast kind's own tests still pass"
         },
         {
           "key": "ph5-s2",
@@ -228,7 +252,7 @@
           "depends_on": [
             "ph5-s1"
           ],
-          "acceptance": "in a browser: the shown sentence lights up, a click plays from it, an edit is checked and redrawn, and a refusal appears beside its sentence"
+          "acceptance": "in a browser: the shown sentence lights up, a click plays from it, an edit is checked and redrawn, a sentence over 140 characters is refused beside its box, and a refusal appears beside its sentence; two sentences in one box become two lines with the same on list; an emptied box removes its sentence, and emptying a scene's last one is refused with the reason beside it; leaving the page with unsaved edits raises the browser's warning; a second Redraw, and a Redraw during a narration, are refused, leave every file as it was, and the viewer names the run that is busy. The redraw endpoint refuses a non-admin and the five bad ids of 5.1. The module passes the TypeScript tier at 100%; browser tests do not count towards coverage"
         },
         {
           "key": "ph5-s3",
@@ -239,7 +263,7 @@
           "depends_on": [
             "ph5-s2"
           ],
-          "acceptance": "in a browser: notes are sent and kept; the waiting command returns them; Narrate is not offered until they are dealt with"
+          "acceptance": "the notes endpoint refuses a non-admin and the five bad ids of 5.1; in a browser: notes are sent and kept, Narrate is no longer offered, and the viewer shows the right one of its two messages with a fresh waiting file and with an old one; the waiting command returns the notes; a new run that answers them is linked from the old viewer and offers Narrate"
         },
         {
           "key": "ph5-s4",
@@ -250,18 +274,18 @@
           "depends_on": [
             "ph5-s3"
           ],
-          "acceptance": "in a browser with speech stubbed: No sends nothing, Yes sends one request, a second click buys nothing, and words that were not checked are refused by the server"
+          "acceptance": "**In a browser,** where the test catches the request before it leaves the page, so no server run starts: No sends nothing, Yes sends one request. **In process,** with a stand-in paid client that counts: a second request buys nothing; words, a scene file or an explainer changed since the check buy nothing, both at the door and between the click and the start; the words voiced are the scene file's even when narration.txt was edited by hand; the explainer's narrate door refuses a non-admin and the five bad ids of 5.1; the ordinary narrate door refuses an explainer's folder; the claim is renewed after every sentence of a slow stand-in; a run whose claim was taken by another buys no further sentence, says so in run.json, and leaves the other's claim in place; a renewal and a release by anyone but the owner, and on an empty marker, change nothing; the finished card names edited words and gives the copy-back command, and says nothing when there were none. The existing narration job's own tests still pass"
         },
         {
           "key": "ph5-s5",
-          "name": "The gallery entry",
+          "name": "The gallery entry and old previews",
           "item_class": "task",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
             "ph5-s4"
           ],
-          "acceptance": "a narrated explainer is listed and tagged, and an unfinished preview is not"
+          "acceptance": "a narrated explainer is listed, tagged, and linked to its viewer, with no microphone; after an edit the gallery shows it out of date and the viewer offers Narrate again; a folder that holds only a preview is not listed. The sweep deletes a planted old preview. It keeps a new one, an old narrated one, an old one with words not copied back, one with unanswered notes, one that is claimed, and an ordinary folder with no video"
         }
       ]
     },
@@ -271,14 +295,16 @@
       "steps": [
         {
           "key": "ph6-s1",
-          "name": "The host command: stills and checks for a scene file",
+          "name": "The host command",
           "item_class": "task",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
-            "ph5-s3"
+            "ph2-s3",
+            "ph4-s4",
+            "ph5-s1"
           ],
-          "acceptance": "it writes a still per scene and prints each check's result"
+          "acceptance": "it writes a still per scene with Phase 2's draw, prints each check's result and exits non-zero when one fails; given a run's id, it copies that run's edited scene file beside the explainer, records it in run.json, and refuses when the hash of the file there is not the starting hash in run.json, and while a run is busy; the word budget for 90 seconds with two 4-second cards, at 185 words a minute, is 252 words, and the preview of a script that long, cards included, comes to within 5% of 90 seconds. The command is covered at 100%"
         },
         {
           "key": "ph6-s2",
@@ -287,9 +313,10 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
-            "ph6-s1"
+            "ph6-s1",
+            "ph5-s1"
           ],
-          "acceptance": "the cascaded review explainer reaches a scene file Rick has approved, and git diff shows the explainer unchanged"
+          "acceptance": "the cascaded review explainer has a scene file that passes every check, with a still per scene ready for Rick; git -C <planning-is-prompting> diff shows the explainer unchanged; the skill's commit holds the scene file only, even with another changed file in that repo, and the skill names that commit. One real process_explainer request gets a card id, and job_request_status shows it asked and then started. That preview run is expected, and it is the one Rick is shown in 7.1. A scene file in a worktree is refused with a message"
         },
         {
           "key": "ph6-s3",
@@ -300,7 +327,7 @@
           "depends_on": [
             "ph6-s2"
           ],
-          "acceptance": "a trial on one small topic ends with an agreed explainer and a scene file that loads"
+          "acceptance": "the implementer runs it on one small topic and answers its questions in Rick's place; it ends with an explainer, and a scene file that passes every check of Phase 4. This proves the steps work, not that Rick would agree with the story"
         },
         {
           "key": "ph6-s4",
@@ -309,9 +336,10 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
-            "ph6-s2"
+            "ph6-s2",
+            "ph5-s3"
           ],
-          "acceptance": "a run with one edited sentence and one chart note ends with both changes in the scene file beside the explainer"
+          "acceptance": "the implementer sends one edited sentence and one chart note from the viewer on the test server, and both changes end in the scene file beside the explainer, in a commit that holds only that file. A skill file is not code, so steps 6.2 to 6.4 prove it and coverage does not"
         }
       ]
     },
@@ -321,37 +349,39 @@
       "steps": [
         {
           "key": "ph7-s1",
-          "name": "Rick approves the story and the preview",
+          "name": "Rick approves the story, then the preview",
           "item_class": "gate",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
             "ph5-s4",
-            "ph6-s2"
+            "ph6-s2",
+            "ph6-s4"
           ],
-          "acceptance": "he was stopped only twice after the story was agreed"
+          "acceptance": "the skill waited for him only twice after the story was agreed: once for the scenes and words, once for the preview. Claude lists every question the session asked him in that time, with its hour, on the ticket. A third wait is a finding to read, not a failure. A chart note he chooses to send is his own extra round, not a wait, and so is the minute's card that starts a preview"
         },
         {
           "key": "ph7-s2",
           "name": "Rick narrates it",
-          "item_class": "task",
+          "item_class": "gate",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
-            "ph7-s1"
+            "ph7-s1",
+            "ph5-s5"
           ],
-          "acceptance": "the video is in the gallery, and its length is within 10% of the preview's"
+          "acceptance": "the video is in the gallery and runs between 81 and 99 seconds; its length and the preview's are reported side by side"
         },
         {
           "key": "ph7-s3",
-          "name": "Measure the speaking rate",
+          "name": "Set the speaking rate",
           "item_class": "task",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
             "ph7-s2"
           ],
-          "acceptance": "the setting holds the measured rate, with the run named beside it"
+          "acceptance": "the setting equals the narration's words divided by the total seconds of its speech clips, to one decimal, in a commit that names the run; Claude reports how far the first preview's length was from the narrated one"
         }
       ]
     },
@@ -359,13 +389,13 @@
       "phase": 8,
       "name": "The PR explainer",
       "steps": [],
-      "expand_trigger": "Rick's narrative version of the PR explainer exists"
+      "expand_trigger": "Rick's narrative exists"
     },
     {
       "phase": 9,
       "name": "Faster changes",
       "steps": [],
-      "expand_trigger": "both videos exist and Rick has picked which comes first"
+      "expand_trigger": "both videos exist"
     }
   ]
 }

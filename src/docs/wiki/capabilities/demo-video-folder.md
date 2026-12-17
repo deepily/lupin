@@ -16,7 +16,7 @@ pins:
   - cosa.agents.demo_narration.video_folder.short_title@11adedb1dc
   - cosa.agents.demo_narration.video_folder.view_link@dbebf46436
   - cosa.agents.demo_narration.video_folder.write_title@aa9b037bf8
-  - lupin_mcp.demo_video.retention.main@67e62f22f6
+  - lupin_mcp.demo_video.retention.main@61f12fe562
   - lupin_mcp.demo_video.retention.sweep@c977a6cedd
   - lupin_mcp.demo_video.retention.tier_of@9df84fe1c2
   - lupin_mcp.demo_video.retention.video_folders@a6fbc57396
@@ -32,4 +32,4 @@ The rules every reader of a demo video folder shares, and the sweep that deletes
 - `read_title` takes `title.txt`, then the row's title from the store, then the folder name. `write_title` saves the short form that `short_title` cuts. `view_link` and `narrate_link` build the links.
 ## Clean-up
 - `sweep` deletes a silent video folder once nothing in it changed for `demo video silent retention days`. A narrated or PR-listed folder is always kept. `tier_of` decides, and `video_folders` finds the folders and skips links.
-- `main` of `lupin_mcp.demo_video.retention` is a dry run unless `--apply` is given. It deletes nothing when the key is missing or below 1.
+- `main` of `lupin_mcp.demo_video.retention` is a dry run unless `--apply` is given. It deletes nothing when the key is missing or below 1. The same run clears old saved speech ([[process-explainer-voices]]).

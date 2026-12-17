@@ -23,7 +23,7 @@ from typing import Optional, Callable, Awaitable, List, Tuple
 
 import websockets
 
-from .state import ScriptSegment, PodcastScript, strip_prosody_markers
+from .state import VOICE_TYPE_BY_SPEAKER, ScriptSegment, PodcastScript, strip_prosody_markers
 
 logger = logging.getLogger( __name__ )
 
@@ -47,6 +47,7 @@ class TTSSegmentResult:
     Ensures:
         - success is True if pcm_audio contains valid audio
         - duration_seconds is calculated from PCM byte length
+        - final_seen is True if the service said the speech was complete; a success without it may be cut off
     """
 
     segment_index    : int
@@ -58,6 +59,7 @@ class TTSSegmentResult:
     success          : bool             = False
     error_message    : Optional[ str ]  = None
     retry_count      : int              = 0
+    final_seen       : bool             = False
 
     def __post_init__( self ):
         """Calculate duration from PCM audio if not set."""
@@ -116,8 +118,9 @@ class PodcastTTSClient:
     # Eleven v3 only and out of scope for our turbo/multilingual models.
     WS_URL_TEMPLATE = (
         "wss://api.elevenlabs.io/v1/text-to-speech/{voice_id}/stream-input"
-        "?model_id={model_id}&output_format=pcm_24000&enable_ssml_parsing=true"
+        "?model_id={model_id}&output_format={sound_format}&enable_ssml_parsing=true"
     )
+    SOUND_FORMAT = "pcm_24000"
 
     def __init__(
         self,
@@ -237,15 +240,8 @@ class PodcastTTSClient:
             VoiceConfig: Loaded or default configuration with language_code set
         """
         # Determine voice type based on speaker name
-        speaker_lower = speaker.lower()
-
-        # Map common curious host names to female voice
-        if speaker_lower in [ "maria", "nora", "alex", "curious" ]:
-            voice_type = "female"
-        # Map common expert host names to male voice
-        elif speaker_lower in [ "mr radio", "mr. radio", "quentin", "jordan", "expert" ]:
-            voice_type = "male"
-        else:
+        voice_type = VOICE_TYPE_BY_SPEAKER.get( speaker.lower() )
+        if voice_type is None:
             # Default to female for unknown speakers
             voice_type = "female"
             logger.warning( f"Unknown speaker '{speaker}', defaulting to female voice" )
@@ -355,6 +351,63 @@ class PodcastTTSClient:
 
         return lang_map.get( language, lang_map.get( base_lang, "" ) )
 
+    def describe_request( self, segment: ScriptSegment, language: str = "en" ) -> dict:
+        """
+        Say what a segment's speech is made from, without sending anything.
+
+        Requires:
+            - segment and language are as generate_segment_audio takes them
+
+        Ensures:
+            - returns a dict of address and messages: the whole of what generate_segment_audio sends, in order,
+              with the settings written into the client and without the API key
+            - the speaker's name is not in it, because only the voice it selects is sent
+            - needs no API key
+        """
+        return self._build_request( *self._resolve_segment( segment, language ) )
+
+    def _resolve_segment( self, segment: ScriptSegment, language: str ) -> Tuple[ str, VoiceConfig ]:
+        """Return a segment's cleaned text and the voice its speaker has in a language."""
+        voice_config = self.get_voice_config_for_speaker( segment.speaker, language )
+        return self._clean_text_for_tts( segment.text ), voice_config
+
+    def _build_request( self, text: str, voice_config: VoiceConfig ) -> dict:
+        """
+        Return the address and the messages to send for a cleaned text and a voice.
+
+        Anything new that is sent belongs here, so that a saved clip is known to be made without it.
+        """
+        address = self.WS_URL_TEMPLATE.format(
+            voice_id     = voice_config.voice_id,
+            model_id     = self._get_model_for_language( voice_config.language_code ),
+            sound_format = self.SOUND_FORMAT,
+        )
+
+        config_msg = {
+            "text"           : " ",  # Initial space to start stream
+            "voice_settings" : {
+                "stability"        : voice_config.stability,
+                "similarity_boost" : voice_config.similarity_boost,
+                "style"            : voice_config.style,
+                "use_speaker_boost": True,
+            },
+            "generation_config": {
+                "chunk_length_schedule": [ 120, 160, 250, 290 ],  # Low latency
+            },
+        }
+
+        # Add language_code for multilingual model
+        if voice_config.language_code != "en":
+            config_msg[ "language_code" ] = voice_config.language_code
+
+        text_msg = {
+            "text"                   : text,
+            "try_trigger_generation" : True,
+        }
+        end_msg = { "text": "" }
+
+        return { "address": address, "messages": [ config_msg, text_msg, end_msg ] }
+
     async def generate_segment_audio(
         self,
         segment  : ScriptSegment,
@@ -375,6 +428,7 @@ class PodcastTTSClient:
             - Returns TTSSegmentResult with success=True on success
             - Returns TTSSegmentResult with error_message on failure
             - Retries up to max_retries times
+            - A speech that ends without the service calling it complete is a success with final_seen False
 
         Args:
             segment: Script segment to synthesize
@@ -393,11 +447,8 @@ class PodcastTTSClient:
                 error_message = "ELEVENLABS_API_KEY not set",
             )
 
-        # Get voice config for speaker and language
-        voice_config = self.get_voice_config_for_speaker( segment.speaker, language )
-
-        # Extract clean text (remove prosody annotations for TTS)
-        text = self._clean_text_for_tts( segment.text )
+        # The text without its prosody annotations, and the voice for the speaker and language
+        text, voice_config = self._resolve_segment( segment, language )
 
         if not text.strip():
             return TTSSegmentResult(
@@ -412,7 +463,7 @@ class PodcastTTSClient:
         last_error = None
         for attempt in range( self.max_retries ):
             try:
-                pcm_audio = await self._generate_via_websocket(
+                pcm_audio, final_seen = await self._generate_via_websocket(
                     text         = text,
                     voice_config = voice_config,
                 )
@@ -425,6 +476,7 @@ class PodcastTTSClient:
                     character_count = len( text ),  # Track chars sent to ElevenLabs
                     success         = True,
                     retry_count     = attempt,
+                    final_seen      = final_seen,
                 )
 
             except Exception as e:
@@ -477,7 +529,7 @@ class PodcastTTSClient:
         self,
         text: str,
         voice_config: VoiceConfig,
-    ) -> bytes:
+    ) -> Tuple[ bytes, bool ]:
         """
         Generate audio via ElevenLabs WebSocket API.
 
@@ -489,7 +541,7 @@ class PodcastTTSClient:
             voice_config: Voice configuration (includes language_code)
 
         Returns:
-            bytes: Raw PCM 24000Hz audio
+            Tuple[bytes, bool]: Raw PCM 24000Hz audio, and whether the service said it was complete
 
         Raises:
             Exception: On WebSocket or API errors
@@ -498,56 +550,24 @@ class PodcastTTSClient:
             - For non-English languages, uses the multilingual model and passes
               language_code in the config message.
         """
-        # Select model based on language
-        model_id = self._get_model_for_language( voice_config.language_code )
-
-        # Build WebSocket URL
-        ws_url = self.WS_URL_TEMPLATE.format(
-            voice_id = voice_config.voice_id,
-            model_id = model_id,
-        )
+        # What describe_request reports is what is sent
+        request = self._build_request( text, voice_config )
 
         # Connect to ElevenLabs
         async with websockets.connect(
-            ws_url,
+            request[ "address" ],
             additional_headers = { "xi-api-key": self._api_key }
         ) as ws:
 
-            # Build configuration message
-            config_msg = {
-                "text"           : " ",  # Initial space to start stream
-                "voice_settings" : {
-                    "stability"        : voice_config.stability,
-                    "similarity_boost" : voice_config.similarity_boost,
-                    "style"            : voice_config.style,
-                    "use_speaker_boost": True,
-                },
-                "generation_config": {
-                    "chunk_length_schedule": [ 120, 160, 250, 290 ],  # Low latency
-                },
-            }
-
-            # Add language_code for multilingual model
-            if voice_config.language_code != "en":
-                config_msg[ "language_code" ] = voice_config.language_code
-
-            await ws.send( json.dumps( config_msg ) )
-
-            # Send text
-            text_msg = {
-                "text"                   : text,
-                "try_trigger_generation" : True,
-            }
-            await ws.send( json.dumps( text_msg ) )
-
-            # Send end-of-stream marker
-            await ws.send( json.dumps( { "text": "" } ) )
+            for message in request[ "messages" ]: await ws.send( json.dumps( message ) )
 
             # Collect audio chunks
             audio_chunks = []
+            final_seen   = False   # the service can also close normally without a final message
             async for message in ws:
                 try:
-                    data = json.loads( message )
+                    data       = json.loads( message )
+                    final_seen = final_seen or bool( data.get( "isFinal" ) )
 
                     if data.get( "audio" ):
                         chunk = base64.b64decode( data[ "audio" ] )
@@ -562,7 +582,7 @@ class PodcastTTSClient:
                 except json.JSONDecodeError:
                     logger.warning( "Non-JSON message from ElevenLabs" )
 
-            return b"".join( audio_chunks )
+            return b"".join( audio_chunks ), final_seen
 
     def _clean_text_for_tts( self, text: str ) -> str:
         """

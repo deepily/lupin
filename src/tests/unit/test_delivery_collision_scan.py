@@ -24,6 +24,8 @@ cases below assert exit 2, never 0.
 """
 
 import importlib.util
+import os
+import shutil
 import subprocess
 import sys
 import types
@@ -306,7 +308,7 @@ def test_the_scan_states_its_own_denominator( scan, repo, capsys ):
     assert scan.main( [ "--target", "target", "--max-tip-age-days", "365", "--quiet" ] ) == 0
 
     out = capsys.readouterr().out
-    for field in ( "branches", "candidate commits", "code files", "content-probed", "CONFIRMED" ):
+    for field in ( "branches, worktrees and pins", "lines of work", "candidate commits", "code files", "content-probed", "CONFIRMED" ):
         assert field in out, f"clean run did not state {field!r}: {out}"
 
 
@@ -361,16 +363,16 @@ def test_an_aged_out_branch_is_NAMED_rather_than_dropped( scan, repo ):
     _branch_with( repo, "wt-fresh", "src/shared.py", f"def base():\n{LONG_B}\n", "fresh fix" )
     _age_branch( repo, "wt-old", days=40 )
 
-    inside, excluded = scan.discover_branches( "target", max_tip_age_days=7 )
+    inside, excluded, _unread = scan.discover_tips( "target", max_tip_age_days=7 )
 
-    assert "wt-old"   not in [ n for n, _ in inside ],   "fixture broken: wt-old should be outside the window"
-    assert "wt-old"       in [ n for n, _ in excluded ], "the aged-out branch must be RETURNED, not dropped"
-    assert "wt-fresh"     in [ n for n, _ in inside ]
-    assert "wt-fresh" not in [ n for n, _ in excluded ]
+    assert "wt-old"   not in [ n for n, _, _ in inside ],   "fixture broken: wt-old should be outside the window"
+    assert "wt-old"       in [ n for n, _, _ in excluded ], "the aged-out branch must be RETURNED, not dropped"
+    assert "wt-fresh"     in [ n for n, _, _ in inside ]
+    assert "wt-fresh" not in [ n for n, _, _ in excluded ]
 
     _collisions, stats = scan.scan( "target", max_tip_age_days=7 )
     assert stats[ "excluded_by_age" ] == 1
-    assert [ n for n, _ in stats[ "excluded_branches" ] ] == [ "wt-old" ]
+    assert [ n for n, _ in stats[ "excluded_tips" ] ] == [ "wt-old" ]
 
 
 def test_a_branch_inside_the_window_is_found_by_both_settings( scan, repo ):
@@ -401,10 +403,10 @@ def test_the_not_examined_line_prints_even_when_nothing_was_excluded( scan, caps
     A reader who sees no exclusion line cannot tell a clean window from a build
     where the reporting was removed. So the zero case prints its own sentence.
     """
-    scan._print_not_examined( { "excluded_by_age": 0, "excluded_branches": [] }, 7.0 )
+    scan._print_not_examined( { "excluded_by_age": 0, "excluded_tips": [], "unread_trees": [] }, 7.0 )
     out = capsys.readouterr().out
-    assert "0 branches excluded by age" in out
-    assert "every branch was examined at 7.0d" in out
+    assert "0 lines of work excluded by age" in out
+    assert "every branch, worktree and pin was examined at 7.0d" in out
 
 
 def test_the_not_examined_line_caps_its_list_and_says_how_many_it_withheld( scan, capsys ):
@@ -418,11 +420,11 @@ def test_the_not_examined_line_caps_its_list_and_says_how_many_it_withheld( scan
     now      = 1_000_000_000.0
     excluded = [ ( f"wt-stale-{i:03d}", now - ( 10 + i ) * 86400 ) for i in range( 25 ) ]
     scan._print_not_examined(
-        { "excluded_by_age": 25, "excluded_branches": excluded }, 7.0, now=now, cap=20
+        { "excluded_by_age": 25, "excluded_tips": excluded, "unread_trees": [] }, 7.0, now=now, cap=20
     )
     out = capsys.readouterr().out
 
-    assert "25 branches NOT EXAMINED" in out
+    assert "25 lines of work NOT EXAMINED" in out
     assert "INVISIBLE, not absent" in out
     assert out.count( "wt-stale-" ) == 20, "the list must be capped"
     assert "and 5 more" in out, "the withheld remainder must be stated, never silently dropped"
@@ -458,16 +460,6 @@ def test_git_helper_returns_empty_on_failure_unless_check_is_set( scan ):
     with pytest.raises( subprocess.CalledProcessError ) as caught:
         scan._git( "rev-parse", "--verify", "no-such-ref-anywhere", check=True )
     assert caught.value.returncode != 0
-
-
-def test_discover_branches_skips_blank_lines_in_git_output( scan, monkeypatch ):
-    """A blank line in for-each-ref output is not a branch; the real ones around it still are."""
-    raw = "wt-a\t2000000000\n\n   \nwt-b\t1\ntarget\t2000000000\n"
-    monkeypatch.setattr( scan, "_git", lambda *a, **k: raw )
-    monkeypatch.setattr( scan.time, "time", lambda: 2000000000 + 86400 )
-    inside, excluded = scan.discover_branches( "target", 7 )
-    assert inside   == [ ( "wt-a", 2000000000 ) ]
-    assert excluded == [ ( "wt-b", 1 ) ]
 
 
 def test_code_files_of_returns_only_sorted_code_suffixes( scan, repo ):
@@ -527,7 +519,440 @@ def test_mine_filter_only_fails_for_collisions_involving_that_branch( scan, repo
     """--mine narrows the report: a party to the collision exits 1, a bystander exits 0."""
     _branch_with( repo, "wt-alpha", "src/shared.py", f"def base():\n{LONG_A}\n", "alpha" )
     _branch_with( repo, "wt-beta",  "src/shared.py", f"def base():\n{LONG_B}\n", "beta" )
+    _branch_with( repo, "wt-elsewhere", "src/elsewhere.py", f"def base():\n{LONG_A}\n", "elsewhere" )
     rc  = scan.main( [ "--target", "target", "--max-tip-age-days", "365", "--quiet", "--mine", mine ] )
     out = capsys.readouterr().out
     assert rc == expected_rc
     assert f"filtered to collisions involving {mine}: {expected_count}" in out
+
+
+# ── detached worktrees and pins, and what counts as one line of work ────────
+#
+# Fleet seats commit on detached heads in worktrees and pin commits under refs/keep.
+# The cases below use real worktrees of the synthetic repo.
+
+LONG_C = "    return 'a reviewed and reworded version of the alpha marker line'"
+DAY    = 86400
+
+
+def _tree( repo, name, start="target" ):
+    """Add a detached worktree under the seat folder, at start, and return its path."""
+    path = repo / ".claude" / "worktrees" / name
+    _git( repo, "worktree", "add", "-q", "--detach", str( path ), start )
+    return path
+
+
+def _pin( repo, name, sha ):
+    """Pin sha under refs/keep."""
+    _git( repo, "update-ref", f"refs/keep/{name}", sha )
+
+
+def _body( *lines ):
+    """The shared file's text with these lines in its one function."""
+    return "\n".join( ( "def base():", ) + lines ) + "\n"
+
+
+def _amend( tree, path, text ):
+    """Rewrite tree's last commit with new text, a day later, and return the new sha."""
+    ( tree / path ).write_text( text )
+    later = str( int( _git( tree, "log", "-1", "--format=%ct" ) ) + DAY ) + " +0000"
+    subprocess.run(
+        [ "git", "-C", str( tree ), "commit", "-qa", "--amend", "--no-edit" ],
+        check=True, env={ **os.environ, "GIT_COMMITTER_DATE": later },
+    )
+    return _git( tree, "rev-parse", "HEAD" ).strip()
+
+
+def test_two_detached_worktrees_on_one_file_are_reported_by_name( scan, repo, capsys ):
+    """
+    Two seats on detached heads write the same fix, and both are named.
+
+    No branch holds either commit, and no --target is given.
+    """
+    a = _commit( _tree( repo, "seat-a" ), "src/shared.py", _body( LONG_A ), "a fix" )
+    b = _commit( _tree( repo, "seat-b" ), "src/shared.py", _body( LONG_B ), "b fix" )
+    assert _git( repo, "for-each-ref", "refs/heads", "--format=%(refname:short)" ).split() == [ "target" ]
+
+    assert scan.main( [ "--quiet" ] ) == 1
+
+    out = capsys.readouterr().out
+    assert "target target" in out
+    assert "  src/shared.py\n" in out
+    assert f"      {a[ :8 ]}  seat-a\n" in out
+    assert f"      {b[ :8 ]}  seat-b\n" in out
+
+
+def test_one_seats_stacked_worktrees_are_one_line_of_work( scan, repo ):
+    """A worktree built on the same seat's earlier, pinned commit is no collision."""
+    first = _commit( _tree( repo, "seat-a-step1" ), "src/shared.py", _body( LONG_A ), "step 1" )
+    _pin( repo, "seat-a/step1", first )
+    _commit( _tree( repo, "seat-a-step2", first ), "src/shared.py", _body( LONG_A, LONG_B ), "step 2" )
+
+    collisions, stats = scan.scan( "target", max_tip_age_days=7 )
+
+    assert collisions == {}
+    assert ( stats[ "tips" ], stats[ "lines" ], stats[ "candidate_commits" ] ) == ( 2, 1, 2 )
+
+
+def test_a_stack_still_collides_with_another_seat( scan, repo ):
+    """The stack is one party, the other seat is the second, and each commit is named."""
+    first  = _commit( _tree( repo, "seat-a-step1" ), "src/shared.py", _body( LONG_A ), "step 1" )
+    second = _commit( _tree( repo, "seat-a-step2", first ), "src/shared.py", _body( LONG_A, LONG_C ), "step 2" )
+    other  = _commit( _tree( repo, "seat-b" ), "src/shared.py", _body( LONG_B ), "b fix" )
+
+    collisions, _stats = scan.scan( "target", max_tip_age_days=7 )
+
+    assert collisions == { "src/shared.py": sorted( [ ( "seat-a-step2", first ), ( "seat-a-step2", second ), ( "seat-b", other ) ] ) }
+
+
+def test_a_shared_base_commit_is_not_a_party_but_the_forks_are( scan, repo ):
+    """Two seats fork from one undelivered commit, and only their own edits can collide."""
+    base  = _commit( _tree( repo, "seat-base" ), "src/shared.py", _body( LONG_C ), "shared base" )
+    left  = _commit( _tree( repo, "seat-l", base ), "src/shared.py", _body( LONG_C, LONG_A ), "left" )
+    tree  = _tree( repo, "seat-r", base )
+    _commit( tree, "src/other.py", _body( LONG_B ), "right elsewhere" )
+    assert scan.scan( "target", max_tip_age_days=7 )[ 0 ] == {}
+
+    right = _commit( tree, "src/shared.py", _body( LONG_C, LONG_B ), "right" )
+    assert scan.scan( "target", max_tip_age_days=7 )[ 0 ] == { "src/shared.py": sorted( [ ( "seat-l", left ), ( "seat-r", right ) ] ) }
+
+
+def test_a_commit_with_several_names_is_one_tip_and_answers_to_each( scan, repo, capsys ):
+    """A worktree HEAD that is also pinned is listed once, and --mine accepts either name."""
+    a = _commit( _tree( repo, "seat-a" ), "src/shared.py", _body( LONG_A ), "a fix" )
+    _pin( repo, "boss/a-fix", a )
+    b = _commit( _tree( repo, "seat-b" ), "src/shared.py", _body( LONG_B ), "b fix" )
+
+    collisions, stats = scan.scan( "target", max_tip_age_days=7 )
+    assert collisions == { "src/shared.py": sorted( [ ( "seat-a = keep/boss/a-fix", a ), ( "seat-b", b ) ] ) }
+    assert stats[ "tips" ] == 2
+    for mine, rc in ( ( "seat-a", 1 ), ( "keep/boss/a-fix", 1 ), ( "seat", 2 ) ):
+        assert scan.main( [ "--quiet", "--mine", mine ] ) == rc, mine
+
+
+def test_a_pin_on_the_version_before_an_amend_is_the_same_change( scan, repo ):
+    """A seat does not collide with the pinned version it later amended."""
+    tree = _tree( repo, "seat-a" )
+    old  = _commit( tree, "src/shared.py", _body( LONG_A ), "the fix" )
+    _pin( repo, "seat-a/before-review", old )
+    new  = _amend( tree, "src/shared.py", _body( LONG_C ) )
+    _commit( tree, "src/shared.py", _body( LONG_C, LONG_B ), "a follow-up" )
+    with pytest.raises( RuntimeError ): _git( repo, "merge-base", "--is-ancestor", old, new )
+
+    collisions, stats = scan.scan( "target", max_tip_age_days=7 )
+
+    assert collisions == {}
+    assert ( stats[ "lines" ], stats[ "contested_cheap" ] ) == ( 2, 0 )
+
+
+def test_a_pin_whose_amended_version_was_merged_is_delivered( scan, repo ):
+    """The old text is nowhere in target, but a rewritten copy is in its history."""
+    tree = _tree( repo, "seat-a" )
+    _pin( repo, "seat-a/before-review", _commit( tree, "src/shared.py", _body( LONG_A ), "the fix" ) )
+    _git( repo, "merge", "-q", "--ff-only", _amend( tree, "src/shared.py", _body( LONG_C ) ) )
+    _commit( _tree( repo, "seat-b" ), "src/shared.py", _body( LONG_C, LONG_B ), "b fix" )
+
+    collisions, stats = scan.scan( "target", max_tip_age_days=7 )
+
+    assert collisions == {}
+    assert ( stats[ "candidate_commits" ], stats[ "rewritten" ] ) == ( 2, 1 )
+
+
+def test_an_old_version_is_delivered_once_the_final_version_was_squashed( scan, repo ):
+    """
+    The pinned first version stops counting once target holds the final text.
+
+    The squash has another subject, so only the content can show it.
+    """
+    tree = _tree( repo, "seat-a" )
+    _pin( repo, "seat-a/before-review", _commit( tree, "src/shared.py", _body( LONG_A ), "the fix" ) )
+    _amend( tree, "src/shared.py", _body( LONG_C ) )
+    _commit( _tree( repo, "seat-b" ), "src/shared.py", _body( LONG_B ), "b fix" )
+    assert "src/shared.py" in scan.scan( "target", max_tip_age_days=7 )[ 0 ]
+
+    _commit( repo, "src/shared.py", _body( LONG_C ), "squash (#9)" )
+    scan._ABSENCE_CACHE.clear()
+    collisions, stats = scan.scan( "target", max_tip_age_days=7 )
+
+    assert collisions == {}
+    assert ( stats[ "rewritten" ], stats[ "contested_cheap" ] ) == ( 0, 1 )
+
+
+def test_a_worktree_whose_folder_was_deleted_still_counts( scan, repo ):
+    """Deleting the folder delivers nothing, and git still names the HEAD until a prune."""
+    gone = _tree( repo, "seat-gone" )
+    a = _commit( gone, "src/shared.py", _body( LONG_A ), "a fix" )
+    b = _commit( _tree( repo, "seat-b" ), "src/shared.py", _body( LONG_B ), "b fix" )
+    shutil.rmtree( gone )
+
+    collisions, _stats = scan.scan( "target", max_tip_age_days=7 )
+
+    assert collisions == { "src/shared.py": sorted( [ ( "seat-gone", a ), ( "seat-b", b ) ] ) }
+
+
+def test_an_old_pin_is_named_as_not_examined_unless_target_or_a_newer_tip_holds_it( scan, repo, monkeypatch ):
+    """Of three pins past the window, only the one that heads its own line is named."""
+    tree = _tree( repo, "seat-a" )
+    _pin( repo, "old/delivered", "target" )
+    stale = _commit( tree, "src/shared.py", _body( LONG_A ), "abandoned" )
+    _pin( repo, "old/abandoned", stale )
+    _git( tree, "checkout", "-q", "--detach", "target" )
+    base = _commit( tree, "src/shared.py", _body( LONG_C ), "step 1" )
+    _pin( repo, "old/step1", base )
+    ( tree / "src" / "more.py" ).write_text( _body( LONG_B ) )
+    _git( tree, "add", "src/more.py" )
+    tip = int( _git( repo, "log", "-1", "--format=%ct", base ) )
+    monkeypatch.setenv( "GIT_COMMITTER_DATE", f"{tip + DAY} +0000" )
+    _git( tree, "commit", "-q", "-m", "step 2" )
+    monkeypatch.setattr( scan, "time", types.SimpleNamespace( time=lambda: tip + 7 * DAY + DAY // 2 ) )
+
+    _collisions, stats = scan.scan( "target", max_tip_age_days=7 )
+
+    assert [ name for name, _ in stats[ "excluded_tips" ] ] == [ "keep/old/abandoned" ]
+    assert stats[ "lines" ] == 1
+
+
+def test_a_repo_with_only_the_target_refuses( scan ):
+    """No other branch, no detached worktree and no pin: nothing was scanned."""
+    with pytest.raises( LookupError, match="ZERO branches, worktrees or pins" ):
+        scan.scan( "target", max_tip_age_days=7 )
+
+
+def test_a_target_that_does_not_exist_is_refused_and_named( scan, repo, capsys ):
+    """A target git cannot find is refused with git's own error and exit 2."""
+    _branch_with( repo, "wt-alpha", "src/shared.py", _body( LONG_A ), "alpha" )
+    assert scan.main( [ "--quiet", "--target", "no-such-branch" ] ) == 2
+    err = capsys.readouterr().err
+    assert "git rev-parse failed" in err and "no-such-branch" in err
+
+
+def test_a_detached_main_checkout_needs_a_target( scan, repo, capsys ):
+    """With no --target and the main checkout on no branch, there is nothing to measure against."""
+    _git( repo, "checkout", "-q", "--detach" )
+    assert scan.main( [ "--quiet" ] ) == 2
+    assert "no --target given" in capsys.readouterr().err
+
+
+# ── refusals: a failed look is exit 2, never a clean run and never a crash ──
+
+def _collide( repo, path="src/shared.py" ):
+    """Two detached seats with undelivered edits to path; returns their two worktree paths."""
+    a, b = _tree( repo, "seat-a" ), _tree( repo, "seat-b" )
+    _commit( a, path, _body( LONG_A ), "a fix" )
+    _commit( b, path, _body( LONG_B ), "b fix" )
+    return a, b
+
+
+def _drop_object( repo, tree, spec ):
+    """Delete from repo the loose object that spec names in tree, so git can no longer read it."""
+    sha = _git( tree, "rev-parse", spec ).strip()
+    ( repo / ".git" / "objects" / sha[ :2 ] / sha[ 2: ] ).unlink()
+
+
+@pytest.mark.parametrize( "mine", [ "seat-a", "keep/a-step1", "seat-a2" ] )
+def test_mine_accepts_a_tip_that_a_stacked_worktree_contains( scan, repo, capsys, mine ):
+    """Work stacked on seat-a's commit does not hide seat-a from --mine."""
+    _collide( repo )
+    first = _git( repo / ".claude" / "worktrees" / "seat-a", "rev-parse", "HEAD" ).strip()
+    _pin( repo, "a-step1", first )
+    _commit( _tree( repo, "seat-a2", first ), "src/more.py", _body( LONG_C ), "step 2" )
+
+    assert scan.main( [ "--quiet", "--mine", mine ] ) == 1
+    assert f"filtered to collisions involving {mine}: 1" in capsys.readouterr().out
+
+
+def test_mine_with_no_undelivered_work_is_no_party( scan, repo, capsys ):
+    """A seat still on the target's commit is below every line, and no collision is its own."""
+    _collide( repo )
+    _tree( repo, "seat-idle" )
+    assert scan.main( [ "--quiet", "--mine", "seat-idle" ] ) == 0
+    assert "filtered to collisions involving seat-idle: 0" in capsys.readouterr().out
+
+
+def test_mine_is_refused_when_its_name_is_unknown( scan, repo, capsys ):
+    """A typing error in --mine must not read as no collisions."""
+    _collide( repo )
+    assert scan.main( [ "--quiet", "--mine", "seat-zzz" ] ) == 2
+    assert "--mine seat-zzz names no branch, detached worktree or pin" in capsys.readouterr().err
+
+
+def test_mine_is_refused_when_its_tip_is_outside_the_window( scan, repo, capsys ):
+    """A tip the age window left out was not compared with anything."""
+    _collide( repo )
+    _branch_with( repo, "wt-old", "src/shared.py", _body( LONG_C ), "old fix" )
+    _age_branch( repo, "wt-old", days=40 )
+    assert scan.main( [ "--quiet", "--mine", "wt-old" ] ) == 2
+    assert "--mine wt-old has a tip older than 7.0 days" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize( "argv", [ [], [ "--target", "target" ] ] )
+@pytest.mark.parametrize( "name, answer", [ ( "list_worktrees", [] ), ( "main_checkout_of", None ) ] )
+def test_a_failed_worktree_listing_is_refused( scan, repo, monkeypatch, capsys, name, answer, argv ):
+    """A failed listing is refused even when other branches could be scanned."""
+    _collide( repo )
+    _branch_with( repo, "wt-alpha", "src/alpha.py", _body( LONG_C ), "alpha" )
+    monkeypatch.setattr( scan, name, lambda *a: answer )
+    assert scan.main( [ "--quiet", *argv ] ) == 2
+    assert "could not list the worktrees" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize( "verb, mark", [
+    ( "for-each-ref", "refs/keep"   ),
+    ( "rev-parse",    "^{}"         ),
+    ( "log",          "--no-walk"   ),
+    ( "log",          "--name-only" ),
+    ( "log",          "--since="    ),
+    ( "merge-base",   "--independent" ),
+    ( "rev-list",     "--not"       ),
+    ( "show",         "src/shared.py" ),
+    ( "grep",         "src/shared.py" ),
+] )
+def test_each_git_call_that_fails_refuses_the_run( scan, repo, monkeypatch, capsys, verb, mark ):
+    """
+    One failing git call ends the run with exit 2 and git's own error.
+
+    The message is asserted because an empty answer can also exit 2, for the wrong reason.
+    """
+    _collide( repo )
+    failed = []
+
+    def run( argv, **kwargs ):
+        if argv[ 3 ] == verb and any( mark in arg for arg in argv[ 4: ] ):
+            failed.append( argv )
+            return subprocess.CompletedProcess( argv, 128, "", "fatal: injected" )
+        return subprocess.run( argv, **kwargs )
+
+    monkeypatch.setattr( scan, "subprocess", types.SimpleNamespace( run=run, CalledProcessError=subprocess.CalledProcessError ) )
+
+    assert scan.main( [ "--quiet", "--mine", "seat-a" ] ) == 2
+    assert f"git {verb} failed: fatal: injected" in capsys.readouterr().err
+    assert len( failed ) == 1
+
+
+def test_a_commit_git_cannot_read_is_refused( scan, repo, capsys ):
+    """A seat's missing blob once read as no evidence, and the run exited 0."""
+    a, _b = _collide( repo )
+    _drop_object( repo, a, "HEAD:src/shared.py" )
+    assert scan.main( [ "--quiet" ] ) == 2
+    assert "git show failed" in capsys.readouterr().err
+
+
+def test_a_target_file_git_cannot_read_is_refused( scan, repo, capsys ):
+    """`git grep` answers 1 for an unreadable file too, and only its error tells them apart."""
+    _collide( repo )
+    _commit( repo, "src/shared.py", _body( LONG_C ), "target moves on" )
+    _drop_object( repo, repo, "HEAD:src/shared.py" )
+    assert scan.main( [ "--quiet" ] ) == 2
+    assert "git grep failed" in capsys.readouterr().err
+
+
+def test_a_file_target_does_not_have_is_absent_and_not_a_failure( scan, repo ):
+    """Two seats that add one new file collide; a file a commit did not touch is no evidence."""
+    _collide( repo, "src/brand_new.py" )
+    collisions, _stats = scan.scan( "target", max_tip_age_days=7 )
+    assert list( collisions ) == [ "src/brand_new.py" ]
+    sha = collisions[ "src/brand_new.py" ][ 0 ][ 1 ]
+    assert scan.is_absent_from( sha, "target", "src/shared.py" ) is False
+
+
+# ── file content, file names and tags ───────────────────────────────────────
+
+def test_content_that_is_not_utf8_is_scanned( scan, repo ):
+    """A Latin-1 file does not crash the run, and an undecoded line is never the probe."""
+    a, b = _tree( repo, "seat-a" ), _tree( repo, "seat-b" )
+    accented = "    note = 'a long Latin-1 line with an accent in caf\u00e9, over the limit'"
+    for tree, line in ( ( a, LONG_A ), ( b, LONG_B ) ):
+        ( tree / "src" / "shared.py" ).write_bytes( _body( accented, line ).encode( "latin-1" ) )
+        _git( tree, "commit", "-qam", f"{tree.name} fix" )
+    assert list( scan.scan( "target", max_tip_age_days=7 )[ 0 ] ) == [ "src/shared.py" ]
+
+    ( repo / "src" / "shared.py" ).write_bytes( _body( accented, LONG_A, LONG_B ).encode( "latin-1" ) )
+    _git( repo, "commit", "-qam", "squash" )
+    scan._ABSENCE_CACHE.clear()
+    assert scan.scan( "target", max_tip_age_days=7 )[ 0 ] == {}
+
+
+@pytest.mark.parametrize( "name", [ "src/caf\u00e9.py", 'src/a"b.py', "src/my file.py" ] )
+def test_a_file_name_git_would_quote_is_compared( scan, repo, name ):
+    """An accent or a quote mark in a name does not hide the file."""
+    a, _b = _collide( repo, name )
+    assert list( scan.scan( "target", max_tip_age_days=7 )[ 0 ] ) == [ name ]
+    assert scan.code_files_of( _git( a, "rev-parse", "HEAD" ).strip() ) == [ name ]
+
+
+def test_a_commit_with_several_files_or_none_is_read_whole( scan, repo ):
+    """Each file of a commit is listed, and an empty commit keeps its own entry."""
+    tree = _tree( repo, "seat-a" )
+    _git( tree, "commit", "-q", "--allow-empty", "-m", "empty" )
+    for name in ( "b.py", "a.py", "notes.md" ): ( tree / "src" / name ).write_text( "x = 1\n" )
+    _git( tree, "add", "src" )
+    _git( tree, "commit", "-q", "-m", "two code files" )
+    rows = scan.commit_file_map( _git( tree, "rev-parse", "HEAD" ).strip(), "target" )
+    assert [ ( change.split( " ", 1 )[ 1 ], paths ) for _, change, paths in rows ] == [
+        ( "two code files", [ "src/a.py", "src/b.py" ] ), ( "empty", [] ) ]
+
+
+def test_a_pin_on_an_annotated_tag_keeps_its_name( scan, repo ):
+    """The pin stands for the tagged commit, also through a tag of a tag."""
+    a, b = _collide( repo )
+    _git( a, "tag", "-a", "v1", "-m", "first" )
+    _git( b, "tag", "-a", "v2", "-m", "second" )
+    _git( b, "tag", "-a", "v3", "-m", "a tag of a tag", "v2" )
+    _pin( repo, "one", _git( repo, "rev-parse", "v1" ).strip() )
+    _pin( repo, "two", _git( repo, "rev-parse", "v3" ).strip() )
+    for tree in ( a, b ): _git( repo, "worktree", "remove", "--force", str( tree ) )
+
+    inside, _excluded, _unread = scan.discover_tips( "target", max_tip_age_days=7 )
+
+    assert sorted( label for label, _, _ in inside ) == [ "keep/one", "keep/two" ]
+
+
+# ── one name on two tips, and a worktree git cannot read ────────────────────
+
+def test_mine_tests_every_tip_that_has_the_name( scan, repo, capsys ):
+    """An idle worktree does not hide the colliding branch of the same name."""
+    _tree( repo, "fixer" )
+    _branch_with( repo, "fixer", "src/shared.py", _body( LONG_A ), "a fix" )
+    _commit( _tree( repo, "seat-b" ), "src/shared.py", _body( LONG_B ), "b fix" )
+    assert scan.main( [ "--quiet", "--mine", "fixer" ] ) == 1
+    assert "filtered to collisions involving fixer: 1" in capsys.readouterr().out
+
+
+def test_mine_is_refused_when_one_of_its_tips_is_outside_the_window( scan, repo, capsys ):
+    """A fresh worktree does not hide the old branch of the same name."""
+    _collide( repo )
+    _tree( repo, "fixer" )
+    _branch_with( repo, "fixer", "src/shared.py", _body( LONG_C ), "old fix" )
+    _age_branch( repo, "fixer", days=40 )
+    assert scan.main( [ "--quiet", "--mine", "fixer" ] ) == 2
+    assert "--mine fixer has a tip older than 7.0 days" in capsys.readouterr().err
+
+
+def test_two_tips_with_one_name_collide_and_are_told_apart( scan, repo, capsys ):
+    """A worktree and a branch that share a name are two lines of work, each shown with its tip."""
+    a = _commit( _tree( repo, "fixer" ), "src/shared.py", _body( LONG_A ), "a fix" )
+    b = _branch_with( repo, "fixer", "src/shared.py", _body( LONG_B ), "b fix" )
+    for argv in ( [], [ "--mine", "fixer" ] ):
+        assert scan.main( [ "--quiet", *argv ] ) == 1
+        out = capsys.readouterr().out
+        for sha in ( a, b ): assert f"      {sha[ :8 ]}  fixer @ {sha}\n" in out
+
+
+@pytest.mark.parametrize( "old_days, rest", [
+    ( 0,  "0 lines of work excluded by age — the other branches, worktrees and pins were examined" ),
+    ( 40, "1 lines of work NOT EXAMINED" ),
+] )
+def test_a_worktree_with_a_damaged_head_is_named( scan, repo, capsys, old_days, rest ):
+    """The run names the tree, keeps its exit code and does not say that everything was examined."""
+    _collide( repo )
+    _tree( repo, "seat-damaged" )
+    ( repo / ".git" / "worktrees" / "seat-damaged" / "HEAD" ).write_text( "garbage\n" )
+    _branch_with( repo, "wt-other", "src/other.py", _body( LONG_C ), "other" )
+    _age_branch( repo, "wt-other", days=old_days )
+
+    assert scan.main( [ "--quiet" ] ) == 1
+
+    out = capsys.readouterr().out
+    assert out.count( "worktree seat-damaged NOT EXAMINED: git cannot read its HEAD" ) == 1
+    assert rest in out
+    assert "every branch, worktree and pin was examined" not in out

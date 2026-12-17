@@ -16,7 +16,7 @@ pins:
 ---
 # Agent voice I/O
 
-How a job tells the user something or asks a question: by voice when a notification path is configured, by console text when not. Agent jobs call `cosa.agents.utils.voice_io`; [[agentic-job-contract]] describes the jobs.
+How a job tells the user something or asks a question: by voice when a notification path is configured, by console text when not. Older agents call `cosa.agents.utils.voice_io`. The demo jobs call their own `cosa_interface` instead. [[agentic-job-contract]] describes the jobs.
 
 ## What it does
 - `notify` announces progress, `ask_yes_no` asks for a yes or no, `present_choices` asks a multiple-choice question and returns a dict. `choose`, `select_themes` and `select_topics` return a bare label or list.
@@ -33,7 +33,7 @@ How a job tells the user something or asks a question: by voice when a notificat
 - Inside the agentic pool, set the sender, user, session name and session id with `set_dispatch_context()` (ContextVars), defined in `agent_notification_dispatcher` and re-exported by each agent's `cosa_interface`. Writing the module-level `SENDER_ID` or `TARGET_USER` leaks one job's identity onto a concurrent job's notifications. `notify` never raises: a failed dispatch falls back to `print`.
 
 ## How to extend
-- A new agent adds a `cosa_interface.py` that wraps an `AgentNotificationDispatcher( agent_type=... )` and a `voice_io.py` that calls `configure` and re-exports the core functions. Copy deep_research's pair.
+- A new agent adds a `cosa_interface.py` that wraps an `AgentNotificationDispatcher( agent_type=... )`, and calls it directly. Copy demo_builder's. It needs a `voice_io.py` only if it must also run from a terminal, with console text in place of voice.
 
 ## Don't
 - A gate must not be answered with `options[0]` or a hard-coded fallback, because that leaves no record of the choice. Pass `unattended_default` or `response_default` so the choice is on the record. Importing `cosa.agents.test_fix_expediter` from inside a gate breaks it, because that package's `__init__` rebinds the interface to swe_team's, which has no `present_choices`.

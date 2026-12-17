@@ -33,7 +33,7 @@ def bundle_of( folder ):
 def call( home, *argv, data=b"", verbs=wrapper.VERBS, hide=lambda : None ):
     """Run the wrapper and return ( exit code, what it wrote )."""
     sink = io.BytesIO()
-    return wrapper.main( list( argv ), source=io.BytesIO( data ), sink=sink, home=home, verbs=verbs, isolated=1, hide=hide ), sink.getvalue()
+    return wrapper.main( list( argv ), source=io.BytesIO( data ), sink=sink, home=home, verbs=verbs, isolated=1, hide=hide, check_caller=lambda : None ), sink.getvalue()
 
 
 def test_the_start_commit_goes_in_and_the_run_branch_comes_out( tmp_path ):
@@ -56,7 +56,7 @@ def test_a_run_gets_one_tree_and_a_bad_bundle_is_refused( tmp_path, capsys ):
 
 
 @pytest.mark.parametrize( "argv, said", [
-    ( [], "the verbs are" ), ( [ "shell" ], "the verbs are" ), ( [ "commits" ], "takes 1 arguments" ), ( [ "stop-all", "now" ], "takes 0" ),
+    ( [], "the verbs are" ), ( [ "shell" ], "the verbs are" ), ( [ "commits" ], "takes 1 arguments" ), ( [ "stop-all" ], "takes 1" ),
     ( [ "commits", "../x" ], "not a run id" ), ( [ "commits", "a;b" ], "not a run id" ), ( [ "commits", "Run" ], "not a run id" ),
     ( [ "transcript", "run-1", "*" ], "not a session id" ), ( [ "test", "run-1", "1/../2", "8000" ], "not a number" ),
 ] )
@@ -114,17 +114,17 @@ class Host:
     def sleep( self, seconds ):
         self.now += 10
 
-    def stop_all( self, home, source, sink, caller="lupin-seat" ):
+    def stop_all( self, home, run_id, source, sink, caller="lupin-seat", **kwargs ):
         # Every process and command is a stand-in; nothing here can reach this machine.
-        wrapper.stop_all( home, source, sink, find=self.find, kill=self.kill, clock=lambda : self.now, sleep=self.sleep, run=self.run, linger=home / "linger",
-                          caller=lambda : caller )
+        wrapper.stop_all( home, run_id, source, sink, find=self.find, kill=self.kill, clock=lambda : self.now, sleep=self.sleep, run=self.run, linger=home.parent / "linger",
+                          caller=lambda : caller, **kwargs )
 
 
-def stopped( host, home, caller="lupin-seat", account="lupin-seat" ):
+def stopped( host, home, caller="lupin-seat", account="lupin-seat", **kwargs ):
     """Run stop-all over the stand-ins, in a home folder of the given account."""
     ( home / account ).mkdir( exist_ok=True )
-    verb = lambda h, source, sink : host.stop_all( h, source, sink, caller=caller )
-    return call( home / account, "stop-all", verbs={ "stop-all" : ( verb, 0 ) } )
+    verb = lambda h, run_id, source, sink : host.stop_all( h, run_id, source, sink, caller=caller, **kwargs )
+    return call( home / account, "stop-all", "run-1", verbs={ "stop-all" : ( verb, 1 ) } )
 
 
 @pytest.mark.parametrize( "caller, account", [ ( "rruiz", "lupin-seat" ), ( "lupin-seat", "rruiz" ), ( "root", "root" ) ] )
@@ -165,8 +165,9 @@ def test_stop_all_refuses_a_process_that_outlives_the_deadline( tmp_path, capsys
 
 @pytest.mark.parametrize( "kwargs, linger, said", [ ( { "table" : "* * * * * x\n" }, False, "crontab" ), ( { "queue" : "4 x\n" }, False, "at jobs" ), ( {}, True, "lingering" ) ] )
 def test_stop_all_refuses_anything_that_could_start_a_process_later( tmp_path, capsys, kwargs, linger, said ):
-    ( tmp_path / "lupin-seat" / "linger" ).mkdir( parents=True )
-    if linger: ( tmp_path / "lupin-seat" / "linger" / "lupin-seat" ).write_text( "" )
+    ( tmp_path / "lupin-seat" ).mkdir( parents=True )
+    ( tmp_path / "linger" ).mkdir()
+    if linger: ( tmp_path / "linger" / "lupin-seat" ).write_text( "" )
     assert stopped( Host( [ [] ], **kwargs ), tmp_path ) == ( 2, b"" )
     assert said in capsys.readouterr().err
 
@@ -340,7 +341,7 @@ def test_the_home_is_the_password_files_and_the_streams_are_the_programs( monkey
     assert str( wrapper.home_of_caller() ) != "/elsewhere"
     assert wrapper.main( [] ) == 2
     assert "python3 -I" in capsys.readouterr().err
-    assert wrapper.main( [], isolated=1, hide=lambda : None ) == 2
+    assert wrapper.main( [], isolated=1, hide=lambda : None, check_caller=lambda : None ) == 2
     assert "the verbs are" in capsys.readouterr().err
 
 
@@ -354,3 +355,172 @@ def test_a_status_file_that_cannot_be_read_any_more_is_a_process_that_has_ended(
 @pytest.mark.parametrize( "state, ended", [ ( "Z (zombie)", True ), ( "X (dead)", True ), ( "S (sleeping)", False ), ( "R (running)", False ) ] )
 def test_a_zombie_or_dead_state_is_an_ended_process( state, ended ):
     assert gone( SimpleNamespace( read_text=lambda : f"Name:\tx\nState:\t{state}\n" ) ) is ended
+
+
+# ---- the fleet verbs (row 98bc8f2e) ----
+
+def fleet_call( *argv, data=b"", run=None ):
+    """Run one fleet verb with a stand-in process; return ( exit code, output, calls )."""
+    calls = []
+
+    def fake( args, **kwargs ):
+        calls.append( ( args, kwargs ) )
+        return run( args, kwargs ) if run else SimpleNamespace( returncode=0, stdout=b"out", stderr=b"" )
+
+    sink = io.BytesIO()
+    original = wrapper.run_fleet
+    wrapper.run_fleet = lambda action, args, home, source, sink_, run=fake: original( action, args, home, source, sink_, run=run )
+    try:
+        code = wrapper.main( list( argv ), source=io.BytesIO( data ), sink=sink, home=Path( "/h" ), isolated=1, hide=lambda : None, check_caller=lambda : None )
+    finally:
+        wrapper.run_fleet = original
+    return code, sink.getvalue(), calls
+
+
+@pytest.mark.parametrize( "argv", [
+    [ "start", "run-1", "8001" ], [ "seats", "run-1" ], [ "wake", "run-1", SESSION, "8001" ], [ "dismiss", "run-1", SESSION ], [ "probe", "run-1", "check_exists", "8001" ] ] )
+def test_each_fleet_verb_runs_the_fixed_module_with_a_built_environment( argv ):
+    code, out, calls = fleet_call( *argv, data=b"input" )
+    args, kwargs = calls[ 0 ]
+    assert ( code, out ) == ( 0, b"out" )
+    assert args == [ wrapper.PYTHON, "-s", "-B", "-m", wrapper.FLEET_MODULE, *argv ]
+    assert kwargs[ "input" ] == b"input" and kwargs[ "cwd" ] == wrapper.CHECKOUT
+    assert kwargs[ "env" ] == { "PATH" : "/usr/bin:/bin", "HOME" : "/h", "PYTHONNOUSERSITE" : "1", "LUPIN_ROOT" : wrapper.CHECKOUT, "PYTHONPATH" : f"{wrapper.CHECKOUT}/src" }
+
+
+@pytest.mark.parametrize( "argv", [
+    [ "start", "../x", "8001" ], [ "start", "run-1", "80x1" ], [ "start", "run-1", "٣" ], [ "start", "run-1" ], [ "seats", "run-1\n" ], [ "wake", "run-1", "abc", "8001" ],
+    [ "dismiss", "run-1", SESSION + "x" ], [ "probe", "run-1", "rm", "8001" ], [ "probe", "run-1", "check_exists;", "8001" ], [ "seats", "run-1", "extra" ] ] )
+def test_a_fleet_verb_with_a_bad_argument_runs_nothing( argv ):
+    code, _, calls = fleet_call( *argv )
+    assert code == 2 and calls == []
+
+
+def test_the_modules_own_refusal_is_passed_on_and_any_other_failure_says_only_that_it_failed( capsys ):
+    code, _, _ = fleet_call( "seats", "run-1", run=lambda args, kwargs : SimpleNamespace( returncode=2, stdout=b"", stderr=b"REFUSED: no tree\n" ) )
+    assert code == 2 and "REFUSED: no tree" in capsys.readouterr().err
+    code, _, _ = fleet_call( "seats", "run-1", run=lambda args, kwargs : SimpleNamespace( returncode=1, stdout=b"", stderr=b"Traceback /etc/shadow" ) )
+    err = capsys.readouterr().err
+    assert code == 2 and "seats failed with 1" in err and "shadow" not in err
+
+
+def test_a_fleet_verb_that_runs_too_long_is_refused( capsys ):
+    def slow( args, kwargs ): raise subprocess.TimeoutExpired( args, 1 )
+
+    code, _, _ = fleet_call( "seats", "run-1", run=slow )
+    assert code == 2 and "ran past 60 seconds" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize( "name, uid", [ ( "admin", 1000 ), ( "lupin-seat", 0 ), ( "root", 0 ) ] )
+def test_the_program_refuses_root_and_any_account_but_the_seat( name, uid ):
+    with pytest.raises( wrapper.Refused ): wrapper.check_seat_caller( caller=lambda : name, uid=lambda : uid )
+
+
+def test_the_seat_account_is_let_through_and_main_stops_for_anyone_else( capsys ):
+    wrapper.check_seat_caller( caller=lambda : "lupin-seat", uid=lambda : 2001 )
+    code = wrapper.main( [ "stop-all", "run-1" ], isolated=1, hide=lambda : None, check_caller=lambda : wrapper.check_seat_caller( caller=lambda : "admin", uid=lambda : 1000 ) )
+    assert code == 2 and "runs only as lupin-seat" in capsys.readouterr().err
+
+
+def test_the_default_caller_check_reads_the_real_account( capsys ):
+    assert wrapper.main( [ "stop-all", "run-1" ], isolated=1, hide=lambda : None ) == 2
+    assert "runs only as lupin-seat" in capsys.readouterr().err
+
+
+def lay_out_a_used_home( tmp_path ):
+    """Make a home as a run leaves it: login files, kept folders and what a run could leave."""
+    home = tmp_path / "lupin-seat"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    ( elsewhere / "keep" ).write_text( "k" )
+    for path in ( ".claude/skills", ".claude/projects", ".config/systemd/user", ".local/share/systemd/user", ".local/bin", ".venvs/a", ".cache/x", "rights-clone", "runs/old" ): ( home / path ).mkdir( parents=True )
+    for path in ( ".claude/.credentials.json", ".claude/CLAUDE.md", ".claude.json", ".bashrc", ".gitconfig", ".tmux.conf", ".config/systemd/user/run.service", ".local/share/systemd/user/u.service", ".local/bin/tool", "runs/old/key" ):
+        ( home / path ).write_text( path )
+    ( home / ".config/systemd/user/link" ).symlink_to( elsewhere )
+    ( home / ".profile" ).symlink_to( elsewhere / "keep" )
+    return home, elsewhere
+
+
+def test_stop_all_moves_everything_off_the_keep_list_into_the_runs_left_behind_folder_and_deletes_nothing( tmp_path ):
+    home, elsewhere = lay_out_a_used_home( tmp_path )
+    assert stopped( Host( [ [] ] ), tmp_path ) == ( 0, b"NO_PROCESS_LEFT\n" )
+    for kept in ( ".claude/.credentials.json", ".claude.json", ".venvs/a", ".cache/x", "rights-clone", "runs/old/key", ".local/bin/tool" ): assert os.path.lexists( home / kept ), kept
+    assert ( home / ".claude.json" ).read_text() == ".claude.json" and ( home / ".claude/.credentials.json" ).read_text() == ".claude/.credentials.json"
+    for gone in ( ".bashrc", ".gitconfig", ".tmux.conf", ".profile", ".config", ".claude/skills", ".claude/projects", ".claude/CLAUDE.md", ".local/share/systemd" ): assert not os.path.lexists( home / gone ), gone
+    left = next( ( home / "runs" / "run-1" / "left-behind" ).iterdir() )
+    for there in ( ".bashrc", ".gitconfig", ".tmux.conf", ".claude/CLAUDE.md", ".claude/skills", ".config/systemd/user/run.service", ".local/share/systemd/user/u.service" ): assert os.path.lexists( left / there ), there
+    assert ( left / ".profile" ).is_symlink() and ( left / ".config/systemd/user/link" ).is_symlink() and ( elsewhere / "keep" ).read_text() == "k"
+
+
+def test_a_home_with_nothing_off_the_keep_list_moves_nothing_and_a_name_collision_goes_to_its_own_stamp( tmp_path ):
+    home = tmp_path / "lupin-seat"
+    ( home / "runs" ).mkdir( parents=True )
+    ( home / ".claude.json" ).write_text( "j" )
+    assert wrapper.leave_behind( home, "run-1" ) is None and not ( home / "runs" / "run-1" ).exists()
+    ( home / ".bashrc" ).write_text( "1" )
+    first = wrapper.leave_behind( home, "run-1", stamp="a" )
+    ( home / ".bashrc" ).write_text( "2" )
+    second = wrapper.leave_behind( home, "run-1", stamp="b" )
+    assert ( first / ".bashrc" ).read_text() == "1" and ( second / ".bashrc" ).read_text() == "2"
+
+
+def test_a_second_run_can_start_after_the_first_has_stopped( tmp_path ):
+    home, _ = lay_out_a_used_home( tmp_path )
+    assert stopped( Host( [ [] ] ), tmp_path ) == ( 0, b"NO_PROCESS_LEFT\n" )
+    ( home / ".bashrc" ).write_text( "a second run's" )
+    assert stopped( Host( [ [] ] ), tmp_path ) == ( 0, b"NO_PROCESS_LEFT\n" )
+    assert len( list( ( home / "runs" / "run-1" / "left-behind" ).iterdir() ) ) == 2
+
+
+def test_a_folder_that_holds_a_kept_path_but_is_a_link_is_moved_whole_and_its_target_is_left_alone( tmp_path ):
+    home   = tmp_path / "lupin-seat"
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    ( target / ".credentials.json" ).write_text( "x" )
+    home.mkdir()
+    ( home / ".claude" ).symlink_to( target )
+    left = wrapper.leave_behind( home, "run-1", stamp="a" )
+    assert ( left / ".claude" ).is_symlink() and not os.path.lexists( home / ".claude" )
+    assert ( target / ".credentials.json" ).read_text() == "x"
+
+
+class Missing( Host ):
+    """A host whose run call raises, as a missing program or a failing one does."""
+
+    def __init__( self, looks, absent=(), failing=(), error=PermissionError ):
+        super().__init__( looks )
+        self.absent, self.failing, self.error = absent, failing, error
+
+    def run( self, argv, **kwargs ):
+        if argv[ 0 ] in self.absent: raise FileNotFoundError( argv[ 0 ] )
+        if argv[ 0 ] in self.failing: raise self.error( argv[ 0 ] )
+        return super().run( argv, **kwargs )
+
+
+def test_a_host_without_atq_has_no_queued_jobs_and_stop_all_still_answers( tmp_path ):
+    host = Missing( [ [ 11 ], [] ], absent=( "atq", ) )
+    assert stopped( host, tmp_path ) == ( 0, b"NO_PROCESS_LEFT\n" )
+    assert host.killed == [ -1, -1 ] and "atrm" not in " ".join( host.ran )
+
+
+def test_stop_all_on_a_machine_with_no_atq_program_at_all_answers_and_refuses_no_more_than_before( tmp_path, monkeypatch ):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    ( bin_dir / "crontab" ).write_text( "#!/bin/sh\nexit 1\n" )
+    ( bin_dir / "crontab" ).chmod( 0o755 )
+    monkeypatch.setenv( "PATH", str( bin_dir ) )
+    home = tmp_path / "lupin-seat"
+    home.mkdir()
+    sink = io.BytesIO()
+    wrapper.stop_all( home, "run-1", io.BytesIO(), sink, find=lambda uid, keep : [], kill=lambda *a : None, linger=tmp_path / "linger", caller=lambda : "lupin-seat" )
+    assert sink.getvalue() == b"NO_PROCESS_LEFT\n"
+
+
+@pytest.mark.parametrize( "absent, failing", [ ( (), ( "crontab", ) ), ( ( "crontab", ), () ), ( (), ( "atq", ) ), ( (), ( "atrm", ) ) ] )
+def test_a_failure_while_clearing_the_crontab_or_jobs_still_kills_every_process_and_then_refuses( tmp_path, capsys, absent, failing ):
+    host = Missing( [ [ 11 ], [] ], absent=absent, failing=failing )
+    host.queue = "4\tWed Dec 16\n"
+    assert stopped( host, tmp_path ) == ( 2, b"" )
+    assert host.killed == [ -1, -1 ]
+    said = capsys.readouterr().err
+    assert "every process is stopped, but the crontab or queued jobs could not be cleared" in said

@@ -1,0 +1,443 @@
+"""The two voices of a process explainer video: speech is bought once, a preview buys none."""
+
+import asyncio
+import base64
+import json
+import os
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import parse_qsl, urlsplit
+
+import pytest
+from websockets.asyncio.server import serve
+
+import cosa.utils.util as cu
+from cosa.agents.podcast_generator import tts_client
+from cosa.agents.podcast_generator.state import ScriptSegment
+from cosa.agents.process_explainer import CLIPS_DIR, voices
+from cosa.config.configuration_manager import MissingConfigKeyError
+from lupin_mcp.demo_video import compose, retention
+
+CONNECT   = tts_client.websockets.connect
+SENTENCES = [ "The plan splits into sections.", "Three reviewers arrive.", "One problem reaches the human." ]
+VOICE     = {
+    "podcast voice female id"               : "voice-one",
+    "podcast voice female name"             : "Maria",
+    "podcast voice female stability"        : 0.6,
+    "podcast voice female similarity boost" : 0.7,
+    "podcast voice female style"            : 0.4,
+}
+
+
+class Settings:
+    """A configuration over a plain dict."""
+
+    def __init__( self, values ): self.values = values
+
+    def get( self, key, return_type=None ): return self.values[ key ]
+
+    def get_required( self, key, return_type="string" ):
+        if key not in self.values: raise MissingConfigKeyError( key, "test", None )
+        return { "float": float }[ return_type ]( self.values[ key ] )
+
+
+class CountingClient( tts_client.PodcastTTSClient ):
+    """The paid client with its one call to the service replaced by one that counts."""
+
+    def __init__( self, failing=(), cut_off=(), **settings ):
+        super().__init__( config_mgr=Settings( { **VOICE, **settings } ), api_key="not-a-key", max_retries=1 )
+        self.failing   = failing
+        self.cut_off   = cut_off
+        self.bought    = []
+        self.languages = []
+
+    async def _generate_via_websocket( self, text, voice_config ):
+        if text in self.failing: raise RuntimeError( "the service said no" )
+        self.bought.append( text )
+        self.languages.append( voice_config.language_code )
+        return text.encode().ljust( 200, b"\0" ), text not in self.cut_off
+
+
+@pytest.fixture( autouse=True )
+def no_service( monkeypatch ):
+    """Nothing here may reach the speech service."""
+    def touched( *args, **kwargs ): raise AssertionError( "the speech service was called" )
+    monkeypatch.setattr( tts_client.websockets, "connect", touched )
+
+
+def speak( client, folder, sentences=None, speaker="Maria" ):
+    return asyncio.run( compose.voice_sentences( SENTENCES if sentences is None else sentences, speaker, voices.SavedVoice( client, folder ) ) )
+
+
+def say( voice, text, index=0, speaker="Maria", **more ):
+    return asyncio.run( voice.generate_segment_audio( ScriptSegment( speaker=speaker, role="expert", text=text ), index, **more ) )
+
+
+# ---- SavedVoice ----
+
+def test_a_second_run_buys_nothing_and_returns_the_same_sound( tmp_path ):
+    first  = speak( CountingClient(), tmp_path / "clips" )
+    client = CountingClient()
+    second = speak( client, tmp_path / "clips" )
+    assert client.bought == []
+    assert [ result.pcm_audio for result in second ] == [ result.pcm_audio for result in first ]
+    assert [ result.pcm_audio[ :9 ] for result in second ] == [ b"The plan ", b"Three rev", b"One probl" ]
+    assert [ result.duration_seconds for result in second ] == [ 100 / 24000 ] * 3
+    assert [ result.character_count for result in first ] == [ len( text ) for text in SENTENCES ]
+    assert [ result.character_count for result in second ] == [ 0, 0, 0 ]
+
+
+def test_rewording_one_sentence_buys_one_clip( tmp_path ):
+    speak( CountingClient(), tmp_path )
+    client = CountingClient()
+    speak( client, tmp_path, [ SENTENCES[ 0 ], "Three reviewers read it.", SENTENCES[ 2 ] ] )
+    assert client.bought == [ "Three reviewers read it." ]
+
+
+def values_in( described ):
+    """List every single value of a described request by where it stands in it."""
+    url   = urlsplit( described[ "address" ] )
+    found = { "path": url.path, **dict( parse_qsl( url.query ) ) }
+    def walk( name, value ):
+        if isinstance( value, dict ):
+            for key in value: walk( f"{name}.{key}", value[ key ] )
+        else: found[ name ] = value
+    for number, message in enumerate( described[ "messages" ] ): walk( str( number ), message )
+    return found
+
+
+# What changes, the one place it changes in the request, and the setting that changes it.
+CHANGES = {
+    "voice"        : ( "path", { "podcast voice female id": "voice-two" } ),
+    "stability"    : ( "0.voice_settings.stability", { "podcast voice female stability": 0.61 } ),
+    "similarity"   : ( "0.voice_settings.similarity_boost", { "podcast voice female similarity boost": 0.71 } ),
+    "style"        : ( "0.voice_settings.style", { "podcast voice female style": 0.41 } ),
+    "language"     : ( "0.language_code", {} ),
+    "model"        : ( "model_id", {} ),
+    "sound format" : ( "output_format", {} ),
+}
+
+
+@pytest.mark.parametrize( "field", CHANGES )
+def test_changing_one_thing_that_is_sent_buys_again( tmp_path, monkeypatch, field ):
+    place, settings = CHANGES[ field ]
+    segment = ScriptSegment( speaker="Maria", role="expert", text="One sentence." )
+    before  = CountingClient()
+    say( voices.SavedVoice( before, tmp_path ), segment.text, language="es" )
+    described = values_in( before.describe_request( segment, "es" ) )
+
+    client   = CountingClient( **settings )
+    language = "es-MX" if field == "language" else "es"
+    if field == "model":        monkeypatch.setattr( client, "_get_model_for_language", lambda code: "another-model" )
+    if field == "sound format": monkeypatch.setattr( client, "SOUND_FORMAT", "pcm_44100" )
+    changed = values_in( client.describe_request( segment, language ) )
+    assert { name for name in changed if changed[ name ] != described[ name ] } == { place }
+
+    say( voices.SavedVoice( client, tmp_path ), segment.text, language=language )
+    say( voices.SavedVoice( client, tmp_path ), segment.text, language=language )
+    assert client.bought == [ "One sentence." ]
+
+
+def test_a_changed_fixed_setting_of_the_client_buys_again( tmp_path, monkeypatch ):
+    speak( CountingClient(), tmp_path )
+    monkeypatch.setattr( tts_client.PodcastTTSClient, "WS_URL_TEMPLATE", tts_client.PodcastTTSClient.WS_URL_TEMPLATE.replace( "ssml_parsing=true", "ssml_parsing=false" ) )
+    client = CountingClient()
+    speak( client, tmp_path )
+    assert client.bought == SENTENCES
+
+
+@pytest.mark.parametrize( "more, language", [ ( {}, "en" ), ( { "language": "es-MX" }, "es-MX" ) ] )
+def test_a_sentence_is_bought_in_the_language_asked_for( tmp_path, more, language ):
+    client = CountingClient()
+    say( voices.SavedVoice( client, tmp_path ), "One.", **more )
+    assert client.languages == [ language ]
+
+
+def test_another_speaker_name_for_the_same_voice_buys_nothing( tmp_path ):
+    speak( CountingClient(), tmp_path, speaker="Maria" )
+    client  = CountingClient()
+    results = speak( client, tmp_path, speaker="Nora" )
+    assert client.bought == []
+    assert { result.speaker for result in results } == { "Nora" }
+
+
+def test_a_sentence_in_another_place_buys_nothing_and_has_its_new_number( tmp_path ):
+    speak( CountingClient(), tmp_path )
+    client  = CountingClient()
+    results = speak( client, tmp_path, SENTENCES[ ::-1 ] )
+    assert client.bought == []
+    assert [ result.segment_index for result in results ] == [ 0, 1, 2 ]
+    assert results[ 0 ].pcm_audio.startswith( b"One problem" )
+
+
+def test_a_failed_sentence_saves_nothing_and_the_next_run_buys_only_the_rest( tmp_path ):
+    client = CountingClient( failing=( SENTENCES[ 1 ], ) )
+    with pytest.raises( compose.ComposeError, match="sentence 2.*the service said no" ):
+        speak( client, tmp_path )
+    assert client.bought == SENTENCES[ :1 ]
+    assert len( list( tmp_path.iterdir() ) ) == 1
+    client = CountingClient()
+    speak( client, tmp_path )
+    assert client.bought == SENTENCES[ 1: ]
+
+
+def test_a_successful_answer_with_no_sound_in_it_is_not_saved( tmp_path, monkeypatch ):
+    client = CountingClient()
+    async def silent( text, voice_config ): return b"", True
+    monkeypatch.setattr( client, "_generate_via_websocket", silent )
+    assert say( voices.SavedVoice( client, tmp_path ), "One." ).pcm_audio == b""
+    assert list( tmp_path.iterdir() ) == []
+
+
+def test_an_empty_clip_counts_as_missing_and_is_replaced( tmp_path ):
+    speak( CountingClient(), tmp_path, SENTENCES[ :1 ] )
+    clip, = tmp_path.iterdir()
+    clip.write_bytes( b"" )
+    client = CountingClient()
+    assert speak( client, tmp_path, SENTENCES[ :1 ] )[ 0 ].pcm_audio.startswith( b"The plan" )
+    assert client.bought == SENTENCES[ :1 ]
+    assert list( tmp_path.iterdir() ) == [ clip ] and len( clip.read_bytes() ) == 200
+
+
+def test_a_clips_folder_that_cannot_be_made_costs_nothing( tmp_path ):
+    ( tmp_path / "file" ).write_text( "not a folder" )
+    client = CountingClient()
+    with pytest.raises( OSError ): say( voices.SavedVoice( client, tmp_path / "file" / "clips" ), "One." )
+    assert client.bought == []
+
+
+def test_a_clip_that_cannot_be_created_costs_nothing( tmp_path, monkeypatch ):
+    monkeypatch.setattr( voices.uuid, "uuid4", lambda: SimpleNamespace( hex="x" * 300 ) )   # longer than a file name may be
+    client = CountingClient()
+    with pytest.raises( OSError ): say( voices.SavedVoice( client, tmp_path ), "One." )
+    assert client.bought == []
+
+
+# ---- a speech the service never called complete ----
+
+def say_over_a_socket( monkeypatch, voice, answers ):
+    """Voice a sentence with the real client and a local server that closes normally."""
+    async def serve_one( socket ):
+        for _ in range( 3 ): await socket.recv()   # the settings, the text and the end
+        for answer in answers: await socket.send( json.dumps( answer ) )
+
+    async def run():
+        async with serve( serve_one, "127.0.0.1", 0 ) as server:
+            port = server.sockets[ 0 ].getsockname()[ 1 ]
+            monkeypatch.setattr( tts_client.websockets, "connect", CONNECT )
+            monkeypatch.setattr( tts_client.PodcastTTSClient, "WS_URL_TEMPLATE", f"ws://127.0.0.1:{port}/{{voice_id}}?{{model_id}}&{{sound_format}}" )
+            return await voice.generate_segment_audio( ScriptSegment( speaker="Maria", role="expert", text="One sentence." ), 3 )
+
+    return asyncio.run( asyncio.wait_for( run(), 20 ) )
+
+
+SOUND = { "audio": base64.b64encode( b"\1\2" * 2400 ).decode() }
+
+
+@pytest.mark.parametrize( "answers, final_seen, saved", [
+    ( [ SOUND ], False, 0 ),
+    ( [ SOUND, { "audio": None, "isFinal": False } ], False, 0 ),
+    ( [ SOUND, { "audio": None, "isFinal": True } ], True, 1 ),
+    ( [ { **SOUND, "isFinal": True } ], True, 1 ),
+] )
+def test_a_speech_is_saved_only_when_the_service_called_it_complete( tmp_path, monkeypatch, answers, final_seen, saved ):
+    voice  = voices.SavedVoice( tts_client.PodcastTTSClient( api_key="not-a-key", max_retries=1 ), tmp_path )
+    result = say_over_a_socket( monkeypatch, voice, answers )
+    assert result.success and result.duration_seconds == 0.1 and result.final_seen is final_seen
+    assert len( list( tmp_path.iterdir() ) ) == saved
+    assert voice.unconfirmed == ( set() if saved else { 3 } )
+
+
+def voice_all( voice, sentences=None ): return asyncio.run( compose.voice_sentences( SENTENCES if sentences is None else sentences, "Maria", voice ) )
+
+
+def test_two_passes_over_one_voice_buy_an_unconfirmed_sentence_once( tmp_path ):
+    client = CountingClient( cut_off=SENTENCES )
+    voice  = voices.SavedVoice( client, tmp_path )
+    first  = voice_all( voice )
+    assert voice.unconfirmed == { 0, 1, 2 }
+    client.cut_off = ()   # were a sentence bought again it would now be confirmed
+    second = voice_all( voice )
+    assert client.bought == SENTENCES
+    assert [ result.pcm_audio for result in second ] == [ result.pcm_audio for result in first ]
+    assert [ result.character_count for result in second ] == [ 0, 0, 0 ]
+    assert not any( result.final_seen for result in second )
+    assert voice.unconfirmed == { 0, 1, 2 } and list( tmp_path.iterdir() ) == []
+
+
+def save_other_clips( folder, monkeypatch ):
+    """Replace every clip with a longer one, as a second run at the same time can."""
+    for clip in folder.iterdir(): clip.unlink()
+    other = CountingClient()
+    async def longer( text, voice_config ): return b"\1" * 400, True
+    monkeypatch.setattr( other, "_generate_via_websocket", longer )
+    voice_all( voices.SavedVoice( other, folder ) )
+    assert [ len( clip.read_bytes() ) for clip in folder.iterdir() ] == [ 400 ] * 3
+
+
+def sweep_the_clips( folder, monkeypatch ):
+    for clip in folder.iterdir(): os.utime( clip, ( 0, 0 ) )
+    retention.sweep_clips( folder, True, time.time() )
+    assert list( folder.iterdir() ) == []
+
+
+@pytest.mark.parametrize( "happens", [ save_other_clips, sweep_the_clips ] )
+@pytest.mark.parametrize( "cut_off, saved_before", [ ( (), False ), ( (), True ), ( SENTENCES, False ) ] )
+def test_the_second_pass_gets_the_sounds_of_the_first_whatever_happens_to_the_files( tmp_path, monkeypatch, happens, cut_off, saved_before ):
+    if saved_before: speak( CountingClient(), tmp_path )
+    client = CountingClient( cut_off=cut_off )
+    voice  = voices.SavedVoice( client, tmp_path )
+    first  = voice_all( voice )
+    assert client.bought == ( [] if saved_before else SENTENCES )
+    happens( tmp_path, monkeypatch )
+    client.bought = []
+    second = voice_all( voice )
+    assert client.bought == []
+    assert [ result.pcm_audio for result in second ] == [ result.pcm_audio for result in first ]
+    assert [ result.character_count for result in second ] == [ 0, 0, 0 ]
+    assert voice.unconfirmed == ( { 0, 1, 2 } if cut_off else set() )
+
+
+@pytest.mark.parametrize( "final_seen", [ True, False ] )
+def test_a_result_without_sound_is_not_kept_so_the_same_voice_can_try_again( tmp_path, monkeypatch, final_seen ):
+    client = CountingClient()
+    voice  = voices.SavedVoice( client, tmp_path )
+    with monkeypatch.context() as patch:
+        async def silent( text, voice_config ): return b"", final_seen
+        patch.setattr( client, "_generate_via_websocket", silent )
+        assert say( voice, "One." ).pcm_audio == b""
+    assert voice.unconfirmed == ( set() if final_seen else { 0 } )
+    assert list( tmp_path.iterdir() ) == []
+    assert say( voice, "One." ).pcm_audio.startswith( b"One." )
+    assert client.bought == [ "One." ] and voice.unconfirmed == set()
+
+
+def test_a_new_run_buys_only_the_unconfirmed_sentence( tmp_path ):
+    voice_all( voices.SavedVoice( CountingClient( cut_off=SENTENCES[ 1:2 ] ), tmp_path ) )
+    client = CountingClient()
+    voice  = voices.SavedVoice( client, tmp_path )
+    voice_all( voice )
+    assert client.bought == SENTENCES[ 1:2 ]
+    assert voice.unconfirmed == set()
+
+
+def test_the_same_words_at_two_places_cost_one_purchase_and_list_both( tmp_path ):
+    client  = CountingClient( cut_off=SENTENCES[ :1 ] )
+    voice   = voices.SavedVoice( client, tmp_path )
+    results = voice_all( voice, [ SENTENCES[ 0 ], SENTENCES[ 1 ], SENTENCES[ 0 ] ] )
+    assert client.bought == SENTENCES[ :2 ]
+    assert voice.unconfirmed == { 0, 2 }
+    assert [ result.segment_index for result in results ] == [ 0, 1, 2 ]
+    assert results[ 0 ].pcm_audio == results[ 2 ].pcm_audio
+
+
+def test_a_place_that_now_holds_a_confirmed_sentence_is_no_longer_listed( tmp_path ):
+    voice = voices.SavedVoice( CountingClient( cut_off=SENTENCES[ :1 ] ), tmp_path )
+    say( voice, SENTENCES[ 0 ] )
+    assert voice.unconfirmed == { 0 }
+    say( voice, SENTENCES[ 1 ] )
+    assert voice.unconfirmed == set()
+
+
+def test_a_failed_speech_is_not_kept( tmp_path ):
+    client = CountingClient( failing=( "One.", ) )
+    voice  = voices.SavedVoice( client, tmp_path )
+    assert not say( voice, "One." ).success
+    client.failing = ()
+    assert say( voice, "One." ).success
+    assert client.bought == [ "One." ]
+
+
+def test_a_failed_speech_is_not_listed_as_cut_off( tmp_path ):
+    voice = voices.SavedVoice( CountingClient( failing=( "One.", ) ), tmp_path )
+    assert not say( voice, "One." ).success
+    assert voice.unconfirmed == set()
+
+
+def test_a_write_stopped_before_its_rename_leaves_no_clip( tmp_path, monkeypatch ):
+    def stopped( self, target ): raise KeyboardInterrupt
+    with monkeypatch.context() as patch:
+        patch.setattr( Path, "replace", stopped )
+        with pytest.raises( KeyboardInterrupt ): say( voices.SavedVoice( CountingClient(), tmp_path ), "One." )
+    assert list( tmp_path.iterdir() ) == []
+
+
+def test_a_clip_is_on_disk_before_it_gets_its_name( tmp_path, monkeypatch ):
+    steps         = []
+    fsync, rename = os.fsync, Path.replace
+    monkeypatch.setattr( voices.os, "fsync", lambda number: steps.append( os.fstat( number ).st_size ) or fsync( number ) )
+    monkeypatch.setattr( Path, "replace", lambda self, target: steps.append( target.suffix ) or rename( self, target ) )
+    say( voices.SavedVoice( CountingClient(), tmp_path ), "One." )
+    assert steps == [ 200, ".pcm" ]
+
+
+def test_a_file_a_killed_run_left_behind_is_not_taken_for_a_clip( tmp_path, monkeypatch ):
+    """A killed process cannot tidy up, so its half-written file stays."""
+    def stopped( self, *args, **kwargs ): raise KeyboardInterrupt
+    with monkeypatch.context() as patch:
+        patch.setattr( Path, "replace", stopped )
+        patch.setattr( Path, "unlink", lambda self, missing_ok: None )
+        with pytest.raises( KeyboardInterrupt ): say( voices.SavedVoice( CountingClient(), tmp_path ), "One." )
+    assert [ path.suffix for path in tmp_path.iterdir() ] == [ ".part" ]
+    client = CountingClient()
+    say( voices.SavedVoice( client, tmp_path ), "One." )
+    assert client.bought == [ "One." ]
+
+
+def test_using_a_clip_keeps_it_from_the_sweep( tmp_path ):
+    """The sweep reads the age that the voice sets when it uses a clip."""
+    folder = tmp_path / CLIPS_DIR
+    speak( CountingClient(), folder, SENTENCES[ :2 ] )
+    for clip in folder.iterdir(): os.utime( clip, ( time.time() - 91 * retention.SECONDS_A_DAY, ) * 2 )
+    speak( CountingClient(), folder, SENTENCES[ :1 ] )
+    kept, removed, failed = retention.sweep_clips( folder, True, time.time() )
+    assert ( kept, len( removed ), failed ) == ( 1, 1, [] )
+    client = CountingClient()
+    speak( client, folder, SENTENCES[ :2 ] )
+    assert client.bought == SENTENCES[ 1:2 ]
+
+
+def test_the_clips_are_kept_in_the_project_unless_a_folder_is_given( monkeypatch, tmp_path ):
+    monkeypatch.setattr( voices.cu, "get_project_root", lambda: str( tmp_path ) )
+    assert voices.SavedVoice( None ).folder == tmp_path / "io/process-explainer/clips"
+
+
+# ---- PacingVoice ----
+
+def pacing( rate ): return voices.PacingVoice( Settings( { "process explainer words per minute": rate } ) )
+
+
+@pytest.mark.parametrize( "rate, seconds", [ ( 204, 10 * 60 / 204 ), ( 102, 10 * 60 / 102 ), ( 187.5, 3.2 ) ] )
+def test_the_silence_lasts_as_long_as_the_configured_rate_says( rate, seconds ):
+    result = say( pacing( rate ), "One two three four five *[excited]* six seven eight nine ten.", index=4 )
+    assert result.success and result.segment_index == 4 and result.speaker == "Maria"
+    assert result.duration_seconds == pytest.approx( seconds, abs=1 / 24000 )
+    assert set( result.pcm_audio ) == { 0 }
+
+
+def test_a_preview_never_makes_the_paid_client( monkeypatch ):
+    def touched( *args, **kwargs ): raise AssertionError( "the paid client was made" )
+    monkeypatch.setattr( tts_client.PodcastTTSClient, "__init__", touched )
+    results = asyncio.run( compose.voice_sentences( SENTENCES, "Maria", pacing( 204 ) ) )
+    assert [ round( result.duration_seconds, 3 ) for result in results ] == [ round( words * 60 / 204, 3 ) for words in ( 5, 3, 5 ) ]
+
+
+def test_a_line_with_no_word_is_refused_by_its_number():
+    with pytest.raises( compose.ComposeError, match="sentence 2: The text has no word to say" ):
+        asyncio.run( compose.voice_sentences( [ "One.", "..." ], "Maria", pacing( 204 ) ) )
+
+
+@pytest.mark.parametrize( "rate", [ 0, -204, "nan", "fast" ] )
+def test_a_rate_that_is_not_above_0_is_refused_by_name( rate ):
+    with pytest.raises( ValueError, match="'process explainer words per minute' must be a number above 0" ): pacing( rate )
+
+
+def test_a_missing_rate_is_refused_by_name():
+    with pytest.raises( MissingConfigKeyError, match="process explainer words per minute" ): voices.PacingVoice( Settings( {} ) )
+
+
+def test_the_shipped_configuration_and_its_splainer_hold_the_rate():
+    conf = Path( cu.get_project_root() ) / "src/conf"
+    assert "\nprocess explainer words per minute               = 185\n" in ( conf / "lupin-app.ini" ).read_text()
+    assert "\nprocess explainer words per minute " in ( conf / "lupin-app-splainer.ini" ).read_text()

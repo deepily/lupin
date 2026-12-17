@@ -320,9 +320,13 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[reuse-run-harness-frozen-spec]] — a run's spec from the frozen commit, and the map from tests to features. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-worktree]] — the tree a run builds in: cut at the frozen sha, client folder holding only the host. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-host-check]] — the host's tests run against a host-only tree before the freeze, with no session. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness-boot-run]] — the one sequence both server checks share, with three hooks for a check's own steps. `lupin_mcp.reuse_harness` (boot_run)
 - [[reuse-run-harness-server]] — a run's own server container and database, and the seeded sender key. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-tests-and-session]] — a run's acceptance tests with the tamper check, and each arm's headless session. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-seat-account]] — how a run's commits are built and tested as the seats' own account, and the proxy that keeps the model key. `lupin_mcp.reuse_harness` (seat_acceptance, seat_client, built_files), `scripts.lib` (reuse_key_proxy)
+- [[reuse-run-harness-seat-fleet]] — starting, waking and dismissing a run's seats as the seat account, and what the harness trusts. `lupin_mcp.reuse_harness` (seat_fleet, seat_fleet_client)
+- [[reuse-run-harness-seat-fleet-checks]] — what the seat verbs trust and how they check it. `lupin_mcp.reuse_harness` (seat_fleet)
+- [[reuse-run-harness-seat-fleet-client]] — the harness side of the seat verbs and the driver's session port for them. `lupin_mcp.reuse_harness` (seat_fleet_client, driver)
 - [[reuse-run-harness-seat-wrapper]] — the one program the harness runs as the seat account, and its six verbs. `lupin_mcp.reuse_harness` (seat_wrapper)
 - [[reuse-run-harness-seat-wrapper-checks]] — the checks and clean-up behind those verbs. `lupin_mcp.reuse_harness` (seat_wrapper)
 - [[reuse-run-harness-options]] — the run command's options that are off unless given: hold file, workflow stamp, answer sheet, model route. `lupin_mcp.reuse_harness` (hold, sheet_config)
@@ -361,7 +365,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[persona-slug-sweep]] — the dry-run sweep that renames non-canonical DM-topic files to the canonical persona slug. `scripts` (sweep_persona_slug_canonicalization)
 - [[falsify-mutation-harness]] — the mutation harness that proves where a falsifier bit, with hard refusals for a misplaced mutation. `scripts` (falsify)
 - [[swe-workload-runner]] — the software-team workload catalog and the runner that submits its tasks and records how each ended. `scripts` (swe_workload_runner, swe_workload_catalog)
-- [[delivery-collision-scan]] — the scan for files edited by several branches whose edits are not yet delivered. `scripts` (delivery-collision-scan)
+- [[delivery-collision-scan]] — the scan for files that several branches, detached worktrees or pins edited and have not delivered. `scripts` (delivery-collision-scan)
 - [[interchangeable-assertions-finder]] — the triage aid for assertions whose expected values repeat. `scripts` (find_interchangeable_assertions)
 - [[stale-process-scan]] — the two-stage scan for long-lived processes running code older than a merge. `scripts` (stale-process-scan)
 - [[orphaned-dm-buffers-report]] — the report of buffered peer DMs whose session ended before they were read. `scripts` (report-orphaned-dm-buffers)
@@ -372,6 +376,9 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[demo-video-recording]] — the silent video and action timeline of the test that proves a P0 or P1 UI fix, and the seat's narration file. `cosa` (demo_recording), `lupin_mcp` (demo_video)
 - [[demo-builder]] — turns a brief into a clarification card and a scene list in the demo's own folder, on bounded Claude Code. `cosa.agents.demo_builder` (job, card, scenes)
 - [[demo-builder-exploration]] — tries a demo's scenes in the live app and writes the script, the talk track and the stills. `cosa.agents.demo_builder` (explore)
+- [[process-explainer]] — the scene file of a process explainer video and the reader that checks it. `cosa.agents.process_explainer` (scenes)
+- [[process-explainer-voices]] — speech that is bought once and kept, and the silent voice of a preview. `cosa.agents.process_explainer` (voices), `lupin_mcp.demo_video` (retention)
+- [[process-explainer-charts]] — draws one moment of a process explainer's chart as SVG: boxes, arrows, labels, motion, the font and the style file. `cosa.agents.process_explainer` (draw, layout, style)
 - [[demo-video-replay]] — replays a JSON demo script of named steps into a silent video and a step-named timeline, with venue, login and an action deny-list. `lupin_mcp` (demo_video)
 - [[demo-seeded-recording]] — records a demo that writes, as an account made for it on the test server and removed afterwards. `cosa` (demo_seed)
 - [[embedding-cost-and-training-distribution]] — the query-embedding cost measurement and the training-data distribution analysis. `scripts` (v2_embedding_cost, analyze-training-distribution)

@@ -10,7 +10,8 @@
     <link rel="stylesheet" href="/static/html/admin/css/admin-snapshots.css">
 </head>
 <body>
-    <!-- Row bd7df530: every demo video on this host, newest first. The page only reads. -->
+    <!-- Row bd7df530: every demo video on this host, newest first. An admin's Yes in the
+         pop-up (row ba75a3d3) buys one silent video's speech; nothing else here changes anything. -->
     <div class="admin-dashboard-container">
         <div class="dashboard-header">
             <h1>Demo videos</h1>
@@ -27,12 +28,30 @@
             </table>
         </div>
     </div>
+    <dialog id="narrate-dialog" class="modal-content modal-small" aria-labelledby="narrate-question" data-testid="narrate-dialog">
+        <div class="modal-body">
+            <p id="narrate-question" data-testid="narrate-question">Create a narrated version of “<strong id="narrate-title"></strong>”?</p>
+            <p id="narrate-refusal" class="error-message shown-by-hidden" role="alert" data-testid="narrate-refusal" hidden></p>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-primary" id="narrate-yes" data-testid="narrate-yes">Yes</button>
+            <button type="button" class="btn btn-secondary" id="narrate-no" data-testid="narrate-no" autofocus>No</button>
+        </div>
+    </dialog>
     <script src="/static/js/lupin-nav.js" defer></script>
     <script src="/static/html/auth/js/auth.js"></script>
     <script src="/static/js/app-zone.js"></script>
     <script>
         ( function () {
-            const errorEl = document.getElementById( "gallery-error" );
+            const errorEl   = document.getElementById( "gallery-error" );
+            const dialog    = document.getElementById( "narrate-dialog" );
+            const refusalEl = document.getElementById( "narrate-refusal" );
+            const yesButton = document.getElementById( "narrate-yes" );
+            const noButton  = document.getElementById( "narrate-no" );
+            const YES_DELAY = 500;      // ms after opening before Yes works: a double tap on the microphone can land on it
+            let yesTimer    = null;
+            let asked       = null;     // the entry the pop-up is about: { videoId, sound, mic }
+            let sending     = false;
 
             async function refreshToken() {
                 const refresh = localStorage.getItem( "lupin_refresh_token" );
@@ -63,8 +82,8 @@
                 try {
                     const detail = ( await resp.json() ).detail;
                     if ( detail ) return typeof detail === "string" ? detail : detail.message || JSON.stringify( detail );
-                } catch ( e ) { /* non-JSON body: the status alone is the message */ }
-                return String( resp.status );
+                } catch ( e ) { /* non-JSON body: the status is all there is to say */ }
+                return "The server answered " + resp.status + ".";
             }
 
             // The server sends markdown links: [label](address).
@@ -94,15 +113,68 @@
                 return mark;
             }
 
-            // Narrate opens the Narrate page, where the click buys the speech. The server refuses anyone but an admin.
-            function narrateLink( video ) {
-                const anchor = anchorOf( video.narrate_link );
-                anchor.textContent = "🎙️";
-                const label  = "Open the Narrate page";
-                anchor.title = label;
-                anchor.setAttribute( "aria-label", label + ": " + video.title );
-                anchor.dataset.testid = "gallery-narrate";
-                return anchor;
+            function micButton( video, sound ) {
+                const mic     = document.createElement( "button" );
+                const label   = "Create a narrated version";
+                const address = new URL( anchorOf( video.narrate_link ).href );
+                const videoId = address.searchParams.get( "row" ) || address.searchParams.get( "demo" );
+                mic.type           = "button";
+                mic.className      = "mic-btn";
+                mic.textContent    = "🎙️";
+                mic.title          = label;
+                mic.dataset.testid = "gallery-narrate";
+                mic.setAttribute( "aria-label", label + ": " + video.title );
+                mic.setAttribute( "aria-haspopup", "dialog" );
+                mic.addEventListener( "click", () => ask( video.title, { videoId, sound, mic } ) );
+                return mic;
+            }
+
+            // No has the focus, so a key held down on the microphone cannot answer Yes.
+            function ask( title, entry ) {
+                if ( sending ) return;
+                asked = entry;
+                document.getElementById( "narrate-title" ).textContent = title;
+                refusalEl.hidden   = true;
+                yesButton.disabled = true;
+                clearTimeout( yesTimer );
+                yesTimer = setTimeout( () => { yesButton.disabled = false; }, YES_DELAY );
+                dialog.showModal();
+            }
+
+            // Once Yes is sent there is nothing left to call off, so the pop-up waits for the answer.
+            function dismiss() {
+                if ( !sending ) dialog.close();
+            }
+
+            // The reason the server gave for not narrating, or null when the job is queued.
+            async function refusalOf( videoId ) {
+                try {
+                    const resp = await authedFetch( "/api/demo-videos/" + videoId + "/narrate", "POST" );
+                    return resp.ok ? null : await failureText( resp );
+                } catch ( e ) {
+                    return "The server could not be reached. Reload the page to see whether the narration started.";
+                }
+            }
+
+            // Yes stays off until the pop-up is opened again, so one opening sends one request at most.
+            async function narrate( event ) {
+                if ( yesButton.disabled || event.detail > 1 ) return;       // the later click of a double click is not an answer
+                sending = yesButton.disabled = noButton.disabled = true;
+                const refusal = await refusalOf( asked.videoId );
+                sending = noButton.disabled = false;
+                if ( refusal ) {
+                    refusalEl.textContent = refusal;
+                    refusalEl.hidden      = false;
+                    if ( !dialog.open ) dialog.showModal();     // a browser may let a second Escape through
+                    noButton.focus();
+                    return;
+                }
+                const waiting    = soundMark( { narrating: true } );
+                waiting.tabIndex = -1;
+                asked.sound.replaceWith( waiting );
+                asked.mic.remove();
+                dialog.close();
+                waiting.focus();                                // the microphone that had it is gone
             }
 
             // A feature demo has no ticket; its id is in the tooltip.
@@ -122,8 +194,11 @@
                 cell( row, LupinAppZone.dateTime( new Date( video.recorded_at ) ) );
                 cell( row, video.release );
                 cell( row, video.row_link ? anchorOf( video.row_link ) : video.feature_demo ? demoTag( video ) : video.name );
-                const sound = cell( row, soundMark( video ) );
-                if ( admin && video.narrate_link && !video.narrating ) sound.append( " ", narrateLink( video ) );
+                const sound     = soundMark( video );
+                const silent    = !video.narrated && !video.narrating;
+                const soundCell = cell( row, sound );
+                soundCell.className = "actions-cell";       // keeps the microphone on the mark's line
+                if ( admin && silent && video.narrate_link ) soundCell.append( " ", micButton( video, sound ) );
                 const links = cell( row, "" );
                 for ( const markdown of [ video.narrated_link, video.video_link ] ) {
                     if ( markdown ) links.append( anchorOf( markdown ), " " );
@@ -143,6 +218,13 @@
                 videos.forEach( ( video ) => addRow( video, admin ) );
                 document.getElementById( videos.length ? "gallery-table" : "gallery-empty" ).hidden = false;
             }
+
+            yesButton.addEventListener( "click", narrate );
+            noButton.addEventListener( "click", dismiss );
+            dialog.addEventListener( "cancel", ( event ) => { event.preventDefault(); dismiss(); } );
+            // The overlay is the dialog's own. A double click on the microphone lands its second click there (detail 2).
+            dialog.addEventListener( "click", ( event ) => { if ( event.target === dialog && event.detail < 2 ) dismiss(); } );
+            dialog.addEventListener( "keydown", ( event ) => { if ( event.repeat && event.key === "Enter" ) event.preventDefault(); } );
 
             load();
         } )();

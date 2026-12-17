@@ -17,6 +17,7 @@ import json
 import os
 
 from lupin_mcp.reuse_harness import arms
+from lupin_mcp.reuse_harness import boot_run
 from lupin_mcp.reuse_harness import driver
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import freeze
@@ -75,19 +76,12 @@ def check( spec, ports ):
     Raises:
         - HarnessError CLIENT_NOT_HOST, DB_NOT_OWN or DB_NOT_FRESH from the run's own checks, or any HarnessError of a port
     """
-    config = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
-    path   = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ], config[ "start" ] )
-    try:
-        harness.check_worktree( spec, config, path, ports.worktree )
-        handle = ports.server.start( spec[ "run_id" ], path )
-        try:
-            harness.check_own_database( spec, handle, ports.server )
-            ports.server.seed( handle )
-            outcome = ports.boot_tests.run( handle, path, list( spec[ "test_ids" ] ) )
-        finally:
-            ports.server.stop( handle )
-    finally:
-        ports.worktree.remove( path )
+    ran     = boot_run.boot_and_test(
+        spec, ports,
+        check_tree   = lambda path, config: harness.check_worktree( spec, config, path, ports.worktree ),
+        check_server = lambda handle: harness.check_own_database( spec, handle, ports.server ) )
+    outcome = ran[ "outcome" ]
+    handle  = ran[ "handle" ]
     results = outcome[ "results" ]
     return { "url" : handle[ "url" ], "commit" : spec[ "server_commit" ], "passing" : sum( results.values() ), "total" : len( results ),
              "failing" : [ test_id for test_id in spec[ "test_ids" ] if not results[ test_id ] ] }

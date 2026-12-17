@@ -9,6 +9,7 @@ import io
 import os
 import subprocess
 import tarfile
+from types import SimpleNamespace
 
 import pytest
 
@@ -77,9 +78,9 @@ class FakeSeat:
         self.calls.append( ( "put_start", run_id ) )
         self.start_bundle = bundle
 
-    def stop_all( self ):
-        """Record the stop."""
-        self.calls.append( ( "stop_all", ) )
+    def stop_all( self, run_id ):
+        """Record the stop and the run it was for."""
+        self.calls.append( ( "stop_all", run_id ) )
 
 
 @pytest.fixture
@@ -152,7 +153,7 @@ def test_the_final_run_keeps_its_tree_and_names_its_report_final_and_stop_seats_
     each = port( world, seat )
     each.stop_seats()
     each.finish( HANDLE, str( world[ "harness" ] ), IDS )
-    assert seat.calls[ 0 ] == ( "stop_all", ) and ( world[ "reports" ] / "junit-final.xml" ).is_file()
+    assert seat.calls[ 0 ] == ( "stop_all", "run1" ) and ( world[ "reports" ] / "junit-final.xml" ).is_file()
     assert os.listdir( world[ "trees" ] ) == [ "run1-1" ] and ( world[ "trees" ] / "run1-1" / "src/lupin_app/static/app.js" ).read_text() == "built by hand"
 
 
@@ -297,7 +298,7 @@ def test_one_whole_run_through_the_assembled_harness_makes_the_seats_tree_before
                "if verb in files: sys.stdout.buffer.write( open( files[ verb ], 'rb' ).read() )\n"
                "if verb == 'stop-all': sys.stdout.write( 'NO_PROCESS_LEFT\\n' )\n" )
     for name, value in { "LOG" : log, "BUNDLE" : bundle, "BUILT" : built, "REPORT" : report }.items(): script = script.replace( name, repr( str( value ) ) )
-    client = seat_client.SeatClient( command=( sys.executable, "-I", "-c", script ) )
+    client = seat_client.SeatClient( command=( sys.executable, "-I", "-c", script ), run=lambda argv, **kwargs : SimpleNamespace( returncode=0, stderr="" ), exists=lambda path : False )
     ports  = Ports( per_slice=1 )
     made   = ports.worktree.create
     def create( *args ):

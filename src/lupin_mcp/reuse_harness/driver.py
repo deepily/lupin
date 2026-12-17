@@ -8,6 +8,7 @@ That folder holds the log, the junit reports
 and result.json, which is the file the semantic scorer reads. The run id is chosen by the caller and must not name the arm.
 """
 import argparse
+import functools
 import json
 import os
 import secrets
@@ -30,6 +31,8 @@ from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import run as harness
 from lupin_mcp.reuse_harness import seat_acceptance
 from lupin_mcp.reuse_harness import seat_client
+from lupin_mcp.reuse_harness import seat_fleet
+from lupin_mcp.reuse_harness import seat_fleet_client
 from lupin_mcp.reuse_harness import server
 from lupin_mcp.reuse_harness import session
 from lupin_mcp.reuse_harness import sheet_config
@@ -37,10 +40,16 @@ from lupin_mcp.reuse_harness import start_reds
 from lupin_mcp.reuse_harness import worktree
 
 COMPOSE_FILE   = "docker-compose.yml"
+# A scored run needs its commit on main. Nothing is frozen yet (ruled 7 Dec), so an unscored run needs it on the clone's own HEAD.
+SCORED_REF     = "main"
+UNSCORED_REF   = "HEAD"
 SERVER_SERVICE = "lupin-rest-test"
 RESULT_FILE    = "result.json"
 PROFILE_FILE   = "run-profile.json"
 LAUNCHER       = "src/scripts/start-cc-with-tmux.sh"
+SEAT_HOME      = "/home/lupin-seat"
+# The two files every seat of a run starts with. Root owns them, in the wrapper's own folder; the sources leave out the user's.
+SEAT_FILES     = { "settings_file" : "/usr/local/lib/reuse-seat/seat-settings.json", "mcp_file" : "/usr/local/lib/reuse-seat/seat-mcp.json", "setting_sources" : [ "project", "local" ] }
 KEY_BYTES      = 48
 TEST_ROOT      = "/mnt/lupin-data/reuse-experiment/test-trees"
 EXIT_DONE      = 0
@@ -75,7 +84,34 @@ def make_key():
     return f"ck_live_{secrets.token_urlsafe( KEY_BYTES )}"
 
 
-def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=None, zone=None ):
+def make_password():
+    """Return a fresh sign-in password for the run's account, which dies with the run's database."""
+    return secrets.token_urlsafe( KEY_BYTES )
+
+
+def local_sessions( spec, key, run_dir, repo_root, mcp_config, environ ):
+    """Return the session port whose seats are this account's, for a machine without one."""
+    return session.FleetSessions( spec[ "arm" ], spec[ "run_id" ], os.path.join( run_dir, PROFILE_FILE ), session.FleetLauncher( os.path.join( repo_root, LAUNCHER ) ),
+                                  session.Sessions( key, mcp_config=mcp_config, environ=environ ), answer_sheet=spec.get( "answer_sheet" ), model_route=spec.get( "model_route" ) )
+
+
+def seat_sessions( spec, key, password, client, run_dir ):
+    """
+    Return the session port of a run whose seats are the seat account's.
+
+    Ensures:
+        - the profile goes to the folder the seat account can read and not write, named by the run id
+        - the profile names the seat account's own tree and the two root-owned files its seats start with
+        - the probes, the seats, the heads of the commits and the transcripts all reach the seat account only through the client
+    """
+    fleet = seat_fleet_client.SeatFleet( client, spec[ "run_id" ], key, password )
+    return session.FleetSessions( spec[ "arm" ], spec[ "run_id" ], os.path.join( seat_fleet.PROFILE_ROOT, f"{spec[ 'run_id' ]}.json" ), fleet,
+                                  seat_fleet_client.SeatProbes( client, spec[ "run_id" ] ), head=fleet.head, stamp=fleet.stamp, read_events=fleet.read_events,
+                                  answer_sheet=spec.get( "answer_sheet" ), model_route=spec.get( "model_route" ), seat=SEAT_FILES,
+                                  run_tree=f"{SEAT_HOME}/runs/{spec[ 'run_id' ]}/tree" )
+
+
+def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=None, zone=None, local_seats=False ):
     """
     Build the real ports of one run.
 
@@ -91,6 +127,7 @@ def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=Non
         - the session port starts the run's first seat as a real fleet seat (plan 3, section 13.2) under the launcher of repo_root;
           its run profile goes to PROFILE_FILE in the run's folder, outside every tree, and the arm is probed with headless sessions
         - the profile holds spec's answer_sheet when it has one
+        - unless local_seats, the seats are the seat account's, started and probed through the wrapper, and the run's account has its own random password
 
     Raises:
         - HarnessError DB_UNAVAILABLE if there is no test-role login
@@ -100,16 +137,15 @@ def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=Non
     if not environ.get( "JWT_SECRET_KEY" ): environ[ "JWT_SECRET_KEY" ] = secrets.token_urlsafe( KEY_BYTES )
     run_dir = run_dir_of( data_root, spec )
     os.makedirs( os.path.join( run_dir, "reports" ) )
-    key = make_key()
+    key      = make_key()
+    password = None if local_seats else make_password()
+    client   = seat_client.SeatClient()
     removed = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )[ "remove_paths" ]
     return types.SimpleNamespace(
         worktree = worktree.Worktrees( repo_root ),
-        server   = server.Servers( databases.Databases( databases.maintenance_url() ), image, key, environ=environ, model_route=spec.get( "model_route" ) ),
-        session  = session.FleetSessions( spec[ "arm" ], spec[ "run_id" ], os.path.join( run_dir, PROFILE_FILE ),
-                                          session.FleetLauncher( os.path.join( repo_root, LAUNCHER ) ),
-                                          session.Sessions( key, mcp_config=mcp_config, environ=environ ),
-                                          answer_sheet=spec.get( "answer_sheet" ), model_route=spec.get( "model_route" ) ),
-        tests    = seat_acceptance.SeatAcceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), seat_client.SeatClient(), spec[ "run_id" ], TEST_ROOT,
+        server   = server.Servers( databases.Databases( databases.maintenance_url() ), image, key, sender_password=password, environ=environ, model_route=spec.get( "model_route" ) ),
+        session  = ( local_sessions( spec, key, run_dir, repo_root, mcp_config, environ ) if local_seats else seat_sessions( spec, key, password, client, run_dir ) ),
+        tests    = seat_acceptance.SeatAcceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), client, spec[ "run_id" ], TEST_ROOT,
                                                    removed=removed ),
         boot_tests = acceptance.Acceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), environ=environ, removed=removed ),
         meter    = measure.Meter(),
@@ -148,7 +184,9 @@ def dry_run( spec, ports ):
 
     Ensures:
         - no server and no database are started
-        - the worktree is removed whether or not the proof holds
+        - with seats of the seat account, its tree is made before the probes, and its processes are stopped and its leftovers moved aside at the end
+        - the run profile the probes needed and the worktree are removed whether or not the proof holds
+        - when stopping the seat account fails, the refusal also says what the proof gave
         - returns { surface : answered } as verify_arm does
 
     Raises:
@@ -157,11 +195,29 @@ def dry_run( spec, ports ):
     harness.check_spec( spec )
     config = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
     path   = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ], config[ "start" ] )
+    given  = False
+    proof  = "was never reached"
     try:
+        if hasattr( ports.tests, "prepare" ):    # the seat test port: the probes run in the seat account's own tree, as in a real run
+            given = True
+            ports.tests.prepare( path )
         ports.session.bind( path, { "url" : "http://127.0.0.1:0", "container" : harness.container_name( spec[ "run_id" ] ), "db_name" : harness.db_name( spec[ "run_id" ] ) } )
-        return arms.verify_arm( spec[ "arm" ], config, ports.session )
+        answers = arms.verify_arm( spec[ "arm" ], config, ports.session )
+        proof   = f"answered {answers}"
+        return answers
+    except Exception as error:
+        proof = f"failed with {type( error ).__name__}: {error}"
+        raise
     finally:
-        ports.worktree.remove( path )
+        try:
+            if given: ports.tests.stop_seats()
+        except err.HarnessError as stop_failure:
+            raise err.HarnessError( stop_failure.code, f"{stop_failure.detail}; the arm proof {proof}" ) from stop_failure
+        finally:
+            try:
+                if hasattr( ports.session, "discard_profile" ): ports.session.discard_profile()
+            finally:
+                ports.worktree.remove( path )
 
 
 def parse( argv ):
@@ -185,6 +241,7 @@ def parse( argv ):
     parser.add_argument( "--model-route", choices=run_profile.MODEL_ROUTES, default=run_profile.MODEL_ROUTES[ 0 ],
                          help="how the run's server calls a model; only vertex gives its container the Vertex variables, and seats are not moved" )
     parser.add_argument( "--require-metadata-blocked", action="store_true", help="refuse the run unless a container on its network cannot reach the metadata server; harness-run always sets it" )
+    parser.add_argument( "--local-seats", action="store_true", help="start the seats as this account, for a machine with no seat account; the test VM never uses it" )
     parser.add_argument( "--dry-run", action="store_true" )
     return parser.parse_args( argv )
 
@@ -199,6 +256,7 @@ def main( argv, factory=build_ports, environ=None ):
     Ensures:
         - returns 0 for a run that reached a stop or a dry run that proved the arm, and 2 for a refusal, printing its code
         - a dry run prints the answers per surface and whether a container on the run's network reaches the VM's metadata server; a run prints its result
+        - a scored run needs its commit on main; a pilot or a dry run needs it on the clone's own HEAD, and a clone with no main is refused with NOT_FROZEN
         - the run's profile, records and result name the model route; vertex is refused with exit 2 before anything is made
         - with --require-metadata-blocked a run starts only when a probe container on its network cannot reach the metadata server
         - without --mcp-config the sessions get the file mcp_config.write_config puts in the data root, whichever the arm
@@ -212,7 +270,8 @@ def main( argv, factory=build_ports, environ=None ):
     args = parse( argv )
     try:
         git     = gitrepo.GitRepo( args.repo_root )
-        spec    = freeze.build_spec( git, args.run_id, args.arm, args.model_id, args.frozen_sha, None if args.pilot else args.cap_working_days )
+        spec    = freeze.build_spec( git, args.run_id, args.arm, args.model_id, args.frozen_sha, None if args.pilot else args.cap_working_days,
+                                  main_ref=UNSCORED_REF if args.pilot or args.dry_run else SCORED_REF )
         with open( os.path.join( args.repo_root, COMPOSE_FILE ), encoding="utf-8" ) as f: image = image_of( f.read() )
         if not args.dry_run:
             if not args.start_reds: raise err.HarnessError( err.NO_START_REDS, "a run needs --start-reds, the list start_reds measured at the frozen sha" )
@@ -229,7 +288,7 @@ def main( argv, factory=build_ports, environ=None ):
             spec[ "answer_sheet" ] = sheet_config.load( args.sheet_config, args.repo_root, label, freeze=args.sheet_freeze )
         servers = args.mcp_config or mcp_config.write_config( args.repo_root, args.data_root, environ )
         with hold.held( args.hold_dir, args.run_id ):
-            ports   = factory( spec, args.repo_root, args.data_root, image, servers, environ )
+            ports   = ( functools.partial( factory, local_seats=True ) if args.local_seats else factory )( spec, args.repo_root, args.data_root, image, servers, environ )
             if args.dry_run: outcome = { **dry_run( spec, ports ), "metadata_server_reachable": ports.server.reaches_metadata( args.run_id ) }
             else:
                 # Only a container that answered and could not connect is proof. No answer is not.
