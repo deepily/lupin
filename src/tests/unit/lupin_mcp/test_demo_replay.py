@@ -40,6 +40,8 @@ HOME = """<html><body>
 <button id="sockets" onclick="for ( const path of [ '/ws/queue/a', '/api/ws/pcm-tts?voice_id=x' ] ) { const s = new WebSocket( location.origin.replace( 'http', 'ws' ) + path ); }">Sockets</button>
 <button id="init" onclick="fetch('/api/init').catch(()=>{})">Settings</button>
 <button id="worker" onclick="fetch('/api/seen-'+typeof Worker+'-'+typeof SharedWorker,{method:'POST'}).catch(()=>{})">Work</button>
+<iframe id="frame" style="width:106px;height:56px" srcdoc="<body style='margin:8px'><button aria-label='Delete' style='width:90px;height:40px' onclick=&quot;fetch('/api/pressed')&quot;></button></body>"></iframe>
+<iframe id="toggle" style="width:106px;height:56px" srcdoc="<body style='margin:8px'><button style='width:90px;height:40px' onclick=&quot;fetch('/api/toggled')&quot;>Panel</button></body>"></iframe>
 <button id="hover" onmouseover="this.textContent='Delete user'">Open</button>
 <script>
 setTimeout( () => { document.getElementById( 'late' ).textContent = 'Delete user'; }, 300 );
@@ -52,12 +54,18 @@ LOGIN = """<html><body>
 </body></html>"""
 
 
+ARRIVED = []   # every API request that reached a venue, newest last
+
+
 def stub_pages( route ):
     """Answer a venue's pages from memory."""
     path = route.request.url.partition( "?" )[ 0 ].split( ".test", 1 )[ 1 ]
     if path == "/app/auth/login": route.fulfill( status=200, content_type="text/html", body=LOGIN )
     elif path == "/app/home":     route.fulfill( status=200, content_type="text/html", body=HOME )
-    elif path.startswith( "/api/" ): route.fulfill( status=200, content_type="application/json", body="{}" )
+    elif path == "/app/spin":     route.fulfill( status=200, content_type="text/html", body="<script>setTimeout( () => { for ( ;; ); }, 50 )</script>" )
+    elif path.startswith( "/api/" ):
+        ARRIVED.append( f"{route.request.method} {route.request.url}" )
+        route.fulfill( status=200, content_type="application/json", body="{}" )
     else: route.fulfill( status=404, body="" )
 
 
@@ -203,6 +211,29 @@ def test_a_label_that_changes_before_the_button_is_enabled_is_refused( tmp_path 
 
 def test_a_label_that_changes_on_hover_is_refused( tmp_path ):
     assert blocked_by( tmp_path, "#hover" )[ "status" ] == "denied"
+
+
+def press_in_frame( tmp_path, selector ):
+    """Click one frame of the page, and return the exit code and the requests that arrived."""
+    ARRIVED.clear()
+    steps = [ OPEN_STEPS[ 0 ], { "name": "press", "action": "click", "selector": selector } ]
+    code  = replay( tmp_path, steps, environ={ demo_replay.TOKEN_ENV: TOKEN } )
+    return code, [ entry for entry in ARRIVED if "ed" in entry.rpartition( "/" )[ 2 ] ]
+
+
+def test_a_refused_control_inside_a_frame_is_never_pressed( tmp_path ):
+    assert press_in_frame( tmp_path, "#frame" ) == ( 3, [] )
+
+
+def test_a_harmless_control_inside_a_frame_is_pressed_once( tmp_path ):
+    assert press_in_frame( tmp_path, "#toggle" ) == ( 0, [ f"GET {DEV_ORIGIN}/api/toggled" ] )
+
+
+@pytest.mark.timeout( 60 )
+def test_a_page_that_never_draws_fails_instead_of_hanging( monkeypatch, tmp_path, capsys ):
+    monkeypatch.setattr( demo_replay, "DRAW_LIMIT_MS", 1000 )
+    assert replay( tmp_path, [ { "name": "open", "action": "goto", "url": "/app/spin" } ], environ={ demo_replay.TOKEN_ENV: TOKEN } ) == 1
+    assert "demo replay failed" in capsys.readouterr().err
 
 
 def test_a_read_that_resets_the_server_is_turned_away_and_reported( tmp_path ):
@@ -473,7 +504,7 @@ class Ctx:
 
 class Video:
     def __init__( self, world ): self.world = world
-    def path( self ): return str( self.world.video_file )
+    def path( self ): self.world.log.append( "path" ); return str( self.world.video_file )
 
 
 class Page:
@@ -483,6 +514,7 @@ class Page:
     def goto( self, url ): self.world.log.append( ( "goto", url ) )
     def locator( self, selector ): return Locator( self.world, selector, self )
     def wait_for_timeout( self, ms ): self.world.log.append( ( "wait", ms ) )
+    def screenshot( self, timeout ): self.world.log.append( ( "drawn", timeout ) )
     def get_by_test_id( self, test_id ): return Locator( self.world, test_id, self )
 
     def wait_for_url( self, check, timeout ):
@@ -507,7 +539,8 @@ class Element:
     def __init__( self, world, selector ): self.world, self.selector = world, selector
     def wait_for_element_state( self, state ): self.world.log.append( ( state, self.selector ) )
     def evaluate( self, script ): self.world.log.append( ( "read", self.selector ) ); return self.world.words.get( self.selector, "" )
-    def click( self, trial=False ): self.world.log.append( ( "tried" if trial else "click", self.selector ) )
+    def hover( self ): self.world.log.append( ( "hovered", self.selector ) )
+    def click( self ): self.world.log.append( ( "click", self.selector ) )
     def fill( self, value ): self.world.log.append( ( "fill", self.selector, value ) )
 
 
@@ -548,12 +581,12 @@ def test_the_click_is_held_for_the_pause_and_the_hold_is_not_an_action( tmp_path
     fake_replay( tmp_path, world )
     assert ( "wait", 250.0 ) in world.log
     held = world.log.index( ( "wait", 250.0 ) )
-    assert world.log[ held:held + 6 ] == [ ( "wait", 250.0 ), ( "found", "#open" ), ( "enabled", "#open" ), ( "tried", "#open" ), ( "read", "#open" ),
+    assert world.log[ held:held + 6 ] == [ ( "wait", 250.0 ), ( "found", "#open" ), ( "enabled", "#open" ), ( "hovered", "#open" ), ( "read", "#open" ),
                                           ( "click", "#open" ) ]
     assert world.contexts[ 0 ].kwargs[ "service_workers" ] == "block"
     timeline = json.loads( ( only_folder( tmp_path ) / "timeline.json" ).read_text( encoding="utf-8" ) )
     assert len( timeline[ "actions" ] ) == 4
-    assert world.log[ -2 ] == ( "wait", demo_replay.END_HOLD_MS )
+    assert world.log[ -4: ] == [ ( "wait", demo_replay.END_HOLD_MS ), ( "drawn", demo_replay.DRAW_LIMIT_MS ), "path", "browser closed" ]
 
 
 def test_a_token_login_builds_the_state_in_memory_and_opens_no_page( tmp_path ):
@@ -661,12 +694,13 @@ DELETE_BUTTON = "<button aria-label='Delete' style='width:90px;height:40px'></bu
     "<button id='x'><svg width='9' height='9'><title>Delete</title></svg></button>",
     "<i id='says'>Delete</i><button id='x' aria-labelledby='gone says'>go</button>",
     "<label for='x'>Delete</label><input id='x' type='checkbox'>",
+    "<form id='x' title='Delete'><input name='labels'></form>",
     f"<div id='x' style='width:90px'>{DELETE_BUTTON}</div>",
     f"<div id='x' style='width:90px'><template shadowrootmode='open'>{DELETE_BUTTON}</template></div>",
     "<div><template shadowrootmode='open'><button title='Delete'><slot></slot></button></template><b id='x'>go</b></div>",
     "<button title='Delete'><span><template shadowrootmode='open'><b id='x'>go</b></template></span></button>",
     f"<iframe id='x' style='width:106px;height:56px' srcdoc=\"<body style='margin:8px'>{DELETE_BUTTON}</body>\"></iframe>",
-], ids=( "value", "menu-item", "label", "summary", "image", "svg-title", "labelled-by", "label-for", "wrapper", "shadow", "slotted", "shadow-icon", "frame" ) )
+], ids=( "value", "menu-item", "label", "summary", "image", "svg-title", "labelled-by", "label-for", "form", "wrapper", "shadow", "slotted", "shadow-icon", "frame" ) )
 def test_every_way_a_control_can_say_delete_is_read( html ):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
