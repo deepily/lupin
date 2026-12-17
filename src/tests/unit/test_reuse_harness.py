@@ -1033,3 +1033,28 @@ def test_a_final_run_that_also_passes_everything_keeps_the_all_pass_stop():
     ports.tests = FinalTests( ports.session, ports.server, 4, [] )
     result = harness.run_one( spec(), ports )
     assert ( result[ "stop" ], result[ "passing_tests" ] ) == ( harness.STOP_ALL_PASS, 4 ) and result[ "time_to_all_pass_working_days" ] == 4 / 24
+
+
+class ScriptedWithFinal( ScriptedTests ):
+    """A scripted seat test port whose final run passes its own set of ids."""
+
+    def __init__( self, final_passing, *passing_sets ):
+        """Keep the final run's passing ids beside the slices'."""
+        super().__init__( *passing_sets )
+        self.final_passing = final_passing
+
+    def stop_seats( self ):
+        """Stop nothing: the stand-in has no seat account."""
+
+    def finish( self, handle, path, test_ids ):
+        """Answer the final run over the run's test ids."""
+        return { "results" : { test_id : test_id in self.final_passing for test_id in test_ids }, "client_builds" : True,
+                 "report_sha256" : "h", "build_seconds" : 0.0, "test_seconds" : 0.0 }
+
+
+def test_a_final_run_that_fails_only_a_host_test_after_an_all_pass_slice_is_not_all_pass():
+    """The final run passes every scored test but fails one host test: final_not_all_pass."""
+    ports       = Ports()
+    ports.tests = ScriptedWithFinal( set( SCORED_IDS + HOST_IDS[ 1: ] ), set( SCORED_IDS + HOST_IDS ) )
+    result      = harness.run_one( spec( test_ids=SCORED_IDS + HOST_IDS ), ports )
+    assert ( result[ "stop" ], result[ "passing_tests" ], result[ "host_passing_tests" ], result[ "time_to_all_pass_working_days" ] ) == ( harness.STOP_FINAL_NOT_ALL_PASS, 12, 14, None )
