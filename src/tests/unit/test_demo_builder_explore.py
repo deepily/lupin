@@ -165,6 +165,11 @@ def test_a_long_opening_and_the_voice_over_the_scenes_count_towards_the_length( 
     assert found.seconds == pytest.approx( mod.card_length( 4.0, 60 ) + 4 + 100 * 60 / mod.WORDS_PER_MINUTE )
 
 
+def test_a_closing_line_longer_than_its_card_counts_towards_the_length( browser ):
+    found, _ = _explore( Model( { **FRAME, "closing": "word " * mod.WORDS_PER_MINUTE }, _steps( "", "" ) ), browser, _scenes( "Menu", length=300 ) )
+    assert found.seconds == pytest.approx( 4 + mod.card_length( 4.0, 60 ) + 10 )
+
+
 def test_a_scene_that_just_fits_is_kept( browser ):
     found, _ = _explore( Model( FRAME, _steps( "", "" ), _steps( "", "" ) ), browser, _scenes( "Menu", "Logout", length=28 ) )
     assert len( found.takes ) == 2 and found.seconds == 28 and found.dropped == [ ]
@@ -221,6 +226,12 @@ def test_a_cancel_is_seen_after_every_model_call_and_every_replay( browser, call
     assert ( len( model.asked ), len( browser.scripts ) ) == ( calls, replays )
 
 
+def test_a_cancel_between_two_bad_openings_stops_the_job( browser ):
+    model = Model( { "title": "" }, FRAME )
+    assert _explore( model, browser, _scenes( "Menu" ), cancelled=lambda: len( model.asked ) == 1 ) is None
+    assert len( model.asked ) == 1 and browser.scripts == [ ]
+
+
 def test_a_cancel_between_two_tries_stops_the_tries( browser ):
     browser.fails = [ ( lambda script, step: True, broke ) ]
     model = Model( FRAME, _steps( "", "" ), _steps( "", "" ) )
@@ -249,6 +260,12 @@ def test_a_joined_replay_that_hangs_drops_its_last_scene( browser ):
     assert found.dropped[ 0 ][ "reason" ] == "all scenes together could not be replayed: the replay did not finish within 9 seconds"
 
 
+def test_a_cancel_while_a_joined_replay_hangs_stops_the_job( browser ):
+    replay = _hangs_on( browser, lambda script: len( browser.scripts ) > 2 )
+    assert _explore( Model( FRAME, _steps( "", "" ), _steps( "", "" ) ), replay, _scenes( "Menu", "Logout" ), cancelled=lambda: len( browser.scripts ) == 3 ) is None
+    assert len( browser.scripts ) == 3
+
+
 def test_an_unusable_reply_replaces_the_feedback_of_the_try_before_it( browser ):
     browser.fails = [ ( lambda script, step: step.get( "selector" ) == "#wrong", broke ) ]
     model = Model( FRAME, _steps( "", "", selector="#wrong" ), { }, _steps( "", "" ) )
@@ -271,23 +288,23 @@ def test_the_latest_scene_that_worked_is_the_example( browser ):
     ( { **FRAME, "closing_title": None }, ( 4.0, 4.0 ), { **FRAME, "closing_title": "", "closing": "" } ),
 ] )
 def test_words_over_a_card_that_is_not_shown_are_left_out( reply, cards, frame ):
-    assert asyncio.run( mod.write_frame( Model( reply ), _scenes( "Menu" ), cards, 1 ) ) == frame
+    assert asyncio.run( mod.write_frame( Model( reply ), _scenes( "Menu" ), cards, 1, lambda: False ) ) == frame
 
 
 def test_a_demo_with_no_title_is_refused():
-    with pytest.raises( ValueError, match="no title" ): asyncio.run( mod.write_frame( Model( { "title": None }, { "title": " " } ), _scenes( "Menu" ), CARD_SECONDS, 2 ) )
+    with pytest.raises( ValueError, match="no title" ): asyncio.run( mod.write_frame( Model( { "title": None }, { "title": " " } ), _scenes( "Menu" ), CARD_SECONDS, 2, lambda: False ) )
 
 
-@pytest.mark.parametrize( "bad, said", [ ( { "title": " " }, "gives the demo no title" ), ( ValueError( "no JSON object" ), "no JSON object" ) ] )
+@pytest.mark.parametrize( "bad, said", [ ( { "title": " " }, "gives the demo no title" ), ( ValueError( "no JSON object" ), "no JSON object" ), ( [ FRAME ], "not a JSON object" ) ] )
 def test_an_opening_that_cannot_be_used_is_asked_for_again( bad, said ):
     model = Model( bad, FRAME )
-    assert asyncio.run( mod.write_frame( model, _scenes( "Menu" ), CARD_SECONDS, 2 ) ) == FRAME
+    assert asyncio.run( mod.write_frame( model, _scenes( "Menu" ), CARD_SECONDS, 2, lambda: False ) ) == FRAME
     assert "last reply" not in model.asked[ 0 ] and said in model.asked[ 1 ]
 
 
 def test_each_cards_word_limit_comes_from_its_own_seconds():
     model = Model( FRAME )
-    asyncio.run( mod.write_frame( model, _scenes( "Menu" ), ( 8.0, 1.0 ), 1 ) )
+    asyncio.run( mod.write_frame( model, _scenes( "Menu" ), ( 8.0, 1.0 ), 1, lambda: False ) )
     assert f"at most {int( 8 * mod.WORDS_PER_MINUTE / 60 )} words" in model.prompts[ 0 ].split( '"closing_title"' )[ 0 ] and "at most 6 words" in model.prompts[ 0 ].split( '"closing":' )[ 1 ]
 
 

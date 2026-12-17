@@ -236,15 +236,15 @@ def read_scene( reply, number, words ):
     return steps, says
 
 
-async def write_frame( client, scene_list, card_seconds, tries ):
+async def write_frame( client, scene_list, card_seconds, tries, cancelled ):
     """
     Ask the model for the title card, the closing card and the words over each.
 
     Requires:
-        - card_seconds is ( title card seconds, closing card seconds ), and tries is at least 1
+        - card_seconds is ( title card seconds, closing card seconds ), tries is at least 1, and cancelled says whether to stop
 
     Ensures:
-        - returns { title, opening, closing_title, closing }, each one line
+        - returns { title, opening, closing_title, closing }, each one line, or None when cancelled
         - a reply that cannot be used is asked for again, tries times in all
         - the words over a card that is not shown are blank, because Narrate refuses them
 
@@ -258,11 +258,13 @@ async def write_frame( client, scene_list, card_seconds, tries ):
     for _ in range( tries ):
         try:
             reply = await client.call_with_json_output( prompt, asked + ( f"\nYour last reply could not be used: {trouble}" if trouble else "" ) )
-            frame = { key: spoken_line( reply.get( key ) ) for key in ( "title", "opening", "closing_title", "closing" ) }
-            if frame[ "title" ]: break
-            trouble = ValueError( "the reply gives the demo no title" )
+            if not isinstance( reply, dict ): raise ValueError( "the reply is not a JSON object" )
+            frame   = { key: spoken_line( reply.get( key ) ) for key in ( "title", "opening", "closing_title", "closing" ) }
+            trouble = None if frame[ "title" ] else ValueError( "the reply gives the demo no title" )
         except ValueError as error:
             trouble = error
+        if cancelled(): return None
+        if trouble is None: break
     else:
         raise trouble
     if card_seconds[ 0 ] <= 0: frame[ "opening" ] = ""
@@ -364,7 +366,8 @@ async def explore_demo( client, replay, scene_list, config, card_seconds, cancel
     Raises:
         - ExploreError when no scene is left, or a replay fails outside any step
     """
-    frame  = await write_frame( client, scene_list, card_seconds, config.max_scene_tries )
+    frame  = await write_frame( client, scene_list, card_seconds, config.max_scene_tries, cancelled )
+    if frame is None: return None
     found  = Exploration( frame=frame )
     target = scene_list[ "length_seconds" ]
     spent  = card_length( card_seconds[ 0 ], spoken_seconds( frame[ "opening" ] ) )
@@ -395,6 +398,7 @@ async def explore_demo( client, replay, scene_list, config, card_seconds, cancel
         try:
             result = await replay( joined_script( found.takes, frame ) )
         except ReplayTimeout as error:
+            if cancelled(): return None
             drop( found.takes.pop().scene, f"all scenes together could not be replayed: {error}" )
             continue
         if cancelled(): return None

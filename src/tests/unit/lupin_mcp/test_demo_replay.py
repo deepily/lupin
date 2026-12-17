@@ -284,7 +284,8 @@ def test_exploring_lists_the_controls_after_a_refused_step( tmp_path ):
 @pytest.mark.parametrize( "selector", [ "#leave", "#leave-tab" ] )
 def test_a_link_to_another_server_is_not_followed( tmp_path, selector ):
     ARRIVED.clear()
-    _, _, report, _ = explore( tmp_path, [ OPEN_STEPS[ 0 ], { "name": "go", "action": "click", "selector": selector }, OPEN_STEPS[ 2 ] | { "selector": "#open" } ] )
+    code, _, report, outline = explore( tmp_path, [ OPEN_STEPS[ 0 ], { "name": "go", "action": "click", "selector": selector }, OPEN_STEPS[ 2 ] | { "selector": "#open" } ] )
+    assert ( code, report[ "status" ], outline[ "address" ] ) == ( 0, "recorded", "/app/home" ), "the page stays, so the scene goes on"
     assert report[ "blocked_requests" ] == [ "GET http://outside.test/api/page" ] and not any( "outside" in line for line in ARRIVED )
 
 
@@ -313,6 +314,15 @@ def test_a_page_that_cannot_answer_costs_only_its_outline( monkeypatch, tmp_path
         page.wait_for_timeout( 300 )
         demo_replay.save_outline( page, tmp_path )
         browser.close()
+    assert list( tmp_path.iterdir() ) == [ ]
+
+
+def test_whatever_the_browser_raises_the_outline_is_only_skipped( tmp_path ):
+    # A stand-in page: coverage loses its trace when the real browser call above raises.
+    class Page:
+        def locator( self, selector ): return self
+        def evaluate( self, script, limit, timeout ): raise RuntimeError( f"gone after {timeout}" )
+    demo_replay.save_outline( Page(), tmp_path )
     assert list( tmp_path.iterdir() ) == [ ]
 
 
@@ -732,7 +742,7 @@ def test_the_write_guard_passes_reads_on_and_aborts_everything_else():
             self.request = type( "Request", (), { "method": method, "url": url, "is_navigation_request": lambda self: opens } )()
             self.done    = None
         def fallback( self ): self.done = "fallback"
-        def abort( self ): self.done = "abort"
+        def abort( self, code ): self.done, self.code = "abort", code
 
     world, blocked = World(), []
     context = world.new_context()

@@ -337,7 +337,7 @@ def guard_writes( context, blocked, base_url, allowed=None ):
 
     Ensures:
         - reads (get, head, options) are passed on to whatever handles them next, or the network, except ACTING_READS
-        - opening a page of any other server, in this tab, a new one or a frame, is turned away like a write
+        - opening a page of any other server, in this tab, a new one or a frame, is turned away like a write, and the page stays as it was
         - with allowed given, a DELETE or a path in SEEDED_WRITES, sent to the venue itself, also goes on and is noted there
         - a redirect of a request that went on is followed by the browser and not seen here
         - any other request, to any address, is aborted and noted without its query or body
@@ -357,7 +357,7 @@ def guard_writes( context, blocked, base_url, allowed=None ):
             route.fallback()
             return
         blocked.append( f"{request.method} {address}" )
-        route.abort()
+        route.abort( "aborted" if leaves else "failed" )   # any other code replaces the page with an empty error page
 
     def on_socket( socket ):
         address = socket.url.partition( "?" )[ 0 ]
