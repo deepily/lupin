@@ -537,8 +537,8 @@ def test_the_seats_of_the_live_fleet_are_never_counted_woken_or_dismissed( make 
 def test_bind_and_probe_go_to_the_headless_probes( make ):
     ports  = make()
     config = arms.build_session_config( arms.ARM_NOTHING, PINNED )
-    ports.session.bind( "/wt", { "url" : "u" } )
-    assert ports.session.probes.bound == ( "/wt", { "url" : "u" } )
+    ports.session.bind( ports.tree, { "url" : "u" } )
+    assert ports.session.probes.bound == ( ports.tree, { "url" : "u" } )
     assert ports.session.probe( config, arms.SURFACE_CHECK_EXISTS ) is False
     assert arms.verify_arm( arms.ARM_NOTHING, config, ports.session ) == { surface : False for surface in arms.SURFACES }
 
@@ -719,3 +719,19 @@ def test_the_runs_profile_names_the_model_route_it_was_given( make, route ):
     ports = make( model_route=route )
     drive( ports, 1.0 )
     assert run_profile.read_run_profile( ports.profile ).get( "model_route" ) == route
+
+
+def test_the_run_profile_is_written_once_and_discard_removes_it_and_tolerates_its_absence( make ):
+    ports = make()
+    ports.session.discard_profile()
+    assert not os.path.exists( ports.profile )
+    ports.session.bind( ports.tree, { "url" : "u" } )
+    ports.session.write_profile( CONFIG, ports.tree )
+    first = os.stat( ports.profile ).st_mtime_ns
+    ports.session.write_profile( CONFIG, ports.tree )
+    assert os.stat( ports.profile ).st_mtime_ns == first
+    ports.session.discard_profile()
+    assert not os.path.exists( ports.profile )
+    ports.session.profile_made = True
+    ports.session.discard_profile()
+    assert ports.session.profile_made is False

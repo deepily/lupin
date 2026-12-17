@@ -18,7 +18,7 @@ The last row, `total`, sums every swept file on each side. It is shown and not c
 
 - Before: commit `456422492f308a60dafa36325102229947c44147`
 - Rows: 105 (92 packages, 13 loose directories), 20 new
-- Swept files: 730 before, 1247 after
+- Swept files: 730 before, 1248 after
 - Compared by the check: `em_dash`, `caps_words`, `section_refs`, `id_refs`, `tics`, `emphasis_glyphs`
 - Rows where a compared value rose: 0
 
@@ -60,7 +60,7 @@ src/cosa/agents/deep_research/prompts            | package | 5 -> 5      | 772 -
 src/cosa/agents/deep_research/tools              | package | 1 -> 1      | 59 -> 57         | 0.0 -> 0.0   | 0.0 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/deep_research_to_podcast         | package | 5 -> 5      | 1243 -> 1494     | 0.0 -> 0.0   | 1.6 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/deep_research_to_presentation    | package | 5 -> 5      | 1243 -> 1433     | 0.0 -> 0.0   | 1.6 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
-src/cosa/agents/demo_builder                     | package | - -> 11     | - -> 3807        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
+src/cosa/agents/demo_builder                     | package | - -> 11     | - -> 3808        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/cosa/agents/demo_narration                   | package | - -> 5      | - -> 1689        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/cosa/agents/dm_compression                   | package | 5 -> 6      | 3083 -> 2712     | 10.1 -> 1.8  | 19.5 -> 0.0 | 1.6 -> 0.0   | 0.0 -> 0.0 | 1.6 -> 0.0 | 1.3 -> 0.0      | ok
 src/cosa/agents/dm_quality_judge                 | package | 5 -> 5      | 5957 -> 5640     | 14.3 -> 6.0  | 30.6 -> 0.0 | 0.2 -> 0.0   | 2.0 -> 0.0 | 1.5 -> 0.0 | 0.7 -> 0.0      | ok
@@ -70,14 +70,14 @@ src/cosa/agents/io_models                        | package | 2 -> 3      | 3374 
 src/cosa/agents/io_models/utils                  | package | 6 -> 8      | 2332 -> 3529     | 6.4 -> 0.3   | 18.0 -> 0.0 | 0.0 -> 0.0   | 1.3 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/notification_proxy               | package | 11 -> 11    | 3853 -> 3835     | 6.2 -> 1.0   | 15.6 -> 0.0 | 0.0 -> 0.0   | 1.6 -> 0.0 | 0.5 -> 0.0 | 0.5 -> 0.0      | ok
 src/cosa/agents/notification_proxy/strategies    | package | 4 -> 4      | 1665 -> 1698     | 1.2 -> 0.6   | 7.2 -> 0.0  | 0.0 -> 0.0   | 0.6 -> 0.0 | 0.0 -> 0.0 | 0.6 -> 0.0      | ok
-src/cosa/agents/podcast_generator                | package | 12 -> 17    | 6299 -> 8516     | 2.4 -> 0.4   | 4.4 -> 0.0  | 0.0 -> 0.0   | 0.2 -> 0.0 | 0.2 -> 0.0 | 0.0 -> 0.0      | ok
+src/cosa/agents/podcast_generator                | package | 12 -> 17    | 6299 -> 8676     | 2.4 -> 0.3   | 4.4 -> 0.0  | 0.0 -> 0.0   | 0.2 -> 0.0 | 0.2 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/podcast_generator/prompts        | package | 3 -> 5      | 724 -> 1076      | 1.4 -> 0.0   | 2.8 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 1.4 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/prediction_engine                | package | 7 -> 40     | 2832 -> 30166    | 4.6 -> 0.3   | 3.5 -> 0.0  | 0.0 -> 0.0   | 0.4 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/presentation_generator           | package | 11 -> 11    | 6608 -> 5703     | 8.2 -> 3.0   | 17.4 -> 0.0 | 0.0 -> 0.0   | 0.9 -> 0.0 | 0.8 -> 0.0 | 0.8 -> 0.0      | ok
 src/cosa/agents/presentation_generator/prompts   | package | 10 -> 10    | 1772 -> 1812     | 1.1 -> 0.6   | 2.8 -> 0.0  | 0.0 -> 0.0   | 0.6 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/presentation_generator/renderers | package | 10 -> 11    | 3028 -> 3180     | 6.6 -> 4.7   | 2.0 -> 0.0  | 0.0 -> 0.0   | 0.3 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/principle_learner                | package | - -> 11     | - -> 7585        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
-src/cosa/agents/process_explainer                | package | - -> 5      | - -> 3206        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
+src/cosa/agents/process_explainer                | package | - -> 6      | - -> 3700        | - -> 0.0     | - -> 0.0    | - -> 0.0     | - -> 0.0   | - -> 0.0   | - -> 0.0        | new
 src/cosa/agents/runtime_argument_expeditor       | package | 5 -> 5      | 4667 -> 4528     | 6.4 -> 1.1   | 12.0 -> 0.0 | 0.4 -> 0.0   | 3.0 -> 0.0 | 0.6 -> 0.0 | 0.4 -> 0.0      | ok
 src/cosa/agents/shared                           | package | 8 -> 21     | 4248 -> 13403    | 11.3 -> 1.9  | 14.8 -> 0.0 | 0.7 -> 0.1   | 0.5 -> 0.0 | 0.7 -> 0.0 | 0.0 -> 0.0      | ok
 src/cosa/agents/swe_team                         | package | 14 -> 14    | 5153 -> 4667     | 0.8 -> 0.6   | 2.1 -> 0.0  | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
@@ -147,5 +147,5 @@ src/scripts/dm-experiment                        | loose   | 2 -> 2      | 2385 
 src/scripts/lib                                  | loose   | 1 -> 5      | 792 -> 2085      | 7.6 -> 0.5   | 77.0 -> 0.0 | 0.0 -> 0.0   | 2.5 -> 0.0 | 2.5 -> 0.0 | 1.3 -> 0.0      | ok
 src/scripts/loc-analysis                         | loose   | 3 -> 3      | 184 -> 366       | 10.9 -> 5.5  | 16.3 -> 0.0 | 0.0 -> 0.0   | 0.0 -> 0.0 | 0.0 -> 0.0 | 0.0 -> 0.0      | ok
 src/scripts/presentation-gate-silence-proof      | loose   | 1 -> 1      | 893 -> 860       | 15.7 -> 0.0  | 61.6 -> 0.0 | 1.1 -> 0.0   | 4.5 -> 0.0 | 1.1 -> 0.0 | 1.1 -> 0.0      | ok
-total                                            | -       | 730 -> 1247 | 477587 -> 855315 | 9.5 -> 1.1   | 27.0 -> 0.0 | 1.1 -> 0.0   | 1.1 -> 0.0 | 1.1 -> 0.0 | 1.1 -> 0.0      | -
+total                                            | -       | 730 -> 1248 | 477587 -> 855970 | 9.5 -> 1.1   | 27.0 -> 0.0 | 1.1 -> 0.0   | 1.1 -> 0.0 | 1.1 -> 0.0 | 1.1 -> 0.0      | -
 ```
