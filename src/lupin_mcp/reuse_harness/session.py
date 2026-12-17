@@ -63,6 +63,7 @@ PROBE_PROMPTS   = {
 }
 # A tool result carrying one of these words is a refusal by the session, not an answer from the surface.
 REFUSAL_WORDS   = ( "permission", "denied", "not allowed", "no such tool", "not available" )
+UNKNOWN_SKILL   = f"unknown skill: {arms.SURFACE_REVIEWER}"    # the Skill tool's own error for a skill that is not in the tree; for the reviewer only
 
 # The fleet port (section 13.2).
 READY_WORD      = "READY-FOR-TEST"
@@ -161,6 +162,7 @@ def surface_answered( output, surface ):
 
     Ensures:
         - true when the init event offers the surface, or the session called it and was not refused
+        - a call of the reviewer that the Skill tool answers with an unknown-skill error counts as refused
         - false only when the init event does not offer it and no call went through, so a model that declines a prompt proves nothing
 
     Raises:
@@ -173,9 +175,10 @@ def surface_answered( output, surface ):
                and ( surface != arms.SURFACE_REVIEWER or block.get( "input", {} ).get( "skill" ) == surface ) ]
     if not calls: return False
     results = { block.get( "tool_use_id" ) : block for block in blocks_of( events, "tool_result" ) }
+    words = REFUSAL_WORDS + ( UNKNOWN_SKILL, ) if surface == arms.SURFACE_REVIEWER else REFUSAL_WORDS
     for call in calls:
         result = results.get( call[ "id" ] )
-        if result is not None and result.get( "is_error" ) and any( word in str( result.get( "content" ) ).lower() for word in REFUSAL_WORDS ): return False
+        if result is not None and result.get( "is_error" ) and any( word in str( result.get( "content" ) ).lower() for word in words ): return False
     return True
 
 
