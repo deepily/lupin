@@ -222,15 +222,15 @@ def remove_dead_runs_trees( root ):
         - a tree named by this gate for a process that no longer exists is unlocked and removed
         - a tree whose process exists is left, this process's own included; one left behind by a reused id waits for a later run
         - any other name under the worktrees folder is left alone
-        - returns the names removed, sorted
+        - returns the names removed, sorted; a folder git could not remove is left and not named
     """
     removed = []
     for tree in sorted( ( pathlib.Path( root ) / source_at.WORKTREES ).glob( f"{WORKTREE_PREFIX}*" ) ):
         named = WORKTREE_NAME.fullmatch( tree.name )
         if named is None or not _pid_confirmed_dead( int( named.group( 1 ) ) ): continue
         daily.release( root, tree )
-        removed.append( tree.name )
-    return removed
+        removed.append( tree )
+    return [ tree.name for tree in removed if not tree.exists() ]
 
 
 def added_definition_ids( root, base_sha ):

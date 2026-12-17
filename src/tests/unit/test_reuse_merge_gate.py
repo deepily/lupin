@@ -315,7 +315,8 @@ def test_the_trees_of_a_killed_run_are_removed_and_a_live_runs_are_left( repo, d
     for name in [ f"reuse-gate-{'a' * 9}-{gone.pid}", f"reuse-gate-{'a' * 9}-{gone.pid}-base", *left ]: mg.source_at.ensure_worktree( repo, "HEAD", folder / name )
     run( repo, data, tmp_path )
     assert sorted( pathlib.Path( p ).name for p in worktrees( repo )[ 1: ] ) == sorted( left )
-    assert mg.remove_dead_runs_trees( repo ) == []
+    ( folder / f"reuse-gate-{'b' * 9}-{gone.pid}" ).mkdir()
+    assert mg.remove_dead_runs_trees( repo ) == [], "a plain folder is no worktree, so it is left and not named"
 
 
 def test_a_ruling_and_an_outcome_line_cover_a_new_function( repo, data, tmp_path ):
