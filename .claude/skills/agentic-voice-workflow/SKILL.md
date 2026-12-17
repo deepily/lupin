@@ -30,6 +30,7 @@ Write the answers on the task row. Each one changes the code.
 | **Who may start it, and who must answer?** | Two separate rules. Work that spends money or cannot be undone needs a ruling from Rick on both. |
 | **Does it need a language model?** | If it does, use bounded Claude Code unless one of the five questions in `src/docs/cost-model-bounded-cc-vs-firewalled-sdk.md` says no. Record which one. |
 | **Where can it be cancelled?** | Name the points between steps where stopping leaves nothing half done. |
+| **How long can it run?** | Time the longest step. Name anything that goes stale while it runs, such as a claim on a folder, and renew it. The queue sets no time limit of its own. |
 | **What survives a failure?** | Say which files stay, and whether a second run would pay for anything twice. |
 
 ## 2. Choose how a session starts it
@@ -48,8 +49,9 @@ A process can use two of these: a card for a free preview, then a click for the 
 - The job runs with `interactive` off, so it must ask nothing. A question has three other places to go. The session can ask it first and write the answer into the file. It can be an option on the card. It can be asked afterwards, about the result.
 - The file must be in a registered repo's main checkout. A file in a worktree is refused.
 - The job is given a copy of the file, in a folder of its own. Anything it must know about the original, such as its place or its neighbours, has to be inside the file.
-- A new kind needs one `JobKind` entry in `REGISTRY`, with a small function for the card's wording, and one `file_args` entry in the command's contract. Every option must also appear in that contract.
-- The card checks that the file is readable text with an allowed extension. It does not know which types your job takes. A wrong type is refused by your builder, after the yes, so have the session check first.
+- A new kind needs one `JobKind` entry in `REGISTRY`, with a small function for the card's wording, and one `file_args` entry in the command's contract. The entry's shape is described where `file_args` is documented in `src/cosa/agents/runtime_argument_expeditor/expeditor.py`. Every option must also appear in that contract.
+- The card checks that the file is readable text with an allowed extension. It does not know which types your job takes. A wrong type is refused by your builder, after the yes, so have the session check first. These checks and their messages are the podcast's, so a refusal can speak of a podcast.
+- A refusal after the yes reaches nobody by itself. The card records the refusal, and the session has to call `job_request_status` to see it.
 - Read `src/docs/wiki/capabilities/approved-job-door.md` and `src/docs/wiki/capabilities/approved-job-start.md` first.
 
 **Facts about submitting by name**
@@ -85,11 +87,12 @@ A new agent is a folder in `src/cosa/agents/` with these files:
 - `do_all` is one line, unless the job can stall: return `_run_execute( … )`. It sets the state the queue reads, and it raises the error again. A job that catches its own failure and returns a sentence is filed as finished.
 - `_run_execute` has no cancelled state. A job that stops early and returns a sentence is filed as completed, so the sentence must say it was cancelled and what was kept.
 - Check `_cancel_requested` before each paid or slow step, and after each answer. Nothing else can stop the job.
-- Run blocking work through `asyncio.to_thread`. To speak from inside it, call `asyncio.run( cosa_interface.notify_progress( … ) )`. A plain `ThreadPoolExecutor` loses track of whose job it is.
+- Run blocking work through `asyncio.to_thread`. To speak from inside it, keep the job's loop from `asyncio.get_running_loop()` in `_execute`. Then call `asyncio.run_coroutine_threadsafe( cosa_interface.notify_progress( … ), loop ).result()`. This works even when the thread runs a browser, and the message keeps the job's identity. A plain `ThreadPoolExecutor` loses track of whose job it is.
 - Pass `lambda: self._cancel_requested` into blocking work that has several steps, so that it can stop between them. The demo builder does this. A cancel arrives through `POST /api/jobs/{job_id}/cancel`.
 - Put the final note in `artifacts[ "abstract" ]`. The finished card shows it, and is blank without it. For the card's report button, set `artifacts[ "report_path" ]` relative to `io/`. `_io_view_link` makes a link for the note.
 - Check a file argument yourself, with `resolve_within_root`. The request card checks its file, but a submit by name does not.
-- Decide whether the job must outlive a server restart. Only the types in `AGENTIC_JOB_TYPES` are saved to the job history. Any other waiting job is lost on a restart, and can never be resumed. Add your `JOB_TYPE` there if the job can be scheduled, waits in a queue, or stalls on a question.
+- Decide whether the job must outlive a server restart. Only the types in `AGENTIC_JOB_TYPES` are saved to the job history. Any other waiting job is lost on a restart, and can never be resumed. A job that was running when the server stopped is never run again, even when its type is in the list. `mark_interrupted_jobs` marks it interrupted. Only waiting jobs come back. Add your `JOB_TYPE` there if the job can be scheduled, waits in a queue, or stalls on a question.
+- Decide what a refusal is. A job that ran and found its input wanting finishes, and its note says why. A job that could not do its work fails.
 - Take stand-ins for the model client and any paid call as constructor arguments, so tests never reach the real ones.
 
 **Settings**
@@ -104,7 +107,7 @@ A new agent is a folder in `src/cosa/agents/` with these files:
 - **Keep speech short.** At most three sentences, result first. No paths, ids or links. Those go in `abstract`.
 - **Report each step that takes more than a few seconds.** In a loop, say "3 of 12". Over about 20 items, report every fifth.
 - **Choose what is heard.** Only `high` and `urgent` are spoken. `low` and `medium` appear silently on the job's card. Send ordinary progress at `low`. Send a question at `high`, and progress only when it is worth interrupting him for.
-- **Let the queue speak the ending.** It speaks the sentence `_execute` returns, at high priority and with your abstract. It speaks a failure as urgent. A job that also announces its ending at `high` is heard twice. A silent `low` card with the link is fine.
+- **Let the queue speak the ending.** It speaks the sentence `_execute` returns, at high priority and with your abstract. It speaks a failure as urgent, using only the first 100 characters of the error. Begin each error message with its cause. A job that also announces its ending at `high` is heard twice. A silent `low` card with the link is fine.
 - **Make that sentence the outcome.** Say what was made and what was left out. "Done, but nothing was chosen" is a different message from "Done".
 
 ## 5. Ask
@@ -146,7 +149,7 @@ You own the tests. Never hand a check to Rick that a test could make.
 
 | Level | Must prove | Where |
 |---|---|---|
-| **Unit** | Success. Failure ends in the failed state. Cancel at every point. Each question answered, refused, timed out and answered by default. `interactive` off asks nothing. Nothing is paid for twice. | On the host, with fakes. `src/tests/unit/test_demo_builder_job.py` is the example |
+| **Unit** | Success. Failure ends in the failed state. The finished job appears in the owner's lists, as in `src/tests/unit/test_demo_narration_done_card.py`. Cancel at every point. Each question answered, refused, timed out and answered by default. `interactive` off asks nothing. Nothing is paid for twice. | On the host, with fakes. `src/tests/unit/test_demo_builder_job.py` is the example |
 | **Registration** | The edits in section 6 agree | `src/tests/unit/test_v2_registry_drift_guard.py`, `src/tests/unit/test_v2_agents_endpoint.py`, `src/tests/unit/test_notification_proxy.py`, `src/tests/unit/test_file_arg_card_contract.py`, `src/tests/unit/test_approved_jobs_registry.py`, `src/tests/unit/test_agentic_disambiguation.py` |
 | **Live** | A real submit runs on the queue and ends in the right list | Port 8000, scheduled. `src/tests/integration/test_demo_narration_live.py` is the example |
 | **Browser** | Every page or card you added works when clicked | `src/tests/e2e_ui/` |
@@ -160,11 +163,12 @@ You own the tests. Never hand a check to Rick that a test could make.
 
 ## 8. Before review
 
-- 100% coverage of lines, branches and functions.
+- 100% coverage of lines, branches and functions. `src/tests/run-coverage-gate.sh` checks it.
 - Docstrings follow `src/docs/docstring-standard.md`.
+- Wiki pages pin the functions they describe. If you changed one, `PYTHONPATH=src python -m cosa.repo.symindex lint` lists the pages that are now out of date, including pages about other jobs.
 - `src/tests/run-census-guards.sh` passes. It takes about ten minutes on a busy machine. It reads the files git knows, so `git add` yours first.
 - `src/tests/run-doclint-gate.sh` passes. A new folder in `src/cosa/agents/` needs its row in `src/docs/doc-metrics-dashboard.md`.
-- A reuse check on every new function, as `.claude/skills/reuse-reviewer/SKILL.md` describes.
+- A reuse check on every new function, as `.claude/skills/reuse-reviewer/SKILL.md` describes. The gate wants a `SEARCHED` line for every shortlisted candidate of every ruling, so expect several hundred lines for a large job. Definitions can share one receipt. The line formats are in section 4 of planning-is-prompting `workflow/plan-review.md`.
 - A capability page in `src/docs/wiki/capabilities/`, with its line in `src/docs/wiki/INDEX.md`. `src/docs/wiki/capabilities/demo-builder.md` is the example.
 - A reviewer's verdict. The reviewer reads sections 4 and 5 against every message and every question.
 

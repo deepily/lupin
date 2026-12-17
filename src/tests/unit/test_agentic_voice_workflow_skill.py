@@ -20,7 +20,7 @@ PATH_RE   = re.compile( r"(?:src|\.claude)/[\w./-]+" )
 CODE_RE   = re.compile( r"`([^`\n]+)`" )
 NAME_RE   = re.compile( r"_*[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*" )
 # Python's own names, a module, a folder and a keyword argument: shaped like code names, defined in no one file.
-NOT_DEFINED_IN_A_FILE = { "ThreadPoolExecutor", "TypeError", "ValueError", "cosa_interface", "job_id", "node_modules", "to_thread" }
+NOT_DEFINED_IN_A_FILE = { "ThreadPoolExecutor", "TypeError", "ValueError", "get_running_loop", "run_coroutine_threadsafe", "cosa_interface", "job_id", "node_modules", "to_thread" }
 
 
 def _read( path ):

@@ -20,7 +20,7 @@ The skill's guard test reads this list. Each name must be defined in its file, a
 | `src/cosa/rest/agentic_job_factory.py` | `_UNWRAPPED_JOB_BUILDERS`, `_finish`, `_resume_checkpoint` |  |
 | `src/cosa/rest/auth_middleware.py` | `require_admin` |  |
 | `src/cosa/rest/approved_jobs.py` | `JobKind`, `REGISTRY` |  |
-| `src/cosa/rest/job_persistence.py` | `AGENTIC_JOB_TYPES` |  |
+| `src/cosa/rest/job_persistence.py` | `AGENTIC_JOB_TYPES`, `mark_interrupted_jobs` |  |
 | `src/cosa/rest/routers/v2_ask.py` | `command`, `args`, `scheduled_at`, `monopolize`, `path`, `status`, `error` |  |
 | `src/cosa/rest/todo_fifo_queue.py` | `CARD_LABELS` |  |
 | `src/cosa/rest/v2/flow.py` | `submit`, `speak` | `needs_input`, `failed` |
@@ -28,7 +28,7 @@ The skill's guard test reads this list. Each name must be defined in its file, a
 | `src/cosa/rest/v2/router_prompt_generator.py` | `_SERVED_ORDER` |  |
 | `src/cosa/rest/v2/source_document.py` | `resolve_within_root` |  |
 | `src/cosa/rest/running_fifo_queue.py` |  | `abstract`, `report_path`, `checkpoint` |
-| `src/lupin_mcp/cosa_voice_mcp.py` | `request_job` |  |
+| `src/lupin_mcp/cosa_voice_mcp.py` | `request_job`, `job_request_status` |  |
 | `src/tests/helpers/suite_lineage.py` | `lineage_request` |  |
 | `src/tests/unit/test_file_arg_card_contract.py` | `PROFILE_FOR_COMMAND` |  |
 | `src/tests/unit/test_v2_agents_endpoint.py` | `EXPECTED_COMMANDS` |  |
