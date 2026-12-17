@@ -3728,11 +3728,9 @@ class NotificationsUI {
                                 this.handleAuthFailure();
                             }
                         });
-                    } else {
-                        // Already tried refresh - give up and redirect to login
-                        this.error( "Auth error after refresh attempt - redirecting to login" );
-                        this.handleAuthFailure();
                     }
+                    // Otherwise the audio socket was refused first and its refresh is still running.
+                    // That refresh reconnects both sockets, or goes to the login page if it fails.
                     break;
 
                 case "connect":

@@ -159,8 +159,9 @@ If `single_session_per_user` is `True`, connecting a new session closes the prev
    Compare the id in the `/ws/audio/{session_id}` URL against the one the TTS POST sent —
    those two must match. The queue socket's id need not.
 3. **Audio subscriptions are fixed**: Audio WebSocket always subscribes to `audio_streaming_status`, `audio_streaming_complete`, `sys_ping` — this is not configurable
-4. **A 404 from the TTS request**: The session is not connected, has not signed in yet, or belongs to
-   another user. The socket must have received `auth_success` first; naming an id does not claim it
+4. **A 404 from the TTS request**: The session is not connected or belongs to another user.
+   A connected session that has not signed in gets three seconds to do so, then the same 404.
+   Naming an id does not claim it
 5. **Check TTS request**: The TTS HTTP request triggers audio streaming. If no TTS request is sent, no audio events will arrive
 
 ### Problem: Audio Streaming Starts But Cuts Off

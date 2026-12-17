@@ -250,3 +250,64 @@ test("text envelopes flow through to EventBus (Pass 1 finding #15 mapping)", asy
   assert.equal(ready.length, 1);
   assert.equal(ready[0]?.payload.transport, "AudioTransport");
 });
+
+// ---------------------------------------------------------------------------
+// A refused sign-in: the server answers auth_error and leaves the audio socket open
+// ---------------------------------------------------------------------------
+
+/** An auth manager whose cached token is refused until it is invalidated, then refreshed. */
+function makeAuthWithRefusedToken(): AuthManager & { invalidations: number } {
+  const auth = {
+    ...makeMockAuth(),
+    invalidations : 0,
+    invalidate    : (): void => { auth.invalidations += 1; },
+    getToken      : async () => ({
+      ...(await makeMockAuth().getToken()),
+      accessToken : `token-${auth.invalidations}`,
+    }),
+  };
+  return auth as AuthManager & { invalidations: number };
+}
+
+async function openedTransport(authManager: AuthManager) {
+  const bus  = createEventBusForTesting();
+  const seen : string[] = [];
+  bus.on("transport_ready", () => seen.push("ready"));
+  const t = createAudioTransport({ authManager, bus, baseUrl: "", WebSocketCtor: freshMockCtor() });
+  t.start("wise_penguin");
+  const ws = MockWebSocket.instances[0]!;
+  ws.fireOpen();
+  await new Promise((r) => setTimeout(r, 10));
+  const tokens = (): string[] => ws.sent.map((s) => JSON.parse(s).token);
+  return { t, ws, tokens, seen };
+}
+
+test("a refused sign-in refreshes the token and signs the same socket in again at once", async () => {
+  const { t, ws, tokens, seen } = await openedTransport(makeAuthWithRefusedToken());
+  assert.deepEqual(tokens(), ["token-0"]);
+
+  ws.receive(JSON.stringify({ type: "auth_error", message: "Token has expired" }));
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.deepEqual(tokens(), ["token-0", "token-1"]);
+  assert.equal(MockWebSocket.instances.length, 1);
+  assert.equal(ws.closed, false);
+
+  ws.receive(JSON.stringify({ type: "auth_success" }));
+  assert.equal(t.state, "connected");
+  assert.deepEqual(seen, ["ready"]);
+});
+
+test("a second refusal on the same socket is left to the handshake timer, so it cannot loop", async () => {
+  const auth = makeAuthWithRefusedToken();
+  const { t, ws, tokens } = await openedTransport(auth);
+
+  for (let i = 0; i < 3; i++) {
+    ws.receive(JSON.stringify({ type: "auth_error", message: "no" }));
+    await new Promise((r) => setTimeout(r, 10));
+  }
+
+  assert.deepEqual(tokens(), ["token-0", "token-1"]);
+  assert.equal(auth.invalidations, 1);
+  assert.equal(t.state, "connecting");
+});

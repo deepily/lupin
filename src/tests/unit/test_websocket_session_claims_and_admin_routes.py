@@ -7,6 +7,9 @@ signed-in user, so `max_age_hours=0` let a plain user drop every live session.
 A speech request registered the session id it named to its caller before checking anything. A user
 who knew another session's id could claim it, then read it, speak into it and disconnect it.
 
+A page's audio socket connects a moment before it signs in. Speech asked for in that moment waits
+for the sign-in, at most three seconds, so a spoken notification is not lost after a reconnect.
+
 The requests go through the assembled app with a real WebSocketManager. The speech streamers are
 replaced, so no test reaches a speech provider.
 
@@ -14,13 +17,17 @@ Venue: :7999 (in-process TestClient, a private manager, no server and no databas
 """
 
 import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock
 
 import pytest
+from anyio.from_thread import start_blocking_portal
 from fastapi.testclient import TestClient
 
 from cosa.rest import auth, auth_middleware
-from cosa.rest.routers import speech
+from cosa.rest.routers import speech, websocket as websocket_router
 from cosa.rest.websocket_manager import WebSocketManager
 import lupin_app
 from lupin_app import main
@@ -87,6 +94,7 @@ def world( monkeypatch ):
     monkeypatch.setattr( speech, "stream_tts_hybrid", stream )
     monkeypatch.setattr( speech, "stream_tts_elevenlabs", stream )
     monkeypatch.setattr( speech, "in_testing_server", lambda: False )
+    monkeypatch.setattr( speech, "SIGN_IN_CHECK_SECONDS", 0.01, raising=False )
     return World( manager, monkeypatch )
 
 
@@ -197,15 +205,132 @@ def test_another_users_session_and_an_unknown_one_answer_a_speech_request_alike(
     assert ( theirs.status_code, theirs.content ) == ( unknown.status_code, unknown.content )
 
 
-@pytest.mark.parametrize( "door", DOORS )
-def test_an_audio_socket_that_signs_in_may_speak_as_every_client_does( world, door, monkeypatch ):
-    async def verify( token ): return ALICE
-    monkeypatch.setattr( auth, "verify_token", verify )
+# ---- speech asked for before the socket has signed in ----
 
-    with TestClient( main.app ).websocket_connect( "/ws/audio/cc-audio-1" ) as socket:
-        assert socket.receive_json()[ "type" ] == "audio_streaming_status"
-        assert world.speak( door, "cc-audio-1", ALICE ).status_code == 404
-        socket.send_json( { "type": "auth_request", "token": "Bearer t", "session_id": "cc-audio-1" } )
-        assert socket.receive_json()[ "type" ] == "auth_success"
-        assert world.speak( door, "cc-audio-1", ALICE ).status_code == 200
-        assert world.speak( door, "cc-audio-1", BOB ).status_code == 404
+AUDIO     = "cc-audio-1"
+QUEUE     = "cc-queue-1"
+PEOPLE    = { "token-alice": ALICE, "token-bob": BOB }
+
+
+@pytest.fixture
+def page( world, monkeypatch ):
+    """
+    A page's sockets and requests, all on one event loop as on a real server.
+
+    Ensures:
+        - socket( path ) opens a WebSocket, and speak( door, user ) posts from another thread
+        - asked is set once a speech request has reached the session check
+        - a started stream sends one audio frame to the session's own socket
+    """
+    async def verify( token ): return PEOPLE[ token ]
+
+    async def stream( session_id, *args, **kwargs ):
+        await world.manager.active_connections[ session_id ].send_bytes( b"spoken" )
+
+    asked        = threading.Event()
+    is_connected = world.manager.is_connected
+
+    def noted_is_connected( session_id ):
+        asked.set()
+        return is_connected( session_id )
+
+    monkeypatch.setattr( auth, "verify_token", verify )
+    monkeypatch.setattr( speech, "stream_tts_hybrid", stream )
+    monkeypatch.setattr( speech, "stream_tts_elevenlabs", stream )
+    monkeypatch.setattr( speech, "SIGN_IN_CHECK_SECONDS", 0.2, raising=False )
+    monkeypatch.setattr( websocket_router, "_compute_undelivered_count", lambda user_id: 0 )
+    monkeypatch.setattr( world.manager, "is_connected", noted_is_connected )
+
+    with start_blocking_portal() as portal, ThreadPoolExecutor( 1 ) as pool:
+        client        = TestClient( main.app )
+        client.portal = portal
+
+        class Page:
+            def socket( self, path ): return client.websocket_connect( path )
+
+            def notify( self, user ):
+                data = { "notification": { "message": "hello" } }
+                assert portal.call( world.manager.emit_to_user, user[ "uid" ], "notification_queue_update", data )
+
+            def speak( self, door, user ):
+                monkeypatch.setitem( main.app.dependency_overrides, auth.get_current_user, lambda: user )
+                reply = pool.submit( client.post, door, json={ "session_id": AUDIO, "text": "hello" } )
+                assert asked.wait( 5 ), "the speech request never reached the session check"
+                return reply
+
+        yield Page()
+
+
+def _sign_in( socket, session_id, token="token-alice", **fields ):
+    socket.send_json( { "type": "auth_request", "token": token, "session_id": session_id, **fields } )
+    assert socket.receive_json()[ "type" ] == "auth_success"
+
+
+@pytest.mark.parametrize( "door", DOORS )
+def test_speech_asked_for_before_the_audio_socket_signs_in_is_played( world, page, door ):
+    with page.socket( f"/ws/audio/{AUDIO}" ) as audio:
+        assert audio.receive_json()[ "type" ] == "audio_streaming_status"
+        reply = page.speak( door, ALICE )
+        assert AUDIO not in world.manager.session_to_user
+        _sign_in( audio, AUDIO )
+
+        assert reply.result( 5 ).status_code == 200
+        assert audio.receive_bytes() == b"spoken"
+
+
+def test_after_a_server_bounce_a_notification_that_beats_the_audio_sign_in_is_played( world, page ):
+    with page.socket( f"/ws/audio/{AUDIO}" ) as audio, page.socket( f"/ws/queue/{QUEUE}" ) as queue:
+        assert audio.receive_json()[ "type" ] == "audio_streaming_status"
+        _sign_in( queue, QUEUE, subscribed_events=[ "notification_queue_update" ] )
+        assert queue.receive_json()[ "type" ] == "connect"
+        page.notify( ALICE )
+        assert queue.receive_json()[ "type" ] == "notification_queue_update"
+
+        reply = page.speak( "/api/get-speech-elevenlabs", ALICE )
+        _sign_in( audio, AUDIO )
+
+        assert reply.result( 5 ).status_code == 200
+        assert audio.receive_bytes() == b"spoken"
+
+
+def test_speech_waits_through_a_page_replacing_its_refused_audio_socket( world, page ):
+    with page.socket( f"/ws/audio/{AUDIO}" ) as refused:
+        assert refused.receive_json()[ "type" ] == "audio_streaming_status"
+        refused.send_json( { "type": "auth_request", "token": "token-expired", "session_id": AUDIO } )
+        assert refused.receive_json()[ "type" ] == "auth_error"
+        reply = page.speak( "/api/get-speech-elevenlabs", ALICE )
+    with page.socket( f"/ws/audio/{AUDIO}" ) as audio:
+        assert audio.receive_json()[ "type" ] == "audio_streaming_status"
+        _sign_in( audio, AUDIO )
+
+        assert reply.result( 5 ).status_code == 200
+        assert audio.receive_bytes() == b"spoken"
+
+
+def test_speech_is_refused_when_somebody_else_signs_the_waiting_socket_in( world, page ):
+    with page.socket( f"/ws/audio/{AUDIO}" ) as audio:
+        assert audio.receive_json()[ "type" ] == "audio_streaming_status"
+        reply = page.speak( "/api/get-speech-elevenlabs", ALICE )
+        _sign_in( audio, AUDIO, token="token-bob" )
+
+        assert reply.result( 5 ).status_code == 404
+        assert world.manager.session_to_user[ AUDIO ] == BOB[ "uid" ]
+        assert AUDIO not in world.manager.user_sessions[ ALICE[ "uid" ] ]
+
+
+def test_the_wait_for_a_sign_in_is_three_seconds_checked_a_few_times_a_second():
+    assert speech.SIGN_IN_CHECKS * speech.SIGN_IN_CHECK_SECONDS == pytest.approx( 3 )
+    assert 0.1 <= speech.SIGN_IN_CHECK_SECONDS <= 0.5
+
+
+@pytest.mark.parametrize( "door", DOORS )
+def test_only_a_connected_session_with_no_owner_is_waited_for( world, door, monkeypatch ):
+    monkeypatch.setattr( speech, "SIGN_IN_CHECKS", 4, raising=False )
+    monkeypatch.setattr( speech, "SIGN_IN_CHECK_SECONDS", 0.25, raising=False )
+    took = { }
+    for session_id in ( OWNERLESS, UNKNOWN, ALICES, BOBS ):
+        started = time.monotonic()
+        status  = world.speak( door, session_id, BOB ).status_code
+        took[ session_id ] = ( status, time.monotonic() - started > 0.9 )
+
+    assert took == { OWNERLESS: ( 404, True ), UNKNOWN: ( 404, False ), ALICES: ( 404, False ), BOBS: ( 200, False ) }
