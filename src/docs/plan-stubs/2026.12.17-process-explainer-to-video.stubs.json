@@ -45,7 +45,7 @@
           "depends_on": [
             "ph1-s1"
           ],
-          "acceptance": "the hand-written scene file draws every kind of element; a label too long for its box is refused; changing the style file changes the look with no code edited"
+          "acceptance": "the hand-written scene file draws every kind of element; a label too long for its box is refused; the measured width of a long label with pairs like \"AV\" equals the width Chromium reports, to one pixel; changing the style file changes the look with no code edited"
         },
         {
           "key": "ph2-s2",
@@ -56,7 +56,7 @@
           "depends_on": [
             "ph2-s1"
           ],
-          "acceptance": "a test for each motion checks what is on show at its start, middle and end; a trace scene carries the durations note"
+          "acceptance": "a test for each motion checks what is on show at its start, middle and end; the durations note is on a trace scene and on a scene that sets scale_note, and on no other"
         },
         {
           "key": "ph2-s3",
@@ -78,7 +78,7 @@
           "depends_on": [
             "ph2-s3"
           ],
-          "acceptance": "it names every element and arrow of the scene, and equals a committed text, which has been drawn once with the Mermaid command line tool (run by hand, not added as a dependency)"
+          "acceptance": "it names every element and arrow of the scene, and equals a committed text, which has been drawn once with the Mermaid command line tool (run by hand, not added as a dependency); that picture goes in the review request"
         },
         {
           "key": "ph2-s5",
@@ -130,7 +130,7 @@
             "ph3-s1",
             "ph3-s2"
           ],
-          "acceptance": "the line starts from times_for equal the caption starts that compose() writes, to the frame; the joined video has no held frame and no cut, for a preview and for a narrated run"
+          "acceptance": "the line starts from times_for equal the caption starts that compose() writes, to the frame; the joined video has no held frame and no cut, for a preview and for a narrated run; joining the 90-second video in the server container takes under half of the 300 seconds run_command allows"
         }
       ]
     },
@@ -140,12 +140,12 @@
       "steps": [
         {
           "key": "ph4-s1",
-          "name": "AGY on the host: accept 1.6.0",
+          "name": "AGY on the host: accept 1.6.0 (done by ticket 568465e3)",
           "item_class": "task",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [],
-          "acceptance": "the written procedure is followed and Lupin no longer refuses it"
+          "acceptance": "1.6.0 is in KNOWN_AGY_VERSIONS, with its two captured outputs"
         },
         {
           "key": "ph4-s2",
@@ -156,7 +156,7 @@
           "depends_on": [
             "ph4-s1"
           ],
-          "acceptance": "a real call answers from inside the container, and still does after the container is restarted and re-created"
+          "acceptance": "the container's version is in KNOWN_AGY_VERSIONS; a real call to gemini-4-neon-high answers from inside the container, and still does after the container is restarted and re-created"
         },
         {
           "key": "ph4-s3",
@@ -179,7 +179,7 @@
             "ph4-s1",
             "ph4-s3"
           ],
-          "acceptance": "each kind of bad answer gives \"could not check\"; a result for other words is never reused"
+          "acceptance": "each kind of bad answer, a denied action, a changed folder and an unread AGY version all give \"could not check\"; changing any one of the things in the hash refuses the saved result; the documentation check's own tests still pass"
         },
         {
           "key": "ph4-s5",
