@@ -403,6 +403,41 @@ def test_present_choices_catch_all_no_response_raises_timeout():
             _run( d.present_choices( _QUESTIONS ) )
 
 
+@pytest.mark.parametrize( "default_priority, given, sent", [ ( None, None, "high" ), ( "low", None, "low" ), ( "low", "urgent", "urgent" ) ] )
+def test_present_choices_sends_every_field_it_was_given( default_priority, given, sent ):
+    d = AgentNotificationDispatcher( agent_type="t" )
+    d.default_priority = default_priority
+    with patch.object( mod, "_notify_user_sync", return_value=_resp( 0, '{"answers": {"Pick": "A"}}' ) ) as send, \
+         patch.object( d, "_resolve_sender_id", side_effect=lambda role=None: f"t.{role}@x.deepily.ai" ):
+        _run( d.present_choices( _QUESTIONS, timeout=7, title="T", abstract="more", job_id="db-1a2b3c4d", role="lead", priority=given,
+                                 response_default="{}", response_options_extra={ "review_card": True } ) )
+    request = send.call_args[ 0 ][ 0 ]
+    assert request.message == mod.format_questions_for_tts( _QUESTIONS ) and request.response_type == mod.ResponseType.MULTIPLE_CHOICE
+    assert ( request.priority.value, request.timeout_seconds, request.title, request.abstract ) == ( sent, 7, "T", "more" )
+    assert ( request.job_id, request.sender_id, request.response_default, request.human_only ) == ( "db-1a2b3c4d", "t.lead@x.deepily.ai", "{}", False )
+    assert request.response_options == { **mod.convert_questions_for_api( _QUESTIONS ), "review_card": True }
+
+
+@pytest.mark.parametrize( "questions, over", [ ( _QUESTIONS, { "priority": "soon" } ), ( None, { } ), ( [ "Pick?" ], { } ) ] )
+def test_present_choices_given_bad_input_sends_nothing_and_returns_no_answers( questions, over ):
+    with patch.object( mod, "_notify_user_sync" ) as send:
+        assert _run( AgentNotificationDispatcher( agent_type="t" ).present_choices( questions, **over ) ) == { "answers": { } }
+    send.assert_not_called()
+
+
+@pytest.mark.parametrize( "ask, response, words", [
+    ( "present_choices", _resp( 2 ),                  "present_choices timeout after 9s" ),
+    ( "edit_texts",      _resp( 2 ),                  "edit_texts timeout after 9s" ),
+    ( "present_choices", _resp( 0, '{"answers":{}}' ), "present_choices returned empty answers after 9s" ),
+    ( "edit_texts",      _resp( 1 ),                  "edit_texts returned no response after 9s" ),
+] )
+def test_a_card_without_an_answer_names_the_call_that_sent_it( ask, response, words ):
+    d    = AgentNotificationDispatcher( agent_type="test.agent" )
+    args = ( _QUESTIONS, ) if ask == "present_choices" else ( [ { "header": "a", "question": "A?", "default_value": "x" } ], "Ready." )
+    with patch.object( mod, "_notify_user_sync", return_value=response ), pytest.raises( VoiceGateTimeoutError, match=words ):
+        _run( getattr( d, ask )( *args, timeout=9 ) )
+
+
 def test_present_choices_connection_error_raises_timeout():
     d = AgentNotificationDispatcher( agent_type="test.agent" )
     with patch.object( mod, "_notify_user_sync", side_effect=ConnectionError( "x" ) ):

@@ -173,10 +173,11 @@ class DemoBuilderJob( AgenticJobBase ):
         self.artifacts[ "abstract" ]    = note
 
         approved = await self._approve_script( directory, summary, config )
-        if self._cancel_requested: return f"Demo builder cancelled; the script of {demo_id} was saved and not recorded."
+        stopped  = f"Demo builder cancelled; the script of {demo_id} was saved and not recorded."
+        if self._cancel_requested: return stopped
         if not approved: return f"{outcome} It was not recorded, as you asked."
         await cosa_interface.notify_progress( "Recording the demo now.", priority="low", job_id=self.id_hash )
-        await script_card.record_demo( directory, self.user_id, config.replay_timeout_seconds )
+        if not await script_card.record_demo( directory, self.user_id, config.replay_timeout_seconds, lambda: self._cancel_requested ): return stopped
         ready = f"{folders.view_link( directory, folders.VIDEO_NAME, 'Watch the silent video' )}, {folders.narrate_link( demo_id )}"
         names = "\n".join( f"{scene[ 'number' ]}. {scene[ 'name' ]}" for scene in summary[ "scenes" ] )
         self.artifacts[ "video_path" ] = f"{relative}/{folders.VIDEO_NAME}"

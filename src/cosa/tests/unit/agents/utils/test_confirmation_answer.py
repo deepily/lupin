@@ -184,6 +184,12 @@ def test_an_open_ended_or_multiple_choice_answer_carries_who_gave_it( ask, kwarg
     assert ( before, taken, again ) == ( None, label, None )          # nothing before, the label once, then forgotten
 
 
+def test_an_answer_that_is_not_json_still_carries_who_gave_it():
+    d = AgentNotificationDispatcher( agent_type="test.agent" )
+    with patch.object( mod, "_notify_user_sync", return_value=_resp( 0, "just words" ) ):
+        assert _run( _ask_then_take( d, "present_choices" ) ) == ( None, "human", None )
+
+
 @pytest.mark.parametrize( "ask", [ "get_feedback", "present_choices" ] )
 def test_an_ask_that_raises_before_an_answer_leaves_no_source_behind( ask ):
     d = AgentNotificationDispatcher( agent_type="test.agent" )

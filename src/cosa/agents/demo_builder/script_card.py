@@ -83,17 +83,18 @@ def save_lines( directory, lines ):
     ( Path( directory ) / folders.NARRATION ).write_text( explore.narration_text( lines ), encoding="utf-8" )
 
 
-async def record_demo( directory, user_id, timeout, replay=None ):
+async def record_demo( directory, user_id, timeout, cancelled, replay=None ):
     """
     Replay the approved script and put the silent video in the demo's folder.
 
     Requires:
-        - directory holds script.json and no recording
+        - directory holds script.json and no recording, and cancelled says whether to stop
         - replay is a stand-in for make_replay's function, or None
 
     Ensures:
         - writes title.txt and timeline.json under the demo's own title and id, then video.webm in one move
         - so the gallery never lists a half-written or nameless video
+        - returns True, or False when cancelled during the replay, in which case nothing is written
         - the replay's own files are removed, also when it fails
 
     Raises:
@@ -106,8 +107,11 @@ async def record_demo( directory, user_id, timeout, replay=None ):
         trouble = explore.trouble_in( result )
         if trouble is not None:
             raise explore.ExploreError( f"the recording stopped at {trouble[ 0 ] or 'the start'}: {trouble[ 1 ]}" )
-        folders.write_title( directory, script[ "title" ] )
-        write_json_atomic( directory / folders.TIMELINE, { **result[ "timeline" ], "demo_id": directory.name }, indent=2 )
-        partial = directory / f".{folders.VIDEO_NAME}.partial"
-        shutil.copyfile( result[ "folder" ] / folders.VIDEO_NAME, partial )
-        os.replace( partial, directory / folders.VIDEO_NAME )
+        stopped = cancelled()
+        if not stopped:
+            folders.write_title( directory, script[ "title" ] )
+            write_json_atomic( directory / folders.TIMELINE, { **result[ "timeline" ], "demo_id": directory.name }, indent=2 )
+            partial = directory / f".{folders.VIDEO_NAME}.partial"
+            shutil.copyfile( result[ "folder" ] / folders.VIDEO_NAME, partial )
+            os.replace( partial, directory / folders.VIDEO_NAME )
+    return not stopped

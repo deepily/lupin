@@ -695,12 +695,16 @@ class AgentNotificationDispatcher:
         Returns:
             dict: {"answers": {...}} with selections keyed by header
         """
-        return await self._ask_for_answers(
-            "present_choices", format_questions_for_tts( questions ), timeout, abstract, response_type=ResponseType.MULTIPLE_CHOICE,
-            priority=NotificationPriority( priority or self.default_priority or "high" ), response_default=response_default,
-            response_options={ **convert_questions_for_api( questions ), **( response_options_extra or {} ) },
-            sender_id=self._resolve_sender_id( role ), title=title, job_id=job_id
-        )
+        return await self._ask_for_answers( "present_choices", timeout, abstract, lambda: dict(
+            message          = format_questions_for_tts( questions ),
+            response_type    = ResponseType.MULTIPLE_CHOICE,
+            priority         = NotificationPriority( priority or self.default_priority or "high" ),
+            response_default = response_default,
+            response_options = { **convert_questions_for_api( questions ), **( response_options_extra or {} ) },
+            sender_id        = self._resolve_sender_id( role ),
+            title            = title,
+            job_id           = job_id,
+        ) )
 
     async def edit_texts(
         self,
@@ -726,17 +730,24 @@ class AgentNotificationDispatcher:
         Raises:
             - VoiceGateTimeoutError when nobody answers, or the card cannot be delivered
         """
-        return await self._ask_for_answers(
-            "edit_texts", message, timeout, abstract, response_type=ResponseType.OPEN_ENDED_BATCH, priority=NotificationPriority( priority ),
-            response_options=convert_open_ended_batch_for_api( questions ), sender_id=self._resolve_sender_id(), title=title, job_id=job_id, human_only=True
-        )
+        return await self._ask_for_answers( "edit_texts", timeout, abstract, lambda: dict(
+            message          = message,
+            response_type    = ResponseType.OPEN_ENDED_BATCH,
+            priority         = NotificationPriority( priority ),
+            response_options = convert_open_ended_batch_for_api( questions ),
+            sender_id        = self._resolve_sender_id(),
+            title            = title,
+            job_id           = job_id,
+            human_only       = True,
+        ) )
 
-    async def _ask_for_answers( self, asked_by, message, timeout, abstract, **fields ):
+    async def _ask_for_answers( self, asked_by, timeout, abstract, make_fields ):
         """
         Send a card whose reply is a set of answers, and wait for them.
 
         Requires:
-            - asked_by is the public method's name, for the messages; fields are the rest of NotificationRequest's
+            - asked_by is the public method's name, for the messages
+            - make_fields returns the rest of NotificationRequest's fields; it runs in here, so bad input fails as sending does
 
         Ensures:
             - returns the reply's dict, { "answers": { header: answer } }
@@ -752,12 +763,11 @@ class AgentNotificationDispatcher:
                 abstract = _prepend_operator_routing( abstract, original_target )
 
             request = NotificationRequest(
-                message           = message,
                 notification_type = NotificationType.CUSTOM,
                 timeout_seconds   = timeout,
                 target_user       = effective_target,
                 abstract          = abstract,
-                **fields
+                **make_fields()
             )
 
             _last_ask_answer_source.set( None )

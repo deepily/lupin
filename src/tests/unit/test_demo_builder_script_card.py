@@ -97,7 +97,7 @@ def _replay( report, seen ):
 def test_a_recording_puts_the_video_timeline_and_title_in_the_folder( demo, monkeypatch ):
     seen = [ ]
     monkeypatch.setattr( explore, "make_replay", _replay( { "status": "recorded" }, seen ) )
-    asyncio.run( mod.record_demo( demo, "u1", 30 ) )
+    asyncio.run( mod.record_demo( demo, "u1", 30, lambda: False ) )
     assert sorted( path.name for path in demo.iterdir() ) == [ "script.json", "timeline.json", "title.txt", "video.webm" ]
     assert ( demo / "video.webm" ).read_text() == "video.webm" and ( demo / "title.txt" ).read_text() == "Logging out\n"
     assert json.loads( ( demo / "timeline.json" ).read_text() ) == { "demo_id": "demo-1", "tail_seconds": 0.5 }
@@ -105,10 +105,25 @@ def test_a_recording_puts_the_video_timeline_and_title_in_the_folder( demo, monk
     assert ( user_id, timeout, title, folder.exists() ) == ( "u1", 30, "Logging out", False )
 
 
+def test_the_video_lands_last_and_in_one_move( demo, tmp_path, monkeypatch ):
+    moved, replace = [ ], mod.os.replace
+    def watch( source, target ):
+        if mod.Path( target ).name == "video.webm": moved.append( ( sorted( path.name for path in demo.iterdir() ), mod.Path( source ).read_text() ) )
+        replace( source, target )
+    monkeypatch.setattr( mod.os, "replace", watch )
+    assert asyncio.run( mod.record_demo( demo, "u1", 30, lambda: False, _replay( { "status": "recorded" }, [ ] )( "u1", tmp_path, 30 ) ) ) is True
+    assert moved == [ ( [ ".video.webm.partial", "script.json", "timeline.json", "title.txt" ], "video.webm" ) ]
+
+
+def test_a_cancel_during_the_replay_writes_nothing( demo, tmp_path ):
+    assert asyncio.run( mod.record_demo( demo, "u1", 30, lambda: True, _replay( { "status": "recorded" }, [ ] )( "u1", tmp_path, 30 ) ) ) is False
+    assert [ path.name for path in demo.iterdir() ] == [ "script.json" ]
+
+
 def test_a_title_that_cannot_be_written_leaves_no_video( demo, tmp_path, monkeypatch ):
     def refuse( directory, title ): raise OSError( "disk full" )
     monkeypatch.setattr( folders, "write_title", refuse )
-    with pytest.raises( OSError, match="disk full" ): asyncio.run( mod.record_demo( demo, "u1", 30, _replay( { "status": "recorded" }, [ ] )( "u1", tmp_path, 30 ) ) )
+    with pytest.raises( OSError, match="disk full" ): asyncio.run( mod.record_demo( demo, "u1", 30, lambda: False, _replay( { "status": "recorded" }, [ ] )( "u1", tmp_path, 30 ) ) )
     assert not ( demo / "video.webm" ).exists()
 
 
@@ -117,7 +132,7 @@ def test_a_title_that_cannot_be_written_leaves_no_video( demo, tmp_path, monkeyp
     ( { "status": "failed", "denied": [ ], "error": "no browser" }, "stopped at the start: no browser" ) ] )
 def test_a_recording_that_stops_leaves_no_video( demo, tmp_path, report, why ):
     replay = _replay( report, [ ] )( "u1", tmp_path, 30 )
-    with pytest.raises( explore.ExploreError, match=why ): asyncio.run( mod.record_demo( demo, "u1", 30, replay ) )
+    with pytest.raises( explore.ExploreError, match=why ): asyncio.run( mod.record_demo( demo, "u1", 30, lambda: False, replay ) )
     assert [ path.name for path in demo.iterdir() ] == [ "script.json" ]
 
 

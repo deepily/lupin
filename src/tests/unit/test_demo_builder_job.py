@@ -1,5 +1,6 @@
 """Unit tests for the demo builder job and its factory door, model and card faked."""
 
+import dataclasses
 import json
 
 import pytest
@@ -10,7 +11,7 @@ from cosa.agents.demo_builder import explore as explore_mod
 from cosa.agents.demo_builder import folder as folder_mod
 from cosa.agents.demo_builder import job as mod
 from cosa.agents.demo_builder import script_card
-from cosa.agents.demo_builder.config import DemoBuilderConfig
+from cosa.agents.demo_builder.config import KEY_MAP, DemoBuilderConfig
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.test_fix_expediter.state import VoiceGateTimeoutError
 from cosa.agents.utils import agent_notification_dispatcher as dispatcher_mod
@@ -42,13 +43,16 @@ SUMMARY = { "target_seconds": 120, "estimated_seconds": 94.6, "lines": LINES, "d
 @pytest.fixture( autouse=True )
 def tried( monkeypatch ):
     """Stands in for trying the scenes in a browser; the test sets what it returns."""
-    tried = type( "Tried", ( ), { "calls": [ ], "summary": SUMMARY, "recorded": [ ] } )()
+    tried = type( "Tried", ( ), { "calls": [ ], "summary": SUMMARY, "recorded": [ ], "while_recording": None } )()
     async def build( client, scene_list, directory, user_id, config, cancelled ):
         tried.calls.append( ( scene_list[ "demo_id" ], directory.name, user_id, cancelled() ) )
         if isinstance( tried.summary, Exception ): raise tried.summary
         return tried.summary
     monkeypatch.setattr( explore_mod, "build_script", build )
-    async def record( directory, user_id, timeout ): tried.recorded.append( ( directory.name, user_id, timeout, ( directory / "narration.txt" ).read_text() ) )
+    async def record( directory, user_id, timeout, cancelled ):
+        tried.recorded.append( ( directory.name, user_id, timeout, ( directory / "narration.txt" ).read_text() ) )
+        if tried.while_recording: tried.while_recording()
+        return not cancelled()
     monkeypatch.setattr( script_card, "record_demo", record )
     return tried
 
@@ -465,6 +469,7 @@ def test_an_unclear_answer_sends_the_card_again_with_his_edits( root, desk, trie
 def test_a_talk_track_too_long_to_narrate_is_sent_back( root, desk, tried, monkeypatch ):
     monkeypatch.setattr( mod, "required_positive_int", lambda key: 60 if key == "demo narration max characters" else None )
     _approve( desk, { "title": "Far too many words for this. " * 3 }, { "title": "Short." } ).do_all()
+    assert desk.scripts[ 1 ][ 0 ][ 0 ][ "default_value" ].startswith( "Far too many words" ), "his edits stay in the boxes"
     assert "the limit is 60" in desk.scripts[ 1 ][ 2 ][ "abstract" ] and tried.recorded[ 0 ][ 3 ].startswith( "[at title] Short." )
 
 
@@ -484,6 +489,29 @@ def clock( monkeypatch ):
 def test_an_unanswered_script_card_is_sent_again_after_its_full_time( root, desk, tried, clock ):
     _approve( desk, VoiceGateTimeoutError( "choices" ), VoiceGateTimeoutError( "choices" ), card_timeout_seconds=12 ).do_all()
     assert len( desk.scripts ) == 3 and clock.slept == [ 5, 5, 2, 5, 5, 2 ] and len( tried.recorded ) == 1
+
+
+def test_the_wait_is_counted_from_when_the_card_was_sent( root, desk, tried, clock, monkeypatch ):
+    sends, send = [ ], cosa_interface.edit_texts
+    async def slow( questions, message, **kwargs ):
+        sends.append( clock.now )
+        if len( sends ) < 3:
+            clock.now += 10
+            raise VoiceGateTimeoutError( "choices" )
+        return await send( questions, message, **kwargs )
+    monkeypatch.setattr( cosa_interface, "edit_texts", slow )
+    _approve( desk, card_timeout_seconds=12 ).do_all()
+    assert sends == [ 0, 12, 24 ] and clock.slept == [ 2, 2 ]
+
+
+def test_a_cancel_during_the_recording_lands_no_video( root, desk, tried ):
+    job = _approve( desk )
+    tried.while_recording = job.request_cancel
+    assert job.do_all().endswith( "was saved and not recorded." ) and len( tried.recorded ) == 1 and "video_path" not in job.artifacts
+
+
+def test_every_setting_is_read_from_its_own_ini_key():
+    assert list( KEY_MAP ) == [ field.name for field in dataclasses.fields( DemoBuilderConfig ) ] and len( set( KEY_MAP.values() ) ) == len( KEY_MAP )
 
 
 def test_the_job_gives_up_after_the_last_card_and_keeps_the_script( root, desk, tried, clock ):
