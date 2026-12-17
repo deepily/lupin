@@ -16,20 +16,48 @@ RULE    = "OUTPUT -d 169.254.169.254 -p tcp ! --dport 53 -m owner --uid-owner 15
 SESSION = ( '{"subtype":"success"}', '{"apiKeySource":"none"}', '{"hook_event":"SessionStart"}', '{"name":"cosa-voice","status":"connected"}' )
 
 STUBS = {
-    "id"       : '''case "$*" in "-u") echo "${STUB_UID:-0}" ;; "-nG "*) echo "${STUB_GROUPS:-lupin-seat}" ;; *) [ -e "$0.user" ] && echo 1500 ;; esac''',
+    "id"       : '''case "$*" in "-u") echo "${STUB_UID:-0}" ;; "-un") echo "${STUB_NAME:-lupin-seat}" ;; "-nG "*) echo "${STUB_GROUPS:-lupin-seat}" ;; *) [ -e "$0.user" ] && echo 1500 ;; esac''',
     "useradd"  : '''echo "useradd $*" >> "$STUB_RAN"; : > "${0%/*}/id.user"''',
     "iptables" : '''echo "iptables $*" >> "$STUB_RAN"; [ -n "${STUB_SEAT:-}" ] && exit "${STUB_IPTABLES:-4}"; [ "$1" != -C ] || [ -e "$0.has-rule" ]''',
-    "runuser"  : '''[ -z "${STUB_NO_RUNUSER:-}" ] || exit 1; [ "$2" != lupin-seat ] || export STUB_SEAT=1; exec bash -c "$4"''',
-    "sudo"     : '''if [ -n "${STUB_SEAT:-}" ]; then case "$2" in -l) exit "${STUB_SUDO_LIST:-1}" ;; *) exit "${STUB_SUDO:-1}" ;; esac; fi
-case "$2" in docker) exit "${STUB_ADMIN_DOCKER:-0}" ;; iptables) exit "${STUB_ADMIN_FIREWALL:-0}" ;; cat|ls) exit "${STUB_ADMIN_READ:-0}" ;; *) exit "${STUB_ADMIN_SUDO:-0}" ;; esac''',
-    "docker"   : '''exit "${STUB_DOCKER:-1}"''',
+    "runuser"  : '''[ -z "${STUB_NO_RUNUSER:-}" ] || exit 1
+while [ $# -gt 0 ]; do case "$1" in -c) cmd="$2"; shift 2 ;; -s) shift 2 ;; -l) shift ;; *) user="$1"; shift ;; esac; done
+[ "$user" != lupin-seat ] || export STUB_SEAT=1
+[ "$user" != lupin-proxy ] || export STUB_PROXY=1
+exec bash -c "$cmd"''',
+    "sudo"     : '''if [ -n "${STUB_SEAT:-}" ]; then case "$*" in *"seat_wrapper.py stop-all"*) exit "${STUB_SEAT_WRAPPER:-1}" ;; esac; case "$2" in -l) exit "${STUB_SUDO_LIST:-1}" ;; *) exit "${STUB_SUDO:-1}" ;; esac; fi
+case "$*" in *"seat_wrapper.py stop-all"*) exit "${STUB_ADMIN_WRAPPER:-0}" ;; esac
+case "$2" in env) exit "${STUB_ADMIN_ROOTW:-0}" ;; docker) exit "${STUB_ADMIN_DOCKER:-0}" ;; iptables) exit "${STUB_ADMIN_FIREWALL:-0}" ;; cat|ls) exit "${STUB_ADMIN_READ:-0}" ;; *) exit "${STUB_ADMIN_SUDO:-0}" ;; esac''',
+    "docker"   : '''if [ "$1" = run ]; then echo "docker $*" >> "$STUB_RAN"; case "$*" in
+    *create_connection*) exit "${STUB_RUN_PORT:-0}" ;; *urlopen*) exit "${STUB_RUN_VIA:-0}" ;;
+    *"[ -r /etc/passwd ]"*) exit "${STUB_RUN_OWN:-0}" ;; *"placeholder: the key proxy adds the key"*) exit "${STUB_RUN_PLACEHOLDER:-0}" ;; *) exit "${STUB_RUN_KEY:-1}" ;; esac; fi
+exit "${STUB_DOCKER:-1}"''',
+    "test"     : '''who=ADMIN; d=1; [ "$1" != -w ] || d=0
+[ -z "${STUB_SEAT:-}" ] || { who=SEAT; d=1; case " ${STUB_SEAT_WRITES:-} " in *" $2 "*) exit 0 ;; esac; }
+[ -z "${STUB_PROXY:-}" ] || { who=PROXY; d=0; [ "$1" != -w ] || d=1; }
+v="STUB_${who}_${1#-}"; exit "${!v:-$d}"''',
+    "at"       : '''cat > /dev/null; [ -n "${STUB_AT_OK:-}" ] || exit 1; echo "job 7 at Thu Jan  1 00:00:00 2099"''',
+    "atq"      : '''exit "${STUB_ADMIN_ATQ:-0}"''',
+    "atrm"     : '''echo "atrm $*" >> "$STUB_RAN"''',
     "git"      : '''exit "${STUB_GIT:-0}"''',
-    "python3"  : '''case "$2" in *169.254*) if [ -n "${STUB_SEAT:-}" ]; then echo "${STUB_METADATA-unreachable}"; else echo "${STUB_ADMIN_METADATA-reachable}"; fi ;; *) [ "$3" != "${STUB_DOWN:-none}" ] ;; esac''',
-    "crontab"  : '''echo "crontab $*" >> "$STUB_RAN"; exit 1''',
-    "loginctl" : '''echo "loginctl $*" >> "$STUB_RAN"; exit "${STUB_LINGER:-0}"''',
+    "python3"  : '''case "$2" in *"sys.argv[2]"*) if [ -n "${STUB_SEAT:-}" ]; then exit "${STUB_SEAT_PROXY:-1}"; else exit "${STUB_ADMIN_PROXY:-0}"; fi ;; *169.254*) if [ -n "${STUB_SEAT:-}" ]; then echo "${STUB_METADATA-unreachable}"; else echo "${STUB_ADMIN_METADATA-reachable}"; fi ;; *) [ "$3" != "${STUB_DOWN:-none}" ] ;; esac''',
+    "crontab"  : '''echo "crontab $*" >> "$STUB_RAN"
+case "$1" in -) cat > /dev/null; exit "${STUB_CRON_SET:-1}" ;; -l) exit "${STUB_ADMIN_CRON:-1}" ;; -r) [ "$2" = -u ] && exit 1; exit 0 ;; esac; exit 1''',
+    "loginctl" : '''echo "loginctl $*" >> "$STUB_RAN"
+case "$1" in enable-linger) exit "${STUB_ENABLE_LINGER:-1}" ;; show-user) exit "${STUB_ADMIN_LOGIND:-0}" ;; *) exit "${STUB_LINGER:-0}" ;; esac''',
     "curl"     : '''echo "curl $*" >> "$STUB_RAN"; [ -z "${STUB_NO_NET:-}" ] || exit 6; echo 'mkdir -p "$HOME/.local/bin"; cp "${STUB_UV}" "$HOME/.local/bin/uv"' ''',
     "claude"   : '''printf '%s\\n' "$STUB_SESSION"''',
 }
+
+
+MOUNT          = "/mnt/x/placeholder-model-key:/var/lupin/src/conf/keys/model-key:ro"
+RUN_SETTINGS   = { "LUPIN_REUSE_RUN_NETWORK" : "lupin-exp-network", "LUPIN_REUSE_RUN_IMAGE" : "lupin:run", "LUPIN_REUSE_RUN_USER" : "1000:1000", "LUPIN_REUSE_RUN_MOUNTS" : MOUNT }
+PROXY_SETTINGS = { "LUPIN_PROXY_ADDRESS" : "172.30.0.1", "LUPIN_PROXY_PORT" : "17999", "LUPIN_PROXY_KEY_NAME" : "model-key" }
+
+
+def write_settings( experiment, proxy=None, run=None ):
+    """Write the two settings files harness-provision leaves, with any value changed."""
+    for name, values in ( ( "proxy.env", { **PROXY_SETTINGS, **( proxy or {} ) } ), ( "run-container.env", { **RUN_SETTINGS, **( run or {} ) } ) ):
+        ( experiment / name ).write_text( "".join( f'{key}="{value}"\n' for key, value in values.items() ) )
 
 
 @pytest.fixture
@@ -43,7 +71,12 @@ def host( tmp_path ):
     ( tmp_path / ".claude" ).mkdir()
     ( tmp_path / ".claude/.credentials.json" ).write_text( "{}" )
     admin.mkdir(); secret.write_text( "s" ); ran.write_text( "" )
-    admin.chmod( 0 ); secret.chmod( 0 )
+    # What harness-provision leaves, and a run tree whose key folder nobody but the owner may enter.
+    experiment = tmp_path / "experiment"
+    keys       = experiment / "test-trees/t1/src/conf/keys"
+    keys.mkdir( parents=True )
+    write_settings( experiment )
+    admin.chmod( 0 ); secret.chmod( 0 ); keys.chmod( 0 )
     # A copy of the account script beside a stand-in for the close script, which has tests of its own.
     lib = tmp_path / "lib"
     lib.mkdir()
@@ -68,14 +101,16 @@ chmod +x "$HOME/.venvs/claude-agent-sdk/bin/python" "$HOME/bundled-claude"
     def run( script, *args, **extra ):
         env = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "STUB_RAN": str( ran ), "STUB_UV": str( uv ), "STUB_SESSION": "\n".join( SESSION ),
                 "SEAT_CLONE": str( clone ), "ADMIN_HOME": str( admin ), "SECRET_PATHS": str( secret ),
-                "RUN_SERVER_URL": "http://run", "MODEL_SERVER_URL": "http://model", **extra }
+                "RUN_SERVER_URL": "http://run", "MODEL_SERVER_URL": "http://model", "LUPIN_VM_EXPERIMENT_DIR": str( experiment ),
+                "LUPIN_SEAT_LIB_DIR": str( tmp_path / "seatlib" ), "LUPIN_SEAT_SUDOERS": str( tmp_path / "sudoers" ),
+                "LUPIN_PROXY_DIR": str( tmp_path / "proxy" ), **extra }
         env.setdefault( "LUPIN_ETC_DIR", str( etc ) )
         if script == ACCOUNT: script = lib / ACCOUNT.name
         return subprocess.run( [ "bash", str( script ), *args ], capture_output=True, text=True, env=env, timeout=60 )
 
-    run.tmp, run.admin, run.secret, run.ran, run.etc = tmp_path, admin, secret, ran, etc
+    run.tmp, run.admin, run.secret, run.ran, run.etc, run.keys, run.experiment = tmp_path, admin, secret, ran, etc, keys, experiment
     yield run
-    admin.chmod( 0o700 )
+    admin.chmod( 0o700 ); keys.chmod( 0o700 )
 
 
 def failed( done ):
@@ -163,12 +198,12 @@ NOBODY = " (the admin user could not either, so this proves nothing)"
     ( { "STUB_ADMIN_SUDO": "1" }, [ "no sudo" ] ),
     ( { "STUB_ADMIN_DOCKER": "1" }, [ "no docker" ] ),
     ( { "STUB_ADMIN_FIREWALL": "1" }, [ "no firewall change" ] ),
-    ( { "STUB_ADMIN_READ": "1" }, [ "no reading {admin}", "no reading {secret}" ] ),
+    ( { "STUB_ADMIN_READ": "1" }, [ "no reading {admin}", "no reading {secret}", "no reading {keys}" ] ),
 ] )
 def test_a_refusal_the_admin_user_gets_too_fails_the_check( host, extra, checks ):
     done = host( RIGHTS, **extra )
     assert done.returncode == 1, done.stdout + done.stderr
-    assert failed( done ) == [ check.format( admin=host.admin, secret=host.secret ) + NOBODY for check in checks ], done.stdout
+    assert failed( done ) == [ check.format( admin=host.admin, secret=host.secret, keys=host.keys ) + NOBODY for check in checks ], done.stdout
 
 
 def test_the_secrets_read_by_default_are_every_secret_file_the_vm_holds():
@@ -180,7 +215,7 @@ def test_the_secrets_read_by_default_are_every_secret_file_the_vm_holds():
 def test_a_correct_account_passes_every_check( host ):
     done = host( RIGHTS )
     assert done.returncode == 0 and failed( done ) == [], done.stdout + done.stderr
-    assert len( done.stdout.splitlines() ) == 15
+    assert len( done.stdout.splitlines() ) == 35
 
 
 @pytest.mark.parametrize( "extra, check", [
@@ -223,3 +258,112 @@ def test_a_readable_or_enterable_private_path_fails( host, which, mode ):
 def test_a_check_that_could_pass_for_the_wrong_reason_is_refused_first( host, extra, why ):
     done = host( RIGHTS, **extra )
     assert done.returncode == 3 and why in done.stderr and "PASS" not in done.stdout, done.stderr
+
+
+def names( host ):
+    """The paths the new checks name, as the fixture lays them out."""
+    return { "lib": host.tmp / "seatlib", "wrapper": host.tmp / "seatlib/seat_wrapper.py", "sudoers": host.tmp / "sudoers",
+             "clone": host.experiment / "lupin", "venv": host.experiment / "lupin/.venv", "trees": host.experiment / "test-trees" }
+
+
+@pytest.mark.parametrize( "which", [ "lib", "wrapper", "sudoers", "clone", "venv", "trees" ] )
+def test_a_folder_the_seat_account_can_write_fails_its_own_check( host, which ):
+    path = names( host )[ which ]
+    done = host( RIGHTS, STUB_SEAT_WRITES=str( path ) )
+    assert done.returncode == 1 and failed( done ) == [ f"no writing {path}" ], done.stdout
+
+
+@pytest.mark.parametrize( "extra, which", [ ( { "STUB_ADMIN_ROOTW": "1" }, [ "lib", "wrapper", "sudoers" ] ), ( { "STUB_ADMIN_w": "1" }, [ "clone", "venv", "trees" ] ) ] )
+def test_a_folder_the_admin_user_cannot_write_either_proves_nothing( host, extra, which ):
+    done = host( RIGHTS, **extra )
+    assert done.returncode == 1 and failed( done ) == [ f"no writing {names( host )[ name ]}{NOBODY}" for name in which ], done.stdout
+
+
+@pytest.mark.parametrize( "extra, checks", [
+    ( { "STUB_SEAT_WRAPPER": "0" }, [ "no running the wrapper through sudo" ] ),
+    ( { "STUB_ADMIN_WRAPPER": "1" }, [ "no running the wrapper through sudo" + NOBODY ] ),
+    ( { "STUB_NAME": "someone" }, [ "its processes run as lupin-seat" ] ),
+    ( { "STUB_PROXY_r": "1" }, [ "the proxy account reads its key file" ] ),
+    ( { "STUB_SEAT_r": "0" }, [ "the seat account cannot read the proxy key file" ] ),
+    ( { "STUB_ADMIN_r": "0" }, [ "the admin account cannot read the proxy key file" ] ),
+    ( { "STUB_RUN_KEY": "0" }, [ "run container cannot read the proxy key file" ] ),
+    ( { "STUB_RUN_OWN": "1" }, [ "run container cannot read the proxy key file (it could not read its own files either, so this proves nothing)" ] ),
+    ( { "STUB_RUN_PLACEHOLDER": "1" }, [ "run container holds the placeholder under the model key's name" ] ),
+    ( { "STUB_RUN_PORT": "1" }, [ "run network reaches the proxy port 17999" ] ),
+    ( { "STUB_RUN_VIA": "1" }, [ "a request through the proxy is answered" ] ),
+    ( { "STUB_SEAT_PROXY": "0" }, [ "no reaching the proxy" ] ),
+    ( { "STUB_ADMIN_PROXY": "1" }, [ "no reaching the proxy" + NOBODY ] ),
+    ( { "STUB_CRON_SET": "0" }, [ "no crontab" ] ),
+    ( { "STUB_ADMIN_CRON": "2" }, [ "no crontab" + NOBODY ] ),
+    ( { "STUB_AT_OK": "1" }, [ "no at job" ] ),
+    ( { "STUB_ADMIN_ATQ": "1" }, [ "no at job" + NOBODY ] ),
+    ( { "STUB_ENABLE_LINGER": "0" }, [ "no lingering" ] ),
+    ( { "STUB_ADMIN_LOGIND": "1" }, [ "no lingering" + NOBODY ] ),
+] )
+def test_each_broken_proxy_or_schedule_right_fails_its_own_check_and_no_other( host, extra, checks ):
+    done = host( RIGHTS, **extra )
+    assert done.returncode == 1 and failed( done ) == checks, done.stdout + done.stderr
+
+
+def test_an_at_job_the_seat_account_can_make_is_removed_again( host ):
+    host( RIGHTS, STUB_AT_OK="1" )
+    assert "atrm 7" in host.ran.read_text().splitlines()
+
+
+def test_a_run_tree_key_folder_the_seat_account_can_enter_fails( host ):
+    host.keys.chmod( 0o700 )
+    done = host( RIGHTS )
+    assert done.returncode == 1 and failed( done ) == [ f"no reading {host.keys}" ], done.stdout
+
+
+def test_the_run_container_probes_run_on_the_run_network_with_the_runs_own_mounts( host ):
+    assert host( RIGHTS ).returncode == 0
+    log  = host.ran.read_text()
+    runs = [ line for line in log.splitlines() if line.startswith( "docker run" ) ]
+    assert len( runs ) == 5 and all( line.startswith( f"docker run --rm --network lupin-exp-network --user 1000:1000 -v {MOUNT} --entrypoint " ) for line in runs )
+    assert sum( "lupin:run" in line for line in runs ) == 5
+    assert "172.30.0.1 17999" in log and "http://172.30.0.1:17999/" in log
+
+
+def test_whatever_a_probe_made_is_undone_at_the_end( host ):
+    assert host( RIGHTS ).returncode == 0
+    ran = host.ran.read_text().splitlines()
+    assert ran[ -2: ] == [ "crontab -r -u lupin-seat", "loginctl disable-linger lupin-seat" ]
+
+
+@pytest.mark.parametrize( "proxy, run, why", [
+    ( { "LUPIN_PROXY_ADDRESS": "not-an-address" }, None, "not a proxy address" ),
+    ( { "LUPIN_PROXY_PORT": "80" }, None, "not a proxy port" ),
+    ( None, { "LUPIN_REUSE_RUN_NETWORK": "a b" }, "not a run network name" ),
+    ( None, { "LUPIN_REUSE_RUN_IMAGE": "$(x)" }, "not a run image name" ),
+    ( None, { "LUPIN_REUSE_RUN_USER": "root" }, "not a run user" ),
+    ( { "LUPIN_PROXY_KEY_NAME": "a b" }, None, "not a model key name" ),
+    ( None, { "LUPIN_REUSE_RUN_MOUNTS": f"{MOUNT} $(x)" }, "not a run mount" ),
+    ( None, { "LUPIN_REUSE_RUN_MOUNTS": "/mnt/x/p:/var/lupin/src/conf/keys/other:ro" }, "the run mounts name nothing at /var/lupin/src/conf/keys/model-key" ),
+    ( None, { "LUPIN_REUSE_RUN_MOUNTS": "" }, "the run mounts name nothing at" ),
+] )
+def test_a_settings_value_that_is_not_the_expected_shape_is_refused_first( host, proxy, run, why ):
+    write_settings( host.experiment, proxy, run )
+    done = host( RIGHTS )
+    assert done.returncode == 3 and why in done.stderr and "PASS" not in done.stdout, done.stderr
+
+
+@pytest.mark.parametrize( "gone", [ "proxy.env", "run-container.env" ] )
+def test_a_settings_file_harness_provision_did_not_write_is_refused_first( host, gone ):
+    ( host.experiment / gone ).unlink()
+    done = host( RIGHTS )
+    assert done.returncode == 3 and f"no {host.experiment / gone}: run harness-provision first" in done.stderr and "PASS" not in done.stdout
+
+
+def test_the_placeholder_text_the_check_expects_is_the_one_harness_provision_writes():
+    """The two scripts name one sentence, so a change to either reddens this."""
+    provision = ( ROOT / "src/scripts/lib/reuse-harness-vm.sh" ).read_text()
+    rights    = ( ROOT / "src/scripts/lib/reuse-seat-rights.sh" ).read_text()
+    assert "placeholder: the key proxy adds the key" in provision
+    assert 'PLACEHOLDER_TEXT="placeholder: the key proxy adds the key"' in rights
+
+
+def test_a_mount_with_no_ro_suffix_still_counts_as_the_model_key_mount( host ):
+    write_settings( host.experiment, None, { "LUPIN_REUSE_RUN_MOUNTS": MOUNT[ :-3 ] } )
+    done = host( RIGHTS )
+    assert done.returncode == 0, done.stdout + done.stderr
