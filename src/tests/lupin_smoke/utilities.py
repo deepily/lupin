@@ -308,10 +308,14 @@ class LupinTestClient:
             elif auth_data.get("type") == "auth_error":
                 raise Exception(f"WebSocket authentication failed: {auth_data.get('message', 'Unknown error')}")
             elif auth_data.get("type") == "audio_streaming_status":
-                # Audio WebSocket doesn't send auth_success, just confirms connection
+                # The audio socket confirms the connection first and the sign-in second. A speech
+                # request answers 404 until the sign-in is done, so wait for it.
                 if auth_data.get("status") == "success":
+                    auth_data = json.loads( await asyncio.wait_for( websocket.recv(), timeout=10.0 ) )
+                    if auth_data.get( "type" ) != "auth_success":
+                        raise Exception( f"Audio WebSocket authentication failed: {auth_data}" )
                     if self.debug:
-                        print(f"[WS] Audio WebSocket connected successfully")
+                        print(f"[WS] Audio WebSocket connected and signed in")
                     return websocket
                 else:
                     raise Exception(f"Audio WebSocket connection failed: {auth_data}")

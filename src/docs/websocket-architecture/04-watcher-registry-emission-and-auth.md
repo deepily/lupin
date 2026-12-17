@@ -130,8 +130,8 @@ for the full reaction matrix and design source.
 
 ### Audio WebSocket Authentication
 
-The `/ws/audio/{session_id}` endpoint accepts connections **without** upfront auth. User association is handled via `register_session_user()`.
-That call happens when a TTS HTTP request, which carries JWT auth, arrives and needs to route audio to the client's audio socket. Audio subscriptions are fixed: `audio_streaming_status`, `audio_streaming_complete`, `sys_ping`.
+The `/ws/audio/{session_id}` endpoint accepts connections **without** upfront auth. The session gets its user when the client sends an `auth_request` on that socket.
+A speech request (`POST /api/get-speech` or `POST /api/get-speech-elevenlabs`) needs a connected session that already belongs to its caller. A session with no user, another user's session and an unknown id answer the same 404, and the request registers nothing. Audio subscriptions are fixed: `audio_streaming_status`, `audio_streaming_complete`, `sys_ping`.
 
 ---
 

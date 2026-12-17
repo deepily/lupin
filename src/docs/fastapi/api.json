@@ -2334,10 +2334,10 @@
         "/api/websocket-sessions": {
             "get": {
                 "tags": [
-                    "websocket-admin"
+                    "system"
                 ],
                 "summary": "List WebSocket sessions",
-                "description": "Return all active WebSocket sessions with total and per-user connection counts.",
+                "description": "Return info about all active WebSocket sessions including user counts and policy state.",
                 "operationId": "get_websocket_sessions_api_websocket_sessions_get",
                 "responses": {
                     "200": {
@@ -2359,32 +2359,39 @@
         "/api/websocket-sessions/cleanup": {
             "post": {
                 "tags": [
-                    "websocket-admin"
+                    "system"
                 ],
                 "summary": "Cleanup stale sessions",
-                "description": "Trigger manual cleanup of sessions older than specified max age.",
-                "operationId": "cleanup_websocket_sessions_api_websocket_sessions_cleanup_post",
-                "security": [
-                    {
-                        "HTTPBearerWith401": []
-                    }
-                ],
+                "description": "Disconnect every user's WebSocket sessions older than max_age_hours, 24 by default. An age of 0 disconnects all. Admin only.",
+                "operationId": "cleanup_stale_sessions_api_websocket_sessions_cleanup_post",
                 "parameters": [
                     {
                         "name": "max_age_hours",
                         "in": "query",
                         "required": false,
                         "schema": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Age in hours; 0 disconnects every session",
+                            "default": 24,
+                            "title": "Max Age Hours"
+                        },
+                        "description": "Age in hours; 0 disconnects every session"
+                    },
+                    {
+                        "name": "authorization",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
                             "anyOf": [
                                 {
-                                    "type": "integer"
+                                    "type": "string"
                                 },
                                 {
                                     "type": "null"
                                 }
                             ],
-                            "default": 24,
-                            "title": "Max Age Hours"
+                            "title": "Authorization"
                         }
                     }
                 ],
@@ -2396,6 +2403,12 @@
                                 "schema": {}
                             }
                         }
+                    },
+                    "401": {
+                        "description": "Unauthorized \u2014 no bearer token"
+                    },
+                    "403": {
+                        "description": "Forbidden \u2014 the admin role is required"
                     },
                     "422": {
                         "description": "Validation Error",
@@ -5354,7 +5367,7 @@
                     "speech"
                 ],
                 "summary": "Synthesize speech (OpenAI)",
-                "description": "Generate TTS audio via OpenAI and stream to the client's WebSocket session.",
+                "description": "Generate TTS audio via OpenAI and stream to the caller's own WebSocket session. Any other session answers 404.",
                 "operationId": "get_tts_audio_api_get_speech_post",
                 "responses": {
                     "200": {
@@ -5379,7 +5392,7 @@
                     "speech"
                 ],
                 "summary": "Synthesize speech (ElevenLabs)",
-                "description": "Generate low-latency TTS audio via ElevenLabs and stream to WebSocket.",
+                "description": "Generate low-latency TTS audio via ElevenLabs and stream to the caller's own WebSocket session. Any other session answers 404.",
                 "operationId": "get_tts_audio_elevenlabs_api_get_speech_elevenlabs_post",
                 "responses": {
                     "200": {
@@ -6540,13 +6553,8 @@
                     "websocket-admin"
                 ],
                 "summary": "Set single-session policy",
-                "description": "Enable or disable the single-session-per-user enforcement policy.",
+                "description": "Enable or disable the single-session-per-user enforcement policy, for every user. Admin only.",
                 "operationId": "update_single_session_policy_api_websocket_sessions_single_session_policy_put",
-                "security": [
-                    {
-                        "HTTPBearerWith401": []
-                    }
-                ],
                 "parameters": [
                     {
                         "name": "enabled",
@@ -6555,6 +6563,22 @@
                         "schema": {
                             "type": "boolean",
                             "title": "Enabled"
+                        }
+                    },
+                    {
+                        "name": "authorization",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Authorization"
                         }
                     }
                 ],
@@ -6566,6 +6590,12 @@
                                 "schema": {}
                             }
                         }
+                    },
+                    "401": {
+                        "description": "Unauthorized \u2014 no bearer token"
+                    },
+                    "403": {
+                        "description": "Forbidden \u2014 the admin role is required"
                     },
                     "422": {
                         "description": "Validation Error",

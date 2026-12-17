@@ -360,7 +360,7 @@ class TestCleanupStaleSessions( unittest.IsolatedAsyncioTestCase ):
         main.websocket_manager = wsm
         with patch( "cosa.utils.util.get_current_datetime_iso", return_value=_TS ), \
              _patch_fastapi_main( main ):
-            result = await cleanup_stale_sessions( max_age_hours=12, current_user={ "user_id": "admin" } )
+            result = await cleanup_stale_sessions( max_age_hours=12, admin_user={ "user_id": "admin" } )
         wsm.cleanup_stale_sessions.assert_called_once_with( 12 )
         self.assertEqual( result[ "sessions_cleaned" ], 4 )
         self.assertEqual( result[ "max_age_hours" ], 12 )

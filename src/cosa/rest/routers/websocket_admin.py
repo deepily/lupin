@@ -1,20 +1,20 @@
 """
 WebSocket administration endpoints for connection and session management.
 
-Provides comprehensive administrative capabilities for WebSocket connection
-monitoring, session management, cleanup operations, policy configuration,
-and event type introspection.
+Covers connection statistics, reading or disconnecting one session, the
+single-session policy and the list of event types. The session list and the
+cleanup are in system.py.
 """
 
 from fastapi import APIRouter, Depends, HTTPException
 from datetime import datetime
-from typing import Optional
+from typing import Dict
 
 import cosa.utils.util as du
 
 # Import dependencies
 from cosa.rest.auth import get_current_user
-from cosa.rest.auth_middleware import is_admin
+from cosa.rest.auth_middleware import is_admin, require_admin
 from cosa.rest.websocket_manager import WebSocketManager
 
 router = APIRouter(prefix="/api", tags=["websocket-admin"])
@@ -38,53 +38,6 @@ def get_websocket_manager():
     """
     import lupin_app.main as main_module
     return main_module.websocket_manager
-
-@router.get(
-    "/websocket-sessions",
-    summary     = "List WebSocket sessions",
-    description = "Return all active WebSocket sessions with total and per-user connection counts."
-)
-async def get_websocket_sessions(
-    current_user: dict = Depends(get_current_user),
-    websocket_manager: WebSocketManager = Depends(get_websocket_manager)
-):
-    """
-    Get comprehensive information about all active WebSocket sessions with metrics.
-    
-    Requires:
-        - Valid JWT authentication token in Authorization header
-        - websocket_manager is properly initialized WebSocketManager
-        - WebSocketManager has get_all_sessions_info() method
-        - WebSocketManager has user_sessions attribute
-        
-    Ensures:
-        - Retrieves all active WebSocket session information
-        - Calculates total session and user counts
-        - Returns session details with summary statistics
-        - Includes current timestamp for monitoring
-        
-    Raises:
-        - HTTPException with 403 status if authentication fails
-        - AttributeError if WebSocketManager methods not available
-        
-    Args:
-        current_user: Authenticated user information from JWT token
-        websocket_manager: Injected WebSocket manager dependency
-        
-    Returns:
-        dict: Session counts, session details, and timestamp
-    """
-    sessions = websocket_manager.get_all_sessions_info()
-    
-    # Calculate summary statistics
-    total_users = len(websocket_manager.user_sessions)
-    
-    return {
-        "total_sessions": len(sessions),
-        "total_users": total_users,
-        "sessions": sessions,
-        "timestamp": du.get_current_datetime_iso()
-    }
 
 @router.get(
     "/websocket-sessions/stats",
@@ -128,55 +81,6 @@ async def get_websocket_stats(
         "connection_count": websocket_manager.get_connection_count(),
         "user_count": len(websocket_manager.user_sessions),
         "subscription_stats": subscription_stats,
-        "timestamp": du.get_current_datetime_iso()
-    }
-
-@router.post(
-    "/websocket-sessions/cleanup",
-    summary     = "Cleanup stale sessions",
-    description = "Trigger manual cleanup of sessions older than specified max age."
-)
-async def cleanup_websocket_sessions(
-    max_age_hours: Optional[int] = 24,
-    current_user: dict = Depends(get_current_user),
-    websocket_manager: WebSocketManager = Depends(get_websocket_manager)
-):
-    """
-    Manually trigger cleanup of stale WebSocket sessions with age validation.
-    
-    Requires:
-        - Valid JWT authentication token in Authorization header
-        - websocket_manager is properly initialized WebSocketManager
-        - max_age_hours is a non-negative integer (optional, defaults to 24)
-        - WebSocketManager has cleanup_stale_sessions() method
-        
-    Ensures:
-        - Validates max_age_hours is non-negative before processing
-        - Performs cleanup of WebSocket sessions older than specified age
-        - Returns count of sessions that were cleaned up
-        - Includes cleanup parameters in response for verification
-        
-    Raises:
-        - HTTPException with 400 status if max_age_hours is negative
-        - HTTPException with 403 status if authentication fails
-        - AttributeError if WebSocketManager cleanup method not available
-        
-    Args:
-        max_age_hours: Maximum session age in hours before cleanup (default: 24)
-        current_user: Authenticated user information from JWT token
-        websocket_manager: Injected WebSocket manager dependency
-        
-    Returns:
-        dict: Number of sessions cleaned, age limit, and timestamp
-    """
-    if max_age_hours < 0:
-        raise HTTPException(status_code=400, detail="max_age_hours must be positive")
-    
-    sessions_cleaned = websocket_manager.cleanup_stale_sessions(max_age_hours)
-    
-    return {
-        "sessions_cleaned": sessions_cleaned,
-        "max_age_hours": max_age_hours,
         "timestamp": du.get_current_datetime_iso()
     }
 
@@ -260,38 +164,31 @@ async def disconnect_websocket_session(
 @router.put(
     "/websocket-sessions/single-session-policy",
     summary     = "Set single-session policy",
-    description = "Enable or disable the single-session-per-user enforcement policy."
+    description = "Enable or disable the single-session-per-user enforcement policy, for every user. Admin only.",
+    # Declared so the gate shows in /docs; require_admin adds no 401/403 to the schema by itself.
+    responses   = {
+        401 : { "description": "Unauthorized — no bearer token" },
+        403 : { "description": "Forbidden — the admin role is required" }
+    }
 )
 async def update_single_session_policy(
     enabled: bool,
-    current_user: dict = Depends(get_current_user),
+    admin_user: Dict = Depends( require_admin ),
     websocket_manager: WebSocketManager = Depends(get_websocket_manager)
 ):
     """
-    Enable or disable the single-session-per-user policy configuration.
-    
+    Enable or disable the single-session-per-user policy, for every user.
+
     Requires:
-        - Valid JWT authentication token in Authorization header
-        - enabled is a boolean value (True or False)
-        - websocket_manager is properly initialized WebSocketManager
-        - WebSocketManager has set_single_session_policy() method
-        
+        - caller holds the admin role (enforced by `require_admin`)
+
     Ensures:
-        - Updates WebSocket manager single-session-per-user policy
-        - Applies policy immediately to new connections
-        - Returns confirmation of policy state change
-        - Includes timestamp for policy change tracking
-        
+        - the policy applies to new connections at once; live ones are left alone
+        - returns the new state and a timestamp
+
     Raises:
-        - HTTPException with 403 status if authentication fails
-        - AttributeError if WebSocketManager policy method not available
-        - TypeError if enabled parameter is not boolean
-        
-    Args:
-        enabled: Boolean flag to enable (True) or disable (False) policy
-        current_user: Authenticated user information from JWT token
-        websocket_manager: Injected WebSocket manager dependency
-        
+        - HTTPException 401 without a bearer token, 403 without the admin role
+
     Returns:
         dict: Updated policy status and timestamp
     """

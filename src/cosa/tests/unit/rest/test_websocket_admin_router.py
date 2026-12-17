@@ -2,9 +2,7 @@
 Unit tests for WebSocket admin router endpoints with comprehensive mocking.
 
 Tests the WebSocket admin router endpoints including:
-- WebSocket session listing and management
 - WebSocket connection statistics and metrics
-- Session cleanup operations and validation
 - Individual session information retrieval
 - WebSocket session disconnection capabilities
 - Single-session policy configuration
@@ -31,7 +29,7 @@ from mock_manager import MockManager
 from unit_test_utilities import UnitTestUtilities
 
 # Import the module under test
-from cosa.rest.routers.websocket_admin import router, get_websocket_sessions, get_websocket_stats, cleanup_websocket_sessions
+from cosa.rest.routers.websocket_admin import router, get_websocket_stats
 from cosa.rest.routers.websocket_admin import get_websocket_session, disconnect_websocket_session, update_single_session_policy, get_available_events
 from cosa.rest.routers.websocket_admin import get_websocket_manager
 
@@ -128,11 +126,9 @@ class TestWebSocketAdminRouter( unittest.TestCase ):
             Mock WebSocket manager object
         """
         mock_manager = Mock()
-        mock_manager.get_all_sessions_info.return_value = self.test_sessions
         mock_manager.user_sessions = {"user1": ["session1"], "user2": ["session2"]}
         mock_manager.get_subscription_stats.return_value = self.test_subscription_stats
         mock_manager.get_connection_count.return_value = len( self.test_sessions )
-        mock_manager.cleanup_stale_sessions.return_value = 1
         mock_manager.get_session_info.return_value = { **self.test_sessions[0], "user_id": self.test_user["uid"] }
         mock_manager.session_to_user = { self.test_session_id: self.test_user["uid"] }
         mock_manager.is_connected.return_value = True
@@ -141,37 +137,6 @@ class TestWebSocketAdminRouter( unittest.TestCase ):
         mock_manager.available_events = set( self.test_available_events )
         
         return mock_manager
-    
-    def test_get_websocket_sessions_success( self ):
-        """
-        Test WebSocket sessions listing endpoint success case.
-        
-        Ensures:
-            - Retrieves all active WebSocket sessions
-            - Calculates session and user counts correctly
-            - Returns proper response format with timestamp
-        """
-        async def run_test():
-            mock_websocket_manager = self._create_mock_websocket_manager()
-            
-            # Live contract: timestamps come from du.get_current_datetime_iso() (cosa.utils.util).
-            with patch( 'cosa.utils.util.get_current_datetime_iso', return_value=self.test_timestamp ):
-
-                result = await get_websocket_sessions(
-                    current_user=self.test_user,
-                    websocket_manager=mock_websocket_manager
-                )
-                
-                # Verify WebSocket manager called
-                mock_websocket_manager.get_all_sessions_info.assert_called_once()
-                
-                # Verify response structure
-                self.assertEqual( result["total_sessions"], len( self.test_sessions ) )
-                self.assertEqual( result["total_users"], len( mock_websocket_manager.user_sessions ) )
-                self.assertEqual( result["sessions"], self.test_sessions )
-                self.assertEqual( result["timestamp"], self.test_timestamp )
-        
-        asyncio.run( run_test() )
     
     def test_get_websocket_stats_success( self ):
         """
@@ -202,68 +167,6 @@ class TestWebSocketAdminRouter( unittest.TestCase ):
                 self.assertEqual( result["user_count"], len( mock_websocket_manager.user_sessions ) )
                 self.assertEqual( result["subscription_stats"], self.test_subscription_stats )
                 self.assertEqual( result["timestamp"], self.test_timestamp )
-        
-        asyncio.run( run_test() )
-    
-    def test_cleanup_websocket_sessions_success( self ):
-        """
-        Test WebSocket session cleanup endpoint success case.
-        
-        Ensures:
-            - Validates max_age_hours parameter
-            - Calls cleanup with correct age limit
-            - Returns cleanup results with confirmation
-        """
-        async def run_test():
-            mock_websocket_manager = self._create_mock_websocket_manager()
-            max_age_hours = 48
-            
-            # Live contract: timestamps come from du.get_current_datetime_iso() (cosa.utils.util).
-            with patch( 'cosa.utils.util.get_current_datetime_iso', return_value=self.test_timestamp ):
-
-                result = await cleanup_websocket_sessions(
-                    max_age_hours=max_age_hours,
-                    current_user=self.test_user,
-                    websocket_manager=mock_websocket_manager
-                )
-                
-                # Verify cleanup called with correct parameter
-                mock_websocket_manager.cleanup_stale_sessions.assert_called_once_with( max_age_hours )
-                
-                # Verify response structure
-                self.assertEqual( result["sessions_cleaned"], 1 )
-                self.assertEqual( result["max_age_hours"], max_age_hours )
-                self.assertEqual( result["timestamp"], self.test_timestamp )
-        
-        asyncio.run( run_test() )
-    
-    def test_cleanup_websocket_sessions_invalid_age( self ):
-        """
-        Test WebSocket session cleanup with invalid age parameter.
-        
-        Ensures:
-            - Rejects negative max_age_hours values
-            - Raises HTTPException with 400 status
-            - Includes descriptive error message
-        """
-        async def run_test():
-            from fastapi import HTTPException
-            
-            mock_websocket_manager = self._create_mock_websocket_manager()
-            
-            with self.assertRaises( HTTPException ) as context:
-                await cleanup_websocket_sessions(
-                    max_age_hours=-1,  # Invalid negative value
-                    current_user=self.test_user,
-                    websocket_manager=mock_websocket_manager
-                )
-            
-            # Verify HTTPException details
-            self.assertEqual( context.exception.status_code, 400 )
-            self.assertIn( "max_age_hours must be positive", str( context.exception.detail ) )
-            
-            # Verify cleanup was not called
-            mock_websocket_manager.cleanup_stale_sessions.assert_not_called()
         
         asyncio.run( run_test() )
     
@@ -401,7 +304,7 @@ class TestWebSocketAdminRouter( unittest.TestCase ):
 
                 result = await update_single_session_policy(
                     enabled=policy_enabled,
-                    current_user=self.test_user,
+                    admin_user=self.test_user,
                     websocket_manager=mock_websocket_manager
                 )
                 
@@ -502,10 +405,7 @@ def isolated_unit_test():
         
         # Add all test methods
         test_methods = [
-            'test_get_websocket_sessions_success',
             'test_get_websocket_stats_success',
-            'test_cleanup_websocket_sessions_success',
-            'test_cleanup_websocket_sessions_invalid_age',
             'test_get_websocket_session_success',
             'test_get_websocket_session_not_found',
             'test_disconnect_websocket_session_success',

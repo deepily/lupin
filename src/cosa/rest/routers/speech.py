@@ -761,34 +761,37 @@ def validate_tts_request( session_id, msg, tag, check_params=None ):
 
 def require_live_session( ws_manager, session_id, user_id, tag, debug=False ):
     """
-    Register the session and require a live WebSocket, for both TTS endpoints.
+    Require a live WebSocket session of the caller's own, for both TTS endpoints.
 
     Requires:
+        - user_id is the signed-in caller's uid
         - tag names the endpoint in the log lines, for example "TTS"
 
     Ensures:
-        - the session is registered with user_id
-        - returns None when the session is connected
+        - returns None when the session is connected and already belongs to user_id
+        - a session with no owner is not claimed by naming it; its socket signs in first
+        - a refused request registers nothing
 
     Raises:
-        - HTTPException 404 when the session has no WebSocket connection
+        - HTTPException 404 when the session is not connected, has no owner or belongs to another user
     """
-    if debug: print( f"[{tag}-DEBUG] Registering session {session_id} for user {user_id}" )
-    ws_manager.register_session_user( session_id, user_id )
-
     is_connected = ws_manager.is_connected( session_id )
-    if debug: print( f"[{tag}-DEBUG] WebSocket connection check for {session_id}: {is_connected}" )
+    is_own       = ws_manager.session_to_user.get( session_id ) == user_id
+    if debug: print( f"[{tag}-DEBUG] Session check for {session_id}: connected={is_connected}, belongs to {user_id}={is_own}" )
 
-    if not is_connected:
-        print( f"[{tag}-ERROR] No WebSocket connection for session {session_id}" )
+    # One answer for every refusal, so a caller cannot learn which ids exist
+    if not is_connected or not is_own:
+        print( f"[{tag}-ERROR] No WebSocket connection of user {user_id} for session {session_id}" )
         if debug: print( f"[{tag}-DEBUG] Active connections: {list( ws_manager.active_connections.keys() )}" )
         raise HTTPException( status_code=404, detail="Audio connection lost. Please refresh the page and try again." )
+
+    ws_manager.register_session_user( session_id, user_id )
 
 
 @router.post(
     "/get-speech",
     summary     = "Synthesize speech (OpenAI)",
-    description = "Generate TTS audio via OpenAI and stream to the client's WebSocket session."
+    description = "Generate TTS audio via OpenAI and stream to the caller's own WebSocket session. Any other session answers 404."
 )
 async def get_tts_audio(
     request: Request,
@@ -807,8 +810,7 @@ async def get_tts_audio(
         - ws_manager and active_tasks are properly initialized
         
     Ensures:
-        - Session is registered with authenticated user for tracking
-        - WebSocket connection status is verified before processing
+        - Speaks only into a connected session that already belongs to the caller
         - TTS streaming task is created and managed in background
         - Returns immediate status response without blocking
         - Active task is tracked in active_tasks dictionary
@@ -817,7 +819,7 @@ async def get_tts_audio(
     Raises:
         - HTTPException with 400 status if session_id or text missing
         - HTTPException with 403 status on the testing server, which starts no paid OpenAI speech
-        - HTTPException with 404 status if WebSocket connection not found
+        - HTTPException with 404 status if the session is not connected or is not the caller's
         - HTTPException with 500 status if TTS generation setup fails
 
     Args:
@@ -883,7 +885,7 @@ async def get_tts_audio(
 @router.post(
     "/get-speech-elevenlabs",
     summary     = "Synthesize speech (ElevenLabs)",
-    description = "Generate low-latency TTS audio via ElevenLabs and stream to WebSocket."
+    description = "Generate low-latency TTS audio via ElevenLabs and stream to the caller's own WebSocket session. Any other session answers 404."
 )
 async def get_tts_audio_elevenlabs(
     request: Request,
@@ -904,8 +906,7 @@ async def get_tts_audio_elevenlabs(
         - Optional voice_id, stability, and similarity_boost parameters are valid
         
     Ensures:
-        - Session is registered with authenticated user for tracking
-        - WebSocket connection status is verified before processing
+        - Speaks only into a connected session that already belongs to the caller
         - ElevenLabs TTS streaming task is created and managed in background
         - Returns immediate status response with provider and voice information
         - Active task is tracked in active_tasks dictionary
@@ -914,7 +915,7 @@ async def get_tts_audio_elevenlabs(
         
     Raises:
         - HTTPException with 400 status if session_id or text missing
-        - HTTPException with 404 status if WebSocket connection not found
+        - HTTPException with 404 status if the session is not connected or is not the caller's
         - HTTPException with 500 status if ElevenLabs TTS setup fails
         
     Args:
