@@ -68,6 +68,17 @@ def test_update_run_changes_only_the_fields_named( site ):
         runs.update_run( site.run, stage=runs.FAILED )
 
 
+def test_a_lost_claim_is_noted_only_for_the_job_that_run_json_names( site ):
+    before = ( site.run / runs.RUN_NAME ).read_text()
+    assert runs.record_claim_lost( site.run, "px-2", "gone" ) is False
+    assert ( site.run / runs.RUN_NAME ).read_text() == before
+    assert runs.record_claim_lost( site.run, "px-1", "gone" ) is True
+    run = json.loads( ( site.run / runs.RUN_NAME ).read_text() )
+    assert ( run[ "stage" ], run[ "claim_lost" ][ "job_id" ], run[ "claim_lost" ][ "because" ] ) == ( runs.CHECKING, "px-1", "gone" )
+    ( site.run / runs.RUN_NAME ).unlink()
+    assert runs.record_claim_lost( site.run, "px-1", "gone" ) is False and not ( site.run / runs.RUN_NAME ).exists()
+
+
 def test_find_run_folder_returns_the_folder_its_run_and_its_scenes( site ):
     directory, run, scenes = runs.find_run_folder( RUN_ID, site.repos )
     assert ( directory, run[ "run_id" ], scenes[ "title" ] ) == ( site.run, RUN_ID, "How a snooze works" )
@@ -118,9 +129,30 @@ def no_run_file( site ):
     return RUN_ID
 
 
+def a_run_elsewhere( site, where, run_id ):
+    """Make a whole run of run_id in where, which only its place keeps from being found."""
+    where.mkdir( parents=True )
+    runs.start_run( where, "px-9", f"{REPO}/docs/snooze.scenes.json", site.scene.read_bytes(), None, False )
+    runs.update_run( where, run_id=run_id )
+    return where
+
+
 def linked_folder( site ):
-    ( site.root_of_videos / "v1" / "demo-20261217T170000Z-dddd" ).symlink_to( site.run )
-    return "demo-20261217T170000Z-dddd"
+    run_id = "demo-20261217T170000Z-dddd"
+    ( site.root_of_videos / "v1" / run_id ).symlink_to( a_run_elsewhere( site, site.root_of_videos.parent / "elsewhere" / run_id, run_id ) )
+    return run_id
+
+
+def linked_release( site ):
+    run_id = "demo-20261217T170000Z-cccc"
+    a_run_elsewhere( site, site.root_of_videos.parent / "outside" / run_id, run_id )
+    ( site.root_of_videos / "v2" ).symlink_to( site.root_of_videos.parent / "outside" )
+    return run_id
+
+
+def not_a_demo_id( site ):
+    a_run_elsewhere( site, site.root_of_videos / "v1" / "not-a-demo-id", "not-a-demo-id" )
+    return "not-a-demo-id"
 
 
 BAD_IDS = {
@@ -133,6 +165,8 @@ BAD_IDS = {
     "a run.json naming another run"    : unreadable_run,
     "a folder with no run.json"        : no_run_file,
     "a folder that is a link"          : linked_folder,
+    "a release that is a link"         : linked_release,
+    "a whole run under a name that is no demo id" : not_a_demo_id,
     "not a string"                     : lambda site: 7,
 }
 

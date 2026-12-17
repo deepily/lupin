@@ -825,8 +825,8 @@ def _explainer_scene_file( args_dict ):
         - a `<repo>/<path>` passes the same checks as a source document of the submit door
 
     Raises:
-        - ValueError when scene_file is missing, a copy is not in the card's folder of copies or lacks its source, or
-          the name does not end in .scenes.json
+        - ValueError when scene_file is missing, a copy is not in the card's folder of copies or lacks its source,
+          the source of a copy fails the submit door's checks, or the name does not end in .scenes.json
     """
     from cosa.rest.approved_jobs import copy_directory
     from cosa.rest.routers.docs_files import _get_scope_registry
@@ -841,12 +841,34 @@ def _explainer_scene_file( args_dict ):
             raise ValueError( f"scene_file {scene_file!r} is not a copy that the request card made" )
         if not isinstance( source, str ) or split_scope( source )[ 2 ] is not None or os.path.basename( source ) != os.path.basename( path ):
             raise ValueError( "a copy of a scene file needs source, the `<repo>/<path>` it was copied from" )
+        error = validate_source_documents( source, _get_scope_registry() )[ 1 ]
+        if error is not None: raise ValueError( f"the original it names is refused: {error}" )
     else:
         paths, error = validate_source_documents( scene_file, _get_scope_registry() )
         if error is not None: raise ValueError( error )
         path, source = paths[ 0 ], scene_file
     if not source.endswith( ".scenes.json" ): raise ValueError( f"{source} is not a scene file: its name must end in .scenes.json" )
     return path, source
+
+
+def _explainer_dry_run( value ):
+    """
+    Read the dry_run argument of a preview run as a plain yes or no.
+
+    Requires:
+        - value is what the request carried for dry_run, or None when it carried none
+
+    Ensures:
+        - returns True for a recognised yes and False for a recognised no, None or an empty string
+
+    Raises:
+        - ValueError for any other value, so a word such as maybe never runs the real judge by default
+    """
+    if value is None or isinstance( value, bool ): return bool( value )
+    said = value.strip().lower() if isinstance( value, str ) else None
+    if said in ( "yes", "true", "1", "enable", "enabled" ): return True
+    if said in ( "", "no", "false", "0", "disable", "disabled" ): return False
+    raise ValueError( f"dry_run must be yes or no, not {value!r}" )
 
 
 def _build_process_explainer( command, args_dict, user_id, user_email, session_id, debug, verbose,
@@ -876,7 +898,7 @@ def _build_process_explainer( command, args_dict, user_id, user_email, session_i
         scene_path = path,
         source     = source,
         answers    = answers,
-        dry_run    = _parse_boolean( args_dict.get( "dry_run" ) ),
+        dry_run    = _explainer_dry_run( args_dict.get( "dry_run" ) ),
         user_id    = user_id,
         user_email = user_email,
         session_id = session_id,

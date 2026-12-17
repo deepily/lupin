@@ -844,6 +844,7 @@ def restore_pending_jobs( restorable, job_factory, ask_flow, register_scoped_job
           push, so it is never eligible and comes back paused, not silently running
         - a row missing routing_command, whose factory returns None, or whose builder raises SubmitRefused,
           is skipped with a logged reason — never a hard failure that strands the rest
+        - a row whose builder refuses is also marked failed with the reason, so the next boot does not retry it
         - returns the count actually pushed
 
     Raises:
@@ -875,6 +876,7 @@ def restore_pending_jobs( restorable, job_factory, ask_flow, register_scoped_job
         except SubmitRefused as refusal:
             # A builder that refuses now, such as for an input deleted while the server was down, skips this job only.
             print( f"[CJ-PERSIST] Cannot restore {job_data[ 'id_hash' ]}: the builder refused it: {refusal}" )
+            persist_job_failed_from_metadata( job_data[ "id_hash" ], { "error": f"Not restored after a restart: the builder refused it: {refusal}" } )
             continue
         if job is None:
             print( f"[CJ-PERSIST] Cannot restore {job_data[ 'id_hash' ]}: factory returned None" )

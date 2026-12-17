@@ -70,6 +70,9 @@ BAD = {
     "a copy with no source"          : ( { "scene_file": "COPY" }, "needs source" ),
     "a copy with an unscoped source" : ( { "scene_file": "COPY", "source": "snooze.scenes.json" }, "needs source" ),
     "a copy with another name"       : ( { "scene_file": "COPY", "source": f"{REPO}/docs/other.scenes.json" }, "needs source" ),
+    "a copy whose source leaves its repo" : ( { "scene_file": "COPY", "source": f"{REPO}/../../../etc/snooze.scenes.json" }, "the original it names is refused" ),
+    "a copy whose source names no repo"   : ( { "scene_file": "COPY", "source": "nosuchrepo/x/snooze.scenes.json" }, "the original it names is refused" ),
+    "a copy whose source is not there"    : ( { "scene_file": "COPY", "source": f"{REPO}/docs/gone/snooze.scenes.json" }, "the original it names is refused" ),
 }
 
 
@@ -79,6 +82,17 @@ def test_a_bad_scene_file_is_refused_at_the_door( site, args, message ):
     filled = { key: value.replace( "COPIES", os.path.dirname( os.path.dirname( site.copy ) ) ).replace( "COPY", str( site.copy ) ) for key, value in args.items() }
     with pytest.raises( factory.SubmitRefused, match=message ):
         build( filled )
+
+
+@pytest.mark.parametrize( "said, read", [ ( None, False ), ( "", False ), ( False, False ), ( True, True ), ( "no", False ), ( "false", False ), ( "0", False ), ( " Yes ", True ), ( "true", True ) ] )
+def test_dry_run_reads_a_plain_yes_or_no( site, said, read ):
+    assert build( { "scene_file": f"{REPO}/docs/snooze.scenes.json", "dry_run": said } ).dry_run is read
+
+
+@pytest.mark.parametrize( "said", [ "maybe", "dry", 2, [] ] )
+def test_dry_run_refuses_anything_but_a_yes_or_a_no( site, said ):
+    with pytest.raises( factory.SubmitRefused, match="dry_run must be yes or no" ):
+        build( { "scene_file": f"{REPO}/docs/snooze.scenes.json", "dry_run": said } )
 
 
 def test_an_answer_to_a_run_that_does_not_exist_is_refused( site ):

@@ -277,6 +277,7 @@ class ProcessExplainerJob( AgenticJobBase ):
             self.artifacts[ "abstract" ]   = f"{link}\n\nThe preview runs {seconds:.0f} seconds; the target is {scenes[ 'target_seconds' ]}. Run {run_id}, from {self.source}."
             return f"The preview of {scenes[ 'title' ]} is ready. It runs {seconds:.0f} seconds, in {len( scenes[ 'scenes' ] )} scenes."
         except Exception as failure:
+            if isinstance( failure, ClaimLost ): runs.record_claim_lost( self._directory, self.id_hash, str( failure ) )
             self._set_stage( runs.FAILED, describe_failure( failure ) )
             self.artifacts[ "abstract" ] = f"{link}\n\nThe preview run failed: {describe_failure( failure )}"
             raise
