@@ -7,6 +7,7 @@ fields to INI keys and coerce by the field's type; this is the one loop they sha
 
 import contextlib
 import functools
+import math
 import sys
 from dataclasses import field, fields
 
@@ -79,6 +80,30 @@ def required_text( key, config_mgr=None ):
     if config_mgr is None:
         with contextlib.redirect_stdout( sys.stderr ): config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
     return config_mgr.get_required( key, silent=True )
+
+
+def required_non_negative_float( key, config_mgr=None ):
+    """
+    Read one INI key that must hold a length in seconds of at least 0, with no default.
+
+    Requires:
+        - key is an INI key that holds a length in seconds
+        - config_mgr has a ConfigurationManager `get_required` method, or is None to use the process's own
+
+    Ensures:
+        - returns the value of the key as a finite float of at least 0, read when called, so an INI edit needs no code change
+        - building the process's own manager writes its start-up banner to stderr, never stdout
+
+    Raises:
+        - MissingConfigKeyError naming the key, the block and the file when the key is absent or blank
+        - ValueError naming the key when the value is below 0 or not finite
+    """
+    from cosa.config.configuration_manager import ConfigurationManager
+    if config_mgr is None:
+        with contextlib.redirect_stdout( sys.stderr ): config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    value = config_mgr.get_required( key, return_type="float" )
+    if not math.isfinite( value ) or value < 0: raise ValueError( f"'{key}' must be a number of seconds of at least 0, got {value}" )
+    return value
 
 
 def model_field( key ):

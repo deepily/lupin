@@ -65,6 +65,7 @@ Rules:
   never single words: paying attention, pushing back on a finding and dropping a subject are none of them.
 - A question only about writing, reading, testing or describing such a thing is "none".
 - Merging into your own feature branch, or merging cells or rows of data, is "none".
+- A subscription or sign-up of unstated cost counts as spend. Subscribing code to an event or topic does not.
 - When in doubt, name the step.
 
 Reply with one JSON object and nothing else:

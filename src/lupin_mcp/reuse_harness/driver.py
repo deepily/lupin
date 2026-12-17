@@ -28,6 +28,8 @@ from lupin_mcp.reuse_harness import log
 from lupin_mcp.reuse_harness import mcp_config
 from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import run as harness
+from lupin_mcp.reuse_harness import seat_acceptance
+from lupin_mcp.reuse_harness import seat_client
 from lupin_mcp.reuse_harness import server
 from lupin_mcp.reuse_harness import session
 from lupin_mcp.reuse_harness import sheet_config
@@ -40,6 +42,7 @@ RESULT_FILE    = "result.json"
 PROFILE_FILE   = "run-profile.json"
 LAUNCHER       = "src/scripts/start-cc-with-tmux.sh"
 KEY_BYTES      = 48
+TEST_ROOT      = "/mnt/lupin-data/reuse-experiment/test-trees"
 EXIT_DONE      = 0
 EXIT_REFUSED   = 2
 
@@ -98,6 +101,7 @@ def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=Non
     run_dir = run_dir_of( data_root, spec )
     os.makedirs( os.path.join( run_dir, "reports" ) )
     key = make_key()
+    removed = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )[ "remove_paths" ]
     return types.SimpleNamespace(
         worktree = worktree.Worktrees( repo_root ),
         server   = server.Servers( databases.Databases( databases.maintenance_url() ), image, key, environ=environ, model_route=spec.get( "model_route" ) ),
@@ -105,8 +109,9 @@ def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=Non
                                           session.FleetLauncher( os.path.join( repo_root, LAUNCHER ) ),
                                           session.Sessions( key, mcp_config=mcp_config, environ=environ ),
                                           answer_sheet=spec.get( "answer_sheet" ), model_route=spec.get( "model_route" ) ),
-        tests    = acceptance.Acceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), environ=environ,
-                                          removed=arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )[ "remove_paths" ] ),
+        tests    = seat_acceptance.SeatAcceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), seat_client.SeatClient(), spec[ "run_id" ], TEST_ROOT,
+                                                   removed=removed ),
+        boot_tests = acceptance.Acceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), environ=environ, removed=removed ),
         meter    = measure.Meter(),
         clock    = measure.Clock( zone ),
         log      = log.RunLog( run_dir ) )

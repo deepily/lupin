@@ -91,7 +91,7 @@ def test_nothing_is_recorded_without_the_switch_a_row_and_a_high_priority( tmp_p
 def test_only_a_suite_that_runs_browser_tests_records( tmp_path ):
     plan = make_plan( tmp_path )
     assert demo.suite_args( plan, "e2e_a" ) == [ "--video", "on", "--output", plan.capture_dir ]
-    assert demo.suite_env( plan, "pytest_direct" ) == { "LUPIN_TEST_DEMO_TIMELINE": "1" }
+    assert demo.suite_env( plan, "pytest_direct" ) == { "LUPIN_TEST_DEMO_TIMELINE": "1", "LUPIN_TEST_DEMO_CLICK_PAUSE": "1.0" }
     for none, suite in ( ( plan, "unit" ), ( None, "e2e" ) ):
         assert demo.suite_args( none, suite ) == [] and demo.suite_env( none, suite ) == {}
 
@@ -302,7 +302,55 @@ def test_a_full_uuid_with_junk_after_it_is_not_a_row_id( tmp_path, junk ):
     assert plan is None and "full id" in said
 
 
-@pytest.mark.parametrize( "name", [ demo.ROW_ENV, demo.TIMELINE_ENV, "LUPIN_TEST_DEMO_NEW" ] )
+def test_collecting_a_recording_saves_the_short_title_and_a_title_card_and_keeps_a_seats_cards( tmp_path, store ):
+    store[ "answer" ] = ( True, 200, { "id": ROW, "priority": "P1", "title": "[LUPIN] The done card keeps its link" } )
+    plan = make_plan( tmp_path )
+    record( plan, "test-fix" )
+    assert demo.collect_recording( plan, 0, "ts-1", "2026-12-16T00:00:00" )[ 0 ] is True
+    with open( os.path.join( plan.target_dir, "title.txt" ) ) as handle: assert handle.read().strip() == "The done card keeps its link"
+    with open( os.path.join( plan.target_dir, "cards.json" ) ) as handle:
+        assert json.load( handle ) == { "title": { "heading": "The done card keeps its link", "lines": [ "P1" ] } }
+    with open( os.path.join( plan.target_dir, "cards.json" ), "w" ) as handle: handle.write( "mine" )
+    record( plan, "test-fix" )
+    assert demo.collect_recording( plan, 0, "ts-2", "2026-12-16T00:00:00" )[ 0 ] is True
+    with open( os.path.join( plan.target_dir, "cards.json" ) ) as handle: assert handle.read() == "mine"
+
+
+def test_a_row_with_no_title_gets_no_title_file_and_no_cards( tmp_path ):
+    plan = make_plan( tmp_path )
+    record( plan, "test-fix" )
+    assert demo.collect_recording( plan, 0, "ts-1", "2026-12-16T00:00:00" )[ 0 ] is True
+    assert not os.path.exists( os.path.join( plan.target_dir, "title.txt" ) ) and not os.path.exists( os.path.join( plan.target_dir, "cards.json" ) )
+
+
+def test_the_click_pause_is_read_from_the_ini_and_handed_to_the_run( tmp_path ):
+    plan, reason = demo.plan_recording( ENV, Config( **{ demo.PAUSE_KEY: 0.25 } ), "ts-1::u", str( tmp_path ) )
+    assert reason is None and plan.click_pause_seconds == 0.25
+    assert demo.suite_env( plan, "e2e_b" )[ demo.CLICK_PAUSE_ENV ] == "0.25"
+
+
+@pytest.mark.parametrize( "pause", [ -1, float( "nan" ) ] )
+def test_a_bad_click_pause_is_refused_before_any_test_runs( tmp_path, pause ):
+    plan, reason = demo.plan_recording( ENV, Config( **{ demo.PAUSE_KEY: pause } ), "ts-1", str( tmp_path ) )
+    assert plan is None and demo.PAUSE_KEY in reason
+
+
+def test_a_title_that_cannot_be_written_is_named_and_the_video_is_kept( tmp_path, store ):
+    store[ "answer" ] = ( True, 200, { "id": ROW, "priority": "P1", "title": "[LUPIN] A title" } )
+    plan = make_plan( tmp_path )
+    record( plan, "test-fix" )
+    os.makedirs( plan.target_dir )
+    os.symlink( tmp_path / "elsewhere", os.path.join( plan.target_dir, "title.txt" ) )
+    kept, message = demo.collect_recording( plan, 0, "ts-1", "2026-12-16T00:00:00" )
+    assert kept is True and message.startswith( "recorded test-fix; its title card could not be saved: " )
+    assert os.path.isfile( os.path.join( plan.target_dir, "video.webm" ) ) and not os.path.exists( tmp_path / "elsewhere" )
+
+
+def test_a_caller_cannot_set_the_click_pause():
+    assert job_mod.TestSuiteJob._filter_env_vars( { demo.CLICK_PAUSE_ENV: "9", **ENV } ) == ENV
+
+
+@pytest.mark.parametrize( "name", [ demo.ROW_ENV, demo.TIMELINE_ENV, demo.CLICK_PAUSE_ENV, "LUPIN_TEST_DEMO_NEW" ] )
 def test_the_env_option_cannot_set_a_demo_recording_name( capsys, name ):
     sts = load_submit_script()
     assert sts.main( [ "--test-types", "e2e", "--env", f"{name}=P0" ] ) == 1

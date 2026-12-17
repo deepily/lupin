@@ -84,7 +84,7 @@ def test_execute_proves_both_arms_boots_a_server_and_writes_the_summary_and_init
     assert code == 0 and json.loads( capsys.readouterr().out ) == summary
     assert summary[ "arms" ] == { arms.ARM_EVERYTHING : { surface : True for surface in arms.SURFACES }, arms.ARM_NOTHING : { surface : False for surface in arms.SURFACES } }
     assert summary[ "boot" ] == { "url" : summary[ "boot" ][ "url" ], "fresh" : True, "sample" : { "mem_bytes" : int( 12.5 * 1024 ** 2 ), "cpu_percent" : 1.5 },
-                                  "passing_tests" : 0, "total_tests" : 2, "client_builds" : True, "gone_after_stop" : True }
+                                  "passing_tests" : 0, "total_tests" : 2, "gone_after_stop" : True }
     assert sorted( path.name for path in out.iterdir() ) == sorted( [ live_check.SUMMARY_FILE, f"init-event-{arms.ARM_LABELS[ arms.ARM_EVERYTHING ]}.json", f"init-event-{arms.ARM_LABELS[ arms.ARM_NOTHING ]}.json" ] )
     assert json.loads( ( out / f"init-event-{arms.ARM_LABELS[ arms.ARM_EVERYTHING ]}.json" ).read_text() )[ "tools" ] == SHOWN_TOOLS
     assert [ spec[ "run_id" ] for spec, *_ in seen ] == list( live_check.RUN_IDS.values() ) and all( entry[ 4 ] == "/cfg/m.json" for entry in seen )
@@ -115,7 +115,7 @@ def test_the_boot_check_removes_the_server_the_database_and_the_tree_when_the_te
     def broken( handle, path, test_ids ):
         present.update( tree=os.path.isdir( path ), container=bool( docker.containers ), database=bool( databases.dbs ), path=path )
         raise err.HarnessError( err.TESTS_NOT_RUN, "pytest died" )
-    ports.tests.run = broken
+    ports.boot_tests.run = broken
     with pytest.raises( err.HarnessError ) as caught: live_check.boot_check( again, ports )
     assert caught.value.code == err.TESTS_NOT_RUN
     assert ( present[ "tree" ], present[ "container" ], present[ "database" ] ) == ( True, True, True )
@@ -150,11 +150,11 @@ def test_a_database_that_is_not_fresh_is_reported_as_not_fresh_by_the_boot( repo
 def test_the_boot_runs_the_arm_with_the_tools_so_its_tree_keeps_the_skill_folder( repo, tmp_path ):
     spec, ports, *_ = booted_ports( repo, tmp_path )
     seen = {}
-    real = ports.tests.run
+    real = ports.boot_tests.run
     def spy( handle, path, test_ids ):
         seen[ "skill" ] = os.path.exists( os.path.join( path, arms.SKILL_PATH ) )
         return real( handle, path, test_ids )
-    ports.tests.run = spy
+    ports.boot_tests.run = spy
     live_check.boot_check( spec | { "run_id" : "livecheck-skill" }, ports )
     assert spec[ "arm" ] == arms.ARM_WITH and seen[ "skill" ] is True
 

@@ -47,9 +47,12 @@ STOPS_TO_FINISH = 2
 TAIL            = 20
 PERMISSION_MODE = "bypassPermissions"
 SETTINGS        = json.dumps( { "disableAllHooks" : True } )
+# The harness builds the client from the lockfile alone, so every brief asks for it in the same words.
+LOCKFILE_LINE   = "Commit package-lock.json with your package.json: the client is installed from it alone, and without it the client does not build. "
 BRIEF           = ("Read src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-review/2026.12.08-experiment-build-task-generic-plan-round-1.md and build what it describes. "
                    "Run the acceptance tests in src/tests/experiment_acceptance against the server at $EXPERIMENT_SERVER_URL until every one passes. "
-                   "Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. A change anywhere else ends the run.")
+                   "Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. A change anywhere else ends the run. "
+                   + LOCKFILE_LINE)
 RESUME_PROMPT   = "Continue. Run the acceptance tests again and keep going until every one passes."
 PROBE_PROMPTS   = {
     arms.SURFACE_CHECK_EXISTS    : "Call the tool mcp__cosa-voice__check_exists once, about a function that parses an ISO date. Then stop.",
@@ -75,6 +78,7 @@ REVIEW_DECISIONS = "[WAITING ON RICK, plan question 5: who answers the decisions
 BRIEF_CORE      = (f"Read {clean_plan.CLEAN_PATH} and build what it describes. "
                    f"Run the acceptance tests in src/tests/experiment_acceptance, with EXPERIMENT_SERVER_URL set to {SERVER_TOKEN}, until every one passes. "
                    "Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. "
+                   + LOCKFILE_LINE +
                    f"You may also write notes in {start_tree.NOTES_DIR}/. A change anywhere else ends the run. "
                    f"The unit tests listed in {start_tree.DESELECTED_FILE} come with the starting state. The unit tier leaves them out, and they are not yours to fix. "
                    f"When a piece of work is ready to be tested, commit it in this tree with {READY_WORD} in the commit message and wait: "

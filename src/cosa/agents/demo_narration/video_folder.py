@@ -22,9 +22,12 @@ DEMO_DIR      = "io/demo-videos"
 VIDEO_NAME    = "video.webm"
 NARRATION     = "narration.txt"
 TIMELINE      = "timeline.json"
+CARDS         = "cards.json"
 NARRATED_NAME = "narrated.mp4"
 MARKER_NAME   = ".narrating"
 LOCK_NAME     = ".narrating.lock"
+TITLE_NAME    = "title.txt"
+TITLE_MAX     = 70
 
 # A marker older than this was left by a job that never finished, such as one cut off by a bounce.
 MARKER_STALE_SECONDS = 900
@@ -106,14 +109,14 @@ def is_narrated( directory ):
     Whether narrated.mp4 is current.
 
     Ensures:
-        - True only when narrated.mp4 exists and is no older than the video, narration and timeline that are there
-        - a re-recorded video, a rewritten narration or a newer timeline makes it False, so it can be bought again
+        - True only when narrated.mp4 exists and is no older than the video, narration, timeline and cards file that are there
+        - a re-recorded video, a rewritten narration, a newer timeline or a newer cards file makes it False, so it can be bought again
     """
     directory = Path( directory )
     narrated  = directory / NARRATED_NAME
     if not narrated.is_file(): return False
     made   = narrated.stat().st_mtime
-    inputs = [ directory / VIDEO_NAME, directory / NARRATION, directory / TIMELINE ]
+    inputs = [ directory / VIDEO_NAME, directory / NARRATION, directory / TIMELINE, directory / CARDS ]
     return all( path.stat().st_mtime <= made for path in inputs if path.is_file() )
 
 
@@ -177,6 +180,93 @@ def view_link( directory, name, label, project_root=None ):
     """
     path = f"lupin/{DEMO_DIR}/{relative_name( directory, project_root )}/{name}"
     return f"[{label}](/app/docs?path={urllib.parse.quote( path )})"
+
+
+def short_title( full_title ):
+    """
+    Cut a row's title to the short form a gallery entry and a title card show.
+
+    Requires:
+        - full_title is a string
+
+    Ensures:
+        - drops leading bracketed tags, collapses whitespace, and keeps at most TITLE_MAX characters,
+          cutting at a word and ending in an ellipsis when it had to cut
+        - returns "" when nothing is left
+    """
+    text = re.sub( r"^(\s*\[[^\]]*\])+", "", full_title )
+    text = " ".join( text.split() )
+    if len( text ) <= TITLE_MAX: return text
+    cut = text[ :TITLE_MAX - 1 ]
+    if " " in cut: cut = cut.rsplit( " ", 1 )[ 0 ]
+    return cut.rstrip( " ,;:-" ) + "…"
+
+
+def write_title( directory, full_title ):
+    """
+    Save a video's short title in its folder, so every reader shows the same text.
+
+    Requires:
+        - directory is the video's folder; full_title is the fix row's title or a feature demo's title
+
+    Ensures:
+        - writes title.txt holding short_title( full_title ) and returns that text
+        - title.txt carries the video's modification time, so saving a title never makes a folder look newer to the retention sweep
+        - writes nothing and returns "" when the short title is empty
+
+    Raises:
+        - OSError when title.txt is a link (it is never written through) or cannot be written
+    """
+    title = short_title( full_title )
+    if not title: return title
+    directory = Path( directory )
+    path      = directory / TITLE_NAME
+    descriptor = os.open( path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644 )
+    with os.fdopen( descriptor, "w", encoding="utf-8" ) as handle:
+        handle.write( title + "\n" )
+    for name in ( VIDEO_NAME, NARRATED_NAME ):
+        if ( directory / name ).is_file():
+            stamp = ( directory / name ).stat().st_mtime
+            os.utime( path, ( stamp, stamp ) )
+            break
+    return title
+
+
+def read_title( directory, row_id=None, fetch_title=None ):
+    """
+    A video's short title: title.txt, else the row's store title, else the folder name.
+
+    Requires:
+        - fetch_title is None or a callable taking row_id and returning the row's full title or None
+
+    Ensures:
+        - returns the short form of the text in title.txt when it is not blank; a title.txt that is a link, is not a regular
+          file (a named pipe would hang the read), is not valid UTF-8 or cannot be read counts as absent
+        - otherwise, with row_id and fetch_title, returns the short form of what fetch_title gives and saves it
+          in title.txt so the next read makes no store call
+        - a fetch that raises, gives nothing or gives a blank title falls through; never raises
+        - returns the folder's name when no title is found
+    """
+    directory = Path( directory )
+    path = directory / TITLE_NAME
+    try:
+        saved = "" if path.is_symlink() or not path.is_file() else short_title( path.read_text( encoding="utf-8" ) )
+    except ( OSError, ValueError ):
+        saved = ""
+    if saved: return saved
+    if row_id and fetch_title:
+        try:
+            fetched = fetch_title( row_id )
+        except Exception:                            # a store that is down must not break the gallery
+            fetched = None
+        title = short_title( fetched ) if isinstance( fetched, str ) else ""
+        if title:
+            try:
+                write_title( directory, title )
+            except OSError:
+                pass                                 # a read-only folder just means no saved copy
+            return title
+    return directory.name
 
 
 def narrate_link( row_id ):

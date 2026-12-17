@@ -5,6 +5,7 @@ Provides a unified endpoint for serving:
 - Deep research reports (markdown)
 - Podcast scripts (markdown)
 - Podcast audio files (mp3)
+- Demo videos (mp4, webm)
 - Other io/ files (pdf, etc.)
 
 Security:
@@ -96,7 +97,8 @@ async def get_io_file(
         HTTPException 404: File not found
 
     Supported types are markdown files (.md) for research reports and podcast scripts, audio
-    files (.mp3, .wav) for podcast audio, and documents (.pdf, .txt, .json).
+    files (.mp3, .wav) for podcast audio, video files (.mp4, .webm) for demo videos, and documents
+    (.pdf, .txt, .json).
     """
     # Decode the path (FastAPI does this, but be explicit)
     decoded_path = unquote( path )

@@ -186,3 +186,30 @@ def test_a_hold_that_raises_leaves_the_timeline_noting():
         with pytest.raises( RuntimeError, match="page closed" ):
             HeldPage( [] ).click( "#save" )
     assert timeline.holding is False and timeline.actions == []
+
+
+def test_a_click_is_held_for_the_pause_it_is_given_and_a_zero_pause_holds_nothing():
+    for pause, expected in ( ( 2.5, [ ( "wait", 2500.0 ), ( "click", "#a" ) ] ), ( 0, [ ( "click", "#a" ) ] ) ):
+        log  = []
+        hold = lambda class_name, instance, seconds: mod.hold_before_click( "Page", instance, seconds )
+        with mod.recording_actions( mod.ActionTimeline( clock=Clock() ), [ ( HeldPage, "click" ) ], hold=hold, pause=pause ):
+            HeldPage( log ).click( "#a" )
+        assert log == expected
+
+
+@pytest.mark.parametrize( "environ, expected", [ ( { }, mod.CLICK_PAUSE_SECONDS ), ( { mod.CLICK_PAUSE_ENV: "0" }, 0.0 ), ( { mod.CLICK_PAUSE_ENV: "2.5" }, 2.5 ) ] )
+def test_the_click_pause_comes_from_the_environment_and_defaults_to_one_second( environ, expected ):
+    assert mod.read_click_pause( environ ) == expected
+
+
+@pytest.mark.parametrize( "raw", [ "-1", "soon", "nan", "inf", "" ] )
+def test_a_bad_click_pause_is_refused_and_not_ignored( raw ):
+    with pytest.raises( ValueError, match="LUPIN_TEST_DEMO_CLICK_PAUSE" ):
+        mod.read_click_pause( { mod.CLICK_PAUSE_ENV: raw } )
+
+
+def test_a_recorded_test_reads_its_pause_before_it_opens_the_page( tmp_path ):
+    request = fake_request( tmp_path / "out" )
+    with pytest.raises( ValueError, match="CLICK_PAUSE" ):
+        list( mod.record_demo_timeline( request, { mod.TIMELINE_ENV: "1", mod.CLICK_PAUSE_ENV: "x" } ) )
+    assert request.asked == []

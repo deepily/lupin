@@ -8,6 +8,26 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.16 - Session 290a7310 (Mr. Radio 🦉, manager; crew Clayton, Maya, Tiffany, Krishna, Chloé, María) | Demo videos end to end, guard model check qualified, demo builder planned and building
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's Merge; pushed once at Rick's word (26cae136e..aba88220e), nothing pushed since.
+- **Demo videos of UI fixes (rows 98243a56, 4aa1c6a2, 9cb4f3d7, 884b9cb5, bd7df530, 051fc232, 7e955d3e, f1216181, 11991cf6):**
+  - Recording e7f097443, Narrate 8a14bdb69, retention dd1de4a11, gallery ac7808aab.
+  - Caption timing 330f8b6fd, done-card link 1293f2ee1, shared page styling caef8db67, gallery titles and emoji 5ff2c2211.
+  - Rick narrated the Refresh fix twice; captions land within 0.5 s.
+- **Answer-sheet guard (rows 685a5a35, ffeddf7b, cb2e0c52):** word list f60808bcb, then the meaning judge 45433f89b, c4a6c28e9, 1548c51e3. It qualified on 132 risky (0 passed) and an unseen 40 (0 passed); limit 2 in 56 wrongly held.
+- **Kernel settings for María (f32acf5c, 19e4d1b9):** 56620c2ba, a67cc865a, 39ce1c366; on the test VM after the 19:00 promotion. Promotion check becf7faed.
+- **Demo builder (P0 row 06fe81cf):** plan `src/rnd/v0.2.6/2026.12.16-demo-builder-agent-plan.md` (1662f43bc); 7 slices approved; slices 1, 2, 3, 6 built and in review tonight.
+- **Demo builder slices at close:** slice 6 seed merged 72cfd1578. Slice 1 fc7793c20 and slice 3 6e6681f5f wait for review; slice 2 481315435 came back for fixes (write guard misses admin routes, `io/tmp/2026.12.16-481315435-demo-replay-verdict.md`).
+- **Gallery P0 (11991cf6) not closed:** `:8000` runs ts-6770816c and ts-62488736 fail one test at the 🎙️ check. The likely cause is a test account that is not an admin there.
+- **Unmerged seat commits sit on detached heads:** slices 1, 2 and 3 above. A guard stops sessions from naming branches, so the shas live on the rows and in the mementos.
+- **Open:** stale `:7999` after a merge (bug d23902f5, waits on Rick); stuck reuse lookups (Cheech's 0ed5cd20); answer-sheet chase 17 Dec 10:30.
+- **Crew:** all six seats reaped with verified mementos in `io/mementos/`.
+- **Memento sweep:** 40 digested from two days, 244 trashed, 20 kept as tomorrow's seeds.
+  - Run reuse lookups one at a time; `fetch_similar` fails when calls run in parallel.
+  - The guard judge varies run to run; the two-call rule is what stopped false matches on nm-054 and nm-092.
+  - Doc-lint checks no files under `src/rnd`, so sentence length there needs a hand check.
+
 ## 2026.12.15 - Session 82fb2ba5 (Cheech 🌿, build manager; crew Sam, Rio, Pocholo, all reaped with verified mementos) | Wiki roll-ups, Rick's reuse-experiment rulings folded into the plan, test VM harness design
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's Merge and a census run on the merged tree.

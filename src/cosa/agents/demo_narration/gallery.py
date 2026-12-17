@@ -11,12 +11,39 @@ Usage:  python -m cosa.agents.demo_narration.gallery --release <name> [--base-ur
 import argparse
 import datetime
 import json
+import time
 
 import cosa.utils.util as cu
+from lupin_cli.claude_code.hooks.lib import task_store_client
 from cosa.agents.demo_narration import video_folder as folders
 
 PR_LISTED_NAME   = "pr-listed"      # one ISO time; the retention sweep keeps a folder that holds it
 DEFAULT_BASE_URL = "http://localhost:7999"
+STORE_URL_KEY    = "demo video task store url"
+STORE_TIMEOUT    = 5.0
+STORE_BUDGET     = 10.0     # seconds of store reading one page load may spend in all; after it, titles fall back to the folder name
+
+
+def store_title( row_id, project_root=None ):
+    """
+    A fix row's full title from the task store, for videos recorded before titles were saved.
+
+    Requires:
+        - row_id is a full row id
+
+    Ensures:
+        - returns the row's title, or None when the store cannot be reached or read
+        - never raises
+    """
+    try:
+        from cosa.config.configuration_manager import ConfigurationManager
+        settings = { "api_base_url": ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ).get( STORE_URL_KEY, default="" ),
+                     "timeout_seconds": STORE_TIMEOUT }
+        key = task_store_client.read_api_key( { "LUPIN_ROOT": project_root or cu.get_project_root() } )
+        ok, _status, body = task_store_client.get_task( settings, key, row_id )
+        return body.get( "title" ) if ok else None
+    except Exception:
+        return None
 
 
 def row_id_of( directory ):
@@ -35,18 +62,23 @@ def row_id_of( directory ):
     return None
 
 
-def list_videos( project_root=None ):
+def list_videos( project_root=None, fetch_title=None, clock=time.monotonic ):
     """
     Every demo video, newest first.
 
     Ensures:
-        - returns one { release, name, narrated, narrating, recorded_at, video_link, narrated_link, row_link } for each
+        - returns one { release, name, title, narrated, narrating, recorded_at, video_link, narrated_link, row_link, narrate_link } for each
           <release>/<name> folder that holds video.webm or narrated.mp4
         - newest is by the recording's mtime, or the narrated file's where there is no recording
         - a folder that resolves outside io/demo-videos is left out
+        - title is video_folder.read_title's: title.txt, else the row's store title through fetch_title( row_id ) (default: store_title), else the folder name
+        - no store lookup starts after STORE_BUDGET seconds have passed, so the page can overrun it by one lookup's timeout; later untitled videos show their folder name
         - returns [] when there is no demo video folder
     """
     found = []
+    if fetch_title is None: fetch_title = lambda row_id: store_title( row_id, project_root )
+    started, fetch = clock(), fetch_title
+    fetch_title    = lambda row_id: fetch( row_id ) if clock() - started < STORE_BUDGET else None
     for path in folders.demo_root( project_root ).glob( "*/*" ):
         try:
             directory = folders.resolve_folder( f"{path.parent.name}/{path.name}", project_root )
@@ -60,12 +92,14 @@ def list_videos( project_root=None ):
         found.append( ( made, {
             "release"       : path.parent.name,
             "name"          : path.name,
+            "title"         : folders.read_title( directory, row_id, fetch_title ),
             "narrated"      : current,
             "narrating"     : folders.is_narrating( directory ),
             "recorded_at"   : datetime.datetime.fromtimestamp( made, datetime.timezone.utc ).isoformat(),
-            "video_link"    : folders.view_link( directory, folders.VIDEO_NAME, "Silent video", project_root ) if video.is_file() else None,
-            "narrated_link" : folders.view_link( directory, folders.NARRATED_NAME, "Narrated video", project_root ) if current else None,
+            "video_link"    : folders.view_link( directory, folders.VIDEO_NAME, "Silent", project_root ) if video.is_file() else None,
+            "narrated_link" : folders.view_link( directory, folders.NARRATED_NAME, "Narrated", project_root ) if current else None,
             "row_link"      : f"[{path.name}](/app/tasks/view?row={row_id})" if row_id else None,
+            "narrate_link"  : folders.narrate_link( row_id ) if row_id else None,
         } ) )
     return [ entry for _made, entry in sorted( found, key=lambda pair: pair[ 0 ], reverse=True ) ]
 
@@ -90,7 +124,7 @@ def pr_list( release, base_url, project_root, now, mark=True ):
     """
     from lupin_mcp.reuse_tools import write_once                 # here, so the server does not load it to list videos
 
-    every  = list_videos( project_root )
+    every  = list_videos( project_root, fetch_title=lambda row_id: None )      # the list ignores titles, so it asks no store
     videos = [ video for video in every if video[ "release" ] == release ]
     if not videos:
         others = ", ".join( sorted( { video[ "release" ] for video in every } ) ) or "none"

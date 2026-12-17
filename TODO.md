@@ -27,6 +27,19 @@ Narrated demo videos of UI fixes as a standing capability, row `98243a56`. Rick 
 - 2026-12-16 — **The held last frame** → **write to fit, and trim the tail** (about 12:00). His future direction, judged feasible: ffmpeg inserts pauses at Playwright's action timestamps, each held as long as its narration sentence needs.
 - 2026-12-16 — **Retention** → **tiered on the host** (about 12:01). Silent videos are kept 30 days; narrated or PR-listed ones are kept indefinitely. No video files go in git, and publishing is its own row.
 
+Demo builder agent, row `06fe81cf` (P0). Rick ruled seven decisions by card, 18:28 to 18:42; his words are on the row. Plan: `src/rnd/v0.2.6/2026.12.16-demo-builder-agent-plan.md`.
+
+- 2026-12-16 — **Starting point** → **a plain-language brief**, followed by a clarification round to include, exclude or amplify facets (Rick's addition).
+- 2026-12-16 — **Clarification** → **one checklist card with suggestions**: facets keep or drop, two or three extras, free text, audience and length.
+- 2026-12-16 — **Script authoring** → **explore live, record a replay**. The agent finds the clicks in a live browser and saves them as named steps; the recorder performs them. Why: live clicking puts the model's thinking pauses on screen and is not repeatable.
+- 2026-12-16 — **Review gate** → **one script card before recording**, with still frames and the editable talk track. Speech stays bought only on Rick's Narrate click.
+- 2026-12-16 — **Venue** → **a per-demo setting** (Rick's own option). The default is the dev server as Rick. The test server with seeded data serves when he is busy or the setup needs it.
+- 2026-12-16 — **Where it lands** → **all four**: the gallery as a feature demo, a done card and the feature's row. A shareable page follows once publishing (row `c707a5a0`) is built.
+- 2026-12-16 — **Shape** → **title card, scenes, closing card**, with card and pause durations as INI settings. Rick also ordered the same cards for bug-fix videos (row `8535be51`, P1).
+- 2026-12-16 — **Demo login on the dev server** → **like the podcast generator** (Rick, by card, about 22:20). The job acts as its submitter with a short-lived login passed only to the recorder, never written to a file, video or git (row `a96646b5`).
+- 2026-12-16 — **Hiding private panels** → **no default hiding** (about 22:20). Each demo's script opens or closes panels as its story needs.
+- 2026-12-16 — **Answer-sheet guard judge** → **at most 2 in 56 everyday asks wrongly held, plus a fresh unseen set** (by card). It qualified at 0 of 132 risky passed and 0 of 25 unseen (row `ffeddf7b`).
+
 ## 📚 Decisions log 2026-12-14 (Mr. Radio 🦉 `e3ff66f6`, build manager; times Eastern)
 
 - 2026-12-14 — **Trust-gate repo (`unified-headless-wrapper-trust-gate-builder`) in the reuse services: registration** → **its own registration** (Rick, by card, 11:56). Why: it has its own package and checkout, so its index and spend ledger stay separate from the kernel builder's.

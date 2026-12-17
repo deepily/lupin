@@ -44,6 +44,10 @@ body {
     display: inline-block;
 }
 
+.btn[hidden] {
+    display: none;
+}
+
 .btn-primary {
     background: linear-gradient( 135deg, #3b82f6 0%, #2563eb 100% );
     color: white;
@@ -99,6 +103,11 @@ body {
     border-radius: 8px;
     font-size: 14px;
     display: none;
+}
+
+/* For a box its script shows and hides with the hidden attribute */
+.error-message.shown-by-hidden:not([hidden]) {
+    display: block;
 }
 
 .success-message {
