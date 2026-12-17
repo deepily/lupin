@@ -26,7 +26,6 @@ ME      = os.getuid()
 @pytest.fixture
 def world( tmp_path, monkeypatch ):
     """A profile folder, run tree, seat files and profile, all owned by this user as the admin."""
-    monkeypatch.setattr( fleet, "SEAT_UID", ME + 1 )
     monkeypatch.setattr( fleet, "ROOT_UID", ME )
     monkeypatch.setattr( fleet.check_fixed_file, "__defaults__", ( ME + 1, ) )
     root = tmp_path / "profiles"

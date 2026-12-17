@@ -29,7 +29,6 @@ PROFILE_ROOT    = Path( "/mnt/lupin-data/reuse-experiment/profiles" )
 CLAUDE          = FOLDER / "bin" / "claude"
 CLAUDE_HASH     = FOLDER / "claude.sha256"
 LAUNCHER        = "src/scripts/start-cc-with-tmux.sh"
-SEAT_UID        = 2001
 ROOT_UID        = 0
 MIN_FREE_BYTES  = 8 * 1024 ** 3
 BRIEF_BYTES     = 32 * 1024
@@ -53,7 +52,7 @@ class Refused( Exception ):
     """The verb will not do what was asked."""
 
 
-def check_fixed_file( path, owner, own_uid=SEAT_UID ):
+def check_fixed_file( path, owner, own_uid=None ):
     """
     Return path when it is a plain file nobody the seat controls can change.
 
@@ -68,7 +67,8 @@ def check_fixed_file( path, owner, own_uid=SEAT_UID ):
     Raises:
         - Refused naming the first place that fails
     """
-    path = Path( path )
+    own_uid = os.getuid() if own_uid is None else own_uid
+    path    = Path( path )
     if os.path.realpath( path ) != str( path ): raise Refused( f"{path} is not a path without links" )
     for place in [ path, *path.parents ]:
         about  = place.lstat()
@@ -118,8 +118,9 @@ def clean_text( value ):
     return TEXT_CHARS.sub( "?", str( value ) )[ :TEXT_LIMIT ]
 
 
-def process_alive( pid, uid=SEAT_UID, proc="/proc" ):
+def process_alive( pid, uid=None, proc="/proc" ):
     """Say whether the process lives and is the seat's uid, by the process table."""
+    uid = os.getuid() if uid is None else uid
     try:
         lines = dict( line.split( ":", 1 ) for line in ( Path( proc ) / str( pid ) / "status" ).read_text().splitlines() if ":" in line )
     except OSError:
@@ -127,8 +128,9 @@ def process_alive( pid, uid=SEAT_UID, proc="/proc" ):
     return str( uid ) in lines[ "Uid" ].split()[ :1 ] and lines[ "State" ].split()[ 0 ] != "Z"
 
 
-def claude_processes( uid=SEAT_UID, proc="/proc" ):
+def claude_processes( uid=None, proc="/proc" ):
     """Count the living processes of the uid named claude, which a session record may leave out."""
+    uid   = os.getuid() if uid is None else uid
     total = 0
     for entry in Path( proc ).iterdir():
         if not entry.name.isdigit() or not process_alive( entry.name, uid, proc ): continue
