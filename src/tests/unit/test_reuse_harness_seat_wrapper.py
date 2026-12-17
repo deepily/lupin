@@ -246,6 +246,15 @@ def test_a_step_gets_no_stream_of_this_program( tmp_path, capfd ):
     assert wrapper.run_step( [ str( tmp_path / "absent" ) ], str( tmp_path ), {} ) is None
 
 
+def gone( status ):
+    """Say whether the process of a /proc status file has ended."""
+    try:
+        text = status.read_text()
+        return "State:\tZ" in text or "State:\tX" in text
+    except ( FileNotFoundError, ProcessLookupError ):
+        return True
+
+
 def test_a_step_that_runs_too_long_has_its_whole_group_killed( tmp_path, monkeypatch ):
     monkeypatch.setattr( wrapper, "BUILD_SECONDS", 5 )
     mark = tmp_path / "grandchild"
@@ -253,9 +262,9 @@ def test_a_step_that_runs_too_long_has_its_whole_group_killed( tmp_path, monkeyp
     assert code is None
     status = Path( f"/proc/{mark.read_text().strip()}/status" )
     for _ in range( 50 ):
-        if not status.exists() or "State:\tZ" in status.read_text(): break
+        if gone( status ): break
         time.sleep( 0.1 )
-    assert not status.exists() or "State:\tZ" in status.read_text()
+    assert gone( status )
 
 
 def test_the_wrapper_hides_itself_before_a_verb_runs( tmp_path ):
@@ -303,7 +312,7 @@ def test_an_orphan_that_left_its_group_is_still_stopped( tmp_path ):
     program = ( "from lupin_mcp.reuse_harness import seat_wrapper as w; import time\n"
                 "w.hide_from_own_account()\n"
                 f"w.run_step( [ 'bash', '-c', 'setsid sleep 30 & echo $! > {mark}' ], '/tmp', {{ 'PATH' : '/usr/bin:/bin' }} )\n"
-                f"time.sleep( 0.3 ); import os, signal; only = int( open( '{mark}' ).read() ); w.end_descendants( kill=lambda pid, sig : os.kill( pid, sig ) if pid == only else None )\n"
+                f"time.sleep( 0.3 ); import os, signal; only = int( open( '{mark}' ).read() ); w.end_descendants( kill=lambda pid, sig : os.kill( pid, sig ) if pid == only else None ); w.reap()\n"
                 f"import os; print( os.path.exists( '/proc/' + open( '{mark}' ).read().strip() ) )" )
     done = subprocess.run( [ sys.executable, "-c", program ], capture_output=True, text=True, env=dict( os.environ ), timeout=60 )
     assert done.stdout.strip() == "False", done.stderr
@@ -330,3 +339,15 @@ def test_the_home_is_the_password_files_and_the_streams_are_the_programs( monkey
     assert "python3 -I" in capsys.readouterr().err
     assert wrapper.main( [], isolated=1, hide=lambda : None ) == 2
     assert "the verbs are" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize( "raised", [ FileNotFoundError, ProcessLookupError ] )
+def test_a_status_file_that_cannot_be_read_any_more_is_a_process_that_has_ended( raised ):
+    def read_text(): raise raised()
+
+    assert gone( SimpleNamespace( read_text=read_text ) )
+
+
+@pytest.mark.parametrize( "state, ended", [ ( "Z (zombie)", True ), ( "X (dead)", True ), ( "S (sleeping)", False ), ( "R (running)", False ) ] )
+def test_a_zombie_or_dead_state_is_an_ended_process( state, ended ):
+    assert gone( SimpleNamespace( read_text=lambda : f"Name:\tx\nState:\t{state}\n" ) ) is ended
