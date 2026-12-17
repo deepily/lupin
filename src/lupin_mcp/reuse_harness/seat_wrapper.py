@@ -1,0 +1,399 @@
+"""
+The one program the harness runs as lupin-seat, through one sudoers line.
+
+It takes a fixed verb and checked ids, never a path, a prompt or a shell string. It uses the standard library only,
+because an installed copy runs outside the repo.
+"""
+import ctypes
+import os
+import pwd
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from pathlib import Path
+
+RUN_ID         = re.compile( r"[a-z0-9][a-z0-9-]{0,39}" )
+SESSION_ID     = re.compile( r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}" )
+NUMBER         = re.compile( r"[0-9]{1,5}" )
+BRANCH         = "run"
+TEST_ROOT      = Path( "/mnt/lupin-data/reuse-experiment/test-trees" )
+TEST_DIR       = "src/tests/experiment_acceptance"
+PYTHON         = "/mnt/lupin-data/reuse-experiment/venv/bin/python"
+TEST_SECONDS   = 1800
+CLIENT_ROOT    = "src/lupin_app/static"
+BUILD_SECONDS  = 600
+STOP_SECONDS   = 30
+DUMPABLE       = 4    # prctl's PR_SET_DUMPABLE
+SUBREAPER      = 36   # prctl's PR_SET_CHILD_SUBREAPER
+SEAT_USER      = "lupin-seat"
+LINGER_DIR     = Path( "/var/lib/systemd/linger" )
+# git reads no system or user file and runs no hook, whatever the seat left in its home.
+GIT            = [ "git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=always" ]
+GIT_ENV        = { "PATH" : "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM" : "1", "GIT_CONFIG_GLOBAL" : "/dev/null" }
+
+
+class Refused( Exception ):
+    """The wrapper will not do what was asked."""
+
+
+class NotBuilt( Exception ):
+    """The client did not install or build."""
+
+
+def check_id( pattern, value, name ):
+    """
+    Return value when the whole of it matches pattern.
+
+    Raises:
+        - Refused if it does not
+    """
+    if not pattern.fullmatch( value ): raise Refused( f"not a {name}: {value!r}" )
+    return value
+
+
+def home_of_caller():
+    """Return the home folder of the running account, as the password file names it."""
+    return Path( pwd.getpwuid( os.getuid() ).pw_dir )
+
+
+def tree_of( home, run_id ):
+    """Return the run's tree in the seat account's home."""
+    return home / "runs" / check_id( RUN_ID, run_id, "run id" ) / "tree"
+
+
+def run_git( tree, args, **kwargs ):
+    """
+    Run one git command in a tree, with no hook and no settings file but the tree's own.
+
+    Raises:
+        - Refused if git fails
+    """
+    done = subprocess.run( GIT + [ "-C", str( tree ) ] + args, env=GIT_ENV, capture_output=True, **kwargs )
+    if done.returncode != 0: raise Refused( f"git {args[ 0 ]} failed: {done.stderr.decode( 'utf-8', 'replace' ).strip()}" )
+    return done.stdout
+
+
+def put_start( home, run_id, source, sink ):
+    """
+    Make the run's tree from the start commit, which arrives as a git bundle on source.
+
+    Raises:
+        - Refused if the run already has a tree, or the bundle cannot be fetched
+    """
+    tree = tree_of( home, run_id )
+    if tree.exists(): raise Refused( f"run {run_id} already has a tree" )
+    tree.mkdir( parents=True )
+    run_git( tree, [ "init", "-q" ] )
+    bundle = tree.parent / "start.bundle"
+    with open( bundle, "wb" ) as f: shutil.copyfileobj( source, f )
+    run_git( tree, [ "fetch", "-q", str( bundle ), "HEAD" ] )
+    run_git( tree, [ "checkout", "-q", "-b", BRANCH, "FETCH_HEAD" ] )
+    bundle.unlink()
+
+
+def commits( home, run_id, source, sink ):
+    """Write the run branch to sink as a git bundle."""
+    sink.write( run_git( tree_of( home, run_id ), [ "bundle", "create", "-", BRANCH ] ) )
+
+
+def transcript( home, run_id, session_id, source, sink ):
+    """
+    Write one session's transcript to sink.
+
+    Raises:
+        - Refused if there is no one regular file of that session
+    """
+    check_id( RUN_ID, run_id, "run id" )
+    check_id( SESSION_ID, session_id, "session id" )
+    found = [ path for path in ( home / ".claude" / "projects" ).glob( f"*/{session_id}.jsonl" ) if path.is_file() and not path.is_symlink() ]
+    if len( found ) != 1: raise Refused( f"{len( found )} transcripts of session {session_id}" )
+    with open( found[ 0 ], "rb" ) as f: shutil.copyfileobj( f, sink )
+
+
+def processes_of( uid, keep, proc=None ):
+    """Return the ids of a user's living processes, leaving out keep and ended ones."""
+    found = []
+    for entry in ( Path( "/proc" ) if proc is None else proc ).iterdir():
+        if not entry.name.isdigit() or int( entry.name ) in keep: continue
+        try:
+            lines = dict( line.split( ":", 1 ) for line in ( entry / "status" ).read_text().splitlines() if ":" in line )
+        except OSError:
+            continue
+        if str( uid ) in lines[ "Uid" ].split() and lines[ "State" ].split()[ 0 ] != "Z": found.append( int( entry.name ) )
+    return found
+
+
+def name_of_caller():
+    """Return the name of the account running this program, as the password file has it."""
+    return pwd.getpwuid( os.getuid() ).pw_name
+
+
+def check_seat_account( caller, target ):
+    """
+    Refuse to signal processes or remove a crontab unless both accounts are the seat account.
+
+    Raises:
+        - Refused if the running account or the one acted on is another
+    """
+    if caller != SEAT_USER or target != SEAT_USER:
+        raise Refused( f"only {SEAT_USER} may stop its own processes: run by {caller}, aimed at {target}" )
+
+
+def stop_all( home, source, sink, find=processes_of, kill=os.kill, clock=time.monotonic, sleep=time.sleep, run=subprocess.run, linger=LINGER_DIR, caller=name_of_caller ):
+    """
+    Stop the seat account's other processes, and answer only when none remains.
+
+    Ensures:
+        - nothing is touched unless the running account and the home's account are both lupin-seat
+        - the account's crontab and queued jobs are removed first, so neither starts a process again
+        - NO_PROCESS_LEFT is written only after a look finds no process, crontab, queued job or lingering
+
+    Raises:
+        - Refused if a process is still there after STOP_SECONDS, or something could start one later
+    """
+    # Nothing below runs for any other account: it removes a crontab and signals every process it may.
+    check_seat_account( caller(), home.name )
+    run( [ "crontab", "-r" ], capture_output=True )
+    queued = run( [ "atq" ], capture_output=True, text=True ).stdout.split( "\n" )
+    for line in queued:
+        if line.split(): run( [ "atrm", line.split()[ 0 ] ], capture_output=True )
+    keep     = { os.getpid(), os.getppid() }
+    deadline = clock() + STOP_SECONDS
+    while True:
+        # One signal to every process this account may signal, so none can start another between a look and its end.
+        try:
+            kill( -1, signal.SIGKILL )
+        except ProcessLookupError:
+            pass
+        alive = find( os.getuid(), keep )
+        if not alive: break
+        if clock() >= deadline: raise Refused( f"still running after {STOP_SECONDS} seconds: {alive}" )
+        sleep( 0.2 )
+    table = run( [ "crontab", "-l" ], capture_output=True, text=True )
+    later = [ name for name, there in ( ( "crontab", table.returncode == 0 and table.stdout.strip() ),
+                                        ( "at jobs", run( [ "atq" ], capture_output=True, text=True ).stdout.strip() ),
+                                        ( "lingering", ( linger / home.name ).exists() ) ) if there ]
+    if later: raise Refused( f"something could start a process later: {', '.join( later )}" )
+    sink.write( b"NO_PROCESS_LEFT\n" )
+
+
+def check_tree( root, run_id, number ):
+    """
+    Return the harness's copy of one fetched commit.
+
+    Raises:
+        - Refused if an id is wrong or the copy is missing
+    """
+    tree = root / f"{check_id( RUN_ID, run_id, 'run id' )}-{check_id( NUMBER, number, 'number' )}"
+    if not tree.is_dir(): raise Refused( f"no test tree {tree}" )
+    return tree
+
+
+def copy_into( source_tree, scratch ):
+    """
+    Copy a tree into a scratch folder, and build an environment to run it in.
+
+    Ensures:
+        - returns ( the copy, an environment holding nothing of the caller's )
+    """
+    tree = scratch / "tree"
+    shutil.copytree( source_tree, tree, symlinks=True )
+    ( scratch / "home" ).mkdir()
+    env = { "PATH" : "/usr/bin:/bin", "HOME" : str( scratch / "home" ), "PYTHONNOUSERSITE" : "1", "LUPIN_ROOT" : str( tree ),
+            "PYTHONPATH" : str( tree / "src" ) }
+    return tree, env
+
+
+def test( home, run_id, number, port, source, sink, run=subprocess.run, root=TEST_ROOT ):
+    """
+    Run the acceptance tests on a copy of the harness's tree and write the junit report.
+
+    Requires:
+        - root/<run id>-<number> is the harness's copy of the fetched commit; the seat account cannot write it
+        - source holds the seat account's own sender key
+
+    Ensures:
+        - the tests run on a fresh copy, with a fresh empty home folder, no user site folder and a cleared environment
+
+    Raises:
+        - Refused if the copy is missing, or pytest wrote no report
+    """
+    source_tree = check_tree( root, run_id, number )
+    url         = f"http://127.0.0.1:{check_id( NUMBER, port, 'port' )}"
+    key         = source.read( 4096 ).decode( "utf-8" ).strip()
+    with tempfile.TemporaryDirectory( prefix="reuse-test-" ) as scratch:
+        tree, env = copy_into( source_tree, Path( scratch ) )
+        report    = Path( scratch ) / "junit.xml"
+        env.update( { "EXPERIMENT_SERVER_URL" : url, "EXPERIMENT_NOTIFY_API_KEY" : key } )
+        done = run( [ PYTHON, "-m", "pytest", TEST_DIR, f"--junitxml={report}", "-q", "-p", "no:cacheprovider" ],
+                    cwd=str( tree ), env=env, capture_output=True, timeout=TEST_SECONDS )
+        if done.returncode not in ( 0, 1 ) or not report.is_file():
+            raise Refused( f"pytest answered {done.returncode} with no report" )
+        sink.write( report.read_bytes() )
+
+
+def run_step( argv, cwd, env, popen=subprocess.Popen, killpg=os.killpg ):
+    """
+    Run one build step in its own group, output discarded, and return its code.
+
+    Ensures:
+        - no pipe or stream of this program is handed to the step
+        - a step past BUILD_SECONDS has its whole group killed, and returns None; so does one that cannot start
+    """
+    try:
+        child = popen( argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True )
+    except OSError:
+        return None
+    try:
+        return child.wait( timeout=BUILD_SECONDS )
+    except subprocess.TimeoutExpired:
+        killpg( child.pid, signal.SIGKILL )
+        child.wait()
+        return None
+
+
+def stamps_of( folder ):
+    """Return the size and time of each regular file of a folder, packages left out."""
+    found = {}
+    for where, folders, names in os.walk( folder ):
+        folders[ : ] = [ name for name in folders if name != "node_modules" ]
+        for name in names:
+            path  = Path( where ) / name
+            about = path.lstat()
+            if stat.S_ISREG( about.st_mode ): found[ str( path.relative_to( folder ) ) ] = ( about.st_size, about.st_mtime_ns )
+    return found
+
+
+def descendants_of( pid, proc=None ):
+    """Return the ids of the living processes under pid, at any depth."""
+    parents, ended = {}, set()
+    for entry in ( Path( "/proc" ) if proc is None else proc ).iterdir():
+        if not entry.name.isdigit(): continue
+        try:
+            lines = dict( line.split( ":", 1 ) for line in ( entry / "status" ).read_text().splitlines() if ":" in line )
+        except OSError:
+            continue
+        parents[ int( entry.name ) ] = int( lines[ "PPid" ] )
+        if lines[ "State" ].split()[ 0 ] == "Z": ended.add( int( entry.name ) )
+    under, frontier = [], { pid }
+    while frontier:
+        frontier = { child for child, parent in parents.items() if parent in frontier }
+        under.extend( sorted( frontier - ended ) )
+    return under
+
+
+def reap():
+    """Collect every ended child, so none stays behind as an entry."""
+    try:
+        while os.waitpid( -1, os.WNOHANG )[ 0 ]: pass
+    except ChildProcessError:
+        pass
+
+
+def end_descendants( find=descendants_of, kill=os.kill, collect=reap, clock=time.monotonic, sleep=time.sleep ):
+    """
+    Stop every process under this one, and return when none lives.
+
+    Requires:
+        - this program adopts orphans, so a process that left its parent is still under it
+
+    Raises:
+        - Refused if one still lives after STOP_SECONDS
+    """
+    deadline = clock() + STOP_SECONDS
+    while True:
+        collect()
+        alive = find( os.getpid() )
+        if not alive: return
+        if clock() >= deadline: raise Refused( f"the build left processes running: {alive}" )
+        for pid in alive:
+            try:
+                kill( pid, signal.SIGKILL )
+            except ProcessLookupError:
+                pass
+        sleep( 0.1 )
+
+
+def build( home, run_id, number, source, sink, step=run_step, end=None, root=TEST_ROOT ):
+    """
+    Build the client from its lockfile on a copy of the tree, and write what it made.
+
+    Ensures:
+        - every process the build started is stopped before anything is written, one that left its group included
+        - writes a tar of the regular files the build made or changed under the client folder, packages left out
+        - the packages are those the committed lockfile names, and no install script of theirs runs
+
+    Raises:
+        - Refused if the copy is missing
+        - NotBuilt when either step fails, cannot start or runs past BUILD_SECONDS
+    """
+    source_tree = check_tree( root, run_id, number )
+    with tempfile.TemporaryDirectory( prefix="reuse-build-" ) as scratch:
+        tree, env = copy_into( source_tree, Path( scratch ) )
+        for args in ( "ci --ignore-scripts", "run build" ):
+            if args.startswith( "ci" ): before = stamps_of( tree / CLIENT_ROOT )
+            code = step( [ "npm", "--prefix", CLIENT_ROOT, *args.split() ], str( tree ), env )
+            ( end_descendants if end is None else end )()
+            if code != 0:
+                raise NotBuilt( f"npm {args} failed" )
+        client = tree / CLIENT_ROOT
+        with tarfile.open( fileobj=sink, mode="w|" ) as tar:
+            for name, stamp in sorted( stamps_of( client ).items() ):
+                if before.get( name ) != stamp: tar.add( client / name, arcname=f"{CLIENT_ROOT}/{name}", recursive=False )
+
+
+def hide_from_own_account( libc=None ):
+    """
+    Make this process non-dumpable, and the parent of any orphan under it.
+
+    A program of the same account then cannot open its streams or trace it, and none can leave it.
+
+    Raises:
+        - Refused if the kernel will not do it
+    """
+    libc = ctypes.CDLL( None, use_errno=True ) if libc is None else libc
+    if libc.prctl( DUMPABLE, 0, 0, 0, 0 ) != 0: raise Refused( "this process could not be made non-dumpable" )
+    if libc.prctl( SUBREAPER, 1, 0, 0, 0 ) != 0: raise Refused( "this process could not adopt orphans" )
+
+
+VERBS = { "put-start" : ( put_start, 1 ), "commits" : ( commits, 1 ), "transcript" : ( transcript, 2 ), "stop-all" : ( stop_all, 0 ), "test" : ( test, 3 ), "build" : ( build, 2 ) }
+
+
+def main( argv, source=None, sink=None, home=None, verbs=None, isolated=None, hide=hide_from_own_account ):
+    """
+    Run one verb.
+
+    Ensures:
+        - nothing runs unless Python was started with -I, so no file in the account's home is loaded into this program
+        - returns 0 when it ran; 3 when the client did not build; 2 with a message when the verb or the count of its arguments is wrong, or it refused
+    """
+    source = sys.stdin.buffer if source is None else source
+    sink   = sys.stdout.buffer if sink is None else sink
+    home   = home_of_caller() if home is None else home
+    isolated = sys.flags.isolated if isolated is None else isolated
+    verbs    = VERBS if verbs is None else verbs
+    try:
+        if not isolated: raise Refused( "start this program with python3 -I" )
+        # Before anything of the seat's runs as a child of this program.
+        hide()
+        if not argv or argv[ 0 ] not in verbs: raise Refused( f"the verbs are {', '.join( verbs )}" )
+        function, count = verbs[ argv[ 0 ] ]
+        if len( argv ) != count + 1: raise Refused( f"{argv[ 0 ]} takes {count} arguments" )
+        function( home, *argv[ 1: ], source, sink )
+    except NotBuilt as failure:
+        print( f"NOT_BUILT: {failure}", file=sys.stderr )
+        return 3
+    except Refused as refusal:
+        print( f"REFUSED: {refusal}", file=sys.stderr )
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit( main( sys.argv[ 1: ] ) )
