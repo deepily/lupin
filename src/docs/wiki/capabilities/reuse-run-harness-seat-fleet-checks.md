@@ -2,13 +2,13 @@
 capability: reuse-run-harness-seat-fleet-checks
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_harness.seat_fleet.check_fixed_file@bbb18207ef
+  - lupin_mcp.reuse_harness.seat_fleet.check_fixed_file@2fea61c9da
   - lupin_mcp.reuse_harness.seat_fleet.check_claude@d7b9347968
   - lupin_mcp.reuse_harness.seat_fleet.read_profile@6a811a1d78
   - lupin_mcp.reuse_harness.seat_fleet.seat_records@07d3d38ec8
   - lupin_mcp.reuse_harness.seat_fleet.seat_of@45db66afae
-  - lupin_mcp.reuse_harness.seat_fleet.claude_processes@126dad4f84
-  - lupin_mcp.reuse_harness.seat_fleet.process_alive@1aa1d1e084
+  - lupin_mcp.reuse_harness.seat_fleet.claude_processes@58cee501a0
+  - lupin_mcp.reuse_harness.seat_fleet.process_alive@77afc7be28
   - lupin_mcp.reuse_harness.seat_fleet.clean_text@758cf647e8
   - lupin_mcp.reuse_harness.seat_fleet.check_manager@4579d18460
 ---
