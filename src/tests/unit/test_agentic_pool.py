@@ -313,6 +313,22 @@ class TestCompletion:
         dead_job = rq.jobs_dead_queue.head()
         assert "boom" in ( dead_job.error or "" )
 
+    def test_failure_on_newer_code_says_restart_in_the_event_and_the_alert( self, rq, monkeypatch ):
+        """The job event and the spoken alert give the restart advice, not Python's words."""
+        events, spoken = [ ], [ ]
+        monkeypatch.setattr( "cosa.rest.running_fifo_queue.emit_job_state_transition", lambda *args, **kwargs: events.append( ( args, kwargs ) ) )
+        monkeypatch.setattr( rq, "_notify", lambda message, **kwargs: spoken.append( message ) )
+        job = MockAgenticJob( raise_exc=ImportError( f"cannot import name '_make_running_queue' from 'cosa.demo' ({__file__})" ) )
+        rq.push( job )
+        rq._submit_agentic_job( job )
+
+        assert _wait_until( lambda: rq.jobs_dead_queue.size() == 1 )
+        advice = "Restart the server, then try again"
+        assert any( advice in message[ :100 ] for message in spoken )
+        assert any( advice in repr( event ) for event in events )
+        assert "cannot import name" in repr( events )   # the trace keeps the original
+
+
 
 # =============================================================================
 # Stall transition — voice-gate timeout regression (Bug 11 ported to pool path)

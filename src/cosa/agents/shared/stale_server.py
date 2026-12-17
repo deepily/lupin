@@ -22,14 +22,15 @@ def describe_failure( error ):
         - returns the restart advice when error is a failed import of a name the module's file on disk does define,
           because then the loaded module is older than the file
         - returns str( error ) for every other exception, also when the file cannot be read
-        - never raises
+        - puts the advice first, because the spoken alert is cut after 100 characters
+        - raises nothing of its own
     """
     found = CANNOT_IMPORT_RE.search( str( error ) ) if isinstance( error, ImportError ) else None
     if found is None: return str( error )
     name, module, path = found.groups()
     try:
         source = Path( path ).read_text( encoding="utf-8" )
-    except ( OSError, UnicodeDecodeError ):
+    except ( OSError, ValueError ):   # ValueError covers bad text in the file and a path that cannot be one
         return str( error )
     if not re.search( rf"^(?:(?:async +)?def|class) +{name}\b|^{name} *[:=]", source, re.MULTILINE ): return str( error )
-    return f"This server is running older code than the files on disk: {module} has {name} now. Restart the server, then try again."
+    return f"Restart the server, then try again: it is running older code than the files on disk. {module} now has {name}."

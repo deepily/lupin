@@ -149,7 +149,7 @@ class DemoNarrationJob( AgenticJobBase ):
                 # compose runs its own event loop, so it needs a thread of its own.
                 await asyncio.to_thread( self.compose_fn or compose, video, narration, narrated, **options )
             except Exception as failure:
-                await self._notify( "The demo video narration failed.", "high", abstract=str( failure ) )
+                await self._notify( "The demo video narration failed.", "high", abstract=describe_failure( failure ) )
                 raise
         finally:
             folders.release_narration( directory )

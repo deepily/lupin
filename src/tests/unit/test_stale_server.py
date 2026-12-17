@@ -5,6 +5,7 @@ import sys
 
 import pytest
 
+from cosa.agents.shared import stale_server
 from cosa.agents.shared.stale_server import describe_failure
 
 
@@ -30,15 +31,16 @@ def stale( tmp_path, monkeypatch ):
 @pytest.mark.parametrize( "source", [ b"def fresh(): pass\n", b"async def fresh(): pass\n", b"old = 1\nclass fresh( object ): pass\n", b"fresh = 2\n", b"fresh: int = 2\n" ] )
 def test_a_name_the_file_has_and_the_server_has_not_asks_for_a_restart( stale, source ):
     assert describe_failure( stale( source ) ) == (
-        "This server is running older code than the files on disk: stale_probe_module has fresh now. Restart the server, then try again." )
+        "Restart the server, then try again: it is running older code than the files on disk. stale_probe_module now has fresh." )
 
 
-@pytest.mark.parametrize( "source", [ b"old = 1\n", b"def fresher(): pass\n", b"    fresh = 2\n", b"use( fresh )\n", b"\xff\xfe", None ] )
+@pytest.mark.parametrize( "source", [ b"old = 1\n", b"def fresher(): pass\n", b"    fresh = 2\n", b"use( fresh )\n", b"class Other:\n    def fresh( self ): pass\n", b"\xff\xfe", None ] )
 def test_a_name_the_file_does_not_have_keeps_pythons_own_message( stale, source ):
     error = stale( source )
     assert describe_failure( error ) == str( error ) and "cannot import name" in str( error )
 
 
-@pytest.mark.parametrize( "error", [ ValueError( "bad" ), ImportError( "No module named x" ), RuntimeError( "cannot import name 'json' from 'json' (json.py)" ) ] )
+@pytest.mark.parametrize( "error", [ ValueError( "bad" ), ImportError( "No module named x" ), RuntimeError( f"cannot import name 'describe_failure' from 'x' ({stale_server.__file__})" ),
+    ImportError( "cannot import name 'x' from 'x' (a\0b)" ), ImportError( "cannot import name 'x' from 'x' (\ud800)" ) ], ids=( "value", "missing-module", "not-an-import", "null-byte", "surrogate" ) )
 def test_any_other_failure_keeps_its_own_words( error ):
     assert describe_failure( error ) == str( error )
