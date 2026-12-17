@@ -109,11 +109,11 @@ def find_anchor_times( anchors, actions ):
 
     Requires:
         - anchors holds text or None, in narration order
-        - actions is the timeline's action list, each with a target and a start time t
+        - actions is the timeline's action list, each with a target, a start time t and, from a demo replay, its step's name
 
     Ensures:
         - returns one time or None per anchor
-        - an anchor matches the first action whose target contains it, ignoring case, after the previous anchor's action
+        - an anchor matches the first action whose step has that name or whose target contains it, ignoring case, after the previous anchor's action
 
     Raises:
         - ComposeError when no later action matches
@@ -125,7 +125,7 @@ def find_anchor_times( anchors, actions ):
             times.append( None )
             continue
         for index in range( after, len( actions ) ):
-            if anchor.casefold() in actions[ index ][ "target" ].casefold():
+            if anchor.casefold() == actions[ index ].get( "step", "" ).casefold() or anchor.casefold() in actions[ index ][ "target" ].casefold():
                 break
         else:
             raise ComposeError( f"[at {anchor}] matches no action after the previous [at ...]; anchors must follow the recording's order" )

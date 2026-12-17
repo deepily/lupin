@@ -241,6 +241,44 @@ def test_a_page_that_never_draws_fails_instead_of_hanging( monkeypatch, tmp_path
     assert "demo replay failed" in capsys.readouterr().err
 
 
+def explore( tmp_path, steps ):
+    """Replay into the test's own folder; return the code, folder, report and outline."""
+    folder = tmp_path / "look"
+    code   = replay( tmp_path, steps, "--explore", str( folder ), environ={ demo_replay.TOKEN_ENV: TOKEN } )
+    assert not ( tmp_path / "root" ).exists()
+    return code, folder, *( json.loads( ( folder / name ).read_text( encoding="utf-8" ) ) for name in ( "report.json", "outline.json" ) )
+
+
+def test_exploring_keeps_a_still_per_step_and_lists_the_controls_on_show( tmp_path ):
+    code, folder, report, outline = explore( tmp_path, OPEN_STEPS[ :4 ] )
+    assert ( code, report[ "status" ] ) == ( 0, "recorded" )
+    assert sorted( path.name for path in folder.glob( "*.png" ) ) == [ "still-1.png", "still-2.png", "still-3.png", "still-4.png" ]
+    assert ( folder / "still-1.png" ).read_bytes() != ( folder / "still-2.png" ).read_bytes()
+    assert ( outline[ "address" ], outline[ "left_out" ] ) == ( "/app/home", 0 )
+    assert { "tag": "button", "id": "open", "testid": "", "label": "", "text": "Open panel" } in outline[ "controls" ]
+    assert { "tag": "button", "id": "parent", "testid": "", "label": "Delete the row", "text": "" } in outline[ "controls" ]
+    assert "hello-typed-value" not in json.dumps( outline )
+    assert [ a[ "step" ] for a in json.loads( ( folder / "timeline.json" ).read_text( encoding="utf-8" ) )[ "actions" ] ] == [ s[ "name" ] for s in OPEN_STEPS[ :4 ] ]
+
+
+def test_exploring_names_the_step_that_failed_and_what_the_page_showed( tmp_path ):
+    steps = [ OPEN_STEPS[ 0 ], { "name": "two of them", "action": "click", "selector": "button" } ]
+    code, folder, report, outline = explore( tmp_path, steps )
+    assert ( code, report[ "status" ], report[ "failed_step" ] ) == ( 1, "failed", "two of them" )
+    assert outline[ "title" ] == "" and any( control[ "id" ] == "open" for control in outline[ "controls" ] )
+    assert [ path.name for path in folder.glob( "*.png" ) ] == [ "still-1.png" ]
+
+
+def test_exploring_lists_the_controls_after_a_refused_step( tmp_path ):
+    code, _, report, outline = explore( tmp_path, [ OPEN_STEPS[ 0 ], { "name": "press", "action": "click", "selector": "#danger" } ] )
+    assert ( code, report[ "denied" ][ 0 ][ "step" ] ) == ( 3, "press" ) and outline[ "controls" ]
+
+
+def test_a_plain_replay_takes_no_stills_and_no_outline( tmp_path ):
+    replay( tmp_path, OPEN_STEPS[ :2 ], environ={ demo_replay.TOKEN_ENV: TOKEN } )
+    assert sorted( path.name for path in only_folder( tmp_path ).iterdir() ) == [ "report.json", "timeline.json", "video.webm" ]
+
+
 def test_a_read_that_resets_the_server_is_turned_away_and_reported( tmp_path ):
     assert blocked_by( tmp_path, "#init" )[ "blocked_requests" ] == [ f"GET {DEV_ORIGIN}/api/init" ]
 

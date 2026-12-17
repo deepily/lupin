@@ -593,3 +593,9 @@ def test_main_passes_the_card_options_through( monkeypatch, capsys ):
     monkeypatch.setattr( mod, "compose", lambda *args, **kwargs: seen.append( kwargs ) or "/x/out.mp4" )
     assert mod.main( [ "v", "n", "o", "--cards", "c.json", "--title-seconds", "3", "--closing-seconds", "2.5" ] ) == 0
     assert ( seen[ 0 ][ "cards_path" ], seen[ 0 ][ "title_seconds" ], seen[ 0 ][ "closing_seconds" ] ) == ( "c.json", 3.0, 2.5 )
+
+
+def test_an_anchor_may_name_a_replay_step_in_full():
+    actions = [ { "target": "#a", "t": 1.0, "step": "Scene 1: open" }, { "target": "#b", "t": 2.0, "step": "Scene 1: open the list" } ]
+    assert mod.find_anchor_times( [ "scene 1: Open the list" ], actions ) == [ 2.0 ]
+    with pytest.raises( mod.ComposeError, match="matches no action" ): mod.find_anchor_times( [ "Scene 1" ], actions )
