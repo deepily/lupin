@@ -126,6 +126,7 @@ EXPECTED_COMMANDS = frozenset( {
     "agent router go to presentation generator",
     "agent router go to demo narration",
     "agent router go to demo builder",
+    "agent router go to process explainer",
     "agent router go to principle extractor",
     "agent router go to receptionist",
     "agent router go to research to podcast",

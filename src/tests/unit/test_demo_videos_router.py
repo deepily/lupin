@@ -80,7 +80,7 @@ def test_a_click_from_anyone_but_an_admin_queues_nothing( folder ):
     ( lambda d: ( d / "video.webm" ).unlink(),                 404, "no_video" ),
     ( lambda d: ( d / "narration.txt" ).unlink(),              409, "no_narration" ),
     ( lambda d: ( d / "narrated.mp4" ).write_text( "x" ),      409, "already_narrated" ),
-    ( lambda d: folders.claim_narration( d ),                  409, "narrating" ),
+    ( lambda d: folders.claim_narration( d, "dn-0" ),          409, "narrating" ),
 ] )
 def test_a_click_with_nothing_to_buy_is_refused( folder, setup, status, code ):
     setup( folder )

@@ -1,0 +1,224 @@
+"""
+An explainer's run folder: finding it by run id, its run.json, and what the viewer reads.
+
+A run folder is an ordinary demo video folder, io/demo-videos/<release>/<demo id>/, and the run's id is that demo id.
+What makes it an explainer's is SCENES_NAME, the run's own copy of the scene file. run.json says where the copy came
+from. It also holds the stage the run is in and why it stopped. The preview job writes both. Every explainer endpoint
+reads them through find_run_folder, so one bad id is refused the same way everywhere.
+"""
+
+import datetime
+import hashlib
+import os
+import stat
+import urllib.parse
+from pathlib import Path
+
+from cosa.agents.demo_narration import video_folder as folders
+from cosa.agents.process_explainer.checks import read_checks, may_be_narrated
+from cosa.agents.process_explainer.scenes import load_scenes
+from cosa.agents.process_explainer.video import PREVIEW_NAME
+from cosa.utils.atomic_json import load_json_dict, write_json_atomic
+from lupin_mcp.demo_video.demo_script import ScriptError
+
+SCENES_NAME = "explainer.scenes.json"
+RUN_NAME    = "run.json"
+NOT_A_RUN   = "There is no process explainer run with that id."
+
+CHECKING    = "checking"
+DRAWING     = "drawing"
+READY       = "ready"
+REFUSED     = "refused"
+FAILED      = "failed"
+CANCELLED   = "cancelled"
+DRY_RUN     = "dry run"
+INTERRUPTED = "interrupted"   # never written: the view says it for a running stage whose claim is gone
+RUNNING     = ( CHECKING, DRAWING )
+
+
+class RunNotFound( ValueError ):
+    """Raised for every id that names no readable run; its message is always NOT_A_RUN."""
+
+    def __init__( self ):
+        super().__init__( NOT_A_RUN )
+
+
+def served_repos():
+    """The repos the doc viewer serves in this process, by name, as load_scenes takes them."""
+    from cosa.rest.routers.docs_files import _get_scope_registry
+    return _get_scope_registry()
+
+
+def _is_plain( path, kind ):
+    """Say whether path is there, is no link, and is of kind ( stat.S_ISREG or stat.S_ISDIR )."""
+    try:
+        return kind( path.lstat().st_mode )
+    except OSError:
+        return False
+
+
+def find_run_folder( run_id, repos, project_root=None ):
+    """
+    Turn a run id into its folder, its run.json and its checked scene file.
+
+    Requires:
+        - run_id is any value a caller sent; repos is as load_scenes takes it
+
+    Ensures:
+        - returns ( directory, run, scenes ) for a demo id whose <release>/<id>/ folder holds a scene copy that
+          load_scenes accepts and a run.json naming that id; with two releases, the newer folder
+        - reads files and writes none
+
+    Raises:
+        - RunNotFound for every other id: not a demo id, no such folder, a link on the way, no scene copy, a scene copy
+          or run.json that cannot be read, or one that does not pass. The message never says which
+    """
+    if not isinstance( run_id, str ) or not folders.is_feature_demo( run_id ): raise RunNotFound()
+    root   = folders.demo_root( project_root )
+    found  = [ path.parent for path in root.glob( f"*/{run_id}/{SCENES_NAME}" )
+               if _is_plain( path.parent.parent, stat.S_ISDIR ) and _is_plain( path.parent, stat.S_ISDIR ) and _is_plain( path, stat.S_ISREG ) ]
+    if not found: raise RunNotFound()
+    directory = max( found, key=lambda folder: folder.stat().st_mtime )
+    run       = load_json_dict( directory / RUN_NAME, default=None )
+    if run is None or run.get( "run_id" ) != run_id: raise RunNotFound()
+    try:
+        scenes = load_scenes( directory / SCENES_NAME, repos )
+    except ScriptError as error:
+        raise RunNotFound() from error
+    return directory, run, scenes
+
+
+def start_run( directory, job_id, source, content, answers, dry_run ):
+    """
+    Write a new run's run.json, then its copy of the scene file.
+
+    Requires:
+        - directory is a new demo folder that the job has claimed
+        - source is the scene file's `<repo>/<path>`; content is its bytes, exactly as they are to be checked and drawn
+        - answers is the id of the run whose notes this one answers, or None
+
+    Ensures:
+        - run.json holds run_id, job_id, dry_run, source, source_sha256 (of content), answers, stage checking,
+          stopped_because None, copied_back_sha256 None and started_at in UTC
+        - SCENES_NAME holds content byte for byte, and is written after run.json, so a folder with a scene copy always has one
+        - returns the path of the copy
+
+    Raises:
+        - FileExistsError when the folder already holds a scene copy; OSError when a file cannot be written
+    """
+    directory = Path( directory )
+    run       = { "run_id": directory.name, "job_id": job_id, "dry_run": dry_run, "source": source,
+                  "source_sha256": hashlib.sha256( content ).hexdigest(), "answers": answers, "stage": CHECKING, "stopped_because": None,
+                  "copied_back_sha256": None, "started_at": datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ) }
+    write_json_atomic( directory / RUN_NAME, run, indent=2, trailing_newline=True )
+    copy = directory / SCENES_NAME
+    with os.fdopen( os.open( copy, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o644 ), "wb" ) as handle:
+        handle.write( content )
+    return copy
+
+
+def update_run( directory, **changes ):
+    """
+    Change fields of run.json and return what it holds now.
+
+    Requires:
+        - the caller holds the folder's claim, so no other writer changes run.json meanwhile
+
+    Raises:
+        - ValueError when run.json is missing or is not an object
+    """
+    path = Path( directory ) / RUN_NAME
+    run  = load_json_dict( path, default=None )
+    if run is None: raise ValueError( f"{path} is missing or is not a JSON object" )
+    run.update( changes )
+    write_json_atomic( path, run, indent=2, trailing_newline=True )
+    return run
+
+
+def _current_checks( directory, repos ):
+    """The checks of the scene copy as it is now, or None when there are none to read."""
+    try:
+        return read_checks( Path( directory ) / SCENES_NAME, repos, directory )
+    except ScriptError:
+        return None
+
+
+def narration_refusal( directory, run, repos ):
+    """
+    Say why a run may not be narrated, or None when it may.
+
+    Requires:
+        - directory and run are what find_run_folder returned
+
+    Ensures:
+        - a dry run is always refused, whatever checks.json says
+        - otherwise refuses unless read_checks, read now, passes may_be_narrated
+    """
+    if run.get( "dry_run" ) is not False: return "This run was a dry run, so it can never be narrated. Start a preview run."
+    if not may_be_narrated( _current_checks( directory, repos ) ):
+        return "The narration has not passed its checks as it stands now, so it cannot be narrated."
+    return None
+
+
+def docs_file_address( directory, name, project_root=None ):
+    """The address at which the doc viewer's file door serves one file of a run folder."""
+    path = f"lupin/{folders.DEMO_DIR}/{folders.relative_name( directory, project_root )}/{name}"
+    return f"/api/docs/file?path={urllib.parse.quote( path )}"
+
+
+def describe_run( directory, run, scenes, repos, project_root=None ):
+    """
+    Everything the viewer page shows of one run, from the files on disk.
+
+    Requires:
+        - directory, run and scenes are what find_run_folder returned; repos is the same mapping
+
+    Ensures:
+        - returns { run_id, folder, title, explainer, source, dry_run, answers, stage, stopped_because, busy, checks,
+          may_narrate, why_not, target_seconds, seconds, video, scenes }
+        - stage is run.json's, except interrupted for a running stage whose claim is no longer live
+        - checks is None when there is no current check; otherwise its result, cause, detail and quotes
+        - each scene gives name, motion, quote, still (an address or None) and lines; each line gives number, text, on,
+          result, fault, reason, acceptance, rests_on, start and end. A line's result and its reasons are None with no
+          current check, and its times are None before the preview is drawn. Times count from the video's start
+        - video is the preview's address, or None when there is no preview.mp4
+    """
+    directory = Path( directory )
+    checks    = _current_checks( directory, repos )
+    judged    = { ( line[ "scene" ], line[ "line" ] ): line for line in checks[ "lines" ] } if checks else {}
+    times     = run.get( "times" )
+    offset    = run.get( "title_seconds" ) or 0
+    busy      = folders.is_narrating( directory )
+    stage     = INTERRUPTED if run.get( "stage" ) in RUNNING and not busy else run.get( "stage" )
+    shown     = []
+    for index, scene in enumerate( scenes[ "scenes" ] ):
+        lines = []
+        for number, line in enumerate( scene[ "lines" ], start=1 ):
+            verdict = judged.get( ( scene[ "name" ], number ), {} )
+            span    = times[ index ][ "lines" ][ number - 1 ] if times else None
+            lines.append( { "number": number, "text": line[ "text" ], "on": line.get( "on", [] ),
+                            **{ key: verdict.get( key ) for key in ( "result", "fault", "reason", "acceptance", "rests_on" ) },
+                            "start": span[ "start" ] + offset if span else None, "end": span[ "end" ] + offset if span else None } )
+        still = f"scene-{index + 1}.svg"
+        shown.append( { "name": scene[ "name" ], "motion": scene[ "motion" ], "quote": scene[ "quote" ],
+                        "still": docs_file_address( directory, still, project_root ) if ( directory / still ).is_file() else None, "lines": lines } )
+    refusal = narration_refusal( directory, run, repos )
+    return {
+        "run_id"          : run[ "run_id" ],
+        "folder"          : folders.relative_name( directory, project_root ),
+        "title"           : scenes[ "title" ],
+        "explainer"       : scenes[ "explainer" ],
+        "source"          : run.get( "source" ),
+        "dry_run"         : run.get( "dry_run" ),
+        "answers"         : run.get( "answers" ),
+        "stage"           : stage,
+        "stopped_because" : run.get( "stopped_because" ),
+        "busy"            : busy,
+        "checks"          : { key: checks[ key ] for key in ( "result", "cause", "detail", "quotes" ) } if checks else None,
+        "may_narrate"     : refusal is None,
+        "why_not"         : refusal,
+        "target_seconds"  : scenes[ "target_seconds" ],
+        "seconds"         : run.get( "seconds" ),
+        "video"           : docs_file_address( directory, PREVIEW_NAME, project_root ) if ( directory / PREVIEW_NAME ).is_file() else None,
+        "scenes"          : shown,
+    }

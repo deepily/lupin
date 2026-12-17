@@ -91,16 +91,58 @@ def test_a_newer_cards_file_makes_the_narrated_video_stale( tmp_path ):
 def test_a_claim_holds_until_released_or_stale( tmp_path ):
     directory = _folder( tmp_path )
     assert folders.is_narrating( directory ) is False
-    assert folders.claim_narration( directory ) is True
-    assert folders.claim_narration( directory ) is False
+    assert folders.claim_narration( directory, "dn-1" ) is True
+    assert folders.claim_narration( directory, "dn-1" ) is False
     made = ( directory / ".narrating" ).stat().st_mtime
     assert folders.is_narrating( directory, now=made + folders.MARKER_STALE_SECONDS - 1 ) is True
     assert folders.is_narrating( directory, now=made + folders.MARKER_STALE_SECONDS ) is False
     os.utime( directory / ".narrating", ( 1, 1 ) )
-    assert folders.claim_narration( directory ) is True
-    folders.release_narration( directory )
-    folders.release_narration( directory )
+    assert folders.claim_narration( directory, "dn-1" ) is True
+    folders.release_narration( directory, "dn-1" )
+    folders.release_narration( directory, "dn-1" )
     assert not ( directory / ".narrating" ).exists()
+
+
+def test_the_marker_holds_its_owner_and_only_the_owner_renews_or_releases_it( tmp_path ):
+    directory = _folder( tmp_path )
+    marker    = directory / ".narrating"
+    assert folders.renew_narration( directory, "px-1" ) is False and not marker.exists()
+    assert folders.claim_narration( directory, "px-1" ) is True
+    assert marker.read_text() == "px-1"
+    os.utime( marker, ( 1, 1 ) )
+    assert ( folders.renew_narration( directory, "px-2" ), marker.stat().st_mtime ) == ( False, 1 )
+    folders.release_narration( directory, "px-2" )
+    assert marker.exists()
+    assert folders.renew_narration( directory, "px-1" ) is True and folders.is_narrating( directory ) is True
+    folders.release_narration( directory, "px-1" )
+    assert not marker.exists()
+
+
+def test_an_empty_marker_counts_as_another_runs( tmp_path ):
+    directory = _folder( tmp_path )
+    ( directory / ".narrating" ).write_text( "" )
+    assert folders.renew_narration( directory, "px-1" ) is False
+    folders.release_narration( directory, "px-1" )
+    assert ( directory / ".narrating" ).exists()
+
+
+def test_a_marker_that_is_a_folder_or_a_link_is_never_the_owners( tmp_path ):
+    directory = _folder( tmp_path )
+    ( directory / ".narrating" ).mkdir()
+    assert folders.renew_narration( directory, "px-1" ) is False
+    ( directory / ".narrating" ).rmdir()
+    target = tmp_path / "elsewhere"
+    target.write_text( "px-1" )
+    ( directory / ".narrating" ).symlink_to( target )
+    assert folders.renew_narration( directory, "px-1" ) is False
+    folders.release_narration( directory, "px-1" )
+    assert target.exists() and ( directory / ".narrating" ).is_symlink()
+
+
+@pytest.mark.parametrize( "owner", [ "", "  ", None, 7, "a\nb", "x" * 1001 ] )
+def test_a_claim_needs_a_real_owner( tmp_path, owner ):
+    with pytest.raises( ValueError ):
+        folders.claim_narration( _folder( tmp_path ), owner )
 
 
 def test_view_link_quotes_the_path_under_the_lupin_scope( tmp_path ):
@@ -136,10 +178,10 @@ def test_of_many_simultaneous_claims_exactly_one_wins( tmp_path ):
 
     def claim():
         barrier.wait()
-        won.append( folders.claim_narration( tmp_path ) )
+        won.append( folders.claim_narration( tmp_path, "dn-1" ) )
 
     for _ in range( 20 ):
-        folders.release_narration( tmp_path )
+        folders.release_narration( tmp_path, "dn-1" )
         won.clear()
         threads = [ threading.Thread( target=claim ) for _ in range( 16 ) ]
         for thread in threads: thread.start()
@@ -163,7 +205,7 @@ def test_claiming_never_writes_through_a_linked_marker( tmp_path, link, age ):
     outside.write_text( "keep me" )
     if age: os.utime( outside, ( age, age ) )
     link( directory / ".narrating", outside )
-    claimed = folders.claim_narration( directory )
+    claimed = folders.claim_narration( directory, "dn-1" )
     assert outside.read_text() == "keep me"
     assert claimed is ( age is not None or link is Path.symlink_to )
 
@@ -173,7 +215,7 @@ def test_claiming_refuses_a_linked_lock_file_and_creates_nothing_outside( tmp_pa
     outside   = tmp_path / "planted"
     ( directory / ".narrating.lock" ).symlink_to( outside )
     with pytest.raises( OSError ):
-        folders.claim_narration( directory )
+        folders.claim_narration( directory, "dn-1" )
     assert not outside.exists()
     assert not ( directory / ".narrating" ).exists()
 

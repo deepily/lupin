@@ -134,6 +134,7 @@ TEST_PROFILES = {
         "resume_from"              : "tfe-mock1234::user1",
         "folder"                   : "v0.0.0/mock1234",
         "brief"                    : "Show how a test suite is scheduled from the task page.",   # demo builder
+        "scene_file"               : "lupin/io/tmp/mock.scenes.json",                            # process explainer
         "source_test_suite_job_id" : "ts-mock1234::user1",     # START (test fix expediter)
         "recipients"               : "persona:test-recipient",  # heartbeat poker
         "extra_context"            : "none",

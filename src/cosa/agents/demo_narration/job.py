@@ -135,7 +135,7 @@ class DemoNarrationJob( AgenticJobBase ):
             refusal = f"{self.folder} has {length} characters of narration; the limit is {limit}, so no speech was bought."
             await self._notify( "The demo video narration is too long.", "high", abstract=refusal )
             raise ValueError( refusal )
-        if not folders.claim_narration( directory ): return f"{self.folder} is already being narrated; no speech was bought."
+        if not folders.claim_narration( directory, self.id_hash ): return f"{self.folder} is already being narrated; no speech was bought."
 
         try:
             # Checked under the claim, so a run that finished a moment ago is not bought twice.
@@ -153,7 +153,7 @@ class DemoNarrationJob( AgenticJobBase ):
                 await self._notify( "The demo video narration failed.", "high", abstract=describe_failure( failure ) )
                 raise
         finally:
-            folders.release_narration( directory )
+            folders.release_narration( directory, self.id_hash )
 
         link = folders.view_link( directory, folders.NARRATED_NAME, "Narrated video" )
         # Relative to io/, the form the done card's link and the io file door take.

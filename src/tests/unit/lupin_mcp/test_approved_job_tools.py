@@ -121,6 +121,15 @@ def test_a_refused_path_makes_no_request( repos ):
     assert out[ "reason" ] == "inside_a_worktree" and door.calls == [ ]
 
 
+def test_a_scene_file_in_a_worktree_is_refused_for_the_explainer_kind_with_the_advice( repos ):
+    scene = repos[ "tree" ] / "io" / "tmp" / "snooze.scenes.json"
+    scene.write_text( "{}" )
+    door = Door( ASKED )
+    out  = ajt.request_job_impl( "http://s", "key", ACTOR, "process_explainer", str( scene ), request_fn=door.request, recipient_fn=lambda: RECIPIENT )
+    assert ( out[ "reason" ], door.calls ) == ( "inside_a_worktree", [ ] )
+    assert "write it to the main checkout's io/tmp" in out[ "detail" ]
+
+
 def test_an_unset_recipient_is_no_recipient_and_makes_no_request( repos ):
     def unset(): raise ValueError( "No email: set LUPIN_DEV_EMAIL" )
     door = Door( ASKED )

@@ -4840,12 +4840,13 @@ def request_job(
     So does 60 seconds of silence; an API key's yes is refused. Read the card with `job_request_status`.
 
     Args:
-        kind: The job kind, a name in the server's registry, for example "podcast".
+        kind: The job kind, a name in the server's registry: "podcast" or "process_explainer".
         path: Absolute path to a file in the main checkout of a registered repo. A file inside a git
             worktree is refused: the server cannot see it, so write it to the main checkout's io/tmp.
         options: The kind's choices, checked by the server against its registry entry; omit for the defaults.
-            For a podcast: script_type, languages, review and length. They are recorded on the card,
-            so they cannot change after the yes.
+            For a podcast: script_type, languages, review and length. For a process_explainer, whose file is a
+            `<name>.scenes.json`: answers, the id of the run whose notes this preview answers. They are recorded
+            on the card, so they cannot change after the yes.
 
     Returns:
         { status: "asked", card_id, expires_at } from one request;

@@ -4,7 +4,7 @@ The approved-job door's registry and card helpers.
 A session proposes a job of a document, and the card's recipient answers it. Only a yes on the
 recipient's own login, or a timed-out yes to a person's account, may start it. The registry names
 each job kind's v2 command, the options it allows with their validators, and its card wording.
-Podcast is the only kind.
+The kinds are podcast and process_explainer.
 
 These helpers sit beside the older podcast-proxy ones in `cosa.rest.podcast_proxy`, which keep
 serving the session-started podcast door until it is removed. The card kind `approved_job` keeps
@@ -53,16 +53,18 @@ class JobKind:
         - command is a registered agentic command whose contract binds exactly one file argument
         - options maps each allowed option name to a validator that returns the stored value or raises ValueError
         - describe( options ) returns ( noun, notes ): the words naming the job on the card, and extra abstract lines
+        - source_argument is None, or the argument that is given the original file's `<scope>/<path>` beside its copy
 
     Ensures:
         - frozen: an entry is table data
     """
 
-    name     : str
-    command  : str
-    options  : Mapping[ str, Callable ]
-    title    : str
-    describe : Callable
+    name            : str
+    command         : str
+    options         : Mapping[ str, Callable ]
+    title           : str
+    describe        : Callable
+    source_argument : str | None = None
 
     def bound_argument( self ):
         """
@@ -111,6 +113,30 @@ def _describe_podcast( options ):
     return noun, [ NON_INTERACTIVE_FLOW ]
 
 
+def _known_explainer_run( value ):
+    """Return value when it names a process explainer run; raise ValueError otherwise."""
+    from cosa.agents.process_explainer import run_folder
+    run_folder.find_run_folder( value, run_folder.served_repos() )
+    return value
+
+
+# What a process explainer preview started from an approved card does.
+EXPLAINER_FLOW = "the narration is checked and judged, then a silent preview is drawn; no speech is bought"
+
+
+def _describe_explainer( options ):
+    """
+    The process explainer card's words for the chosen options.
+
+    Ensures:
+        - returns ( noun, notes ): noun is "a process explainer preview"; notes says what the run does and buys
+        - with answers, a second note names the run whose notes this one answers
+    """
+    notes = [ EXPLAINER_FLOW ]
+    if options.get( "answers" ): notes.append( f"it answers the notes on run {options[ 'answers' ]}" )
+    return "a process explainer preview", notes
+
+
 REGISTRY = {
     "podcast" : JobKind(
         name     = "podcast",
@@ -123,6 +149,14 @@ REGISTRY = {
         },
         title    = "Make a podcast",
         describe = _describe_podcast,
+    ),
+    "process_explainer" : JobKind(
+        name            = "process_explainer",
+        command         = "agent router go to process explainer",
+        options         = { "answers": _known_explainer_run },
+        title           = "Preview a process explainer",
+        describe        = _describe_explainer,
+        source_argument = "source",
     ),
 }
 
@@ -415,6 +449,7 @@ def queue_claimed_job( flow, facts, claim_id, copy_id, recipient_id, user_email,
 
     Ensures:
         - returns ( outcome, None ) with outcome { job_id, status, name, queue_position } once the job id is recorded
+        - a kind with a source_argument also passes the original's `<scope>/<rel>` under that name
         - with interactive False the submit carries `interactive: False`, so the job asks Rick nothing more;
           with interactive True the args carry no such key and the job keeps its default, which is to ask
         - with INI `podcast proxy dry run` on, nothing is copied or queued and the spent row takes a "dry-run-" job id
@@ -431,7 +466,8 @@ def queue_claimed_job( flow, facts, claim_id, copy_id, recipient_id, user_email,
         path   = proxy.write_copy( directory, copy_id, facts[ "name" ], facts[ "content" ] )
         result = flow.submit(
             command      = kind.command,
-            args         = { kind.bound_argument(): path, **options, **( { } if interactive else { "interactive": False } ) },
+            args         = { kind.bound_argument(): path, **options, **( { } if interactive else { "interactive": False } ),
+                             **( { kind.source_argument: f"{facts[ 'scope' ]}/{facts[ 'rel' ]}" } if kind.source_argument else { } ) },
             user_id      = recipient_id,
             user_email   = user_email,
             session_id   = f"podcast-proxy-{str( copy_id )[ :8 ]}",

@@ -181,7 +181,7 @@ def test_a_folder_missing_an_input_fails_before_any_speech( folder, cards, missi
 @pytest.mark.parametrize( "setup, said", [
     ( lambda job, folder: job.request_cancel(),                        "cancelled" ),
     ( lambda job, folder: ( folder / "narrated.mp4" ).write_text( "x" ), "already narrated" ),
-    ( lambda job, folder: folders.claim_narration( folder ),           "already being narrated" ),
+    ( lambda job, folder: folders.claim_narration( folder, "dn-0" ),   "already being narrated" ),
 ] )
 def test_nothing_is_bought_when_there_is_no_reason_to( folder, cards, setup, said ):
     job = _job( compose_fn=lambda *a, **k: pytest.fail( "spoke" ) )
@@ -264,9 +264,9 @@ def test_the_narration_limit_is_the_ini_key():
 def test_a_run_finishing_just_before_the_claim_is_not_bought_again( folder, cards, monkeypatch ):
     claim = folders.claim_narration
 
-    def finished_first( directory ):
+    def finished_first( directory, owner ):
         ( directory / "narrated.mp4" ).write_text( "theirs" )
-        return claim( directory )
+        return claim( directory, owner )
 
     monkeypatch.setattr( folders, "claim_narration", finished_first )
     calls = [ ]
