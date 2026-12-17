@@ -168,7 +168,11 @@ services:
     # 1.1.5 (no pptx) and 1.1.4 (no google_auth_oauthlib) each lacked. Checked in the built
     # image by import: pptx, playwright, pytest, googleapiclient, google_auth_oauthlib; and
     # chromium-1208 present. Rollback: lupin:1.1.5-gdrive-candidate plus a force-recreate.
-    image: lupin:1.1.7-candidate  # rollback: lupin:1.1.6-candidate
+    # 2026-12-17 (Mr. Radio, row 9993fe2e): 1.1.9-candidate is the Dockerfile with AGY 1.6.0, which cannot
+    # update itself. Against 1.1.7 it also carries what 1.1.8 brought to :8000 on 8 December: claude-agent-sdk
+    # 0.2.190 with Claude Code 2.1.337. AGY's login is the agy-login-dev volume below.
+    # Rollback: lupin:1.1.7-candidate plus a force-recreate; the volume can stay.
+    image: lupin:1.1.9-candidate  # rollback: lupin:1.1.7-candidate
     container_name: lupin-rest-dev
     # Row 4b99211e (2026-11-30): with no options the one json log grows without bound, and the NUL bytes a host
     # crash left in it broke every `docker logs` read until the container was recreated. Rotation bounds it: a
@@ -334,6 +338,12 @@ services:
       # fails "Resource busy" regardless. A host symlink does not help either: rename
       # replaces the SYMLINK, not its target (both measured, 2026-08-01/02).
       - claude-creds-dev:/home/rruiz/.claude
+      # AGY login store — this container's OWN sign-in, as above, never a bind of the host's ~/.gemini
+      # (row 9993fe2e). Seed once with `docker exec -it lupin-rest-dev agy login --no-browser`. Only dev has
+      # one: the explainer job's judge runs here, and no test on :8000 makes a real AGY call. The image holds
+      # an empty ~/.gemini owned by rruiz, and an empty volume takes its owner from that folder. Under an image
+      # without the folder (1.1.8 and older) a new volume belongs to root, and AGY cannot save a sign-in in it.
+      - agy-login-dev:/home/rruiz/.gemini
       # CC session bridges — the HOST hook writes these; the container reads/rewrites
       # them via set_voice_persona(). Read-write so the cosa-voice conversation-mode
       # endpoint can flip conversation_mode_active. Container runs as rruiz (uid 1001,
@@ -936,6 +946,10 @@ volumes:
   claude-creds-dev:
     driver: local
   claude-creds-test:
+    driver: local
+  # AGY (Google Antigravity CLI) login for lupin-rest-dev, seeded once by a sign-in inside the container
+  # (row 9993fe2e). `docker compose down -v` deletes it, and the sign-in with it.
+  agy-login-dev:
     driver: local
 
 networks:

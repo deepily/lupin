@@ -28,6 +28,7 @@ Small modules that say whether a server is free, announce its restarts and name 
 - Don't add `-p`, `--junit-xml` or `--rootdir` to the pytest allowlist. The first imports a module, the second is a write path, and the third moves which conftest is imported.
 - Don't put the exception message in the error envelope. Nobody has audited what it could expose.
 - Don't restart a container to pick up the reuse-review mount or `LUPIN_REUSE_REVIEW_DATA_ROOT`: a changed mount or env needs `docker compose up -d --force-recreate`.
+- Don't bind the host's `~/.gemini` into a container. `lupin-rest-dev` keeps its own agy login in the volume `agy-login-dev`, which survives a recreate and a rebuild. Sign in once with `docker exec -it lupin-rest-dev agy login --no-browser`.
 - Don't compute code identity per request. A fresh read would answer from the files, not from the running process.
 
 ## Invariants

@@ -491,18 +491,37 @@ COPY --chown=rruiz:rruiz docker/lupin/claude-config/settings.json /home/rruiz/.c
 COPY --chown=rruiz:rruiz docker/lupin/claude-config/mcp.json      /home/rruiz/.claude/.mcp.json
 
 # ----------------------------------------------------------------------------
-# agy — Google Antigravity CLI (v1.1.1), baked as one of the LAST layers so it
+# agy — Google Antigravity CLI (v1.6.0), baked as one of the LAST layers so it
 # stays cache-cheap. Claude Code running inside this container shells out to
 # `agy` as a subprocess to hand off grunt / token-burning work to Gemini.
-# Installed at /usr/local/bin so it is callable from any WORKDIR. The 173MB
+# Installed at /usr/local/bin so it is callable from any WORKDIR. The 367MB
 # binary is staged OUTSIDE git at docker/lupin/bin/agy (.gitignore'd; NOT
 # .dockerignore'd, so it rides the build context). Writing to /usr/local/bin
 # needs root — the tail runs as USER rruiz — so briefly switch to root for the
 # COPY, then back to rruiz.
+#
+# git cannot see the staged file, so a checkout can hold an older one than this
+# text names. The checksum stops such a build. Change the version, the checksum
+# and KNOWN_AGY_VERSIONS together (src/docs/agy-accept-a-new-version.md).
+#
+# agy updates itself in the background: it renames its own file and writes the
+# new release in its place. Two things stop that here. The program and its folder
+# belong to root, and agy skips the update when it cannot write to the folder.
+# AGY_CLI_DISABLE_AUTO_UPDATE is agy's own switch; its documented value is `true`.
+#
+# ~/.gemini holds agy's login. docker-compose.yml mounts a named volume there on
+# the dev server. The empty folder must exist here, owned by rruiz: Docker gives a
+# new volume the owner of the folder it covers, and root when there is none.
 # ----------------------------------------------------------------------------
+ARG AGY_VERSION=1.6.0
+ARG AGY_SHA256=46f8a7a8ecf450c1beab8af0efc0de1093f910f87eb057f650952a74ded674df
 USER root
 COPY --chmod=0755 docker/lupin/bin/agy /usr/local/bin/agy
+RUN echo "${AGY_SHA256}  /usr/local/bin/agy" | sha256sum -c - || \
+    { echo "docker/lupin/bin/agy is not the agy ${AGY_VERSION} this Dockerfile names" >&2; exit 1; }
 USER rruiz
+ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
+RUN mkdir -m 0700 /home/rruiz/.gemini
 
 # Creates /var/lupin/src when BAKE_CODE=off — the EMPTY mountpoint the ./src
 # bind mount lands on. (Deliberately not added to the root-block mkdir: that
