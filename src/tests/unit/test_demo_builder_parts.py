@@ -253,3 +253,20 @@ def test_a_manager_passed_in_is_read_instead_of_the_process_one():
         def get_required( self, key, return_type="string", silent=False ): return "claude-test-1"
     config = config_mod.load_config( Manager() )
     assert config.model == "claude-test-1" and config.max_turns == 12
+
+
+def test_required_text_reads_a_key_from_the_given_manager_or_the_ini():
+    from cosa.agents.shared.config_loader import required_text
+    asked = []
+    class Manager:
+        def get_required( self, key, silent=False ):
+            asked.append( ( key, silent ) )
+            return "text"
+    assert required_text( "some key", Manager() ) == "text" and asked == [ ( "some key", True ) ]
+    assert required_text( "demo video release" ) == "v0.2.6"
+
+
+def test_the_sender_id_ends_with_the_suffix_it_is_given():
+    from cosa.agents.demo_builder import cosa_interface
+    assert cosa_interface._get_sender_id( "db-1" ).endswith( "#db-1" )
+    assert cosa_interface._get_sender_id() == cosa_interface._dispatcher.build_sender_id()

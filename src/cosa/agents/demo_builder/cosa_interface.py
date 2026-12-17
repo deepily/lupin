@@ -7,7 +7,18 @@ from cosa.agents.utils.agent_notification_dispatcher import AgentNotificationDis
 AGENT_TYPE  = "demo.builder.job"
 _dispatcher = AgentNotificationDispatcher( agent_type=AGENT_TYPE )
 
-SENDER_ID   = _dispatcher.build_sender_id()
+
+def _get_sender_id( suffix: Optional[ str ] = None ) -> str:
+    """
+    The demo builder's sender id.
+
+    Ensures:
+        - returns the dispatcher's sender id, ending in "#<suffix>" when a suffix is given
+    """
+    return _dispatcher.build_sender_id( suffix )
+
+
+SENDER_ID   = _get_sender_id()
 # The job owner's address, set by the job when it runs.
 TARGET_USER : Optional[ str ] = None
 

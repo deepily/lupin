@@ -5,6 +5,7 @@ import uuid
 from pathlib import Path
 
 from cosa.agents.demo_narration import video_folder as folders
+from cosa.agents.shared.config_loader import required_text
 from cosa.agents.test_suite.demo_recording import RELEASE_KEY, RELEASE_RE
 
 DEMO_ID_RE = re.compile( r"demo-[0-9a-f]{8}" )
@@ -49,9 +50,4 @@ def configured_release( config_mgr=None ):
     Raises:
         - MissingConfigKeyError when the key is absent or blank
     """
-    if config_mgr is None:
-        import contextlib
-        import sys
-        from cosa.config.configuration_manager import ConfigurationManager
-        with contextlib.redirect_stdout( sys.stderr ): config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-    return config_mgr.get_required( RELEASE_KEY, silent=True )
+    return required_text( RELEASE_KEY, config_mgr )

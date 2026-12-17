@@ -1,8 +1,8 @@
 """The scene list a demo's clarification rounds produce, saved as scenes.json."""
 
-import json
-import os
 from pathlib import Path
+
+from cosa.utils.atomic_json import write_json_atomic
 
 SCENES_NAME = "scenes.json"
 
@@ -49,8 +49,6 @@ def write_scene_list( directory, scene_list ):
     Raises:
         - OSError when the file cannot be written
     """
-    target  = Path( directory ) / SCENES_NAME
-    partial = target.with_name( SCENES_NAME + ".part" )
-    partial.write_text( json.dumps( scene_list, indent=2 ) + "\n", encoding="utf-8" )
-    os.replace( partial, target )
+    target = Path( directory ) / SCENES_NAME
+    write_json_atomic( target, scene_list, indent=2, trailing_newline=True )
     return target
