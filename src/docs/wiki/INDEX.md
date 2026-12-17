@@ -377,6 +377,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[demo-builder]] — turns a brief into a clarification card and a scene list in the demo's own folder, on bounded Claude Code. `cosa.agents.demo_builder` (job, card, scenes)
 - [[demo-builder-exploration]] — tries a demo's scenes in the live app and writes the script, the talk track and the stills. `cosa.agents.demo_builder` (explore)
 - [[process-explainer]] — the scene file of a process explainer video and the reader that checks it. `cosa.agents.process_explainer` (scenes)
+- [[process-explainer-checks]] — the quote check and the judge a process explainer passes before its narration is bought, and a person's acceptance of a refused line. `cosa.agents.process_explainer` (checks, judge)
 - [[process-explainer-voices]] — speech that is bought once and kept, and the silent voice of a preview. `cosa.agents.process_explainer` (voices), `lupin_mcp.demo_video` (retention)
 - [[process-explainer-video]] — makes the preview or the narrated video: speech, times, drawing and joining. `cosa.agents.process_explainer` (video, timing)
 - [[process-explainer-charts]] — draws one moment of a process explainer's chart as SVG: boxes, arrows, labels, motion, the font and the style file. `cosa.agents.process_explainer` (draw, layout, style)

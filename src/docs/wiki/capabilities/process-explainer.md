@@ -21,7 +21,7 @@ A scene file, `<name>.scenes.json`, says what a narrated flow chart video shows 
 | `misreadings`, `states` | a list of what the video must not imply; the names of one or two arrangements of the chart |
 | `elements` | by name, then by each state it appears in: `column` and `row` from 1, `label`, `kind`. Optional: `width` and `height` in cells, 1 when left out, and `splits_from`, another element whose place it starts from |
 | `arrows` | by state, a list, which may be empty: `name`, `from`, `to`, optional `label`. The two ends differ |
-| `scenes` | in order: `name`, `motion`, `state` (the one it ends in), `shows` (what is on show when it ends, at least one element), one `quote` from the explainer, `lines`. A trace also has a `route`, elements in order. `scale_note`, optional, is true or false |
+| `scenes` | in order: `name`, `motion`, `state` (the one it ends in), `shows` (what is on show when it ends, at least one element), one `quote` of three words or more from the explainer, `lines`. A trace also has a `route`, elements in order. `scale_note`, optional, is true or false |
 | `lines` | `text`, one sentence of at most 140 characters with no `[at ...]` mark, and optional `on`, the elements that arrive or light up with it |
 
 - A `kind` is `section`, `reviewer`, `cell`, `finding`, `card`, `person` or `group`. Only a `group` may overlap another element in a scene.
