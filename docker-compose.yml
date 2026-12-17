@@ -170,8 +170,11 @@ services:
     # chromium-1208 present. Rollback: lupin:1.1.5-gdrive-candidate plus a force-recreate.
     # 2026-12-17 (Mr. Radio, row 9993fe2e): 1.1.9-candidate is the Dockerfile with AGY 1.6.0, which cannot
     # update itself. Against 1.1.7 it also carries what 1.1.8 brought to :8000 on 8 December: claude-agent-sdk
-    # 0.2.190 with Claude Code 2.1.337. AGY's login is the agy-login-dev volume below.
-    # Rollback: lupin:1.1.7-candidate plus a force-recreate; the volume can stay.
+    # 0.2.190 with Claude Code 2.1.337 (was 2.1.317), and d2 0.10.1 (was 0.9.0). AGY's login is the
+    # agy-login-dev volume below.
+    # Rollback: put lupin:1.1.7-candidate back here, warn the fleet, then run
+    # `docker compose up -d --force-recreate --no-deps lupin-rest-dev`. The volume can stay. Do not rely on
+    # bounce-dev-server.sh for it: the script does not compare images, so it restarts the container on 1.1.9.
     image: lupin:1.1.9-candidate  # rollback: lupin:1.1.7-candidate
     container_name: lupin-rest-dev
     # Row 4b99211e (2026-11-30): with no options the one json log grows without bound, and the NUL bytes a host

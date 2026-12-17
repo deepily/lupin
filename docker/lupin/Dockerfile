@@ -518,7 +518,7 @@ ARG AGY_SHA256=46f8a7a8ecf450c1beab8af0efc0de1093f910f87eb057f650952a74ded674df
 USER root
 COPY --chmod=0755 docker/lupin/bin/agy /usr/local/bin/agy
 RUN echo "${AGY_SHA256}  /usr/local/bin/agy" | sha256sum -c - || \
-    { echo "docker/lupin/bin/agy is not the agy ${AGY_VERSION} this Dockerfile names" >&2; exit 1; }
+    { echo "docker/lupin/bin/agy is not the agy ${AGY_VERSION} this Dockerfile names. To put the right file there, see src/docs/agy-accept-a-new-version.md" >&2; exit 1; }
 USER rruiz
 ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
 RUN mkdir -m 0700 /home/rruiz/.gemini

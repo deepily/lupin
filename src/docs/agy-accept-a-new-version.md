@@ -23,6 +23,7 @@ The image holds its own copy, which never updates itself. Accepting a version do
 1. Copy the accepted program to `docker/lupin/bin/agy`, which git ignores.
 2. In `docker/lupin/Dockerfile`, change the version in the comment, `AGY_VERSION` and `AGY_SHA256`. The build stops when the file does not match the checksum.
 3. Build under a new candidate tag, and name it in `docker-compose.yml` with its rollback.
+4. Warn the fleet, then recreate the container with `docker compose up -d --force-recreate --no-deps lupin-rest-dev`. A bounce does not notice a changed image.
 
 ## Accepting it for calls with pictures
 

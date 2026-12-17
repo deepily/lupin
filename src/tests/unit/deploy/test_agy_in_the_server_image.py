@@ -30,6 +30,7 @@ COMPOSE      = f"{cu.get_project_root()}/docker-compose.yml"
 AGY_PROGRAM  = "/usr/local/bin/agy"
 AGY_HOME     = "/home/rruiz/.gemini"
 LOGIN_VOLUME = "agy-login-dev"
+STEPS_DOC    = "src/docs/agy-accept-a-new-version.md"
 
 
 def agy_image_faults( dockerfile ):
@@ -63,6 +64,7 @@ def agy_image_faults( dockerfile ):
         "version not accepted"                : version and version.group( 1 ) in KNOWN_AGY_VERSIONS,
         "version not accepted for pictures"   : version and version.group( 1 ) in PICTURE_AGY_VERSIONS,
         "no checksum"                         : re.search( r"(?m)^ARG AGY_SHA256=[0-9a-f]{64}$", text ),
+        "a refused file names no remedy"      : re.search( rf"(?m)^RUN echo .* sha256sum -c - .*\|\| .*{STEPS_DOC}.*exit 1", root ),
         "checksum not compared"               : re.search( rf"(?m)^RUN echo \"\$\{{AGY_SHA256\}}  {AGY_PROGRAM}\" \| sha256sum -c - ", root ),
         "program not owned by root"           : re.search( rf"(?m)^COPY --chmod=0755 docker/lupin/bin/agy {AGY_PROGRAM}$", root ),
         "updater not switched off"            : switches == [ "true" ],
@@ -116,7 +118,8 @@ def test_the_image_installs_an_accepted_agy_that_cannot_update_itself( dockerfil
       [ "the comment names another version", "version not accepted", "version not accepted for pictures" ] ),
     ( "CLI (v1.6.0)",                                    "CLI",                  [ "the comment names another version" ] ),
     ( "ARG AGY_SHA256=",                                 "ARG AGY_SHA256=none-", [ "no checksum" ] ),
-    ( "| sha256sum -c -",                                "| cat",                [ "checksum not compared" ] ),
+    ( "| sha256sum -c -",                                "| cat",                [ "a refused file names no remedy", "checksum not compared" ] ),
+    ( f" To put the right file there, see {STEPS_DOC}",  "",                     [ "a refused file names no remedy" ] ),
     ( "COPY --chmod=0755 docker/lupin/bin/agy",          "COPY --chown=rruiz:rruiz docker/lupin/bin/agy", [ "program not owned by root" ] ),
     ( "ENV AGY_CLI_DISABLE_AUTO_UPDATE=true\n",          "",                     [ "updater not switched off" ] ),
     ( "ENV AGY_CLI_DISABLE_AUTO_UPDATE=true\n",          "ENV AGY_CLI_DISABLE_AUTO_UPDATE=1\n", [ "updater not switched off" ] ),
@@ -126,6 +129,10 @@ def test_the_image_installs_an_accepted_agy_that_cannot_update_itself( dockerfil
 def test_each_missing_piece_of_the_image_is_named( dockerfile, old, new, faults ):
     assert dockerfile.count( old ) == 1, f"the break has nothing to change: {old!r}"
     assert agy_image_faults( dockerfile.replace( old, new ) ) == faults
+
+
+def test_the_steps_a_refused_build_points_to_exist():
+    with open( f"{cu.get_project_root()}/{STEPS_DOC}", encoding="utf-8" ) as f: assert "docker/lupin/bin/agy" in f.read()
 
 
 def test_only_the_dev_server_has_an_agy_login_and_it_is_its_own_volume( compose ):
