@@ -87,7 +87,7 @@ class ProcessExplainerJob( AgenticJobBase ):
     JOB_PREFIX = "px"
 
     def __init__( self, scene_path, source, user_id, user_email, session_id, answers=None, dry_run=False, release=None,
-                  check_fn=None, video_fn=None, debug=False, verbose=False ):
+                  check_fn=None, video_fn=None, redraw=None, claim=None, debug=False, verbose=False ):
         """
         Build the job.
 
@@ -96,6 +96,9 @@ class ProcessExplainerJob( AgenticJobBase ):
             - dry_run True checks the quotes, has a stand-in judge pass every line and draws nothing
             - release is a `demo video release` folder name, or None to read it from the INI when the job runs
             - check_fn and video_fn are None, or stand-ins for check_explainer and make_video
+            - redraw is None for a new run, or the id of the run whose folder this job checks and draws again; the
+              viewer's Redraw saved its words and holds its claim in claim's name before the job was queued
+            - claim is None, or the owner's id written in the folder's claim marker; None means the job's own id
 
         Ensures:
             - the job id has the "px" prefix
@@ -109,6 +112,8 @@ class ProcessExplainerJob( AgenticJobBase ):
         self.release      = release
         self.check_fn     = check_fn or checking.check_explainer
         self.video_fn     = video_fn or make_video
+        self.redraw       = redraw
+        self.claim        = claim
         self.cost_summary = None
         self._directory   = None
         self._loop        = None
@@ -117,7 +122,13 @@ class ProcessExplainerJob( AgenticJobBase ):
     @property
     def last_question_asked( self ):
         """Display string for the queue listing."""
-        return f"[Process explainer {'dry run' if self.dry_run else 'preview'}] {self.source}"
+        kind = "redraw" if self.redraw is not None else "dry run" if self.dry_run else "preview"
+        return f"[Process explainer {kind}] {self.source}"
+
+    @property
+    def owner( self ):
+        """The id this run's claim marker holds: the claim given, or the job's own id."""
+        return self.claim if self.claim is not None else self.id_hash
 
     def do_all( self ):
         """
@@ -152,7 +163,7 @@ class ProcessExplainerJob( AgenticJobBase ):
         Raises:
             - ClaimLost when the folder's marker no longer holds this job's id
         """
-        if not folders.renew_narration( self._directory, self.id_hash ):
+        if not folders.renew_narration( self._directory, self.owner ):
             raise ClaimLost( "Another run took over the folder, so this run stopped where it was." )
 
     def _on_step( self, step ):
@@ -179,7 +190,7 @@ class ProcessExplainerJob( AgenticJobBase ):
 
     def _set_stage( self, stage, because=None, **more ):
         """Record the run's stage in run.json, only while this run still holds the folder."""
-        if folders.renew_narration( self._directory, self.id_hash ): runs.update_run( self._directory, stage=stage, stopped_because=because, **more )
+        if folders.renew_narration( self._directory, self.owner ): runs.update_run( self._directory, stage=stage, stopped_because=because, **more )
 
     def _check( self, copy, repos ):
         """
@@ -202,12 +213,34 @@ class ProcessExplainerJob( AgenticJobBase ):
             ( self._directory / f"scene-{number}.svg" ).write_text( draw( scenes, times, moment ), encoding="utf-8" )
             ( self._directory / f"scene-{number}.mmd" ).write_text( text, encoding="utf-8" )
 
+    def _redraw_folder( self, repos ):
+        """
+        Find the run this redraw is for, and make sure the claim Redraw took is still this job's.
+
+        Ensures:
+            - returns the run's folder, holding its claim, renewed
+
+        Raises:
+            - ValueError when the run no longer exists or its scene copy no longer passes
+            - ClaimLost when the folder's claim is not in this job's owner's name: another run took it, or nobody
+              pressed Redraw for this job
+        """
+        try:
+            directory = runs.find_run_folder( self.redraw, repos )[ 0 ]
+        except runs.RunNotFound as error:
+            self.artifacts[ "abstract" ] = f"Run {self.redraw} cannot be redrawn: {error}"
+            raise ValueError( f"Run {self.redraw} cannot be redrawn: {error}" ) from error
+        if not folders.renew_narration( directory, self.owner ):
+            raise ClaimLost( f"Run {self.redraw} is not held for this redraw any more, so nothing was checked or drawn. Press Redraw again." )
+        return directory
+
     async def _execute( self ):
         """
         Copy, claim, check and draw one preview.
 
         Ensures:
             - a scene file that cannot be read or does not pass is refused before any folder is made
+            - a redraw uses its run's folder and scene copy, after _redraw_folder found the claim still its own
             - a cancel before the copy makes nothing; one later keeps the folder, records the stage cancelled and says what was kept
             - a refused check returns a sentence naming the faults and draws nothing; run.json says refused
             - a dry run returns a sentence saying so, after the checks; run.json says dry run and nothing is drawn
@@ -231,14 +264,20 @@ class ProcessExplainerJob( AgenticJobBase ):
         except ( OSError, ScriptError ) as error:
             self.artifacts[ "abstract" ] = f"The scene file {self.source} cannot be used, so nothing was made.\n\n{error}"
             raise ValueError( f"The scene file cannot be used: {error}" ) from error
-        release         = checked_release( self.release )
-        self._directory = make_demo_folder( release )
-        run_id          = self._directory.name
-        if not folders.claim_narration( self._directory, self.id_hash ): raise ClaimLost( f"The new folder {run_id} was claimed by another run." )
-        link = page_link( run_id )
+        if self.redraw is None:
+            self._directory = make_demo_folder( checked_release( self.release ) )
+            if not folders.claim_narration( self._directory, self.owner ): raise ClaimLost( f"The new folder {self._directory.name} was claimed by another run." )
+        else:
+            self._directory = self._redraw_folder( repos )
+        run_id = self._directory.name
+        link   = page_link( run_id )
         self.artifacts[ "abstract" ] = f"{link}\n\nRun {run_id}, from {self.source}."
         try:
-            copy   = runs.start_run( self._directory, self.id_hash, self.source, content, self.answers, self.dry_run )
+            if self.redraw is None:
+                copy = runs.start_run( self._directory, self.id_hash, self.source, content, self.answers, self.dry_run )
+            else:
+                runs.update_run( self._directory, job_id=self.id_hash, stage=runs.CHECKING )
+                copy = self._directory / runs.SCENES_NAME
             scenes = load_scenes( copy, repos )
             await self._say( "Checking the quotes and the narration of the explainer." )
             try:
@@ -281,4 +320,4 @@ class ProcessExplainerJob( AgenticJobBase ):
             self.artifacts[ "abstract" ] = f"{link}\n\nThe preview run failed: {describe_failure( failure )}"
             raise
         finally:
-            folders.release_narration( self._directory, self.id_hash )
+            folders.release_narration( self._directory, self.owner )

@@ -1,0 +1,477 @@
+/* c8 ignore next */ // tsx phantom-branch artifact on the file-header line (same as docPodcast.ts:1).
+/**
+ * The process explainer's preview viewer, at `/app/explainers/preview?id=<run id>`.
+ *
+ * The preview video is on one side and one box per narration sentence on the other. The sentence being shown is lit,
+ * and a box's play button plays from its sentence. Redraw sends the boxes to the server, which saves them and queues
+ * a new preview run. While a run is working, the page asks for the run's state every three seconds. A refusal is shown
+ * beside the box or the sentence it is about. Beside a sentence the judge refused or could not check, Accept records
+ * the signed-in admin's own acceptance of exactly what the page shows.
+ *
+ * The server decides every rule: the length of a sentence, an empty scene, who may accept. This module only shows
+ * what the server answers. Narrate and the chart notes have their places in the page and no behaviour here yet.
+ */
+
+import { ApiError } from "../api/ApiClient";
+import type { ApiClient } from "../api/ApiClient";
+
+/** The view door: what the page reads of one run. */
+export const VIEW_URL   = "/api/explainers/preview";
+/** The Redraw door: saves the boxes and queues a new preview. */
+export const REDRAW_URL = "/api/explainers/redraw";
+/** The Accept door: records a person's acceptance of one judged line. */
+export const ACCEPT_URL = "/api/explainers/accept";
+/** How long the page waits between looks while a run works: three seconds. */
+export const POLL_MS    = 3000;
+
+/** The ids of the page's fixed elements. */
+export const IDS = {
+  title   : "explainer-title",
+  stage   : "explainer-stage",
+  message : "explainer-message",
+  checks  : "explainer-checks",
+  video   : "explainer-video",
+  length  : "explainer-length",
+  scenes  : "explainer-scenes",
+  redraw  : "explainer-redraw",
+} as const;
+
+/** A person's acceptance of one line, as checks.json holds it. */
+export interface Acceptance {
+  by       : string;
+  at       : string;
+  rests_on : string;
+  fault    : string | null;
+}
+
+/**
+ * One narration line as the view door gives it.
+ *
+ * Its times are null until the preview is drawn for these words.
+ */
+export interface LineView {
+  number     : number;
+  text       : string;
+  on         : string[];
+  result     : string | null;
+  fault      : string | null;
+  reason     : string | null;
+  acceptance : Acceptance | null;
+  accepted   : boolean;
+  rests_on   : string | null;
+  start      : number | null;
+  end        : number | null;
+}
+
+/** One scene of the view. */
+export interface SceneView {
+  name  : string;
+  quote : string;
+  lines : LineView[];
+}
+
+/** A quote the check found false or too short. */
+export interface QuoteFault {
+  scene   : string;
+  quote   : string;
+  fault   : string;
+  nearest : string;
+}
+
+/** What GET /api/explainers/preview answers, in the parts this page reads. */
+export interface RunView {
+  run_id          : string;
+  title           : string;
+  stage           : string;
+  stopped_because : string | null;
+  busy            : boolean;
+  checks          : { result: string; cause: string | null; detail: string | null; quotes: QuoteFault[] } | null;
+  target_seconds  : number;
+  seconds         : number | null;
+  video           : string | null;
+  scenes_sha256   : string;
+  scenes          : SceneView[];
+}
+
+/**
+ * A refusal beside one box.
+ *
+ * It names the scene and the box number from 1, or null for a refusal about the whole file.
+ */
+export interface BoxRefusal {
+  scene   : string | null;
+  box     : number | null;
+  message : string;
+}
+
+/**
+ * What a failed request comes to, for the page.
+ *
+ * It holds the status, the server's code, a sentence and any box refusals.
+ */
+export interface Refusal {
+  status   : number;
+  code     : string | null;
+  message  : string;
+  refusals : BoxRefusal[];
+}
+
+const STAGE_WORDS: Record<string, string> = {
+  "queued"      : "Your words are saved. The new preview is waiting for its turn.",
+  "checking"    : "Checking the quotes and the narration.",
+  "drawing"     : "The checks passed. Drawing the preview.",
+  "ready"       : "The preview is ready.",
+  "refused"     : "The checks refused some of the words. The reasons are beside them; change the words and press Redraw.",
+  "cancelled"   : "This run was cancelled.",
+  "dry run"     : "This was a dry run: a stand-in judge passed every sentence and nothing was drawn.",
+  "interrupted" : "This run stopped part way, perhaps because the server restarted. Press Redraw to try again.",
+};
+
+const FAULT_WORDS: Record<string, string> = {
+  adds     : "it says something the explainer does not say",
+  misleads : "it invites a misreading the video must avoid",
+};
+
+/**
+ * A plain sentence for where the run stands.
+ *
+ * Ensures:
+ *   - a failed run gives its reason
+ *   - a busy folder at a stage that is not a running one says another job holds it
+ *   - an unknown stage is given as it is
+ */
+export function stageText( view: RunView ): string {
+  if ( view.stage === "failed" ) return `This run failed: ${view.stopped_because ?? "no reason was recorded"}.`;
+  if ( view.busy && ![ "queued", "checking", "drawing" ].includes( view.stage ) ) return "Another job is working on this run now, so the words cannot change.";
+  return STAGE_WORDS[ view.stage ] ?? view.stage;
+}
+
+/**
+ * What the page says beside one sentence about its check.
+ *
+ * Ensures:
+ *   - an acceptance that counts names its person and time
+ *   - a refusal names the fault in words and gives the judge's reason
+ *   - "could not check" says so, with any reason
+ *   - a pass says so, and a line with no current check gets ""
+ */
+export function verdictText( line: LineView, formatTime: ( iso: string ) => string ): string {
+  if ( line.accepted && line.acceptance ) return `Accepted by ${line.acceptance.by} at ${formatTime( line.acceptance.at )}.`;
+  if ( line.result === "refused" ) {
+    const fault = line.fault ?? "";
+    return `The judge refused this sentence: ${FAULT_WORDS[ fault ] ?? fault}. ${line.reason ?? ""}`.trim();
+  }
+  if ( line.result === "could not check" ) return `The judge could not check this sentence.${line.reason ? ` ${line.reason}` : ""}`;
+  return line.result === "pass" ? "Passed the checks." : "";
+}
+
+/**
+ * Whether Accept is offered for a line.
+ *
+ * It is offered when the judge refused the line or could not check it, and no acceptance counts for it.
+ */
+export function canAccept( line: LineView ): boolean {
+  return ( line.result === "refused" || line.result === "could not check" ) && !line.accepted;
+}
+
+/**
+ * The key of the line being shown at `seconds`, as "<scene>/<number>".
+ *
+ * Between and outside the lines it is null.
+ */
+export function lineAt( scenes: SceneView[], seconds: number ): string | null {
+  for ( const scene of scenes ) {
+    for ( const line of scene.lines ) {
+      if ( line.start !== null && line.end !== null && line.start <= seconds && seconds < line.end ) return `${scene.name}/${line.number}`;
+    }
+  }
+  return null;
+}
+
+/**
+ * What a failed request comes to.
+ *
+ * Ensures:
+ *   - a refusal's { code, message, refusals } detail gives its code, message and box refusals
+ *   - a string detail is the message
+ *   - a 401 asks the person to sign in again
+ *   - anything that is not an answer from the server says the server could not be reached
+ */
+export function refusalOf( error: unknown ): Refusal {
+  if ( !( error instanceof ApiError ) ) {
+    return { status: 0, code: null, message: `The server could not be reached: ${error instanceof Error ? error.message : String( error )}`, refusals: [] };
+  }
+  if ( error.status === 401 ) return { status: 401, code: null, message: "Your sign-in has run out. Sign in again, then reload this page.", refusals: [] };
+  let detail: unknown = null;
+  try {
+    detail = ( JSON.parse( error.message.slice( `HTTP ${error.status} ${error.url}: `.length ) ) as { detail?: unknown } ).detail;
+  } catch { /* not JSON: only the status is known */ }
+  if ( typeof detail === "string" ) return { status: error.status, code: null, message: detail, refusals: [] };
+  const found = detail as { code?: string; message?: string; refusals?: BoxRefusal[] } | null | undefined;
+  if ( typeof found?.message !== "string" ) return { status: error.status, code: null, message: `The server answered ${error.status}.`, refusals: [] };
+  return { status: error.status, code: found.code ?? null, message: found.message, refusals: found.refusals ?? [] };
+}
+
+/** A token source, as AuthManager.getToken gives it. */
+type TokenSource = () => Promise<{ accessToken: string }>;
+
+/**
+ * A loader that fetches the preview with the person's token and gives a playable address.
+ *
+ * A video element cannot send the token itself, so the bytes are fetched here and played from a blob address.
+ *
+ * Ensures: the request carries `Authorization: Bearer <token>`; an answer that is not 2xx throws an Error naming the
+ * status.
+ */
+export function videoLoader( getToken: TokenSource, fetcher: typeof fetch, urls: { createObjectURL( blob: Blob ): string } ) {
+  return async ( address: string ): Promise<string> => {
+    const token = await getToken();
+    const resp  = await fetcher( address, { headers: { Authorization: `Bearer ${token.accessToken}` } } );
+    if ( !resp.ok ) throw new Error( `The preview video could not be loaded: the server answered ${resp.status}.` );
+    return urls.createObjectURL( await resp.blob() );
+  };
+}
+
+/** The window's members the page uses, so a test can hand it stand-ins. */
+export interface PreviewWindowLike {
+  location         : { search: string };
+  setTimeout       : ( callback: () => void, ms: number ) => number;
+  clearTimeout     : ( handle: number | undefined ) => void;
+  addEventListener : ( type: "beforeunload", listener: ( event: BeforeUnloadEvent ) => void ) => void;
+}
+
+/** What the page is built from. */
+export interface PreviewDeps {
+  win         : PreviewWindowLike;
+  doc         : Document;
+  api         : ApiClient;
+  loadVideo   : ( address: string ) => Promise<string>;
+  revokeVideo : ( address: string ) => void;
+  formatTime  : ( iso: string ) => string;
+}
+
+/** The handle {@link bindExplainerPreview} returns: the parts a test drives directly. */
+export interface ExplainerPreview {
+  load      : () => Promise<void>;
+  redraw    : () => Promise<void>;
+  isDirty   : () => boolean;
+  view      : () => RunView | null;
+}
+
+/**
+ * Wire the viewer page to its elements and the server, and load the run named in `?id=`.
+ *
+ * Ensures:
+ *   - with no id, says so and asks the server nothing
+ *   - every request goes through the given ApiClient, so it carries the signed-in person's token
+ *   - while the run is working, its boxes are read-only, Redraw and Accept are off, and the view is asked for again
+ *     POLL_MS after each answer; when it stops working no further look is scheduled
+ *   - leaving the page while a box differs from the saved words asks the browser to warn
+ */
+/* c8 ignore next */ // tsx phantom-branch artifact on function declaration line: the never-run CJS export annotation maps onto the last function (same as consolePageUrl.ts).
+export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
+  const { win, doc, api } = deps;
+  const $        = ( id: string ): HTMLElement => doc.getElementById( id ) as HTMLElement;
+  const runId    = new URLSearchParams( win.location.search ).get( "id" );
+  const query    = `?id=${encodeURIComponent( runId ?? "" )}`;
+  const video    = $( IDS.video ) as HTMLVideoElement;
+  const redrawEl = $( IDS.redraw ) as HTMLButtonElement;
+  let current: RunView | null = null;
+  let timer: number | undefined = undefined;
+  let videoKey                = "";
+  let videoUrl                = "";
+  let posting                 = false;
+
+  const say = ( text: string ): void => {
+    $( IDS.message ).textContent = text;
+    $( IDS.message ).hidden      = text === "";
+  };
+  const boxes   = (): HTMLTextAreaElement[] => Array.from( doc.querySelectorAll<HTMLTextAreaElement>( "[data-testid='explainer-box']" ) );
+  const isDirty = (): boolean => boxes().some( ( box ) => box.value !== box.dataset.saved );
+  const locked  = (): boolean => posting || current === null || current.busy;
+  const enable  = (): void => {
+    redrawEl.disabled = locked();
+    for ( const box of boxes() ) box.readOnly = locked();
+    doc.querySelectorAll<HTMLButtonElement>( "[data-testid='explainer-accept']" ).forEach( ( button ) => { button.disabled = locked() || isDirty(); } );
+  };
+
+  function light(): void {
+    const shown = current === null ? null : lineAt( current.scenes, video.currentTime );
+    doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-line']" ).forEach( ( row ) => {
+      row.classList.toggle( "is-shown", row.dataset.key === shown );
+      if ( row.dataset.key === shown ) row.setAttribute( "aria-current", "true" );
+      else row.removeAttribute( "aria-current" );
+    } );
+  }
+
+  function element<K extends keyof HTMLElementTagNameMap>( tag: K, testid: string, text: string ): HTMLElementTagNameMap[ K ] {
+    const made          = doc.createElement( tag );
+    made.dataset.testid = testid;
+    made.textContent    = text;
+    return made;
+  }
+
+  async function accept( scene: SceneView, line: LineView, refusalEl: HTMLElement ): Promise<void> {
+    posting = true;
+    enable();
+    try {
+      await api.post( `${ACCEPT_URL}${query}`, { scene: scene.name, line: line.number, rests_on: line.rests_on, fault: line.fault, reason: line.reason } );
+      posting = false;
+      await load();
+    } catch ( error ) {
+      posting = false;
+      refusalEl.textContent = refusalOf( error ).message;
+      refusalEl.hidden      = false;
+      enable();
+    }
+  }
+
+  function lineRow( scene: SceneView, line: LineView ): HTMLElement {
+    const row       = element( "div", "explainer-line", "" );
+    row.className   = "explainer-line";
+    row.dataset.key = `${scene.name}/${line.number}`;
+    const box       = element( "textarea", "explainer-box", "" );
+    box.value         = line.text;
+    box.dataset.saved = line.text;
+    box.dataset.scene = scene.name;
+    box.rows          = 2;
+    box.setAttribute( "aria-label", `Sentence ${line.number} of the scene ${scene.name}` );
+    box.addEventListener( "input", enable );
+    const play    = element( "button", "explainer-play", "Play from here" );
+    play.type     = "button";
+    play.className = "btn btn-secondary";
+    play.disabled = line.start === null;
+    play.addEventListener( "click", () => {
+      video.currentTime = line.start as number;
+      Promise.resolve( video.play() ).catch( () => { /* the person can press play on the video */ } );
+    } );
+    const verdict     = element( "p", "explainer-verdict", verdictText( line, deps.formatTime ) );
+    verdict.className      = "explainer-verdict";
+    verdict.dataset.result = line.accepted ? "accepted" : line.result ?? "none";
+    const refusal     = element( "p", "explainer-box-refusal", "" );
+    refusal.className = "error-message explainer-box-refusal";
+    refusal.setAttribute( "role", "alert" );
+    refusal.hidden = true;
+    row.append( box, play, verdict );
+    if ( canAccept( line ) ) {
+      const button     = element( "button", "explainer-accept", "Accept this sentence" );
+      button.type      = "button";
+      button.className = "btn btn-secondary";
+      button.title     = "Record that you accept this sentence as it is, under your own name";
+      button.addEventListener( "click", () => { void accept( scene, line, refusal ); } );
+      row.append( button );
+    }
+    row.append( refusal );
+    return row;
+  }
+
+  function render( view: RunView ): void {
+    $( IDS.title ).textContent = view.title;
+    $( IDS.stage ).textContent = stageText( view );
+    const checks = view.checks;
+    const notes  = checks?.result === "could not check" ? [ `The judge could not check the narration: ${checks.cause}. ${checks.detail ?? ""}`.trim() ] : [];
+    $( IDS.checks ).textContent = notes.join( " " );
+    $( IDS.checks ).hidden      = notes.length === 0;
+    $( IDS.length ).textContent = view.seconds === null
+      ? `No preview has been drawn for these words yet. The target is ${view.target_seconds} seconds.`
+      : `The preview runs ${Math.round( view.seconds )} seconds; the target is ${view.target_seconds}.`;
+    const list = $( IDS.scenes );
+    list.replaceChildren();
+    view.scenes.forEach( ( scene, index ) => {
+      const section     = element( "section", "explainer-scene", "" );
+      section.className = "explainer-scene";
+      section.dataset.scene = scene.name;
+      section.append( element( "h2", "explainer-scene-name", `Scene ${index + 1}: ${scene.name}` ) );
+      for ( const quote of checks?.quotes ?? [] ) {
+        if ( quote.scene !== scene.name ) continue;
+        const fault     = element( "p", "explainer-quote-fault", `The scene's quote "${quote.quote}" ${quote.fault}. The nearest text in the explainer is: ${quote.nearest} `
+                                                               + "A quote has to be fixed in the scene file; it cannot be accepted." );
+        fault.className = "error-message";
+        section.append( fault );
+      }
+      for ( const line of scene.lines ) section.append( lineRow( scene, line ) );
+      const notes  = element( "div", "explainer-notes", "" );   // step 5.3, chart notes: its place in the layout, no behaviour yet
+      notes.hidden = true;
+      section.append( notes );
+      list.append( section );
+    } );
+    light();
+    enable();
+  }
+
+  async function showVideo( view: RunView ): Promise<void> {
+    const key = view.video === null ? "" : `${view.video}|${view.seconds}`;
+    video.hidden = view.video === null;
+    if ( key === videoKey ) return;
+    videoKey = key;
+    if ( videoUrl ) deps.revokeVideo( videoUrl );
+    videoUrl = "";
+    video.removeAttribute( "src" );
+    if ( view.video === null ) return;
+    try {
+      videoUrl  = await deps.loadVideo( view.video );
+      video.src = videoUrl;
+    } catch ( error ) {
+      videoKey = "";
+      say( ( error as Error ).message );   // loadVideo rejects with an Error
+    }
+  }
+
+  async function load(): Promise<void> {
+    win.clearTimeout( timer );
+    timer = undefined;
+    try {
+      current = await api.get<RunView>( `${VIEW_URL}${query}` );
+    } catch ( error ) {
+      say( refusalOf( error ).message );
+      return;
+    }
+    render( current );
+    await showVideo( current );
+    if ( current.busy ) timer = win.setTimeout( () => { void load(); }, POLL_MS );
+  }
+
+  async function redraw(): Promise<void> {
+    if ( locked() ) return;
+    const sent = current as RunView;   // locked() is true while there is no view
+    say( "" );
+    doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-box-refusal']" ).forEach( ( el ) => { el.hidden = true; } );
+    const scenes = sent.scenes.map( ( scene ) => ( { name: scene.name, boxes: boxes().filter( ( box ) => box.dataset.scene === scene.name ).map( ( box ) => box.value ) } ) );
+    posting = true;
+    enable();
+    try {
+      await api.post( `${REDRAW_URL}${query}`, { scenes_sha256: sent.scenes_sha256, scenes } );
+    } catch ( error ) {
+      posting = false;
+      enable();
+      const refusal = refusalOf( error );
+      say( refusal.message );
+      const rows = Array.from( doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-line']" ) );
+      for ( const one of refusal.refusals ) {
+        const el = rows.find( ( row ) => row.dataset.key === `${one.scene}/${one.box}` )?.querySelector<HTMLElement>( "[data-testid='explainer-box-refusal']" );
+        if ( !el ) {
+          say( `${refusal.message} ${one.message}` );
+          continue;
+        }
+        el.textContent = one.message;
+        el.hidden      = false;
+      }
+      return;
+    }
+    posting = false;
+    await load();
+    say( "Your words are saved. The checks and the preview run again; this page follows them." );
+  }
+
+  redrawEl.addEventListener( "click", () => { void redraw(); } );
+  video.addEventListener( "timeupdate", light );
+  win.addEventListener( "beforeunload", ( event ) => {
+    if ( !isDirty() ) return;
+    event.preventDefault();
+    event.returnValue = "";   // older browsers show their warning only when this is set
+  } );
+
+  if ( runId === null || runId === "" ) say( "This page needs a run id. Open it from the link on the preview's card." );
+  else void load();
+  return { load, redraw, isDirty, view: () => current };
+}

@@ -1,0 +1,74 @@
+/* The process explainer's preview viewer (row 9993fe2e, step 5.2): the video beside one box per sentence. */
+
+.explainer-layout {
+    display: grid;
+    grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+}
+
+@media (width <= 900px) {
+    .explainer-layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+.explainer-video-side {
+    position: sticky;
+    top: 1rem;
+}
+
+.explainer-video-side video {
+    width: 100%;
+    background: #000;
+}
+
+.explainer-scene {
+    margin-bottom: 1.5rem;
+}
+
+.explainer-scene h2 {
+    font-size: 1.1rem;
+    margin: 0 0 0.5rem;
+}
+
+.explainer-line {
+    border: 1px solid #d0d7de;
+    border-left: 4px solid transparent;
+    border-radius: 6px;
+    padding: 0.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.explainer-line.is-shown {
+    border-left-color: #f0b400;
+    background: #fff8e1;
+}
+
+.explainer-line textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+    resize: vertical;
+}
+
+.explainer-verdict {
+    margin: 0.25rem 0;
+    font-size: 0.9rem;
+}
+
+.explainer-verdict[data-result="refused"],
+.explainer-verdict[data-result="could not check"] {
+    color: #b42318;
+}
+
+.explainer-verdict[data-result="accepted"] {
+    color: #1a7f37;
+}
+
+.explainer-actions {
+    position: sticky;
+    bottom: 0;
+    padding: 0.5rem 0;
+    background: inherit;
+}

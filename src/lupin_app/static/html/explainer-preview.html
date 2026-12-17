@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Explainer preview</title>
+    <link rel="stylesheet" href="/static/css/lupin-base.css">
+    <link rel="stylesheet" href="/static/css/lupin-nav.css">
+    <link rel="stylesheet" href="/static/html/admin/css/admin-dashboard.css">
+    <link rel="stylesheet" href="/static/css/explainer-preview.css">
+</head>
+<body>
+    <!-- Row 9993fe2e, step 5.2: a process explainer's preview, with its words in boxes. Redraw saves the words and
+         runs the checks and the preview again. Narrate is step 5.4 and the chart notes are step 5.3: their places are
+         kept here, and they do nothing yet. The logic is src/lupin_app/static/js/multiplexer/explainerPreview/. -->
+    <div class="admin-dashboard-container explainer-preview">
+        <div class="dashboard-header">
+            <h1 id="explainer-title" data-testid="explainer-title">Explainer preview</h1>
+            <p id="explainer-stage" class="subtitle" data-testid="explainer-stage" aria-live="polite"></p>
+        </div>
+        <p id="explainer-message" class="error-message shown-by-hidden" role="alert" data-testid="explainer-message" hidden></p>
+        <p id="explainer-checks" class="error-message shown-by-hidden" data-testid="explainer-checks" hidden></p>
+        <div class="explainer-layout">
+            <section class="explainer-video-side" aria-label="The preview video">
+                <video id="explainer-video" controls preload="metadata" data-testid="explainer-video" hidden></video>
+                <p id="explainer-length" data-testid="explainer-length"></p>
+                <div id="explainer-narrate" data-testid="explainer-narrate" hidden></div>
+            </section>
+            <section class="explainer-words-side" aria-label="The words, one box per sentence">
+                <div id="explainer-scenes" data-testid="explainer-scenes"></div>
+                <div class="explainer-actions">
+                    <button type="button" id="explainer-redraw" class="btn btn-primary" data-testid="explainer-redraw" disabled>Redraw</button>
+                </div>
+            </section>
+        </div>
+    </div>
+    <script src="/static/js/lupin-nav.js" defer></script>
+    <script type="module" src="/static/dist/explainer-preview/explainer-preview.js"></script>
+</body>
+</html>

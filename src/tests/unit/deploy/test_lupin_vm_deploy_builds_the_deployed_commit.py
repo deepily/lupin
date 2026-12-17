@@ -17,7 +17,7 @@ import pytest
 
 ROOT      = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) )
 VM_SCRIPT = ROOT / "src" / "scripts" / "lupin-vm.sh"
-BUNDLES   = ( "multiplexer", "console", "doc-podcast" )
+BUNDLES   = ( "multiplexer", "console", "doc-podcast", "explainer-preview" )
 GIT_ENV   = { "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com" }
 
 # Moves the checkout's HEAD as the code bundle is sent, as a peer's landing mid-run does, and keeps the dist archive.
@@ -37,7 +37,7 @@ NPM = """#!/bin/bash
 echo "$* in $PWD" >> "$STUB/npm.log"
 n="$( wc -l < "$STUB/npm.log" )"
 if [ "$n" -le "${NPM_FAILS:-0}" ]; then echo "npm-stdout-attempt-$n"; echo "npm-stderr-attempt-$n" >&2; exit 1; fi
-for b in multiplexer console doc-podcast; do
+for b in multiplexer console doc-podcast explainer-preview; do
     mkdir -p "src/lupin_app/static/dist/$b"
     echo '{}' > "src/lupin_app/static/dist/$b/manifest.json"
     cp source.txt "src/lupin_app/static/dist/$b/built-from.txt"

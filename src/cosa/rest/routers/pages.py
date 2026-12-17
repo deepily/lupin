@@ -42,6 +42,7 @@ _ROUTE_TABLE = {
     "/app/tasks/narrate"         : "html/task-narrate.html",
     "/app/pair-labelling"        : "html/pair-labelling.html",
     "/app/demo-videos"           : "html/demo-videos.html",
+    "/app/explainers/preview"    : "html/explainer-preview.html",
 }
 
 
@@ -207,6 +208,20 @@ async def page_demo_videos():
         - Returns the page shell with the no-cache revalidation header
     """
     return _serve_file( _ROUTE_TABLE[ "/app/demo-videos" ] )
+
+@router.get( "/app/explainers/preview", include_in_schema=False )
+async def page_explainer_preview():
+    """
+    Serve the process explainer's preview viewer.
+
+    Requires:
+        - html/explainer-preview.html exists under the static directory
+
+    Ensures:
+        - Returns the page shell with the no-cache revalidation header
+        - Changes nothing: the page reads `?id=` client-side, and only its Redraw and Accept buttons change a run
+    """
+    return _serve_file( _ROUTE_TABLE[ "/app/explainers/preview" ] )
 
 @router.get( "/app/console", include_in_schema=False )
 async def page_console():

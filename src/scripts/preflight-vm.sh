@@ -723,7 +723,7 @@ esac
 # carries never shows (measured 2026-10-20: the VM held multiplexer only, so the doc viewer lost its podcast button).
 # PHASE-AWARE TIER, like the schema check: BLOCK once the deploy has run (post, full), WARN in pre, because the
 # deploy that is about to run is what ships them.
-DIST_REQUIRED="multiplexer console doc-podcast"
+DIST_REQUIRED="multiplexer console doc-podcast explainer-preview"
 dist_tier="BLOCK"; [ "$PHASE" = "pre" ] && dist_tier="WARN"
 dist_present="$( pfv_dist_present "$REPO_ROOT/src/lupin_app/static/dist" "$DIST_REQUIRED" )"
 dist_stamp="$( head -n 1 "$REPO_ROOT/src/lupin_app/static/dist/.dist-stamp" 2>/dev/null || printf '' )"

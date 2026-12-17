@@ -857,18 +857,40 @@ def _build_process_explainer( command, args_dict, user_id, user_email, session_i
     Requires:
         - args_dict carries scene_file, as _explainer_scene_file takes it, and may carry source, answers and dry_run
         - answers is the id of an earlier run whose notes this run answers
+        - or args_dict carries redraw, the id of a run whose words the viewer's Redraw saved, and may carry claim, the
+          owner id of the folder's claim; the explainers router's Redraw door is the only caller that sends redraw
 
     Ensures:
         - the job is built only for an admin person, because the viewer it leads to buys speech
+        - a redraw job takes its scene copy, source, answers and dry run from the run; without a claim its claim is its
+          own id at build time, and that is put in the args it keeps, so a job restored after a restart has the same
         - `_finish` records this command on the job
 
     Raises:
-        - ValueError when the submitter is not an admin person, the scene file is refused, or answers names no run
+        - ValueError when the submitter is not an admin person, the scene file is refused, or answers or redraw names
+          no run
     """
     from cosa.agents.process_explainer import run_folder
     from cosa.agents.process_explainer.job import ProcessExplainerJob
 
     _require_admin_person( user_email, reason="a process explainer preview leads to bought speech" )
+    if args_dict.get( "redraw" ) is not None:
+        directory, run, _ = run_folder.find_run_folder( args_dict[ "redraw" ], run_folder.served_repos() )
+        job = ProcessExplainerJob(
+            scene_path = str( directory / run_folder.SCENES_NAME ),
+            source     = run[ "source" ],
+            answers    = run.get( "answers" ),
+            dry_run    = run.get( "dry_run" ) is not False,
+            redraw     = args_dict[ "redraw" ],
+            claim      = args_dict.get( "claim" ),
+            user_id    = user_id,
+            user_email = user_email,
+            session_id = session_id,
+            debug      = debug,
+            verbose    = verbose
+        )
+        job.claim = job.owner
+        return _finish( job, command, { **args_dict, "claim": job.claim }, scheduled_at, monopolize, spawned_by_id_hash )
     path, source = _explainer_scene_file( args_dict )
     answers = args_dict.get( "answers" ) or None
     if answers is not None: run_folder.find_run_folder( answers, run_folder.served_repos() )

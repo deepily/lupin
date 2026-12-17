@@ -32,7 +32,7 @@ def lib( snippet ):
 
 def test_the_three_bundle_lists_are_the_ones_the_build_script_writes():
     built = declared_bundles()
-    assert built == [ "multiplexer", "console", "doc-podcast" ]
+    assert built == [ "multiplexer", "console", "doc-podcast", "explainer-preview" ]
     assert f'DIST_BUNDLES="{" ".join( built )}"' in VM_SCRIPT.read_text()
     assert f'DIST_REQUIRED="{" ".join( built )}"' in PREFLIGHT.read_text()
 
@@ -92,14 +92,14 @@ def test_push_dist_with_every_bundle_built_would_archive_them_and_extract_on_the
     done = push_dist( scratch_checkout( tmp_path, declared_bundles() ), "--dry-run" )
     text = done.stdout + done.stderr
     assert done.returncode == 0
-    assert "tar -czf dist.tar.gz multiplexer console doc-podcast" in text
+    assert "tar -czf dist.tar.gz multiplexer console doc-podcast explainer-preview" in text
     assert "sudo tar -xzf -C /mnt/lupin-data/lupin/src/lupin_app/static/dist" in text
 
 
 def test_push_dist_refuses_naming_each_unbuilt_bundle_and_sends_nothing( tmp_path ):
     done = push_dist( scratch_checkout( tmp_path, [ "multiplexer" ] ), "--dry-run" )
     assert done.returncode == 1
-    assert "not built" in done.stderr and "console doc-podcast" in done.stderr and "Nothing was sent" in done.stderr
+    assert "not built" in done.stderr and "console doc-podcast explainer-preview" in done.stderr and "Nothing was sent" in done.stderr
     assert "tar -czf" not in done.stdout + done.stderr
 
 
@@ -168,7 +168,7 @@ def test_push_dist_prints_each_bundles_build_time_beside_the_newest_source_time(
 def test_push_dist_warns_but_still_ships_a_bundle_built_before_the_newest_source( tmp_path ):
     done = push_dist( stamp( tmp_path, "2025-01-01T00:00:00Z" ), "--dry-run" )
     text = done.stdout + done.stderr
-    assert done.returncode == 0 and text.count( "WARN: older than the newest source; run npm run build" ) == 3
+    assert done.returncode == 0 and text.count( "WARN: older than the newest source; run npm run build" ) == 4
     assert "tar -czf dist.tar.gz" in text
 
 

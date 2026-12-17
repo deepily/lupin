@@ -104,6 +104,9 @@ COPY src/scripts/build-console.sh ./src/scripts/build-console.sh
 # ...and build-doc-podcast.sh, the doc viewer's "Make a podcast" button (row e23b9ed6). Its sources
 # live under js/multiplexer/docPodcast/, which the COPY below already carries.
 COPY src/scripts/build-doc-podcast.sh ./src/scripts/build-doc-podcast.sh
+# ...and build-explainer-preview.sh, the process explainer's preview viewer (row 9993fe2e). Its sources live
+# under js/multiplexer/explainerPreview/, which the COPY below already carries.
+COPY src/scripts/build-explainer-preview.sh ./src/scripts/build-explainer-preview.sh
 COPY src/lupin_app/static/js/multiplexer ./src/lupin_app/static/js/multiplexer
 RUN npm run build
 
@@ -449,6 +452,10 @@ COPY --chown=rruiz:rruiz --from=multiplexer-builder \
 COPY --chown=rruiz:rruiz --from=multiplexer-builder \
      /build/src/lupin_app/static/dist/doc-podcast \
      /var/lupin/src/lupin_app/static/dist/doc-podcast
+# The process explainer's preview viewer bundle (/app/explainers/preview), built by the same stage.
+COPY --chown=rruiz:rruiz --from=multiplexer-builder \
+     /build/src/lupin_app/static/dist/explainer-preview \
+     /var/lupin/src/lupin_app/static/dist/explainer-preview
 COPY --chown=rruiz:rruiz src/lib          /var/lupin/src/lib
 COPY --chown=rruiz:rruiz src/lupin_cli    /var/lupin/src/lupin_cli
 COPY --chown=rruiz:rruiz src/lupin_mcp    /var/lupin/src/lupin_mcp

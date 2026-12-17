@@ -43,7 +43,7 @@ VM_DEEPILY_DATA_DIR="/mnt/lupin-data/projects-data"
 # The gitignored esbuild bundles the pages load from static/dist/. The compose file bind-mounts the VM checkout's
 # ./src over the image's, so the image's copy is hidden and the checkout must carry them; git cannot (bug 527fec6e).
 # One name per build-*.sh in package.json's "build" script; preflight-vm-lib.sh keeps the same list.
-DIST_BUNDLES="multiplexer console doc-podcast"
+DIST_BUNDLES="multiplexer console doc-podcast explainer-preview"
 # The CPU VM (post GPU→CPU downgrade) runs the cloud-GPU topology: model-server on Cloud Run,
 # NO local nvidia container. Using cloud-test.yml here recreates a local GPU model-server that
 # cannot start on the CPU VM ("could not select device driver nvidia"). Source of truth:
@@ -284,7 +284,7 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           on the VM starts every seat without the key and the reuse tools answer KEY_UNREADABLE.
                           The value travels on stdin: it is never in a command line, a log or this verb's output.
                           It says only set / replaced / unchanged. deploy runs it after the code sync.
-  push-dist [commit]    ship the built static/dist bundles (multiplexer, console, doc-podcast) to the
+  push-dist [commit]    ship the built static/dist bundles (multiplexer, console, doc-podcast, explainer-preview) to the
                           VM checkout, which git cannot carry. With a commit, build them from it in a
                           detached tree and stamp it; deploy does this with the commit it bundled.
                           With none, ship this checkout's own: prints each bundle's build time beside

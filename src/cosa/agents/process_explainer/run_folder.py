@@ -15,16 +15,18 @@ import urllib.parse
 from pathlib import Path
 
 from cosa.agents.demo_narration import video_folder as folders
-from cosa.agents.process_explainer.checks import read_checks, may_be_narrated
+from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_be_narrated
 from cosa.agents.process_explainer.scenes import load_scenes
 from cosa.agents.process_explainer.video import PREVIEW_NAME
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
+from cosa.utils.file_hash import file_sha256
 from lupin_mcp.demo_video.demo_script import ScriptError
 
 SCENES_NAME = "explainer.scenes.json"
 RUN_NAME    = "run.json"
 NOT_A_RUN   = "There is no process explainer run with that id."
 
+QUEUED      = "queued"     # Redraw saved the words and the new preview job waits for its turn
 CHECKING    = "checking"
 DRAWING     = "drawing"
 READY       = "ready"
@@ -33,7 +35,7 @@ FAILED      = "failed"
 CANCELLED   = "cancelled"
 DRY_RUN     = "dry run"
 INTERRUPTED = "interrupted"   # never written: the view says it for a running stage whose claim is gone
-RUNNING     = ( CHECKING, DRAWING )
+RUNNING     = ( QUEUED, CHECKING, DRAWING )
 
 
 class RunNotFound( ValueError ):
@@ -135,6 +137,27 @@ def update_run( directory, **changes ):
     return run
 
 
+def save_words( directory, data, job_id ):
+    """
+    Save edited words as the run's scene copy, and mark the run as waiting for its new job.
+
+    Requires:
+        - directory is what find_run_folder returned, and the caller holds its claim in job_id's name
+        - data is the scene file's data with the new words, as edits.apply_edits returned it
+
+    Ensures:
+        - the scene copy holds data as JSON, replaced whole
+        - run.json says job_id, stage queued, no reason to stop, and no times, title time or length, because the old
+          preview's times belong to the old words; every other field, the source's hash included, stays
+        - returns what run.json holds now
+
+    Raises:
+        - OSError when a file cannot be written; ValueError as update_run raises it
+    """
+    write_json_atomic( Path( directory ) / SCENES_NAME, data, indent=2, trailing_newline=True )
+    return update_run( directory, job_id=job_id, stage=QUEUED, stopped_because=None, times=None, title_seconds=None, seconds=None )
+
+
 def _current_checks( directory, repos ):
     """The checks of the scene copy as it is now, or None when there are none to read."""
     try:
@@ -175,12 +198,14 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
 
     Ensures:
         - returns { run_id, folder, title, explainer, source, dry_run, answers, stage, stopped_because, busy, checks,
-          may_narrate, why_not, target_seconds, seconds, video, scenes }
+          may_narrate, why_not, target_seconds, seconds, video, scenes_sha256, scenes }
+        - scenes_sha256 is the hash of the scene copy, which Redraw sends back so words saved since are not overwritten
         - stage is run.json's, except interrupted for a running stage whose claim is no longer live
         - checks is None when there is no current check; otherwise its result, cause, detail and quotes
         - each scene gives name, motion, quote, still (an address or None) and lines; each line gives number, text, on,
-          result, fault, reason, acceptance, rests_on, start and end. A line's result and its reasons are None with no
-          current check, and its times are None before the preview is drawn. Times count from the video's start
+          result, fault, reason, acceptance, accepted, rests_on, start and end. accepted is what is_accepted says of it.
+          A line's result and its reasons are None with no current check, and its times are None before the preview is
+          drawn or after Redraw saved new words. Times count from the video's start
         - video is the preview's address, or None when there is no preview.mp4
     """
     directory = Path( directory )
@@ -198,6 +223,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
             span    = times[ index ][ "lines" ][ number - 1 ] if times else None
             lines.append( { "number": number, "text": line[ "text" ], "on": line.get( "on", [] ),
                             **{ key: verdict.get( key ) for key in ( "result", "fault", "reason", "acceptance", "rests_on" ) },
+                            "accepted": is_accepted( verdict ) if verdict else False,
                             "start": span[ "start" ] + offset if span else None, "end": span[ "end" ] + offset if span else None } )
         still = f"scene-{index + 1}.svg"
         shown.append( { "name": scene[ "name" ], "motion": scene[ "motion" ], "quote": scene[ "quote" ],
@@ -220,5 +246,6 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         "target_seconds"  : scenes[ "target_seconds" ],
         "seconds"         : run.get( "seconds" ),
         "video"           : docs_file_address( directory, PREVIEW_NAME, project_root ) if ( directory / PREVIEW_NAME ).is_file() else None,
+        "scenes_sha256"   : file_sha256( directory / SCENES_NAME ),
         "scenes"          : shown,
     }

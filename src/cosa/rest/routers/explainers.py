@@ -1,19 +1,82 @@
 """
-The process explainer doors: what the viewer page reads of one preview run.
+The process explainer doors: the view of one preview run, its Redraw, and Accept.
 
 A run is named by its own demo id. Every door here takes an admin's login, because the viewer is where a person edits
 words and later buys their speech. A run id that names no readable run gets one answer, whatever was wrong with it.
 """
 
-from typing import Annotated, Dict
+from typing import Annotated, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
 
+from cosa.agents.demo_narration import video_folder as folders
+from cosa.agents.process_explainer import checks as checking
+from cosa.agents.process_explainer import edits as editing
 from cosa.agents.process_explainer import run_folder as runs
+from cosa.rest import agentic_job_factory as factory
 from cosa.rest.auth_middleware import require_admin
 from cosa.rest.routers.approved_jobs import _refuse
+from cosa.rest.routers.v2_ask import get_ask_flow
+from cosa.utils.file_hash import file_sha256
+from lupin_mcp.demo_video.demo_script import ScriptError
 
-router = APIRouter( prefix="/api/explainers", tags=[ "explainers" ] )
+router  = APIRouter( prefix="/api/explainers", tags=[ "explainers" ] )
+COMMAND = "agent router go to process explainer"
+
+
+class SceneWords( BaseModel ):
+    """One scene's boxes as the page holds them: its name, and one text per line shown."""
+
+    model_config = ConfigDict( extra="forbid" )
+
+    name  : str             = Field( ..., min_length=1, max_length=200 )
+    boxes : List[ str ]     = Field( ..., max_length=200 )
+
+
+class RedrawIn( BaseModel ):
+    """
+    Body for POST /api/explainers/redraw.
+
+    `scenes_sha256` is the hash the page read with the words, so words saved since are never overwritten. `scenes` holds
+    every scene in order with its boxes.
+    """
+
+    model_config = ConfigDict( extra="forbid" )
+
+    scenes_sha256 : str                 = Field( ..., min_length=64, max_length=64 )
+    scenes        : List[ SceneWords ]  = Field( ..., min_length=1, max_length=200 )
+
+
+class AcceptIn( BaseModel ):
+    """
+    Body for POST /api/explainers/accept: one judged line, exactly as the page showed it.
+
+    `line` counts from 1 inside its scene. `rests_on`, `fault` and `reason` are the line's own, from the view.
+    """
+
+    model_config = ConfigDict( extra="forbid" )
+
+    scene    : str             = Field( ..., min_length=1, max_length=200 )
+    line     : int             = Field( ..., ge=1 )
+    rests_on : str             = Field( ..., min_length=1, max_length=200 )
+    fault    : Optional[ str ] = Field( None, max_length=2000 )
+    reason   : Optional[ str ] = Field( None, max_length=20000 )
+
+
+def busy_refusal( holder ):
+    """
+    The 409 for a folder another run holds, naming that run.
+
+    Requires:
+        - holder is what claim_holder returned for a live claim: a job id, or "" when the marker names nobody
+
+    Ensures:
+        - returns an HTTPException whose detail is { code: busy, message, holder }
+    """
+    who     = f"Job {holder}" if holder else "Another job"
+    message = f"{who} is working on this run now, so nothing was changed. Wait until it finishes, then press Redraw again."
+    return HTTPException( status_code=409, detail={ "code": "busy", "message": message, "holder": holder } )
 
 
 def explainer_run(
@@ -55,3 +118,93 @@ def explainer_preview( found: Annotated[ tuple, Depends( explainer_run ) ] ):
     """
     directory, run, scenes, repos = found
     return runs.describe_run( directory, run, scenes, repos )
+
+
+@router.post(
+    "/redraw",
+    summary     = "Save edited words and draw the preview again",
+    description = "Saves the viewer's boxes as the run's narration lines, then queues a new preview job for the same run, "
+                  "which checks and draws again. Refused, with no file changed, while another job holds the run. "
+                  "Auth: Bearer JWT of an admin."
+)
+def redraw_explainer(
+    found: Annotated[ tuple, Depends( explainer_run ) ],
+    body: RedrawIn,
+    user: Annotated[ Dict, Depends( require_admin ) ],
+    flow = Depends( get_ask_flow ),
+):
+    """
+    Save the words of one run and queue its new preview job, which holds the run from now.
+
+    Requires:
+        - explainer_run has refused a non-admin and every bad id, before the body is read
+
+    Ensures:
+        - returns { job_id, status, queue_position } for the queued job
+        - 409 busy, naming the holder, when another job holds the run's claim; 409 changed when the scene copy is not
+          the one the page read, or the boxes do not match its lines; 422 words_refused with refusals, a list of
+          { scene, box, message }, when a box cannot be saved; 403 refused when the job cannot be built for this login
+        - every refusal above changes no file
+        - the claim is taken in the job's name before the words are written, so a second Redraw is refused from then on
+        - 502 queue_failed when the queue does not take the job: the words stay saved, the run says it failed, and the
+          claim is released, so Redraw can be pressed again
+    """
+    directory, run, scenes, repos = found
+    holder = folders.claim_holder( directory )
+    if holder is not None: raise busy_refusal( holder )
+    if file_sha256( directory / runs.SCENES_NAME ) != body.scenes_sha256: raise _refuse( 409, "changed", editing.NOT_AS_SHOWN )
+    try:
+        edited = editing.apply_edits( scenes, [ scene.model_dump() for scene in body.scenes ], repos )
+    except editing.EditsRefused as refused:
+        message = "Some words could not be saved. The reason is beside each box; nothing was changed."
+        raise HTTPException( status_code=422, detail={ "code": "words_refused", "message": message, "refusals": refused.refusals } )
+    except ValueError as error:
+        raise _refuse( 409, "changed", str( error ) )
+    session_id = f"process-explainer-{run[ 'run_id' ]}"
+    try:
+        job = factory.create_agentic_job( COMMAND, { "redraw": run[ "run_id" ] }, user[ "uid" ], user[ "email" ], session_id )
+    except factory.SubmitRefused as refusal:
+        raise _refuse( 403, "refused", str( refusal ) )
+    if not folders.claim_narration( directory, job.claim ): raise busy_refusal( folders.claim_holder( directory ) or "" )
+    try:
+        runs.save_words( directory, edited, job.claim )
+    except BaseException:
+        folders.release_narration( directory, job.claim )
+        raise
+    result = flow.submit( job=job, user_id=user[ "uid" ], user_email=user[ "email" ], session_id=session_id, websocket_id=session_id, speak=False )
+    if result.get( "status" ) != "waiting" or not result.get( "job_id" ):
+        print( f"[explainers] redraw {run[ 'run_id' ]} not queued: {result.get( 'status' )!r} {result.get( 'error' )}" )
+        runs.update_run( directory, stage=runs.FAILED, stopped_because="the redraw could not be queued" )
+        folders.release_narration( directory, job.claim )
+        raise _refuse( 502, "queue_failed", "Your words were saved, but the redraw could not be queued. Press Redraw again." )
+    return { "job_id": result[ "job_id" ], "status": result[ "status" ], "queue_position": result.get( "queue_position" ) }
+
+
+@router.post(
+    "/accept",
+    summary     = "Accept one sentence the judge refused or could not check",
+    description = "Records, under the signed-in admin's own name, that they accept one line exactly as the page showed it. "
+                  "A false quote can never be accepted. Auth: Bearer JWT of an admin."
+)
+def accept_explainer_line(
+    found: Annotated[ tuple, Depends( explainer_run ) ],
+    body: AcceptIn,
+    user: Annotated[ Dict, Depends( require_admin ) ],
+):
+    """
+    Accept one line through checks.accept_line, in the caller's name.
+
+    Ensures:
+        - returns { scene, line, acceptance } with the acceptance as checks.json now holds it: { by, at, rests_on, fault }
+        - the person is the login's email, never a value from the body
+        - 409 not_accepted with accept_line's reason, as a sentence, when it refuses; nothing is written then
+    """
+    directory, _, _, repos = found
+    try:
+        saved = checking.accept_line( directory / runs.SCENES_NAME, repos, directory, body.scene, body.line, rests_on=body.rests_on,
+                                      fault=body.fault, reason=body.reason, person=user[ "email" ] )
+    except ( ValueError, ScriptError ) as error:
+        reason = str( error )
+        raise _refuse( 409, "not_accepted", f"{reason[ :1 ].upper()}{reason[ 1: ]}." )
+    line = next( entry for entry in saved[ "lines" ] if ( entry[ "scene" ], entry[ "line" ] ) == ( body.scene, body.line ) )
+    return { "scene": body.scene, "line": body.line, "acceptance": line[ "acceptance" ] }

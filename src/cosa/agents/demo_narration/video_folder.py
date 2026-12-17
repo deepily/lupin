@@ -254,6 +254,28 @@ def renew_narration( directory, owner ):
     return held
 
 
+def claim_holder( directory ):
+    """
+    Say who holds the folder's live claim, so a refusal can name the run that is busy.
+
+    Ensures:
+        - returns None when is_narrating says no claim is live
+        - otherwise returns the marker's text, stripped: a job id, or "" for an empty marker or one that cannot be read
+        - reads under the folder lock, so a claim being written is read whole, and writes nothing else
+
+    Raises:
+        - OSError when the lock file is a link
+    """
+    with _folder_lock( directory ):
+        if not is_narrating( directory ): return None
+        try:
+            descriptor = os.open( Path( directory ) / MARKER_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK )
+        except OSError:
+            return ""
+        with os.fdopen( descriptor, "rb" ) as handle:
+            return handle.read( 1024 ).decode( "utf-8", errors="replace" ).strip() if stat.S_ISREG( os.fstat( handle.fileno() ).st_mode ) else ""
+
+
 def release_narration( directory, owner ):
     """
     Remove owner's claim; another run's claim, an empty marker or none is left as it is.
