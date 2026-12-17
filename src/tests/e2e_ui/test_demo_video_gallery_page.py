@@ -55,8 +55,25 @@ def recordings():
     shutil.rmtree( release, ignore_errors=True )
 
 
-def test_demo_video_gallery_lists_the_videos_newest_first( page, recordings ):
+def _sign_in_with_roles( page, roles ):
+    """
+    Sign in, then fix the roles the page reads.
+
+    The shared test account is not an admin on every server.
+
+    Requires:
+        - page has not loaded a Lupin page yet
+
+    Ensures:
+        - every page loaded afterwards reads exactly these roles for the signed-in user
+    """
     _login( page )
+    user = json.dumps( { "email" : "frozen@example.test", "roles" : roles } )
+    page.context.add_init_script( f"window.localStorage.setItem('user_data', {json.dumps( user )});" )
+
+
+def test_demo_video_gallery_lists_the_videos_newest_first( page, recordings ):
+    _sign_in_with_roles( page, [ "admin" ] )
     page.goto( f"{BASE_URL}/app", wait_until="networkidle", timeout=TIMEOUT_MS )
     page.get_by_test_id( "landing-card-demo-videos" ).click()
     rows = page.locator( f"[data-testid='gallery-row'][data-release='{RELEASE}']" )
@@ -78,6 +95,16 @@ def test_demo_video_gallery_lists_the_videos_newest_first( page, recordings ):
     expect( older.get_by_test_id( "gallery-narrate" ) ).to_have_count( 0 )
     expect( older.locator( "td" ).nth( 5 ).locator( "a" ) ).to_have_text( "Silent" )
     expect( older.locator( "td" ).nth( 5 ).locator( "a" ) ).to_have_attribute( "href", re.compile( rf"/app/docs\?path=lupin/io/demo-videos/{RELEASE}/older000/video\.webm$" ) )
+
+
+def test_demo_video_gallery_hides_narrate_from_a_non_admin( page, recordings ):
+    _sign_in_with_roles( page, [ "user" ] )
+    page.goto( f"{BASE_URL}/app/demo-videos", wait_until="networkidle", timeout=TIMEOUT_MS )
+    rows = page.locator( f"[data-testid='gallery-row'][data-release='{RELEASE}']" )
+
+    expect( rows ).to_have_count( 2, timeout=TIMEOUT_MS )
+    expect( rows.first.get_by_test_id( "gallery-sound" ) ).to_have_attribute( "aria-label", "Narrated" )
+    expect( page.get_by_test_id( "gallery-narrate" ) ).to_have_count( 0 )
 
 
 @pytest.mark.parametrize( "path", ( "/app/demo-videos", f"/app/tasks/narrate?row={ROW}" ), ids=( "gallery", "narrate" ) )
@@ -103,8 +130,7 @@ def test_demo_video_gallery_looks_like_the_other_pages( page, assert_snapshot ):
         { "release": "v0.2.6", "name": "older000", "title": "older000", "narrated": False, "narrating": False, "recorded_at": "2026-01-01T12:00:00Z",
           "narrate_link": None, "row_link": None, "narrated_link": None, "video_link": "[Silent](/app/docs?path=lupin/older.webm)" },
     ]
-    _login( page )
-    page.context.add_init_script( "window.localStorage.setItem('user_data', JSON.stringify({ email: 'frozen@example.test', roles: ['admin'] }));" )
+    _sign_in_with_roles( page, [ "admin" ] )
     page.route( "**/api/demo-videos", lambda route: route.fulfill( status=200, content_type="application/json", body=json.dumps( { "videos": videos } ) ) )
     page.route( "**/api/config/client", lambda route: route.fulfill( status=200, content_type="application/json", body=json.dumps( { "app_timezone": "America/New_York" } ) ) )
     page.goto( f"{BASE_URL}/app/demo-videos", wait_until="networkidle", timeout=TIMEOUT_MS )
