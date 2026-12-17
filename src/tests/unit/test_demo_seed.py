@@ -9,8 +9,11 @@ import re
 
 import pytest
 
+from cosa.rest.password_service import verify_password
+from lupin_mcp.demo_video import demo_replay
+
 from cosa.agents.test_suite import demo_seed
-from cosa.agents.test_suite.demo_seed import DemoSeed, DemoSeedRefused, check_test_database, load_seed
+from cosa.agents.test_suite.demo_seed import DemoSeed, DemoSeedRefused, check_test_database, load_seed, record_seeded
 
 SEED = {
     "demo_id"       : "abc-1",
@@ -27,6 +30,7 @@ class _Result:
 DELETES = {
     "DELETE FROM notifications WHERE id = :id",
     "DELETE FROM job_history WHERE id_hash = :id",
+    "DELETE FROM job_history WHERE user_id = :id",
     "DELETE FROM users WHERE id = :id",
 }
 
@@ -62,11 +66,14 @@ class FakeSession:
             return _Result( None )
         if sql.startswith( "DELETE" ):
             assert sql in DELETES, f"unexpected DELETE text: {sql}"
-            if not self.keep: self.rows[ table ].pop( params[ "id" ], None )
+            if not self.keep: self.rows[ table ] = { key: row for key, row in self.rows[ table ].items() if not self._hit( sql, key, row, params ) }
             return _Result( None )
-        if "count(*)" in sql: return _Result( 1 if params[ "id" ] in self.rows[ table ] else 0 )
+        if "count(*)" in sql: return _Result( sum( self._hit( sql, key, row, params ) for key, row in self.rows[ table ].items() ) )
         found = [ row for row in self.rows[ table ].values() if row.get( "email" ) == params[ "email" ] ]
         return _Result( found[ 0 ][ "id" ] if found else None )
+
+    @staticmethod
+    def _hit( sql, key, row, params ): return ( row.get( "user_id" ) if "WHERE user_id" in sql else key ) == params[ "id" ]
 
     def commit( self ): self.commits += 1
 
@@ -204,3 +211,53 @@ def test_cleanup_failure_after_a_body_error_is_raised_from_the_body_error():
     with pytest.raises( DemoSeedRefused, match="still present" ) as caught:
         with DemoSeed( session, SEED, "hash" ): raise ValueError( "body broke" )
     assert isinstance( caught.value.__cause__, ValueError )
+
+
+def test_a_job_the_demo_made_is_removed_and_another_users_job_is_not():
+    session = FakeSession()
+    session.rows[ "job_history" ][ "theirs" ] = { "user_id": "someone-else" }
+    with DemoSeed( session, SEED, "hash" ) as seeded:
+        session.rows[ "job_history" ][ "made-while-recording" ] = { "user_id": seeded.user_id }
+    assert list( session.rows[ "job_history" ] ) == [ "theirs" ]
+
+
+def test_a_job_of_the_demo_user_left_after_cleanup_is_counted():
+    session = FakeSession( keep=True )
+    seeded  = DemoSeed( session, SEED, "hash" )
+    seeded.user_id = "u"
+    session.rows[ "job_history" ][ "late" ] = { "user_id": "u" }
+    with pytest.raises( DemoSeedRefused, match="1 demo row" ): seeded.remove()
+
+
+def test_the_replay_accepts_the_address_the_seed_makes():
+    for demo_id in ( "abc-1", "a" * 40 ):
+        assert demo_replay.SEEDED_EMAIL_RE.fullmatch( DemoSeed( None, { "demo_id": demo_id }, "hash" ).email )
+
+
+@pytest.mark.parametrize( "code", [ 0, 3 ] )
+def test_a_seeded_recording_signs_in_as_the_seeded_user_and_removes_it( tmp_path, code ):
+    session, calls = FakeSession(), []
+    def run( argv, **kwargs ):
+        ( user, ) = session.rows[ "users" ].values()
+        calls.append( ( argv, kwargs, user ) )
+        return code
+    assert record_seeded( session, "s.json", _write_seed( tmp_path, SEED ), "http://here:7999", "demo-x", run=run ) == code
+    ( argv, kwargs, user ), = calls
+    assert argv[ 1: ] == [ "-m", "lupin_mcp.demo_video.demo_replay", "s.json", "--venue", "8000", "--seeded", "--base-url", "http://here:7999", "--demo-id", "demo-x" ]
+    password = kwargs[ "env" ][ demo_replay.PASSWORD_ENV ]
+    assert kwargs[ "env" ][ demo_replay.EMAIL_ENV ] == user[ "email" ] and verify_password( password, user[ "hash" ] )
+    assert password not in " ".join( argv ) and kwargs[ "timeout" ] == 600
+    assert not any( session.rows.values() )
+
+
+def test_the_replay_process_finds_its_module_without_a_python_path( tmp_path, monkeypatch ):
+    monkeypatch.delenv( "PYTHONPATH", raising=False )
+    done = record_seeded( FakeSession(), tmp_path / "no-script.json", _write_seed( tmp_path, SEED ), "http://h", "demo-x" )
+    assert done.returncode == 1 and done.stderr.startswith( "demo replay: " ) and "no-script.json" in done.stderr
+
+
+def test_a_replay_that_never_ends_still_leaves_no_rows( tmp_path ):
+    session = FakeSession()
+    def run( argv, **kwargs ): raise TimeoutError( "too long" )
+    with pytest.raises( TimeoutError ): record_seeded( session, "s.json", _write_seed( tmp_path, SEED ), "http://h", "demo-x", run=run )
+    assert not any( session.rows.values() )

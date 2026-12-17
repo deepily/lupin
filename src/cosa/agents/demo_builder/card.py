@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+from cosa.agents.demo_builder.config import LONGEST
+
 NOTHING_TO_ADD = "Nothing to add"
 SUGGEST_OTHERS = "Suggest other ideas"
 NONE_OF_THESE  = "None of these"
@@ -14,7 +16,7 @@ ADD            = "Add"
 CLOCK_RE       = re.compile( r"(\d+):([0-5]\d)" )
 DURATION_RE    = re.compile( r"(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m)(?![a-z])" )
 ONLY_LENGTH_RE = re.compile( rf"(?:(?:about|around|roughly)\s+)?(?:{CLOCK_RE.pattern}|{DURATION_RE.pattern}(?:[\s,]*(?:and\s+)?{DURATION_RE.pattern})*)\.?" )
-LONGEST        = 3600
+LONGEST_TEXT   = 200
 MAX_LENGTHS    = 20
 
 
@@ -52,10 +54,11 @@ def length_seconds( text ):
 
     Ensures:
         - returns whole seconds for text such as "90 seconds", "1.5 min", "1 minute 30 seconds" or "1:30"
-        - returns None when the text names no length above zero, or one over an hour
+        - returns None when the text names no length above zero, one over an hour, or is longer than 200 characters
         - returns None when a number in it has no unit, such as "1 minute 30", rather than guess
     """
     lowered = str( text or "" ).strip().lower()
+    if len( lowered ) > LONGEST_TEXT: return None
     clock   = CLOCK_RE.fullmatch( lowered )
     if clock: seconds = int( clock[ 1 ] ) * 60 + int( clock[ 2 ] )
     elif re.search( r"\d", DURATION_RE.sub( "", lowered ) ): return None

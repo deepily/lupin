@@ -40,6 +40,11 @@ HOME = """<html><body>
 <button id="sockets" onclick="for ( const path of [ '/ws/queue/a', '/api/ws/pcm-tts?voice_id=x' ] ) { const s = new WebSocket( location.origin.replace( 'http', 'ws' ) + path ); }">Sockets</button>
 <button id="init" onclick="fetch('/api/init').catch(()=>{})">Settings</button>
 <button id="worker" onclick="fetch('/api/seen-'+typeof Worker+'-'+typeof SharedWorker,{method:'POST'}).catch(()=>{})">Work</button>
+<button id="remove" onclick="if ( confirm('Sure?') ) fetch('/api/job/1',{method:'DELETE'}).catch(()=>{})">Delete</button>
+<button id="away" onclick="fetch('http://dev-venue.test/api/x',{method:'DELETE'}).catch(()=>{})">Away</button>
+<button id="card" onclick="fetch('/api/get-speech-elevenlabs',{method:'POST'}).catch(()=>{});fetch('/api/v2/ask',{method:'POST'}).catch(()=>{});fetch('/api/notify/response',{method:'POST'}).catch(()=>{})">Open card</button>
+<button id="tidy" onclick="if ( confirm('Sure?') ) fetch('/api/confirmed')">Tidy</button>
+<button id="s1" onclick="fetch('/api/x',{method:'POST'})">Speak</button>
 <iframe id="frame" style="width:106px;height:56px" srcdoc="<body style='margin:8px'><button aria-label='Delete' style='width:90px;height:40px' onclick=&quot;fetch('/api/pressed')&quot;></button></body>"></iframe>
 <iframe id="toggle" style="width:106px;height:56px" srcdoc="<body style='margin:8px'><button style='width:90px;height:40px' onclick=&quot;fetch('/api/toggled')&quot;>Panel</button></body>"></iframe>
 <button id="hover" onmouseover="this.textContent='Delete user'">Open</button>
@@ -721,6 +726,68 @@ def test_words_beside_the_element_are_not_read():
         words = [ demo_replay.element_words( page.locator( f"#{name}" ).element_handle() ) for name in ( "empty", "covered" ) ]
         browser.close()
     assert words == [ "empty", "Open covered" ]
+
+
+SEEDED = { demo_replay.EMAIL_ENV: "demo-abc-1@test.com", demo_replay.PASSWORD_ENV: PASSWORD }
+
+
+def seeded_press( tmp_path, selector, *flags ):
+    """Click one control as a seeded account, and return the code and the report."""
+    tmp_path.mkdir( exist_ok=True )
+    steps = [ OPEN_STEPS[ 0 ], { "name": "press", "action": "click", "selector": selector } ]
+    code  = replay( tmp_path, steps, "--venue", "8000", "--seeded", *flags, environ=dict( SEEDED ) )
+    return code, json.loads( ( only_folder( tmp_path ) / "report.json" ).read_text( encoding="utf-8" ) )
+
+
+def test_a_seeded_account_may_delete_and_the_write_is_listed( tmp_path ):
+    code, report = seeded_press( tmp_path, "#remove" )
+    assert ( code, report[ "allowed_writes" ], report[ "blocked_requests" ] ) == ( 0, [ f"DELETE {TEST_ORIGIN}/api/job/1" ], [] )
+    assert ARRIVED[ -1 ] == f"DELETE {TEST_ORIGIN}/api/job/1"
+
+
+def test_a_seeded_account_writes_to_no_other_server_and_resets_nothing( tmp_path ):
+    ARRIVED.clear()
+    assert seeded_press( tmp_path / "a", "#away" )[ 1 ][ "blocked_requests" ] == [ f"DELETE {DEV_ORIGIN}/api/x" ]
+    report = seeded_press( tmp_path / "b", "#init" )[ 1 ]
+    assert ( report[ "blocked_requests" ], report[ "allowed_writes" ] ) == ( [ f"GET {TEST_ORIGIN}/api/init" ], [] )
+    assert ARRIVED == []
+
+
+def test_a_seeded_page_cannot_buy_speech_or_start_a_job_whatever_the_label( tmp_path ):
+    ARRIVED.clear()
+    report = seeded_press( tmp_path, "#card" )[ 1 ]
+    assert sorted( report[ "blocked_requests" ] ) == [ f"POST {TEST_ORIGIN}/api/get-speech-elevenlabs", f"POST {TEST_ORIGIN}/api/v2/ask" ]
+    assert report[ "allowed_writes" ] == [ f"POST {TEST_ORIGIN}/api/notify/response" ] and ARRIVED == report[ "allowed_writes" ]
+
+
+def test_a_browser_question_is_answered_yes_for_a_seeded_account_only( tmp_path ):
+    ARRIVED.clear()
+    steps = [ OPEN_STEPS[ 0 ], { "name": "press", "action": "click", "selector": "#tidy" } ]
+    ( tmp_path / "a" ).mkdir()
+    assert replay( tmp_path / "a", steps, environ={ demo_replay.TOKEN_ENV: TOKEN } ) == 0 and ARRIVED == []
+    seeded_press( tmp_path / "b", "#tidy" )
+    assert ARRIVED == [ f"GET {TEST_ORIGIN}/api/confirmed" ]
+
+
+def test_a_seeded_account_still_may_not_buy_speech( tmp_path ):
+    steps = [ OPEN_STEPS[ 0 ], { "name": "press", "action": "click", "selector": "#s1" } ]
+    assert replay( tmp_path, steps, "--venue", "8000", "--seeded", environ=dict( SEEDED ) ) == 3
+
+
+def test_the_seeded_run_opens_the_address_it_is_given( tmp_path ):
+    code, report = seeded_press( tmp_path, "#remove", "--base-url", DEV_ORIGIN + "/" )
+    assert ( code, report[ "allowed_writes" ] ) == ( 0, [ f"DELETE {DEV_ORIGIN}/api/job/1" ] )
+
+
+@pytest.mark.parametrize( "flags, environ, message", [
+    ( ( "--venue", "7999", "--seeded" ), { demo_replay.TOKEN_ENV: TOKEN }, "--seeded runs only on 8000, not 7999" ),
+    ( ( "--venue", "8000", "--seeded" ), { demo_replay.EMAIL_ENV: EMAIL, demo_replay.PASSWORD_ENV: PASSWORD }, "needs the account a demo seed made" ),
+    ( ( "--venue", "8000", "--seeded" ), { demo_replay.EMAIL_ENV: "x-demo-a@test.com", demo_replay.PASSWORD_ENV: PASSWORD }, "needs the account a demo seed made" ),
+    ( ( "--venue", "7999", "--base-url", "http://elsewhere" ), { demo_replay.TOKEN_ENV: TOKEN }, "--base-url goes only with --seeded" ),
+] )
+def test_seeded_rights_are_refused_to_everyone_else( tmp_path, capsys, flags, environ, message ):
+    assert replay( tmp_path, OPEN_STEPS[ :1 ], *flags, environ=environ, factory=None ) == 1
+    assert message in capsys.readouterr().err and not ( tmp_path / "root" ).exists()
 
 
 def test_main_builds_its_own_configuration_when_none_is_given( tmp_path, monkeypatch ):

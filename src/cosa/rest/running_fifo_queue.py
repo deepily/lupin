@@ -8,6 +8,7 @@ from cosa.rest.queue_util import emit_job_state_transition
 from cosa.rest.queue_protocol import is_queueable_job
 from cosa.agents.agent_base import AgentBase
 from cosa.agents.agentic_job_base import AgenticJobBase
+from cosa.agents.shared.stale_server import describe_failure
 from cosa.memory.input_and_output_table import InputAndOutputTable
 from cosa.memory.solution_snapshot import SolutionSnapshot
 from cosa.memory.gist_normalizer import GistNormalizer
@@ -792,7 +793,7 @@ class RunningFifoQueue( FifoQueue ):
                 error_msg   = cause
                 stack_trace = cause
             else:
-                error_msg   = str( cause )
+                error_msg   = describe_failure( cause )
                 try:
                     stack_trace = "".join( traceback.format_exception( type( cause ), cause, cause.__traceback__ ) )
                 except Exception:

@@ -17,7 +17,7 @@ The action deny-list lives here. A replay must never approve, delete, submit, se
 never reach the API's write doors either. So a step is denied when its selector holds a denied word, or when
 its address is under /api/. Long words match anywhere in the lower-cased text, so "btn-Submit" and "payment" are
 both refused. Short words such as "run" match only as a word of their own, so "trunk" is not refused and "runBtn" is.
-A false refusal costs a rewritten selector, or the step when the control itself shows the word. A miss costs a real action.
+A seeded demo account on the test server may write, so for it only ALWAYS_DENIED is refused. A false refusal costs a rewritten selector, or the step when the control itself shows the word. A miss costs a real action.
 """
 
 import posixpath
@@ -37,6 +37,9 @@ DENIED_WORDS  = ( "approve", "delete", "submit", "send", "pay", "speak", "remove
 # Found inside too many harmless words, so each of these counts only when it stands alone.
 DENIED_WHOLE  = ( "yes", "ok", "post", "reply", "buy", "accept", "grant", "reset", "run", "start", "kill", "cancel", "play", "listen", "voice",
                   "audio", "tts", "reload", "reinit", "restart", "resume", "archive", "reject", "stop", "clear" )
+# Refused for a seeded demo account too, so a demo never shows a dead speech or payment control. The runner's write guard
+# turns the purchase itself away.
+ALWAYS_DENIED = ( "speak", "pay", "purchase", "checkout", "buy", "play", "listen", "voice", "audio", "tts" )
 CAMEL_RE      = re.compile( r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])" )
 WORD_RE       = re.compile( r"[a-z0-9]+" )
 API_PREFIX    = "/api/"
@@ -47,34 +50,37 @@ class ScriptError( Exception ):
     """A demo script that cannot be read or does not pass its checks."""
 
 
-def denied_word( *texts ):
+def denied_word( *texts, seeded=False ):
     """
     Say which denied word a piece of text holds.
 
     Requires:
         - texts are strings, or None for a field the element does not have
+        - seeded says the demo runs as a seeded account on the test server
 
     Ensures:
         - returns the first word of DENIED_WORDS found in any text, matched in lower case anywhere in it
         - else the first word of DENIED_WHOLE that stands alone in a text; a capital letter or punctuation starts a new word
+        - looks only for the words in ALWAYS_DENIED when seeded
         - returns None when none is found
     """
     for text in texts:
         lowered = ( text or "" ).lower()
         alone   = set( WORD_RE.findall( CAMEL_RE.sub( " ", text or "" ).lower() ) )
         for word in DENIED_WORDS:
-            if word in lowered: return word
+            if word in lowered and ( not seeded or word in ALWAYS_DENIED ): return word
         for word in DENIED_WHOLE:
-            if word in alone: return word
+            if word in alone and ( not seeded or word in ALWAYS_DENIED ): return word
     return None
 
 
-def step_denial( step ):
+def step_denial( step, seeded=False ):
     """
     Say why a step is refused before the browser is opened, or None when it may run.
 
     Requires:
         - step is a dict that passed validate_script
+        - seeded is as denied_word takes it
 
     Ensures:
         - a goto to an address under /api/ is refused as a write door, also when dots, escapes, tabs or backslashes hide the path
@@ -89,7 +95,7 @@ def step_denial( step ):
         if f"{posixpath.normpath( path )}/".startswith( API_PREFIX ): return f"goto {step[ 'url' ]} reaches the API, which a replay must not"
         return None
     if action in ( "click", "fill" ):
-        word = denied_word( step[ "selector" ] )
+        word = denied_word( step[ "selector" ], seeded=seeded )
         if word is not None: return f"{action} {step[ 'selector' ]} names a control that may {word}"
     return None
 
@@ -171,14 +177,15 @@ def load_script( path ):
     return validate_script( data )
 
 
-def denied_steps( script ):
+def denied_steps( script, seeded=False ):
     """
     List every step a replay would refuse, without opening a browser.
 
     Requires:
         - script passed validate_script
+        - seeded is as denied_word takes it
 
     Ensures:
         - returns ( step name, reason ) pairs in script order; empty when every step may run
     """
-    return [ ( step[ "name" ], reason ) for step in script[ "steps" ] if ( reason := step_denial( step ) ) is not None ]
+    return [ ( step[ "name" ], reason ) for step in script[ "steps" ] if ( reason := step_denial( step, seeded ) ) is not None ]
