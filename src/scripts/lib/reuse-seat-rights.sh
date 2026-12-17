@@ -159,7 +159,7 @@ session="$( as_seat "cd $SEAT_CLONE && env LUPIN_ROOT=$HARNESS_CLONE $LIB_DIR/bi
 SEAT_UID="$( as_seat 'id -u' )"
 # The account's manager is started for this check, as the harness starts it before a run, and stopped again.
 systemctl start "user@$SEAT_UID.service"
-must "a seat program runs under the limited slice" "XDG_RUNTIME_DIR=/run/user/$SEAT_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$SEAT_UID/bus systemd-run --user --scope --quiet cat /proc/self/cgroup | grep -qF /user-$SEAT_UID.slice/"
+must "a seat program runs under the limited slice" "[[ \"\$( XDG_RUNTIME_DIR=/run/user/$SEAT_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$SEAT_UID/bus systemd-run --user --scope --quiet cat /proc/self/cgroup )\" == */user-$SEAT_UID.slice/* ]]"
 limits="$( systemctl show "user-$SEAT_UID.slice" -p TasksMax -p MemoryMax 2>&1 )"
 systemctl stop "user@$SEAT_UID.service"
 case "$limits" in *=infinity*|"") fail "the seat slice has a task and a memory limit" ;; *TasksMax=*MemoryMax=*) pass "the seat slice has a task and a memory limit" ;; *) fail "the seat slice has a task and a memory limit" ;; esac
