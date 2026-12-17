@@ -231,6 +231,14 @@ INITIAL_DETECTION_EXEMPTIONS = {
             "e33d7c42, slice 3 of the demo builder plan). A spoken brief is a later slice. There is no "
             "utterance to route and no confirmation card. Hence it waives 'prompt', 'training' and 'card'.",
     },
+    "agent router go to process explainer": {
+        "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
+        "reason":
+            "Never reached by initial router detection; a Claude session starts it through the request card or "
+            "by name (row 9993fe2e, step 5.1 of the process explainer plan). Rick adds it to the voice router "
+            "himself, once it works end to end. There is no utterance to route and no confirmation card. Hence "
+            "it waives 'prompt', 'training' and 'card'.",
+    },
     "agent router go to principle extractor": {
         "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
         "reason":

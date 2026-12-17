@@ -32,8 +32,14 @@ def _payload( **options ):
 # ---- the registry (AC 1-1, AC 1-1b) ----
 
 def test_the_podcast_entry_allows_exactly_its_four_options():
-    assert set( aj.REGISTRY ) == { "podcast" }
+    assert set( aj.REGISTRY ) == { "podcast", "process_explainer" }
     assert set( aj.REGISTRY[ "podcast" ].options ) == { "script_type", "languages", "review", "length" }
+    assert aj.REGISTRY[ "podcast" ].source_argument is None
+
+
+def test_the_process_explainer_entry_allows_only_the_run_it_answers():
+    kind = aj.REGISTRY[ "process_explainer" ]
+    assert ( set( kind.options ), kind.source_argument, kind.bound_argument() ) == ( { "answers" }, "source", "scene_file" )
 
 
 def test_every_option_of_every_entry_is_known_to_its_commands_contract():
@@ -44,7 +50,7 @@ def test_every_option_of_every_entry_is_known_to_its_commands_contract():
         for option in kind.options:
             names.append( option )
             assert option in known, f"{kind.name}.{option} is not in {kind.command}'s arg_mapping or fallback_questions"
-    assert len( names ) == 4
+    assert len( names ) == 5
 
 
 def test_the_bound_document_argument_comes_from_the_commands_file_args():

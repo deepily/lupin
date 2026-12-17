@@ -15,6 +15,7 @@ Used by:
 
 import ast
 import functools
+import os
 import shlex
 
 from typing import Optional
@@ -716,12 +717,13 @@ def _build_principle_extractor( command, args_dict, user_id, user_email, session
     return _finish( job, command, args_dict, scheduled_at, monopolize, spawned_by_id_hash )
 
 
-def _require_admin_person( user_email ):
+def _require_admin_person( user_email, reason="demo narration buys speech" ):
     """
     Refuse a submitter who is not a signed-in admin person.
 
     Requires:
         - user_email is the submitter's account address
+        - reason says why the job is an admin's alone; it opens the refusal
 
     Ensures:
         - returns None when the account holds the admin role and not the service account role
@@ -733,7 +735,7 @@ def _require_admin_person( user_email ):
     user  = user_service.get_user_by_email( user_email )
     roles = ( user or { } ).get( "roles" ) or [ ]
     if "admin" not in roles or "service_account" in roles:
-        raise ValueError( "demo narration buys speech, so only a signed-in admin's click may start it" )
+        raise ValueError( f"{reason}, so only a signed-in admin's click may start it" )
 
 
 def _build_demo_narration( command, args_dict, user_id, user_email, session_id, debug, verbose,
@@ -801,6 +803,102 @@ def _build_demo_builder( command, args_dict, user_id, user_email, session_id, de
     job = DemoBuilderJob(
         brief      = brief,
         release    = args_dict.get( "release" ) or None,
+        user_id    = user_id,
+        user_email = user_email,
+        session_id = session_id,
+        debug      = debug,
+        verbose    = verbose
+    )
+    return _finish( job, command, args_dict, scheduled_at, monopolize, spawned_by_id_hash )
+
+
+def _explainer_scene_file( args_dict ):
+    """
+    Find the scene file a preview run is to copy, and the `<repo>/<path>` it stands for.
+
+    Requires:
+        - args_dict may carry scene_file, either `<repo>/<path>` in a served repo or the request card's copy as an
+          absolute path; a copy also carries source, the `<repo>/<path>` it was copied from
+
+    Ensures:
+        - returns ( path, source ): the real path to read, and the original's `<repo>/<path>`
+        - a `<repo>/<path>` passes the same checks as a source document of the submit door
+
+    Raises:
+        - ValueError when scene_file is missing, a copy is not in the card's folder of copies or lacks its source,
+          the source of a copy fails the submit door's checks, or the name does not end in .scenes.json
+    """
+    from cosa.rest.approved_jobs import copy_directory
+    from cosa.rest.routers.docs_files import _get_scope_registry
+    from cosa.rest.v2.source_document import resolve_within_root, split_scope, validate_source_documents
+
+    scene_file, source = args_dict.get( "scene_file" ), args_dict.get( "source" )
+    if not isinstance( scene_file, str ) or not scene_file.strip():
+        raise ValueError( "a process explainer preview needs scene_file, the `<repo>/<path>` of a file ending in .scenes.json" )
+    if os.path.isabs( scene_file ):
+        path, error = resolve_within_root( copy_directory(), os.path.relpath( scene_file, copy_directory() ) )
+        if error is not None or not os.path.isfile( path ):
+            raise ValueError( f"scene_file {scene_file!r} is not a copy that the request card made" )
+        if not isinstance( source, str ) or split_scope( source )[ 2 ] is not None or os.path.basename( source ) != os.path.basename( path ):
+            raise ValueError( "a copy of a scene file needs source, the `<repo>/<path>` it was copied from" )
+        error = validate_source_documents( source, _get_scope_registry() )[ 1 ]
+        if error is not None: raise ValueError( f"the original it names is refused: {error}" )
+    else:
+        paths, error = validate_source_documents( scene_file, _get_scope_registry() )
+        if error is not None: raise ValueError( error )
+        path, source = paths[ 0 ], scene_file
+    if not source.endswith( ".scenes.json" ): raise ValueError( f"{source} is not a scene file: its name must end in .scenes.json" )
+    return path, source
+
+
+def _explainer_dry_run( value ):
+    """
+    Read the dry_run argument of a preview run as a plain yes or no.
+
+    Requires:
+        - value is what the request carried for dry_run, or None when it carried none
+
+    Ensures:
+        - returns True for a recognised yes and False for a recognised no, None or an empty string
+
+    Raises:
+        - ValueError for any other value, so a word such as maybe never runs the real judge by default
+    """
+    if value is None or isinstance( value, bool ): return bool( value )
+    said = value.strip().lower() if isinstance( value, str ) else None
+    if said in ( "yes", "true", "1", "enable", "enabled" ): return True
+    if said in ( "", "no", "false", "0", "disable", "disabled" ): return False
+    raise ValueError( f"dry_run must be yes or no, not {value!r}" )
+
+
+def _build_process_explainer( command, args_dict, user_id, user_email, session_id, debug, verbose,
+                              scheduled_at, monopolize, spawned_by_id_hash ):
+    """
+    Build the job for `agent router go to process explainer`.
+
+    Requires:
+        - args_dict carries scene_file, as _explainer_scene_file takes it, and may carry source, answers and dry_run
+        - answers is the id of an earlier run whose notes this run answers
+
+    Ensures:
+        - the job is built only for an admin person, because the viewer it leads to buys speech
+        - `_finish` records this command on the job
+
+    Raises:
+        - ValueError when the submitter is not an admin person, the scene file is refused, or answers names no run
+    """
+    from cosa.agents.process_explainer import run_folder
+    from cosa.agents.process_explainer.job import ProcessExplainerJob
+
+    _require_admin_person( user_email, reason="a process explainer preview leads to bought speech" )
+    path, source = _explainer_scene_file( args_dict )
+    answers = args_dict.get( "answers" ) or None
+    if answers is not None: run_folder.find_run_folder( answers, run_folder.served_repos() )
+    job = ProcessExplainerJob(
+        scene_path = path,
+        source     = source,
+        answers    = answers,
+        dry_run    = _explainer_dry_run( args_dict.get( "dry_run" ) ),
         user_id    = user_id,
         user_email = user_email,
         session_id = session_id,
@@ -968,6 +1066,7 @@ _UNWRAPPED_JOB_BUILDERS = {
     "agent router go to principle extractor"       : _build_principle_extractor,
     "agent router go to demo narration"            : _build_demo_narration,
     "agent router go to demo builder"              : _build_demo_builder,
+    "agent router go to process explainer"         : _build_process_explainer,
     "agent router go to bug fix expediter"         : _build_bug_fix_expediter,
     "agent router go to test fix expediter"        : _build_test_fix_expediter,
     "agent router go to test fix expediter resume" : _build_test_fix_expediter_resume,

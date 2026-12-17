@@ -12,7 +12,7 @@ pins:
   - cosa.rest.job_persistence.record_server_available@eca7376c32
   - cosa.rest.job_persistence.get_last_available@ef011522bb
   - cosa.rest.job_persistence.get_restorable_jobs@b0688202c2
-  - cosa.rest.job_persistence.restore_pending_jobs@9d091bd8eb
+  - cosa.rest.job_persistence.restore_pending_jobs@5d71cf66a5
 ---
 # Job persistence: writing a job's life and restoring it
 
@@ -28,7 +28,7 @@ pins:
 ## Restart
 - `record_server_available` stamps one lifecycle row from the clock heartbeat and at clean shutdown. `get_last_available` reads it, or `None` on a first boot or a failed read.
 - `get_restorable_jobs` returns every `pending` row, or `[]` on a database failure. Call it after `mark_interrupted_jobs`, which decides which rows stay pending.
-- `restore_pending_jobs( restorable, job_factory, ask_flow )` rebuilds each job from its stored `original_args` and its old `id_hash`, and re-holds a paused one. A row with no `routing_command`, or whose factory returns `None`, is skipped. It returns the count submitted. A refused submit still counts.
+- `restore_pending_jobs( restorable, job_factory, ask_flow )` rebuilds each job from its stored `original_args` and its old `id_hash`, and re-holds a paused one. A row with no `routing_command`, whose factory returns `None`, or whose builder raises `SubmitRefused`, is skipped. A refused row is also marked failed with the reason, so the next boot does not retry it. It returns the count submitted. A refused submit still counts.
 
 ## Don't
 - Don't build a restored job from the whole metadata. The submit args live under `original_args`.

@@ -452,6 +452,29 @@ def test_the_whole_check_with_its_second_try_ends_before_the_jobs_claim_is_taken
     assert f"{sum( agy.limits ) + sum( site.waits ):.0f} seconds" in " ".join( checks.check_explainer.__doc__.split() )
 
 
+def test_on_step_hears_the_judge_and_the_wait_in_order( site ):
+    heard, agy = [], StandIn( UNAVAILABLE, said( json.dumps( rulings( "ok", "ok", "ok" ) ) ) )
+    site.check( agy, on_step=heard.append, sleep=lambda seconds: heard.append( seconds ) )
+    assert heard == [ checks.STEP_JUDGE, checks.STEP_RETRY, 15.0, checks.STEP_JUDGE ]
+
+
+def test_on_step_is_not_called_when_a_quote_is_false( site ):
+    data = scene_data()
+    data[ "scenes" ][ 1 ][ "quote" ] = "everything is lost on the way"
+    site.write( data )
+    heard = []
+    site.fails( StandIn(), on_step=heard.append )
+    assert heard == []
+
+
+def test_what_on_step_raises_passes_unchanged_and_nothing_is_saved( site ):
+    def stop( name ): raise KeyboardInterrupt( name )
+    agy = StandIn()
+    with pytest.raises( KeyboardInterrupt, match=checks.STEP_JUDGE ):
+        site.check( agy, on_step=stop )
+    assert ( agy.versions, os.path.exists( site.folder / "checks.json" ) ) == ( 0, False )
+
+
 def real_program( site, body ):
     site.agy.write_text( f"#!/bin/sh\nif [ \"$1\" = --version ]; then echo 1.6.0; exit; fi\n{body}\n", encoding="utf-8" )
 

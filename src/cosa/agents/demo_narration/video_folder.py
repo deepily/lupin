@@ -6,9 +6,11 @@ the first eight characters of its row id. It holds `video.webm`, the seat's `nar
 optional `timeline.json` and, once narrated, `narrated.mp4`. A feature demo's folder is named by its
 whole demo id. A folder with any other name is listed, but has no Narrate link.
 
-A marker file beside the video says a narration is running, so two clicks buy speech once.
+A marker file beside the video says a run holds the folder, so two clicks buy speech once. It holds
+the job id of the run that claimed it, and only that run may renew or remove it.
 """
 
+import contextlib
 import fcntl
 import os
 import re
@@ -161,35 +163,108 @@ def is_narrating( directory, now=None ):
     return ( now if now is not None else time.time() ) - made < MARKER_STALE_SECONDS
 
 
-def claim_narration( directory ):
+@contextlib.contextmanager
+def _folder_lock( directory ):
     """
-    Claim the folder for one narration.
+    Hold the folder's claim lock for the length of a with block.
+
+    Raises:
+        - OSError when the lock file is a link
+    """
+    with os.fdopen( os.open( Path( directory ) / LOCK_NAME, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o644 ), "w" ) as lock:
+        fcntl.flock( lock, fcntl.LOCK_EX )
+        yield
+
+
+def _holds_claim( directory, owner ):
+    """
+    Say whether the marker is a file, not a link, whose text is owner.
+
+    Requires:
+        - the caller holds the folder lock
+        - owner is a non-blank string, as _checked_owner returns it, so an empty marker is never anyone's own
 
     Ensures:
-        - returns True and writes the marker when no narration is running
+        - a marker that cannot be read counts as another run's
+    """
+    try:
+        descriptor = os.open( Path( directory ) / MARKER_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK )
+    except OSError:
+        return False
+    if not stat.S_ISREG( os.fstat( descriptor ).st_mode ):
+        os.close( descriptor )
+        return False
+    with os.fdopen( descriptor, "rb" ) as handle:
+        return handle.read( 1024 ) == owner.encode( "utf-8" )
+
+
+def _checked_owner( owner ):
+    """Return owner when it is a non-blank one-line string; raise ValueError otherwise."""
+    if not isinstance( owner, str ) or not owner.strip() or "\n" in owner or len( owner.encode( "utf-8" ) ) > 1000:
+        raise ValueError( f"a claim needs its owner's job id, got {owner!r}" )
+    return owner
+
+
+def claim_narration( directory, owner ):
+    """
+    Claim the folder for one run, in the name of owner.
+
+    Requires:
+        - owner is the claiming job's id
+
+    Ensures:
+        - returns True and writes the marker, holding owner, when no claim is live
         - a stale marker is replaced
-        - returns False, writing nothing, when a live marker is there
+        - returns False, writing nothing, when a live marker is there, whoever holds it
         - of callers claiming at the same moment exactly one gets True, because the check and the write
           happen under one file lock
         - nothing outside the folder is written: a linked marker is replaced, never followed
 
     Raises:
         - OSError when the lock file is a link
+        - ValueError when owner is blank or holds a line break
     """
-    directory = Path( directory )
-    marker    = directory / MARKER_NAME
-    with os.fdopen( os.open( directory / LOCK_NAME, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o644 ), "w" ) as lock:
-        fcntl.flock( lock, fcntl.LOCK_EX )
+    owner  = _checked_owner( owner )
+    marker = Path( directory ) / MARKER_NAME
+    with _folder_lock( directory ):
         won = not is_narrating( directory )
         if won:
             marker.unlink( missing_ok=True )
-            os.close( os.open( marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o644 ) )
+            with os.fdopen( os.open( marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o644 ), "w", encoding="utf-8" ) as handle:
+                handle.write( owner )
     return won
 
 
-def release_narration( directory ):
-    """Remove the narration marker; a folder without one is left as it is."""
-    ( Path( directory ) / MARKER_NAME ).unlink( missing_ok=True )
+def renew_narration( directory, owner ):
+    """
+    Keep owner's claim from going stale, while owner still holds it.
+
+    Ensures:
+        - returns True and moves the marker's time to now when the marker holds owner, also a stale one nobody took
+        - returns False, changing nothing, when the marker is gone, holds another id or is empty
+
+    Raises:
+        - OSError when the lock file is a link
+        - ValueError as claim_narration raises it
+    """
+    owner = _checked_owner( owner )
+    with _folder_lock( directory ):
+        held = _holds_claim( directory, owner )
+        if held: os.utime( Path( directory ) / MARKER_NAME, follow_symlinks=False )
+    return held
+
+
+def release_narration( directory, owner ):
+    """
+    Remove owner's claim; another run's claim, an empty marker or none is left as it is.
+
+    Raises:
+        - OSError when the lock file is a link
+        - ValueError as claim_narration raises it
+    """
+    owner = _checked_owner( owner )
+    with _folder_lock( directory ):
+        if _holds_claim( directory, owner ): ( Path( directory ) / MARKER_NAME ).unlink()
 
 
 def view_link( directory, name, label, project_root=None ):

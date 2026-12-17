@@ -7,7 +7,7 @@ pins:
   - cosa.agents.demo_narration.gallery.pr_list@802d46eafd
   - cosa.agents.demo_narration.gallery.row_id_of@052b0c4a81
   - cosa.agents.demo_narration.gallery.store_title@12dce1874c
-  - cosa.agents.demo_narration.job.DemoNarrationJob@0b56c74cfb
+  - cosa.agents.demo_narration.job.DemoNarrationJob@bba6434ae3
   - cosa.agents.demo_narration.job.amend_row@05e568fb17
   - cosa.rest.db.repositories.task_repository.amend_in_own_session@1ff3f6b1aa
   - cosa.rest.routers.demo_videos.demo_video_list@1ea1bc972a

@@ -30,6 +30,7 @@ from sqlalchemy import update, select, func, and_
 from cosa.rest.db.database import get_db
 from cosa.rest.postgres_models import JobHistory, ServerLifecycle
 from cosa.rest.job_state import JobState
+from cosa.rest.v2.refusal import SubmitRefused
 from cosa.config.configuration_manager import ConfigurationManager
 
 
@@ -84,6 +85,7 @@ AGENTIC_JOB_TYPES = frozenset( {
     "test_suite",  # Added 2026-04-05 Session 389: scheduled test-suite jobs need DB persistence
                    # to survive server reloads. Discovered when Phase D scheduled job was lost
                    # repeatedly on uvicorn hot-reload.
+    "process_explainer",  # a waiting preview survives a restart and is queued again; it buys nothing
     "test_fix_expediter",  # Added 2026-04-11 Session 1b8c1cc0 (TFE forensics fix). Without this
                            # every TFE failure landed in the UI as "Unknown error" because the
                            # entire persistence layer was gated behind this allowlist. See plan:
@@ -840,8 +842,9 @@ def restore_pending_jobs( restorable, job_factory, ask_flow, register_scoped_job
         - scheduled_at rides through verbatim (None => immediate)
         - a job that was paused before the bounce is re-held (state = `PAUSED`) before
           push, so it is never eligible and comes back paused, not silently running
-        - a row missing routing_command, or whose factory returns None, is skipped
-          with a logged reason — never a hard failure that strands the rest
+        - a row missing routing_command, whose factory returns None, or whose builder raises SubmitRefused,
+          is skipped with a logged reason — never a hard failure that strands the rest
+        - a row whose builder refuses is also marked failed with the reason, so the next boot does not retry it
         - returns the count actually pushed
 
     Raises:
@@ -861,14 +864,20 @@ def restore_pending_jobs( restorable, job_factory, ask_flow, register_scoped_job
         # live (row 2817b0f5 E2E): a restored dry_run "unit" job came back as a
         # REAL "integration, e2e" run.
         original_args = ( job_data.get( "metadata_json" ) or {} ).get( "original_args" ) or {}
-        job = job_factory(
-            command    = routing_cmd,
-            args_dict  = original_args,
-            user_id    = job_data[ "user_id" ],
-            user_email = job_data[ "user_email" ],
-            session_id = job_data[ "session_id" ],
-            debug      = debug,
-        )
+        try:
+            job = job_factory(
+                command    = routing_cmd,
+                args_dict  = original_args,
+                user_id    = job_data[ "user_id" ],
+                user_email = job_data[ "user_email" ],
+                session_id = job_data[ "session_id" ],
+                debug      = debug,
+            )
+        except SubmitRefused as refusal:
+            # A builder that refuses now, such as for an input deleted while the server was down, skips this job only.
+            print( f"[CJ-PERSIST] Cannot restore {job_data[ 'id_hash' ]}: the builder refused it: {refusal}" )
+            persist_job_failed_from_metadata( job_data[ "id_hash" ], { "error": f"Not restored after a restart: the builder refused it: {refusal}" } )
+            continue
         if job is None:
             print( f"[CJ-PERSIST] Cannot restore {job_data[ 'id_hash' ]}: factory returned None" )
             continue

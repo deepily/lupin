@@ -566,3 +566,22 @@ class TestRestorePendingJobs:
         # A boot-time catch-up must not announce itself: a user coming back to a
         # bounced box would hear a burst of TTS about work they did not just ask for.
         assert sent[ "speak" ] is False
+
+    def test_a_builder_that_refuses_skips_only_its_own_row( self ):
+        """A waiting job whose builder now refuses does not strand the rows after it."""
+        from cosa.rest.v2.refusal import SubmitRefused
+        def factory( **kwargs ):
+            if kwargs[ "args_dict" ] == { "gone": True }: raise SubmitRefused( "bad_input", "the file is gone" )
+            return _FakeJob()
+        flow = _FakeFlow()
+        rows = [ _restorable( "px-1", original_args={ "gone": True } ), _restorable( "ts-2" ) ]
+        with patch( "cosa.rest.job_persistence.persist_job_failed_from_metadata" ) as failed:
+            assert restore_pending_jobs( rows, factory, flow ) == 1
+        assert [ job.id_hash for job in flow.submitted ] == [ "ts-2" ]
+        failed.assert_called_once_with( "px-1", { "error": "Not restored after a restart: the builder refused it: the file is gone" } )
+
+
+def test_a_waiting_explainer_preview_is_an_agentic_job_that_survives_a_restart():
+    from cosa.agents.process_explainer.job import ProcessExplainerJob
+    from cosa.rest.job_persistence import AGENTIC_JOB_TYPES, is_agentic_job_type
+    assert ProcessExplainerJob.JOB_TYPE in AGENTIC_JOB_TYPES and is_agentic_job_type( "process_explainer" )

@@ -2,7 +2,7 @@
 capability: approved-job-door
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.rest.approved_jobs.JobKind@3c63b85959
+  - cosa.rest.approved_jobs.JobKind@2b442a0d6d
   - cosa.rest.approved_jobs.job_kind@5aae721c0e
   - cosa.rest.approved_jobs.validated_options@78146f1e94
   - cosa.rest.routers.approved_jobs.AskJobIn@a3150bd857
@@ -20,7 +20,7 @@ A session proposes a job of a document; a person's yes starts it, as that person
 - Silence for 60 seconds is a yes, and the job runs as the recipient. A service account's card starts nothing on timeout.
 
 ## The registry
-- `REGISTRY` maps a job kind to a `JobKind`: its v2 `command`, its `options` with a validator each, and its card wording. Podcast is the only kind, with `script_type`, `languages`, `review` and `length`.
+- `REGISTRY` maps a job kind to a `JobKind`: its v2 `command`, its `options` with a validator each, and its card wording. The kinds are podcast, with `script_type`, `languages`, `review` and `length`, and `process_explainer`, with `answers` ([[process-explainer-preview]]). A kind's `source_argument` also passes the original's `<scope>/<path>` beside the copy.
 - `JobKind.bound_argument()` reads the document argument from the command's `arg_spec.file_args`, never restated.
 - `job_kind` and `validated_options` refuse with `unknown_kind`, `unknown_option` or `bad_option`, each HTTP 400.
 

@@ -31,6 +31,10 @@ COULD_NOT_CHECK = "could not check"
 
 MIN_QUOTE_WORDS = 3
 
+# What check_explainer tells its on_step callback, as the judge's part of the check begins.
+STEP_JUDGE = "asking the judge"
+STEP_RETRY = "waiting to ask the judge again"
+
 # What each object in checks.json holds, as scenes._read_fields takes it: the fields it must have, then those it may have.
 _NOTE          = ( lambda value: value is None or scenes._TEXT[ 0 ]( value ), "must be text or null" )
 _STRING        = ( lambda value: isinstance( value, str ), "must be a string" )
@@ -241,7 +245,7 @@ def accept_line( scene_path, repos, folder, scene, line, *, rests_on, fault, rea
     return checks
 
 
-def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runner=None, sleep=time.sleep ):
+def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runner=None, sleep=time.sleep, on_step=None ):
     """
     Check a scene file's quotes and have its narration judged, and save what was found.
 
@@ -250,8 +254,11 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
         - folder is where the video's drafts are kept; it is made when absent
         - config is a JudgeConfig, or None to read it from lupin-app.ini
         - agy_bin is as judge.pin_agy takes it; runner and sleep stand in for subprocess.run and time.sleep in tests
+        - on_step is None, or takes one of STEP_JUDGE and STEP_RETRY; a caller renews its claim and looks for a cancel there
 
     Ensures:
+        - on_step hears STEP_JUDGE before agy is asked its version, STEP_RETRY before the wait between two tries, and
+          STEP_JUDGE again after it; a false quote stops the check before on_step is called
         - returns the content of checks.json when may_be_narrated says yes to it. The scene file and the explainer are read
           again after the judge answered, and a change is "could not check"
         - checks.json holds result, cause and detail (for "could not check"), quotes, lines, judged, agy_path and kept_calls
@@ -273,7 +280,16 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
         - ChecksFailed when a quote is false, or a line was refused or not checked and nobody accepted it; checks.json is
           written first, except where a saved result stays
         - ScriptError as read_checked_files raises it; nothing is written and nothing is sent then
+        - whatever on_step raises, unchanged; checks.json is not written then
     """
+    def step( name ):
+        if on_step is not None: on_step( name )
+
+    def pause( seconds ):
+        step( STEP_RETRY )
+        sleep( seconds )
+        step( STEP_JUDGE )
+
     data, explainer, hashes, lines = read_checked_files( scene_path, repos )
     if config is None: config = judge.JudgeConfig()
     path   = os.path.join( folder, CHECKS_NAME )
@@ -307,13 +323,14 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
     if checks[ "quotes" ]:
         checks.update( result=REFUSED, lines=[] )
     else:
+        step( STEP_JUDGE )
         try:
             judged[ "agy_version" ], fingerprint = judge.pin_agy( agy_bin, runner )
             checks[ "agy_path" ] = fingerprint[ "path" ]
             rulings = None
             if not still_stands( saved ):
                 rulings = judge.ask_judge( judge.build_prompt( data, explainer ), len( lines ), config=config, agy_bin=fingerprint[ "path" ], fingerprint=fingerprint,
-                                           keep=keep, runner=runner, sleep=sleep )
+                                           keep=keep, runner=runner, sleep=pause )
             try:
                 now = read_checked_files( scene_path, repos )[ 2 ]
             except ScriptError:

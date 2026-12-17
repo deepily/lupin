@@ -63,6 +63,7 @@ PROFILE_FOR_COMMAND = {
     # `source`): required, and the SUBJECT of the job rather than background for it.
     "agent router go to research to podcast"      : "research-to-podcast.json",
     "agent router go to research to presentation" : "research-to-presentation.json",
+    "agent router go to process explainer"        : "all-agents.json",
 }
 
 
@@ -140,7 +141,7 @@ class TestEveryFileArgReachesTheCard( unittest.TestCase ):
         with patch( "cosa.config.configuration_manager.ConfigurationManager" ) as CM, \
              patch.object( ex_mod.cu, "get_project_root", return_value="/root" ), \
              patch.object( ex_mod.os.path, "exists", return_value=True ), \
-             patch.object( ex_mod.os, "listdir", return_value=[ "a.md", "b.md" ] ), \
+             patch.object( ex_mod.os, "listdir", return_value=[ "a.md", "b.md", "a.scenes.json" ] ), \
              patch.object( ex_mod.os, "walk", return_value=[] ), \
              patch.object( o, "_match_description_to_files", side_effect=list( match_results ) ):
             CM.return_value.get.side_effect = lambda key, default=None, **kw: default

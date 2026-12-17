@@ -1,0 +1,37 @@
+---
+capability: process-explainer-preview
+pin_algorithm: py3.13.xd4331a/ts5.9.3
+pins: [
+  cosa.agents.process_explainer.job.ProcessExplainerJob@f81ae13bf9, cosa.agents.process_explainer.job.ClaimLost@f8dd80a6ab, cosa.agents.process_explainer.job.page_link@50d4ced0e8,
+  cosa.agents.process_explainer.run_folder.RunNotFound@a01e863982, cosa.agents.process_explainer.run_folder.served_repos@4f64b5088b, cosa.agents.process_explainer.run_folder.find_run_folder@c7771945b5,
+  cosa.agents.process_explainer.run_folder.start_run@d625cf5a18, cosa.agents.process_explainer.run_folder.update_run@fd64af27eb, cosa.agents.process_explainer.run_folder.record_claim_lost@3de509694f, cosa.agents.process_explainer.run_folder.narration_refusal@85871adc54,
+  cosa.agents.process_explainer.run_folder.docs_file_address@26e3ecfa04, cosa.agents.process_explainer.run_folder.describe_run@a57fa3f42a, cosa.rest.routers.explainers.explainer_run@314a5e9f57,
+  cosa.rest.routers.explainers.explainer_preview@db17cc9727,
+]
+---
+# Process explainer: the preview run
+A queue job that turns an approved scene file ([[process-explainer]]) into a checked, silent preview. It buys no speech.
+
+## Starting it
+- The command is `agent router go to process explainer`, job type `process_explainer`, prefix `px`. Only an admin person's submit builds it.
+- `scene_file` is `<repo>/<path>` ending in `.scenes.json`, or the request card's copy with `source` naming the original. `answers` names the run whose notes this one answers. `dry_run` is a yes or a no; any other word is refused.
+- A Claude session asks with `request_job( kind="process_explainer", path=… )` ([[approved-job-door]]). A file in a worktree is refused. The command stays out of the voice router until Rick adds it.
+
+## What it does
+1. Reads the scene file, then makes a folder under `io/demo-videos/<release>/` and claims it in its own job id ([[demo-video-folder]]).
+2. `start_run` writes `run.json`, with the source and its hash, then the exact bytes as `explainer.scenes.json`.
+3. Runs `check_explainer` ([[process-explainer-checks]]) in a thread. A refusal ends the job as done, with the faults on the card; nothing is drawn.
+4. Draws with `make_video` ([[process-explainer-video]]) and a new `PacingVoice`. It writes `preview.mp4`, `scene-<n>.svg` and `scene-<n>.mmd`, never `video.webm`.
+- The claim is renewed in every callback of the checks, the voicing and the drawing, and once just before the joining. A lost claim raises `ClaimLost`, and `record_claim_lost` notes it in `run.json` as `claim_lost`. The claim is released however the run ends.
+- The card links `/app/explainers/preview?id=<run id>` (`page_link`) and says which part runs, at most every 20 seconds. The queue speaks the end.
+- A dry run checks the quotes, has a stand-in judge pass every line in a scratch folder, and draws nothing. Its folder can never be narrated.
+
+## The run folder
+- `find_run_folder( run_id, repos )` gives `( directory, run, scenes )`; `served_repos()` gives the repos. Every bad id raises `RunNotFound` with one message, and no file changes.
+- `run.json` holds `stage`: checking, drawing, ready, refused, failed, cancelled or dry run. A running stage with no live claim reads as interrupted.
+- `narration_refusal( directory, run, repos )` is `None` only for a real run whose checks pass now.
+- `GET /api/explainers/preview?id=` (admin only, through `explainer_run`) returns `describe_run`: scenes, lines with verdicts and times, stage, the stills and the video. Files are addressed by `docs_file_address`.
+
+## Don't
+- Don't count on a restart: a running preview is marked interrupted and not run again. A waiting one is queued again.
+- Don't read run folders by hand; use `find_run_folder`, so a bad id is refused the same way everywhere.

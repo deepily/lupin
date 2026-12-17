@@ -555,6 +555,35 @@ JOB_ARG_CONTRACTS = {
         "fallback_defaults"  : {},
     },
 
+    # Started by a Claude session, through the request card or by name, not an agent a person asks for by voice
+    # (process explainer, row 9993fe2e). Rick adds it to the voice router himself once it works end to end. The preview
+    # buys no speech, but the viewer it leads to does, so only an admin person's submit builds it. Not speakable, not
+    # user-initiable, not in the router prompt or corpus (see INITIAL_DETECTION_EXEMPTIONS).
+    "agent router go to process explainer" : {
+        "job_prefix"         : "px",
+        "cli_module"         : None,
+        "job_class_path"     : "cosa.agents.process_explainer.job.ProcessExplainerJob",
+        "display_name"       : "Process Explainer",
+        "required_user_args" : [ "scene_file" ],
+        "system_provided"    : [ "user_id", "user_email", "session_id" ],
+        "arg_mapping"        : {
+            "scene_file" : "scene_file",
+            "source"     : "source",
+            "answers"    : "answers",
+            "dry_run"    : "dry_run",
+        },
+        "fallback_questions" : {
+            "scene_file" : "Which scene file should I preview? Give its repo and path, ending in .scenes.json.",
+        },
+        "fallback_defaults"  : {},
+        "file_args"          : {
+            "scene_file" : {
+                "kind"         : "file",
+                "search_roots" : ( { "path": "io/tmp", "extensions": ( ".json", ) }, ),
+            },
+        },
+    },
+
     # Server-enqueued, not an agent a person asks for (principle learner, phase 1 step 5). The
     # extractor runs after an attributed human answer and the server enqueues it. This command
     # exists so the :8000 test run can submit the model-door probe through /api/v2/submit

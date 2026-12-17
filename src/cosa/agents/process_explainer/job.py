@@ -1,0 +1,285 @@
+"""
+A process explainer's preview run: a scene file becomes a checked, silent preview video.
+
+It runs in the agentic pool. It copies the scene file into a new run folder and claims the folder in its own name. It
+checks the quotes and has the narration judged, then draws the chart to a silent voice and joins the preview. It buys no
+speech. The finished card links the viewer page, where a person reads the lines and their verdicts.
+"""
+
+import asyncio
+import json
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from cosa.agents.agentic_job_base import AgenticJobBase
+from cosa.agents.demo_builder.folder import checked_release, make_demo_folder
+from cosa.agents.demo_narration import video_folder as folders
+from cosa.agents.demo_narration.job import CLOSING_KEY, TITLE_KEY
+from cosa.agents.process_explainer import checks as checking
+from cosa.agents.process_explainer import cosa_interface
+from cosa.agents.process_explainer import run_folder as runs
+from cosa.agents.process_explainer.draw import draw
+from cosa.agents.process_explainer.mermaid import write_mermaid
+from cosa.agents.process_explainer.scenes import load_scenes
+from cosa.agents.process_explainer.video import PREVIEW_NAME, make_video
+from cosa.agents.process_explainer.voices import PacingVoice
+from cosa.agents.shared.config_loader import required_non_negative_float
+from cosa.agents.shared.stale_server import describe_failure
+from cosa.orchestration.agy.runtime import KNOWN_AGY_VERSIONS
+from lupin_mcp.demo_video.demo_script import ScriptError
+
+PROGRESS_SECONDS = 20     # the least time between two progress cards from inside a long step
+STILL_LEAD       = 0.2    # a still is taken this long before its scene ends, when every light has come up
+VIEW_PAGE        = "/app/explainers/preview?id={run_id}"
+STEP_WORDS       = { checking.STEP_JUDGE: "Asking the judge about the narration.", checking.STEP_RETRY: "The judge was busy; asking again shortly." }
+
+
+class _Cancelled( Exception ):
+    """A cancel was asked for during the checks."""
+
+
+class ClaimLost( RuntimeError ):
+    """Another run holds the folder now, so this run stopped where it was."""
+
+
+def page_link( run_id ):
+    """The markdown link to a run's viewer page."""
+    return f"[Open the preview]({VIEW_PAGE.format( run_id=run_id )})"
+
+
+def _stand_in_judge( count ):
+    """
+    A stand-in for subprocess.run that answers like agy, passing every one of count lines.
+
+    Ensures:
+        - asked for its version, it gives the newest version agy is known by
+        - asked anything else, it gives a successful result whose answer rules every line "ok"
+    """
+    def run( argv, **options ):
+        if argv[ 1: ] == [ "--version" ]: return subprocess.CompletedProcess( argv, 0, KNOWN_AGY_VERSIONS[ -1 ] + "\n", "" )
+        answer = { "lines": [ { "id": number, "verdict": "ok", "reason": "a dry run's stand-in judge passes every line" } for number in range( 1, count + 1 ) ] }
+        result = { "conversation_id": "dry-run", "status": "SUCCESS", "response": json.dumps( answer ), "duration_seconds": 0, "num_turns": 1, "usage": {} }
+        stdout = '{"event":"init","init":{"permission_mode":"strict"}}\n' + json.dumps( { "event": "result", "result": result } ) + "\n"
+        return subprocess.CompletedProcess( argv, 0, stdout, "" )
+    return run
+
+
+class ProcessExplainerJob( AgenticJobBase ):
+    """
+    Check a scene file and draw its silent preview in a run folder of its own.
+
+    Requires:
+        - scene_path is a readable scene file: the request card's copy, or a file in a served repo
+        - source is that scene file's `<repo>/<path>` in its repo, which the run records for the copy back
+        - user_id, user_email and session_id are an admin's
+
+    Ensures:
+        - a new folder under io/demo-videos/<release>/ holds the scene copy, run.json, checks.json and, once drawn,
+          preview.mp4 with drawn.mp4, narration.txt, cards.json, title.txt and a still and Mermaid text per scene
+        - it never holds video.webm, so the ordinary Narrate door finds no recording there
+        - the folder is claimed in this job's id while the run works, and released however the run ends
+    """
+
+    JOB_TYPE   = "process_explainer"
+    JOB_PREFIX = "px"
+
+    def __init__( self, scene_path, source, user_id, user_email, session_id, answers=None, dry_run=False, release=None,
+                  check_fn=None, video_fn=None, debug=False, verbose=False ):
+        """
+        Build the job.
+
+        Requires:
+            - answers is the id of the run whose notes this one answers, or None
+            - dry_run True checks the quotes, has a stand-in judge pass every line and draws nothing
+            - release is a `demo video release` folder name, or None to read it from the INI when the job runs
+            - check_fn and video_fn are None, or stand-ins for check_explainer and make_video
+
+        Ensures:
+            - the job id has the "px" prefix
+            - cost_summary is None, so a queue listing can serialize the job
+        """
+        super().__init__( user_id=user_id, user_email=user_email, session_id=session_id, debug=debug, verbose=verbose )
+        self.scene_path   = scene_path
+        self.source       = source
+        self.answers      = answers
+        self.dry_run      = dry_run
+        self.release      = release
+        self.check_fn     = check_fn or checking.check_explainer
+        self.video_fn     = video_fn or make_video
+        self.cost_summary = None
+        self._directory   = None
+        self._loop        = None
+        self._told_at     = 0.0
+
+    @property
+    def last_question_asked( self ):
+        """Display string for the queue listing."""
+        return f"[Process explainer {'dry run' if self.dry_run else 'preview'}] {self.source}"
+
+    def do_all( self ):
+        """
+        Run the preview to completion.
+
+        Ensures:
+            - returns the sentence the queue stores
+            - raises whatever _execute raises, after the state is marked failed
+        """
+        return self._run_execute( "ProcessExplainerJob", str( self.source ), "The explainer preview failed" )
+
+    async def _say( self, message ):
+        """Put one progress line on this job's card, unspoken."""
+        self._told_at = time.monotonic()
+        await cosa_interface.notify_progress( message, priority="low", job_id=self.id_hash )
+
+    def _tell( self, message ):
+        """
+        Put a progress line on the card from inside a step's thread.
+
+        Ensures:
+            - sends nothing when the last line went less than PROGRESS_SECONDS ago
+            - waits for the message to be handed over, on the job's own event loop, so it carries this job's identity
+        """
+        if time.monotonic() - self._told_at < PROGRESS_SECONDS: return
+        asyncio.run_coroutine_threadsafe( self._say( message ), self._loop ).result()
+
+    def _hold( self ):
+        """
+        Renew this run's claim on its folder.
+
+        Raises:
+            - ClaimLost when the folder's marker no longer holds this job's id
+        """
+        if not folders.renew_narration( self._directory, self.id_hash ):
+            raise ClaimLost( "Another run took over the folder, so this run stopped where it was." )
+
+    def _on_step( self, step ):
+        """The checks' callback: keep the claim, see a cancel, and say which part of the check runs."""
+        if self._cancel_requested: raise _Cancelled()
+        self._hold()
+        self._tell( STEP_WORDS[ step ] )
+
+    def _on_voiced( self, sentence, count ):
+        """The voicing's callback: keep the claim and say how far the timing is."""
+        self._hold()
+        self._tell( f"Timing sentence {sentence} of {count}." )
+
+    def _on_progress( self, scene, scenes, frame, frames ):
+        """The drawing's callback: keep the claim and say which scene is drawn."""
+        self._hold()
+        self._tell( f"Drawing scene {scene} of {scenes}." + ( " The joining follows." if scene == scenes else "" ) )
+
+    def _should_stop( self ):
+        """Say whether to stop the voicing or drawing; otherwise renew the claim, as before joining."""
+        if self._cancel_requested: return True
+        self._hold()
+        return False
+
+    def _set_stage( self, stage, because=None, **more ):
+        """Record the run's stage in run.json, only while this run still holds the folder."""
+        if folders.renew_narration( self._directory, self.id_hash ): runs.update_run( self._directory, stage=stage, stopped_because=because, **more )
+
+    def _check( self, copy, repos ):
+        """
+        Run the checks, with the real judge, or for a dry run with the stand-in judge.
+
+        Ensures:
+            - a dry run checks in a scratch folder
+            - a dry run leaves no checks.json in the run folder, so its result can never be read as a real one
+        """
+        if not self.dry_run:
+            return self.check_fn( copy, repos, str( self._directory ), on_step=self._on_step )
+        count = len( checking.read_checked_files( copy, repos )[ 3 ] )
+        with tempfile.TemporaryDirectory( prefix="explainer-dry-run-" ) as scratch:
+            return self.check_fn( copy, repos, scratch, agy_bin=sys.executable, runner=_stand_in_judge( count ), sleep=lambda seconds: None, on_step=self._on_step )
+
+    def _write_charts( self, scenes, times ):
+        """Write each scene's still, as SVG, and its Mermaid text beside the preview."""
+        for number, ( time_of, text ) in enumerate( zip( times, write_mermaid( scenes ), strict=True ), start=1 ):
+            moment = max( time_of[ "start" ], time_of[ "end" ] - STILL_LEAD )
+            ( self._directory / f"scene-{number}.svg" ).write_text( draw( scenes, times, moment ), encoding="utf-8" )
+            ( self._directory / f"scene-{number}.mmd" ).write_text( text, encoding="utf-8" )
+
+    async def _execute( self ):
+        """
+        Copy, claim, check and draw one preview.
+
+        Ensures:
+            - a scene file that cannot be read or does not pass is refused before any folder is made
+            - a cancel before the copy makes nothing; one later keeps the folder, records the stage cancelled and says what was kept
+            - a refused check returns a sentence naming the faults and draws nothing; run.json says refused
+            - a dry run returns a sentence saying so, after the checks; run.json says dry run and nothing is drawn
+            - otherwise writes the preview and the charts, records the stage ready with the times, and returns a sentence with its length
+            - artifacts hold abstract, which links the viewer page from the moment the folder exists
+            - progress goes on the job's card at low priority; the queue speaks the ending
+            - the claim is renewed in every callback of the checks, the voicing and the drawing, and released however the run ends
+
+        Raises:
+            - ValueError for a scene file that cannot be used, and for a bad release
+            - RuntimeError when the judge could not check the narration; nothing is drawn
+            - ClaimLost when another run took the folder; ComposeError or ScriptError when the drawing fails
+        """
+        self._set_chain_identity( cosa_interface )
+        self._loop = asyncio.get_running_loop()
+        if self._cancel_requested: return "The explainer preview was cancelled before anything was made."
+        repos = runs.served_repos()
+        try:
+            content = Path( self.scene_path ).read_bytes()
+            load_scenes( self.scene_path, repos )
+        except ( OSError, ScriptError ) as error:
+            self.artifacts[ "abstract" ] = f"The scene file {self.source} cannot be used, so nothing was made.\n\n{error}"
+            raise ValueError( f"The scene file cannot be used: {error}" ) from error
+        release         = checked_release( self.release )
+        self._directory = make_demo_folder( release )
+        run_id          = self._directory.name
+        if not folders.claim_narration( self._directory, self.id_hash ): raise ClaimLost( f"The new folder {run_id} was claimed by another run." )
+        link = page_link( run_id )
+        self.artifacts[ "abstract" ] = f"{link}\n\nRun {run_id}, from {self.source}."
+        try:
+            copy   = runs.start_run( self._directory, self.id_hash, self.source, content, self.answers, self.dry_run )
+            scenes = load_scenes( copy, repos )
+            await self._say( "Checking the quotes and the narration of the explainer." )
+            try:
+                await asyncio.to_thread( self._check, copy, repos )
+            except _Cancelled:
+                self._set_stage( runs.CANCELLED, "cancelled during the checks" )
+                return f"The explainer preview was cancelled during the checks. Run {run_id} keeps the scene file; nothing was drawn."
+            except checking.ChecksFailed as failure:
+                faults = str( failure )
+                if failure.checks[ "result" ] == checking.REFUSED:
+                    self._set_stage( runs.REFUSED, faults )
+                    self.artifacts[ "abstract" ] = f"{link}\n\nThe checks refused the narration, so nothing was drawn.\n\n{faults}"
+                    return f"The preview of {scenes[ 'title' ]} was refused by its checks, so nothing was drawn. The faults are on the card."
+                raise RuntimeError( f"The judge could not check the narration, so nothing was drawn. {faults}" ) from failure
+            self._hold()
+            if self.dry_run:
+                self._set_stage( runs.DRY_RUN, "a dry run draws nothing" )
+                self.artifacts[ "abstract" ] = f"{link}\n\nDry run: the quotes were checked, a stand-in judge passed every line, and nothing was drawn. This run can never be narrated."
+                return f"The dry run of {scenes[ 'title' ]} walked the whole path. Nothing was drawn."
+            if self._cancel_requested:
+                self._set_stage( runs.CANCELLED, "cancelled after the checks" )
+                return f"The explainer preview was cancelled after the checks. Run {run_id} keeps the checks; nothing was drawn."
+            self._set_stage( runs.DRAWING )
+            await self._say( "The checks passed. Drawing the preview." )
+            made = await asyncio.to_thread( self.video_fn, scenes, PacingVoice(), self._directory / PREVIEW_NAME, self._on_voiced, self._on_progress, self._should_stop )
+            if made is None:
+                self._set_stage( runs.CANCELLED, "cancelled during the drawing" )
+                return f"The explainer preview was cancelled during the drawing. Run {run_id} keeps the checks; no preview was made."
+            self._write_charts( scenes, made[ "times" ] )
+            title_seconds = required_non_negative_float( TITLE_KEY ) if scenes.get( "title_card" ) else 0.0
+            closing       = required_non_negative_float( CLOSING_KEY ) if scenes.get( "closing_card" ) else 0.0
+            seconds       = round( title_seconds + made[ "times" ][ -1 ][ "end" ] + closing, 2 )
+            self._set_stage( runs.READY, times=made[ "times" ], title_seconds=title_seconds, seconds=seconds )
+            folders.write_title( self._directory, scenes[ "title" ] )
+            self.artifacts[ "video_path" ] = f"{folders.DEMO_DIR.removeprefix( 'io/' )}/{folders.relative_name( self._directory )}/{PREVIEW_NAME}"
+            self.artifacts[ "abstract" ]   = f"{link}\n\nThe preview runs {seconds:.0f} seconds; the target is {scenes[ 'target_seconds' ]}. Run {run_id}, from {self.source}."
+            return f"The preview of {scenes[ 'title' ]} is ready. It runs {seconds:.0f} seconds, in {len( scenes[ 'scenes' ] )} scenes."
+        except Exception as failure:
+            if isinstance( failure, ClaimLost ): runs.record_claim_lost( self._directory, self.id_hash, str( failure ) )
+            self._set_stage( runs.FAILED, describe_failure( failure ) )
+            self.artifacts[ "abstract" ] = f"{link}\n\nThe preview run failed: {describe_failure( failure )}"
+            raise
+        finally:
+            folders.release_narration( self._directory, self.id_hash )
