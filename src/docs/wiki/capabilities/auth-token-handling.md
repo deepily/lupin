@@ -24,7 +24,7 @@ pins:
 ## Expiry and refresh
 - `isTokenExpired` decodes the token payload and compares `exp` with the clock, less a 30 second buffer. A missing, malformed or exp-less token counts as expired.
 - `ensureValidToken` returns false with no token, true for a live one, and otherwise calls `refreshAccessToken`. It never throws.
-- `refreshAccessToken` posts the refresh token to `/auth/refresh` with no Authorization header and stores both returned tokens. It returns false on any failure.
+- `refreshAccessToken` posts the refresh token to `/auth/refresh` with no Authorization header and stores both returned tokens. It returns false on any failure, a 503 included, and after a 401 `apiCall` then signs the user out.
 
 ## apiCall
 - `apiCall( endpoint, method, data, includeAuth, retryCount )` builds the URL from the page origin. A page served by the test container therefore posts back to it. A 422 sends `detail` as a list, so `apiCall` throws its first `msg`.

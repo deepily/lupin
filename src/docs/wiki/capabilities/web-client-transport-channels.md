@@ -13,7 +13,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.transport.ws-channel.createWSChannel@47ae98d95c
   - src.lupin_app.static.js.multiplexer.transport.ws-channel.makeCloseEvent@dc2c5c6863
   - src.lupin_app.static.js.ws-channel.fullJitterDelay@179f5b8acc
-  - src.lupin_app.static.js.ws-channel.createChannel@72a431a54f
+  - src.lupin_app.static.js.ws-channel.createChannel@7b3d259d6a
 ---
 # Web client transport channels
 
@@ -25,4 +25,4 @@ The audio and queue sockets, their connection state machine and the shared chann
 - `QueueTransport.ts`. `QueueTransportImpl`: The transport for `/ws/queue`. `createQueueTransport`: Build a queue transport for `/ws/queue`; no socket opens until `start` is called. `stripTrailingSlash`: Removes any trailing slashes from a URL.
 - `index.ts`. `createTransports`: Build the queue and audio transports over one auth manager and one bus.
 - `ws-channel.ts`. `WSChannelImpl`: Wraps one WebSocket with a state and a generation counter. `createWSChannel`: Build a channel; it throws if `url` is empty or no WebSocket constructor is available. `makeCloseEvent`: Returns a close event with the given code and reason.
-- `ws-channel.js`. `fullJitterDelay`: Full-jitter backoff delay in milliseconds. `createChannel`: Create a per-channel WebSocket state machine.
+- `ws-channel.js`. `fullJitterDelay`: Full-jitter backoff delay in milliseconds. `createChannel`: Create a per-channel WebSocket state machine. Its `manualRetry` reconnects at once, and `retryLater` reconnects with the backoff after a refused sign-in. `revive` retries a channel that gave up, unless 4002 or 4003 closed it.

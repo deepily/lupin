@@ -3,8 +3,8 @@ capability: web-client-transport-and-auth
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.boot.bootMultiplexer@e39ea9c8f1
-  - src.lupin_app.static.js.multiplexer.transport.QueueTransport.BaseTransportImpl@65b2a06f2b
-  - src.lupin_app.static.js.multiplexer.transport.AudioTransport.AudioTransportImpl@fd6e89149c
+  - src.lupin_app.static.js.multiplexer.transport.QueueTransport.BaseTransportImpl@0b6ff43e91
+  - src.lupin_app.static.js.multiplexer.transport.AudioTransport.AudioTransportImpl@d1b1059f08
   - src.lupin_app.static.js.multiplexer.transport.ConnectionStateMachine.ConnectionStateMachineImpl@87cd2fa536
   - src.lupin_app.static.js.multiplexer.auth.AuthManager.AuthManagerImpl.getToken@03b219faa7
   - src.lupin_app.static.js.multiplexer.auth.authGuard.bounceToLoginOnDeadSession@2062c3d504
@@ -35,6 +35,6 @@ The multiplexer page opens two WebSockets, keeps a refreshable login token, and 
 
 ## Invariants
 - A drop on one socket does not reset the other's backoff.
-- A socket that opens but never sends `auth_success` is force-closed after 10 s and counts as a failed attempt.
+- A socket that opens but never sends `auth_success` is force-closed after 10 s and counts as a failed attempt. On `auth_error` the audio transport refreshes the token and signs the same socket in again, once per socket.
 - `bounceToLoginOnDeadSession` acts only on "no refresh token available" or "refresh failed: HTTP 401", and clears tokens only if storage holds the failed one or none.
 - After a 401 on refresh, `AuthManagerImpl` retries once with a successor token another tab stored, checked at once and after 1 s.
