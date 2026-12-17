@@ -117,7 +117,7 @@
           "depends_on": [
             "ph1-s1"
           ],
-          "acceptance": "its lengths follow the INI rate; spoken_seconds without a rate answers as before. The implementer measures the rate on every narrated demo video on disk: if the average is within 10% of 204 words a minute the setting stays, and otherwise it takes the measured rate. Either way the figures go in the review request"
+          "acceptance": "its lengths follow the INI rate; spoken_seconds without a rate answers as before. The implementer measures the rate on every narrated demo video on disk, and the setting is the average, 185 words a minute. The figures go in the review request"
         },
         {
           "key": "ph3-s3",
@@ -304,7 +304,7 @@
             "ph4-s4",
             "ph5-s1"
           ],
-          "acceptance": "it writes a still per scene with Phase 2's draw, prints each check's result and exits non-zero when one fails; given a run's id, it copies that run's edited scene file beside the explainer, records it in run.json, and refuses when the hash of the file there is not the starting hash in run.json, and while a run is busy; the word budget for 90 seconds with two 4-second cards, at 204 words a minute, is 278 words, and the preview of a script that long, cards included, comes to within 5% of 90 seconds. The command is covered at 100%"
+          "acceptance": "it writes a still per scene with Phase 2's draw, prints each check's result and exits non-zero when one fails; given a run's id, it copies that run's edited scene file beside the explainer, records it in run.json, and refuses when the hash of the file there is not the starting hash in run.json, and while a run is busy; the word budget for 90 seconds with two 4-second cards, at 185 words a minute, is 252 words, and the preview of a script that long, cards included, comes to within 5% of 90 seconds. The command is covered at 100%"
         },
         {
           "key": "ph6-s2",

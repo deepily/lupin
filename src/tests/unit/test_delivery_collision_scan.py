@@ -363,7 +363,7 @@ def test_an_aged_out_branch_is_NAMED_rather_than_dropped( scan, repo ):
     _branch_with( repo, "wt-fresh", "src/shared.py", f"def base():\n{LONG_B}\n", "fresh fix" )
     _age_branch( repo, "wt-old", days=40 )
 
-    inside, excluded = scan.discover_tips( "target", max_tip_age_days=7 )
+    inside, excluded, _unread = scan.discover_tips( "target", max_tip_age_days=7 )
 
     assert "wt-old"   not in [ n for n, _, _ in inside ],   "fixture broken: wt-old should be outside the window"
     assert "wt-old"       in [ n for n, _, _ in excluded ], "the aged-out branch must be RETURNED, not dropped"
@@ -403,7 +403,7 @@ def test_the_not_examined_line_prints_even_when_nothing_was_excluded( scan, caps
     A reader who sees no exclusion line cannot tell a clean window from a build
     where the reporting was removed. So the zero case prints its own sentence.
     """
-    scan._print_not_examined( { "excluded_by_age": 0, "excluded_tips": [] }, 7.0 )
+    scan._print_not_examined( { "excluded_by_age": 0, "excluded_tips": [], "unread_trees": [] }, 7.0 )
     out = capsys.readouterr().out
     assert "0 lines of work excluded by age" in out
     assert "every branch, worktree and pin was examined at 7.0d" in out
@@ -420,7 +420,7 @@ def test_the_not_examined_line_caps_its_list_and_says_how_many_it_withheld( scan
     now      = 1_000_000_000.0
     excluded = [ ( f"wt-stale-{i:03d}", now - ( 10 + i ) * 86400 ) for i in range( 25 ) ]
     scan._print_not_examined(
-        { "excluded_by_age": 25, "excluded_tips": excluded }, 7.0, now=now, cap=20
+        { "excluded_by_age": 25, "excluded_tips": excluded, "unread_trees": [] }, 7.0, now=now, cap=20
     )
     out = capsys.readouterr().out
 
@@ -902,6 +902,57 @@ def test_a_pin_on_an_annotated_tag_keeps_its_name( scan, repo ):
     _pin( repo, "two", _git( repo, "rev-parse", "v3" ).strip() )
     for tree in ( a, b ): _git( repo, "worktree", "remove", "--force", str( tree ) )
 
-    inside, _excluded = scan.discover_tips( "target", max_tip_age_days=7 )
+    inside, _excluded, _unread = scan.discover_tips( "target", max_tip_age_days=7 )
 
     assert sorted( label for label, _, _ in inside ) == [ "keep/one", "keep/two" ]
+
+
+# ── one name on two tips, and a worktree git cannot read ────────────────────
+
+def test_mine_tests_every_tip_that_has_the_name( scan, repo, capsys ):
+    """An idle worktree does not hide the colliding branch of the same name."""
+    _tree( repo, "fixer" )
+    _branch_with( repo, "fixer", "src/shared.py", _body( LONG_A ), "a fix" )
+    _commit( _tree( repo, "seat-b" ), "src/shared.py", _body( LONG_B ), "b fix" )
+    assert scan.main( [ "--quiet", "--mine", "fixer" ] ) == 1
+    assert "filtered to collisions involving fixer: 1" in capsys.readouterr().out
+
+
+def test_mine_is_refused_when_one_of_its_tips_is_outside_the_window( scan, repo, capsys ):
+    """A fresh worktree does not hide the old branch of the same name."""
+    _collide( repo )
+    _tree( repo, "fixer" )
+    _branch_with( repo, "fixer", "src/shared.py", _body( LONG_C ), "old fix" )
+    _age_branch( repo, "fixer", days=40 )
+    assert scan.main( [ "--quiet", "--mine", "fixer" ] ) == 2
+    assert "--mine fixer has a tip older than 7.0 days" in capsys.readouterr().err
+
+
+def test_two_tips_with_one_name_collide_and_are_told_apart( scan, repo, capsys ):
+    """A worktree and a branch that share a name are two lines of work, each shown with its tip."""
+    a = _commit( _tree( repo, "fixer" ), "src/shared.py", _body( LONG_A ), "a fix" )
+    b = _branch_with( repo, "fixer", "src/shared.py", _body( LONG_B ), "b fix" )
+    for argv in ( [], [ "--mine", "fixer" ] ):
+        assert scan.main( [ "--quiet", *argv ] ) == 1
+        out = capsys.readouterr().out
+        for sha in ( a, b ): assert f"      {sha[ :8 ]}  fixer @ {sha}\n" in out
+
+
+@pytest.mark.parametrize( "old_days, rest", [
+    ( 0,  "0 lines of work excluded by age — the other branches, worktrees and pins were examined" ),
+    ( 40, "1 lines of work NOT EXAMINED" ),
+] )
+def test_a_worktree_with_a_damaged_head_is_named( scan, repo, capsys, old_days, rest ):
+    """The run names the tree, keeps its exit code and does not say that everything was examined."""
+    _collide( repo )
+    _tree( repo, "seat-damaged" )
+    ( repo / ".git" / "worktrees" / "seat-damaged" / "HEAD" ).write_text( "garbage\n" )
+    _branch_with( repo, "wt-other", "src/other.py", _body( LONG_C ), "other" )
+    _age_branch( repo, "wt-other", days=old_days )
+
+    assert scan.main( [ "--quiet" ] ) == 1
+
+    out = capsys.readouterr().out
+    assert out.count( "worktree seat-damaged NOT EXAMINED: git cannot read its HEAD" ) == 1
+    assert rest in out
+    assert "every branch, worktree and pin was examined" not in out

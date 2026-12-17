@@ -72,7 +72,7 @@ Authenticate user with email and password. Returns user info and JWT token pair.
 
 > **Refresh access token**
 
-Exchange refresh token for new token pair. Old refresh token is revoked (token rotation).
+Exchange refresh token for new token pair. Old refresh token is revoked (token rotation). Only 401 means the refresh token is bad. 503 means the database did not answer: keep the token and try again.
 
 
 
@@ -90,6 +90,7 @@ Exchange refresh token for new token pair. Old refresh token is revoked (token r
 | 401 | Unauthorized | [ErrorResponse](#errorresponse) |
 | 400 | Bad Request | [ErrorResponse](#errorresponse) |
 | 500 | Internal Server Error | [ErrorResponse](#errorresponse) |
+| 503 | The database did not answer. The refresh token was not judged, so keep it | [ErrorResponse](#errorresponse) |
 | 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## POST `/auth/logout`
 
@@ -845,7 +846,7 @@ Returns:
 
 > **List WebSocket sessions**
 
-Return all active WebSocket sessions with total and per-user connection counts.
+Return info about all active WebSocket sessions including user counts and policy state.
 
 
 
@@ -860,7 +861,7 @@ Return all active WebSocket sessions with total and per-user connection counts.
 
 > **Cleanup stale sessions**
 
-Trigger manual cleanup of sessions older than specified max age.
+Disconnect every user's WebSocket sessions older than max_age_hours, 24 by default. An age of 0 disconnects all. Admin only.
 
 
 
@@ -868,7 +869,8 @@ Trigger manual cleanup of sessions older than specified max age.
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
-| max_age_hours |  | False |  |
+| max_age_hours | integer | False | Age in hours; 0 disconnects every session |
+| authorization |  | False |  |
 
 
 ### ✅ Responses
@@ -876,6 +878,8 @@ Trigger manual cleanup of sessions older than specified max age.
 | Status Code | Description | Component |
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
+| 401 | Unauthorized — no bearer token |  |
+| 403 | Forbidden — the admin role is required |  |
 | 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## GET `/api/debug/websocket-state`
 
@@ -1676,7 +1680,7 @@ Accept base64-encoded MP3 and transcribe via Whisper. An agent request goes to t
 
 > **Synthesize speech (OpenAI)**
 
-Generate TTS audio via OpenAI and stream to the client's WebSocket session.
+Generate TTS audio via OpenAI and stream to the caller's own WebSocket session. Any other session answers 404.
 
 
 
@@ -1691,7 +1695,7 @@ Generate TTS audio via OpenAI and stream to the client's WebSocket session.
 
 > **Synthesize speech (ElevenLabs)**
 
-Generate low-latency TTS audio via ElevenLabs and stream to WebSocket.
+Generate low-latency TTS audio via ElevenLabs and stream to the caller's own WebSocket session. Any other session answers 404.
 
 
 
@@ -2159,7 +2163,7 @@ Return detailed connection statistics and subscription pattern breakdown.
 
 > **Get session details**
 
-Return detailed info for a specific WebSocket session by ID.
+Return one of your own WebSocket sessions by ID; an admin may read any. Any other ID answers 404.
 
 
 
@@ -2180,7 +2184,7 @@ Return detailed info for a specific WebSocket session by ID.
 
 > **Force disconnect session**
 
-Forcefully disconnect a specific WebSocket session.
+Disconnect one of your own WebSocket sessions; an admin may disconnect any. Any other ID answers 404.
 
 
 
@@ -2201,7 +2205,7 @@ Forcefully disconnect a specific WebSocket session.
 
 > **Set single-session policy**
 
-Enable or disable the single-session-per-user enforcement policy.
+Enable or disable the single-session-per-user enforcement policy, for every user. Admin only.
 
 
 
@@ -2210,6 +2214,7 @@ Enable or disable the single-session-per-user enforcement policy.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | enabled | boolean | True |  |
+| authorization |  | False |  |
 
 
 ### ✅ Responses
@@ -2217,6 +2222,8 @@ Enable or disable the single-session-per-user enforcement policy.
 | Status Code | Description | Component |
 |-------------|-------------|-----------|
 | 200 | Successful Response | ... |
+| 401 | Unauthorized — no bearer token |  |
+| 403 | Forbidden — the admin role is required |  |
 | 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## GET `/api/websocket-events`
 

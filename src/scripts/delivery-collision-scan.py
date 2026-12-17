@@ -43,7 +43,7 @@ import argparse
 import subprocess
 import sys
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 # Derived from THIS FILE, never from $LUPIN_ROOT — see the module docstring.
@@ -106,7 +106,8 @@ def discover_tips( target, max_tip_age_days ):
         - max_tip_age_days is a positive number
 
     Ensures:
-        - returns ( inside, excluded ), each [ ( label, tip_unixtime, sha ), ... ]
+        - returns ( inside, excluded, unread ); the first two are [ ( label, tip_unixtime, sha ), ... ]
+        - unread names each worktree whose HEAD git lists and cannot read
         - the tips are the branches, the HEADs of detached worktrees and the pins under refs/keep
         - a pin on an annotated tag stands for the commit the tag names
         - a commit is listed once; its label joins all its names with NAME_JOIN, worktrees first
@@ -130,22 +131,25 @@ def discover_tips( target, max_tip_age_days ):
         # list_worktrees answers [] when git fails, and a working repo always lists its main checkout
         raise LookupError( "git could not list the worktrees, so the work on detached heads cannot be seen." )
     names  = defaultdict( list )
+    unread = []
     for tree in trees:
-        if tree[ "branch" ] is None and tree[ "head" ] is not None:
-            names[ tree[ "head" ] ].append( tree[ "path" ].removeprefix( f"{main}/{SEAT_TREES}" ) )
+        if tree[ "branch" ] is not None: continue
+        name = tree[ "path" ].removeprefix( f"{main}/{SEAT_TREES}" )
+        if tree[ "head" ] is None: unread.append( name )
+        else: names[ tree[ "head" ] ].append( name )
     refs = _git( "for-each-ref", "refs/heads", "refs/keep", "--format=%(objectname) %(refname:short)", check=True )
     refs   = [ line.split( " ", 1 ) for line in refs.splitlines() ]
     peeled = _git( "rev-parse", *( f"{sha}^{{}}" for sha, _ in refs ), check=True ).split()
     for commit, ( _, name ) in zip( peeled, refs ):
         if name != target: names[ commit ].append( name )
-    if not names: return [], []
+    if not names: return [], [], unread
 
     inside   = []
     excluded = []
     for line in _git( "log", "--no-walk", "--format=%H %ct", *names, check=True ).splitlines():
         sha, tip = line.split()
         ( inside if int( tip ) >= cutoff else excluded ).append( ( NAME_JOIN.join( names[ sha ] ), int( tip ), sha ) )
-    return inside, excluded
+    return inside, excluded, unread
 
 
 def independent_tips( tips, target ):
@@ -304,31 +308,34 @@ def scan( target, max_tip_age_days, deadline_seconds=None, progress=None, mine=N
           path -> [ ( label, sha ), ... ] with at least two distinct labels
         - a change is delivered when target holds its content or a rewritten copy of it
         - stats carries the denominators this scan actually covered
-        - stats "mine" holds the labels of the lines that contain mine's tip, none when target contains it
+        - stats "mine" holds the labels of the lines that contain a tip named mine, none when target contains them all
+        - a branch and a worktree can share a name; two lines with one label get their tip's sha added to it
 
     Raises:
         - LookupError when discovery is vacuous, with zero tips or zero candidate commits.
           An empty scan passes every per-item check, so it must refuse.
-        - LookupError when mine names no tip inside the window, because its collisions cannot be told apart
+        - LookupError when mine names no tip, or any tip outside the window, because its collisions cannot be told
         - TimeoutError when deadline_seconds elapses mid-probe. A partial scan is not a clean scan.
           It has looked at some of the corpus and none of the rest. Reporting its findings as
           complete is the same substitution this script exists to stop. It refuses and says how far it reached.
         - subprocess.CalledProcessError when git cannot answer, for example when target does not exist
     """
     started = time.time()
-    inside, aged = discover_tips( target, max_tip_age_days )
+    inside, aged, unread = discover_tips( target, max_tip_age_days )
     if not inside:
         raise LookupError(
             f"discovered ZERO branches, worktrees or pins with a tip inside {max_tip_age_days} days. "
             "Nothing was scanned; this is not an all-clear."
         )
     mine_tips = [ sha for label, _, sha in inside if mine in label.split( NAME_JOIN ) ]
+    if any( mine in label.split( NAME_JOIN ) for label, _, _ in aged ):
+        raise LookupError( f"--mine {mine} has a tip older than {max_tip_age_days} days. Raise --max-tip-age-days." )
     if mine is not None and not mine_tips:
-        if any( mine in label.split( NAME_JOIN ) for label, _, _ in aged ):
-            raise LookupError( f"--mine {mine} has a tip older than {max_tip_age_days} days. Raise --max-tip-age-days." )
         raise LookupError( f"--mine {mine} names no branch, detached worktree or pin other than the target." )
 
     lines    = independent_tips( inside, target )
+    uses     = Counter( label for label, _, _ in lines )
+    lines    = [ ( f"{label} @ {sha}" if uses[ label ] > 1 else label, tip, sha ) for label, tip, sha in lines ]
     excluded = [ tip for tip in independent_tips( inside + aged, target ) if tip in aged ]
 
     # one row per commit per line of work holding it, built from the ancestry pre-filter
@@ -381,7 +388,7 @@ def scan( target, max_tip_age_days, deadline_seconds=None, progress=None, mine=N
 
     mine_lines = {
         label for label, _, tip_sha in lines
-        if mine_tips and mine_tips[ 0 ] in _git( "rev-list", tip_sha, "--not", target, check=True ).split()
+        if mine_tips and not set( mine_tips ).isdisjoint( _git( "rev-list", tip_sha, "--not", target, check=True ).split() )
     }
 
     stats = {
@@ -396,6 +403,7 @@ def scan( target, max_tip_age_days, deadline_seconds=None, progress=None, mine=N
         "collisions"        : len( collisions ),
         # NOT a denominator of what was scanned — a denominator of what was NOT.
         # Carried so main() can say so on every run, clean ones included.
+        "unread_trees"      : unread,
         "excluded_by_age"   : len( excluded ),
         "excluded_tips"     : sorted( ( ( label, tip ) for label, tip, _ in excluded ), key=lambda lt: -lt[ 1 ] ),
     }
@@ -409,11 +417,12 @@ def _print_not_examined( stats, max_tip_age_days, now=None, cap=20 ):
     This prints on every run, clean ones included, and the lines of work are named, most recent tip first.
 
     Requires:
-        - stats carries "excluded_by_age" and "excluded_tips"
+        - stats carries "excluded_by_age", "excluded_tips" and "unread_trees"
 
     Ensures:
-        - prints exactly one line when nothing was excluded, so silence never means
-          "the filter did not run"
+        - prints one line for each worktree whose HEAD git cannot read
+        - prints exactly one more line when nothing was excluded by age, so silence never means
+          "the filter did not run"; it says every tip was examined only when that is true
         - never prints more than `cap` names, and says how many it withheld
 
     Notes:
@@ -421,9 +430,13 @@ def _print_not_examined( stats, max_tip_age_days, now=None, cap=20 ):
         - Naming the count alone is not enough, because an unnamed count is the easiest thing in a report to wave at.
         - A line that aged out an hour ago is likelier to be live work than one that aged out in March.
     """
+    for name in stats[ "unread_trees" ]:
+        print( f"  ⚠️ worktree {name} NOT EXAMINED: git cannot read its HEAD. A collision on it is INVISIBLE, not absent." )
+
     n = stats[ "excluded_by_age" ]
     if not n:
-        print( f"  0 lines of work excluded by age — every branch, worktree and pin was examined at {max_tip_age_days}d" )
+        rest = "the other branches, worktrees and pins were" if stats[ "unread_trees" ] else "every branch, worktree and pin was"
+        print( f"  0 lines of work excluded by age — {rest} examined at {max_tip_age_days}d" )
         return
 
     now = time.time() if now is None else now

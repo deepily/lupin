@@ -176,9 +176,9 @@ def spoken_line( text, limit=None ):
     return line if limit is None else line[ :limit ].strip()
 
 
-def spoken_seconds( text ):
-    """Say how long a voice takes over a text, at the podcast's words per minute."""
-    return count_spoken_words( text ) * 60 / WORDS_PER_MINUTE
+def spoken_seconds( text, words_per_minute=WORDS_PER_MINUTE ):
+    """Say how long a voice takes over a text, at the podcast's rate unless given another."""
+    return count_spoken_words( text ) * 60 / words_per_minute
 
 
 def narrated_seconds( timeline, says ):

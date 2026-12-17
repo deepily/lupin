@@ -218,6 +218,8 @@ WHERE user_id = 1;
 
 **Solution**: Use the new refresh token returned from `/auth/refresh`
 
+**A 503 is not an invalid token**: `/auth/refresh` answers 503 when the database did not answer. Keep the token and try again. The server log line starts with `[AUTH] Token refresh answered 503`.
+
 **C. Token Revoked** (logout)
 ```sql
 -- Check if token exists

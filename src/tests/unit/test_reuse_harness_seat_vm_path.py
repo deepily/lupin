@@ -1,0 +1,188 @@
+"""
+The path from driver.main and run_one to the first probe, through the real seat ports.
+
+The client, the seat ports, the wrapper's verbs and seat_fleet's probe are the real code. Only sudo, systemctl, the root-owner check
+and the claude program are replaced. So a profile or a tree that was never made fails the probe here as it does on the test VM.
+Venue: :7999 (unit).
+"""
+import contextlib
+import functools
+import io
+import json
+import os
+import stat
+import sys
+import types
+
+import pytest
+
+from lupin_mcp.reuse_harness import arms
+from lupin_mcp.reuse_harness import driver
+from lupin_mcp.reuse_harness import errors as err
+from lupin_mcp.reuse_harness import run as harness
+from lupin_mcp.reuse_harness import seat_acceptance
+from lupin_mcp.reuse_harness import seat_client
+from lupin_mcp.reuse_harness import seat_fleet
+from lupin_mcp.reuse_harness import seat_wrapper
+from tests.unit.test_reuse_harness_driver import StubSession, argv_of, lookup_settings, make_spec, repo, wire  # noqa: F401 (fixtures)
+
+CLAUDE_TEXT = """#!{python}
+import json, sys
+argv  = sys.argv
+deny  = json.loads( argv[ argv.index( "--settings" ) + 1 ] )[ "permissions" ][ "deny" ]
+names = [ "mcp__cosa-voice__check_exists", "mcp__cosa-voice__fetch_similar", "mcp__cosa-voice__read_capability" ]
+print( json.dumps( { "type" : "system", "subtype" : "init", "tools" : [ n for n in names if n not in deny ], "skills" : [] if "Skill(reuse-reviewer)" in deny else [ "reuse-reviewer" ] } ) )
+"""
+
+
+class ReachedFirstSlice( Exception ):
+    """Raised by the stand-in for the first slice, so a run stops where the seats would start."""
+
+
+class Child:
+    """Stands in for the sudo process and runs the real wrapper main in this process."""
+
+    def __init__( self, verbs, home, argv, errors ):
+        """Keep the verb line, and the file the wrapper's refusals go to."""
+        self.verbs, self.home, self.argv, self.errors = verbs, home, argv, errors
+        self.data    = b""
+        self.stdin   = types.SimpleNamespace( write=self._take, close=self._run )
+        self.stdout  = io.BytesIO()
+        self.code    = None
+
+    def _take( self, data ):
+        """Collect the input."""
+        self.data += data
+
+    def _run( self ):
+        """Run the wrapper's main on the collected input."""
+        sink, said = io.BytesIO(), io.StringIO()
+        with contextlib.redirect_stderr( said ):
+            self.code = seat_wrapper.main( self.argv, source=io.BytesIO( self.data ), sink=sink, home=self.home, verbs=self.verbs, isolated=1, hide=lambda : None, check_caller=lambda : None )
+        self.errors.write( said.getvalue().encode( "utf-8" ) )
+        self.stdout = io.BytesIO( sink.getvalue() )
+
+    def wait( self ):
+        """Return the wrapper's exit code."""
+        return self.code
+
+    def kill( self ):
+        """Nothing runs after the input is closed."""
+
+
+@pytest.fixture
+def vm( tmp_path, monkeypatch ):
+    """Give the seat account a home, a profile folder and two fixed files, under the real client."""
+    root     = tmp_path.resolve()
+    before   = os.umask( 0o022 )    # a file the seat could write would be refused, as on the VM
+    home     = root / "lupin-seat"
+    profiles = root / "profiles"
+    fixed    = root / "fixed"
+    ( home / ".claude" ).mkdir( parents=True )
+    ( home / ".claude" / ".credentials.json" ).write_text( "{}" )
+    profiles.mkdir()
+    fixed.mkdir()
+    for name in ( "seat-settings.json", "seat-mcp.json" ): ( fixed / name ).write_text( "{}" )
+    claude = fixed / "claude"
+    claude.write_text( CLAUDE_TEXT.replace( "{python}", sys.executable ) )
+    claude.chmod( claude.stat().st_mode | stat.S_IXUSR )
+    files = { "settings_file" : str( fixed / "seat-settings.json" ), "mcp_file" : str( fixed / "seat-mcp.json" ), "setting_sources" : [ "project", "local" ] }
+    check = seat_fleet.check_fixed_file
+    monkeypatch.setattr( driver, "SEAT_HOME", str( home ) )
+    monkeypatch.setattr( driver, "SEAT_FILES", files )
+    monkeypatch.setattr( seat_fleet, "PROFILE_ROOT", profiles )
+    monkeypatch.setattr( seat_fleet, "check_fixed_file", lambda path, owner, own_uid=None : check( path, None, own_uid=-1 ) )    # the test cannot make root-owned files
+    fleet_verbs = { "probe" : ( functools.partial( seat_fleet.probe, check=lambda : claude, root=profiles, home=str( home ) ), 3 ) }
+
+    def run_fleet( action, args, home_, source, sink, run=None ):
+        """Run seat_fleet's own verb in this process, refusing as the real runner does."""
+        said = io.StringIO()
+        with contextlib.redirect_stderr( said ):
+            try:
+                code = seat_fleet.main( [ action, *args ], source=io.BytesIO( source.read( seat_wrapper.INPUT_BYTES ) ), sink=sink, verbs=fleet_verbs )
+            except Exception:
+                raise seat_wrapper.Refused( f"{action} failed with 1" ) from None
+        if code == 2: raise seat_wrapper.Refused( said.getvalue().strip()[ 9 : 509 ] )
+
+    monkeypatch.setattr( seat_wrapper, "run_fleet", run_fleet )
+    nothing = types.SimpleNamespace( returncode = 1, stdout = "", stderr = "" )
+    stop    = functools.partial( seat_wrapper.stop_all, find=lambda uid, keep : [], kill=lambda *a : None, run=lambda *a, **k : nothing, linger=root / "linger", caller=lambda : "lupin-seat" )
+    verbs   = dict( seat_wrapper.VERBS, **{ "stop-all" : ( stop, 1 ) } )
+    calls   = []
+
+    def popen( argv, stdin=None, stdout=None, stderr=None ):
+        """Start the wrapper's verb in this process, and remember which verb it was."""
+        calls.append( argv[ 1 ] )
+        return Child( verbs, home, argv[ 1: ], stderr )
+
+    def run( argv, **kwargs ):
+        """Answer systemctl as a manager that starts and stops."""
+        calls.append( " ".join( argv[ 2: ] ) )
+        return types.SimpleNamespace( returncode=0, stderr="" )
+
+    client = seat_client.SeatClient( command=( "wrapper", ), popen=popen, run=run, exists=lambda path : False )
+    yield types.SimpleNamespace( home=home, profiles=profiles, client=client, calls=calls, root=root )
+    os.umask( before )
+
+
+def seat_ports( vm, spec, ports ):
+    """Replace a wired run's session and test ports by the seat account's, as build_ports does."""
+    run_dir = driver.run_dir_of( str( vm.root / "data" ), spec )
+    ports.session = driver.seat_sessions( spec, "ck_live_" + "k" * 24, "p" * 24, vm.client, run_dir )
+    ports.tests   = seat_acceptance.SeatAcceptance( spec[ "server_commit" ], "ck_live_" + "k" * 24, os.path.join( run_dir, "reports" ), vm.client, spec[ "run_id" ], str( vm.root / "trees" ) )
+    return ports
+
+
+def test_a_dry_run_through_main_gives_the_seat_account_its_tree_and_profile_for_the_probes_then_stops_it_and_cleans_up( repo, tmp_path, capsys, vm ):
+    ( vm.home / "stray.txt" ).write_text( "left by a seat" )
+    spec = make_spec( repo, arm=arms.ARM_NOTHING )
+    def factory( spec, repo_root, data_root, image, mcp_config, environ ):
+        return seat_ports( vm, spec, wire( repo, spec, StubSession(), tmp_path )[ 0 ] )
+    assert driver.main( argv_of( repo, "--dry-run", arm=arms.ARM_NOTHING ), factory=factory ) == driver.EXIT_DONE
+    answers = json.loads( capsys.readouterr().out )
+    assert { surface : answers[ surface ] for surface in arms.SURFACES } == { surface : False for surface in arms.SURFACES }
+    assert vm.calls[ 0 ] == "put-start" and vm.calls.count( "probe" ) == len( arms.SURFACES ) and vm.calls.index( "stop-all" ) > vm.calls.index( "probe" )
+    assert ( vm.home / "runs" / "run1" / "tree" / ".git" ).is_dir() and not os.path.exists( vm.profiles / "run1.json" )
+    assert not ( vm.home / "stray.txt" ).exists() and ( vm.home / ".claude" / ".credentials.json" ).is_file()
+    assert list( ( vm.home / "runs" / "run1" / "left-behind" ).glob( "*/stray.txt" ) )
+
+
+def test_a_dry_run_that_fails_still_stops_the_seat_account_and_removes_its_profile( repo, tmp_path, vm, monkeypatch ):
+    spec  = make_spec( repo, arm=arms.ARM_NOTHING )
+    ports = seat_ports( vm, spec, wire( repo, spec, StubSession(), tmp_path )[ 0 ] )
+    monkeypatch.setattr( arms, "verify_arm", lambda arm, config, session : ( session.probe( config, arms.SURFACE_CHECK_EXISTS ), 1 / 0 ) )
+    with pytest.raises( ZeroDivisionError ): driver.dry_run( spec, ports )
+    assert "stop-all" in vm.calls and not os.path.exists( vm.profiles / "run1.json" )
+
+
+def test_run_one_reaches_the_first_slice_with_the_profile_written_once_before_the_probes_and_the_tree_made( repo, tmp_path, vm ):
+    spec  = make_spec( repo, arm=arms.ARM_NOTHING )
+    ports = seat_ports( vm, spec, wire( repo, spec, StubSession(), tmp_path )[ 0 ] )
+    seen  = {}
+    def first_slice( config, path, handle, remaining ):
+        """Stop where the first seat would start, noting what the probes needed."""
+        seen[ "profile" ] = os.stat( vm.profiles / "run1.json" ).st_mtime_ns
+        raise ReachedFirstSlice()
+    ports.session.work = first_slice
+    with pytest.raises( ReachedFirstSlice ): harness.run_one( spec, ports )
+    assert vm.calls[ 0 ] == "put-start" and vm.calls.count( "probe" ) == len( arms.SURFACES ) and vm.calls[ -1 ] != "start"
+    assert seen[ "profile" ] == os.stat( vm.profiles / "run1.json" ).st_mtime_ns and ( vm.home / "runs" / "run1" / "tree" ).is_dir()
+    profile = json.loads( ( vm.profiles / "run1.json" ).read_text() )
+    assert profile[ "run_tree" ] == f"{vm.home}/runs/run1/tree" and profile[ "seat" ][ "settings_file" ].endswith( "seat-settings.json" )
+
+
+def test_a_probe_whose_profile_or_tree_was_never_made_is_refused_as_on_the_vm( repo, tmp_path, vm ):
+    spec   = make_spec( repo, arm=arms.ARM_NOTHING )
+    ports  = seat_ports( vm, spec, wire( repo, spec, StubSession(), tmp_path )[ 0 ] )
+    config = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
+    ports.session.probes.bind( "unused", { "url" : "http://127.0.0.1:0" } )
+    with pytest.raises( err.HarnessError ) as caught: ports.session.probes.probe( config, arms.SURFACE_CHECK_EXISTS )
+    assert caught.value.code == err.SEAT_WRAPPER and "REFUSED" in caught.value.detail
+    tree = vm.home / "runs" / "run1" / "tree"
+    tree.mkdir( parents=True )
+    ports.session.bind( str( tree ), { "url" : "http://127.0.0.1:0" } )
+    ports.session.write_profile( config, str( tree ) )
+    assert ports.session.probes.probe( config, arms.SURFACE_CHECK_EXISTS ) is False
+    tree.rmdir()
+    with pytest.raises( err.HarnessError ) as caught: ports.session.probes.probe( config, arms.SURFACE_CHECK_EXISTS )
+    assert caught.value.code == err.SEAT_WRAPPER and "cannot be honoured" in caught.value.detail

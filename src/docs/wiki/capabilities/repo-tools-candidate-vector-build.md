@@ -10,7 +10,7 @@ pins:
   - cosa.repo.symindex.candidates.vector_build.saturated_message@ca28a70e59
   - cosa.repo.symindex.candidates.vector_store.check_engines@608e588f45
   - cosa.repo.symindex.candidates.vector_store.query_key@36f39c90b7
-  - cosa.repo.symindex.candidates.vector_store.query_vectors@1ab4a8cc24
+  - cosa.repo.symindex.candidates.vector_store.query_vectors@d84dea1e07
   - cosa.repo.symindex.candidates.vector_store.clear_stale_queries@781f2043d4
 ---
 # Candidate vector build and query vectors
@@ -26,5 +26,5 @@ The build embeds every index entry three ways by posting batches to the FastAPI 
 
 ## Query vectors
 - `check_engines( manifest, info )` returns None when the server's engines and roles match the set's. It raises `ENGINE_NOT_LOADED` when an engine reports no revision, or `ENGINE_MISMATCH` naming each field that differs.
-- `query_vectors( redacted_need, client, cache_dir, manifest )` returns `{ prose, code, concat }`. `query_key( need )` is the sha256 that names the cache file. A cache file serves only under the same manifest hash. One that a build deletes before it is read counts as a miss. On a miss the engines are checked, then the vectors are embedded and cached. Each cache write uses its own temporary name, so two runs of one need cannot collide. An unreadable cache file raises `QUERY_CACHE_CORRUPT`.
+- `query_vectors( redacted_need, client, cache_dir, manifest, cache_only )` returns `{ prose, code, concat }`. `query_key( need )` is the sha256 that names the cache file. A cache file serves only under the same manifest hash. One that a build deletes before it is read counts as a miss. On a miss the engines are checked, then the vectors are embedded and cached. Each cache write uses its own temporary name, so two runs of one need cannot collide. An unreadable cache file, or one with no hash or no vectors, raises `QUERY_CACHE_CORRUPT`. With `cache_only` the call never embeds or writes. A need with no file, or a file made under another set, raises `QUERY_VECTOR_MISSING`. The reuse lookup's candidate stage reads its cache this way.
 - `clear_stale_queries( cache_dir, current_hash )` deletes cache files made under another set, or unreadable, and returns the count.

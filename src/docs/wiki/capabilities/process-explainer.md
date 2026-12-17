@@ -15,7 +15,7 @@ A scene file, `<name>.scenes.json`, says what a narrated flow chart video shows 
 | Field | What it holds |
 |---|---|
 | `title`, `explainer`, `target_seconds` | the video's title; the explainer as `<repo>/<path>`; the length aimed for |
-| `speaker` | optional, the podcast voice, Maria when left out |
+| `speaker` | optional, a name in `VOICE_TYPE_BY_SPEAKER` of [[podcast-audio-and-host-config]], in any case; Maria when left out |
 | `grid` | `columns` and `rows`, the chart's size in cells |
 | `title_card`, `closing_card` | optional, silent: a `heading` and optional `lines` ([[demo-video-cards]]) |
 | `misreadings`, `states` | a list of what the video must not imply; the names of one or two arrangements of the chart |

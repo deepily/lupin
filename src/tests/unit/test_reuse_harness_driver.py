@@ -28,6 +28,8 @@ from lupin_mcp.reuse_harness import log
 from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import run as harness
 from lupin_mcp.reuse_harness import server
+from lupin_mcp.reuse_harness import seat_fleet
+from lupin_mcp.reuse_harness import seat_fleet_client
 from lupin_mcp.reuse_harness import session
 from lupin_mcp.reuse_harness import sheet_config
 from lupin_mcp.reuse_harness import start_tree
@@ -290,8 +292,8 @@ def test_build_ports_shares_one_key_makes_the_run_folder_and_starts_nothing( rep
     monkeypatch.setenv( "LUPIN_TEST_DB_USER", "tester" )
     monkeypatch.setenv( "LUPIN_TEST_DB_PASSWORD", "pw" )
     spec  = make_spec( repo )
-    ports = driver.build_ports( spec, str( repo[ "root" ] ), str( repo[ "data" ] ), "lupin:img", mcp_config="/cfg/mcp.json", environ={ "PATH" : "/bin" }, zone="America/New_York" )
-    assert ports.server.sender_key == ports.tests.notify_api_key == ports.session.probes.notify_api_key and ports.server.sender_key.startswith( "ck_live_" )
+    ports = driver.build_ports( spec, str( repo[ "root" ] ), str( repo[ "data" ] ), "lupin:img", mcp_config="/cfg/mcp.json", environ={ "PATH" : "/bin" }, zone="America/New_York", local_seats=True )
+    assert ports.server.sender_key == ports.tests.notify_api_key == ports.session.probes.notify_api_key and ports.server.sender_password is None and ports.server.sender_key.startswith( "ck_live_" )
     assert ports.session.probes.mcp_config == "/cfg/mcp.json" and ports.server.environ[ "JWT_SECRET_KEY" ] and ports.server.image == "lupin:img"
     run_dir = driver.run_dir_of( str( repo[ "data" ] ), spec )
     assert os.path.isdir( os.path.join( run_dir, "reports" ) ) and ports.tests.commit == repo[ "commit" ]
@@ -306,7 +308,7 @@ def test_build_ports_drives_real_fleet_seats_with_the_profile_outside_every_tree
     monkeypatch.setenv( "LUPIN_TEST_DB_USER", "tester" )
     monkeypatch.setenv( "LUPIN_TEST_DB_PASSWORD", "pw" )
     spec  = make_spec( repo )
-    ports = driver.build_ports( spec, str( repo[ "root" ] ), str( repo[ "data" ] ), "i", environ={ "PATH" : "/bin" }, zone="America/New_York" )
+    ports = driver.build_ports( spec, str( repo[ "root" ] ), str( repo[ "data" ] ), "i", environ={ "PATH" : "/bin" }, zone="America/New_York", local_seats=True )
     run_dir = driver.run_dir_of( str( repo[ "data" ] ), spec )
     assert isinstance( ports.session, session.FleetSessions ) and isinstance( ports.session.probes, session.Sessions )
     assert ports.session.run_id == spec[ "run_id" ] and ports.session.brief == session.BRIEFS[ spec[ "arm" ] ]
@@ -347,6 +349,22 @@ def test_main_dry_run_prints_the_answers_per_surface_and_exits_zero( repo, tmp_p
         return wire( repo, spec, real_sessions( tmp_path ), tmp_path )[ 0 ]
     assert driver.main( argv_of( repo, "--dry-run", arm=arms.ARM_NOTHING ), factory=factory ) == driver.EXIT_DONE
     assert json.loads( capsys.readouterr().out ) == { **{ surface : False for surface in arms.SURFACES }, "metadata_server_reachable" : None }
+
+
+def test_a_scored_run_needs_main_but_a_pilot_and_a_dry_run_need_only_the_clones_own_head( repo, tmp_path, capsys ):
+    git_in( repo[ "root" ], "branch", "-m", "main", "trunk" )
+    def factory( spec, repo_root, data_root, image, mcp_config, environ ):
+        return wire( repo, spec, StubSession(), tmp_path )[ 0 ]
+    assert driver.main( argv_of( repo ), factory=factory ) == driver.EXIT_REFUSED
+    refused = capsys.readouterr().out
+    assert refused.startswith( f"REFUSED {err.NOT_FROZEN}" ) or err.NOT_FROZEN in refused
+    assert "this clone has no main" in refused and "Traceback" not in refused
+    pilot = [ a for a in argv_of( repo, "--pilot" ) if a not in ( "--cap-working-days", "5" ) ]
+    assert driver.main( pilot, factory=factory ) == driver.EXIT_DONE
+    capsys.readouterr()
+    dry = argv_of( repo, "--dry-run", arm=arms.ARM_NOTHING )
+    dry[ dry.index( "run1" ) ] = "run2"
+    assert driver.main( dry, factory=factory ) == driver.EXIT_DONE
 
 
 def test_main_runs_an_arm_and_prints_its_result( repo, tmp_path, capsys ):
@@ -628,3 +646,29 @@ def test_the_real_ports_test_the_seats_commits_through_the_seat_client_and_keep_
     assert isinstance( ports.tests, seat_acceptance.SeatAcceptance ) and isinstance( ports.tests.seat, seat_client.SeatClient )
     assert type( ports.boot_tests ) is acceptance.Acceptance and ports.tests.test_root == type( ports.tests.test_root )( driver.TEST_ROOT )
     assert ports.tests.removed == ports.boot_tests.removed and ports.tests.notify_api_key == ports.boot_tests.notify_api_key
+
+
+def test_build_ports_starts_every_seat_as_the_seat_account_unless_asked_not_to( repo, monkeypatch ):
+    monkeypatch.setenv( "LUPIN_TEST_DB_USER", "tester" )
+    monkeypatch.setenv( "LUPIN_TEST_DB_PASSWORD", "pw" )
+    spec  = make_spec( repo )
+    ports = driver.build_ports( spec, str( repo[ "root" ] ), str( repo[ "data" ] ), "i", environ={ "PATH" : "/bin" }, zone="America/New_York" )
+    fleet = ports.session.fleet
+    assert isinstance( fleet, seat_fleet_client.SeatFleet ) and isinstance( ports.session.probes, seat_fleet_client.SeatProbes )
+    assert fleet.seat is ports.tests.seat is ports.session.probes.seat and fleet.key == ports.server.sender_key
+    assert fleet.password == ports.server.sender_password and len( fleet.password ) >= 40 and fleet.password != driver.make_password()
+    assert ports.session.profile_path == f"{seat_fleet.PROFILE_ROOT}/{spec[ 'run_id' ]}.json"
+    assert ports.session.seat == driver.SEAT_FILES and "user" not in driver.SEAT_FILES[ "setting_sources" ]
+    assert ports.session.run_tree == f"/home/lupin-seat/runs/{spec[ 'run_id' ]}/tree"
+    assert ports.session.head == fleet.head and ports.session.stamp == fleet.stamp and ports.session.read_events == fleet.read_events
+
+
+def test_the_command_line_can_ask_for_local_seats_and_otherwise_does_not( repo, tmp_path ):
+    asked = []
+
+    def factory( spec, repo_root, data_root, image, mcp_config, environ, local_seats=False ):
+        asked.append( local_seats )
+        return wire( repo, spec, real_sessions( tmp_path ), tmp_path )[ 0 ]
+
+    driver.main( argv_of( repo, "--dry-run", "--local-seats" ), factory=factory )
+    assert asked == [ True ]    # without the flag the factory is called as before, which every other main test shows

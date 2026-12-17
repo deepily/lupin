@@ -107,5 +107,5 @@ pytest src/tests/unit/test_bfe_*.py src/tests/unit/test_tfe_*.py src/tests/unit/
 - **[REST API Reference](../rest-api-reference.md)** — REST endpoints for BFE, TFE, and TestSuiteJob (quick-reference table; full schemas at `/docs` Swagger UI)
 - **[Notification API Reference](../notification-api.md)** — how voice notifications flow from agentic jobs through cosa-voice MCP to the user
 - **[WebSocket Architecture](../websocket-architecture.md)** — how Activity Log cards update in real time as BFE/TFE jobs progress
-- **[Agentic Voice Workflow Skill](../../workflow/agentic-voice-workflow.md)** — canonical conventions for building any new agentic job (not just expediters)
+- **Agentic Voice Workflow Skill (`.claude/skills/agentic-voice-workflow/SKILL.md`)** — canonical conventions for building any new agentic job (not just expediters)
 - **[Docs Index](../README.md)** — main `src/docs/` table of contents
