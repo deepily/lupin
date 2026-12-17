@@ -3,15 +3,19 @@ Seed a demo account on the test database, and remove it after recording.
 
 A feature demo recorded on :8000 needs a user and believable rows to show.
 This module creates them from a per-demo JSON seed and records the id of every row it writes.
-When the recording is over it deletes those ids and no others.
-It refuses to run unless the connection points at a test database, so :7999's real data is out of reach.
+When the recording is over it deletes the demo user, jobs and notifications it recorded, each by its own id.
+Deleting the user also cascades to the rows that hang off it, such as its notifications and tokens.
+Job history has no foreign key to the user, so a job the demo itself creates outlives the user.
+The between-suite reset of the test database clears those.
+A process killed mid-recording keeps its ids only in memory and leaves the demo user behind.
+A rerun is then refused until that reset.
+It refuses to run unless the connected database is exactly lupin_db_test, so :7999's real data is out of reach.
 
 The seed document is a JSON object with three keys.
 The key demo_id is a short id of letters, digits and dashes.
 The keys jobs and notifications are lists of objects whose fields default as in JOB_DEFAULTS and NOTE_DEFAULTS.
 
-The demo user is `demo-<demo_id>@test.com`, so the row-growth check, which watches test.com accounts,
-sees it too.
+The demo user is `demo-<demo_id>@test.com`.
 """
 
 import json
@@ -20,6 +24,7 @@ import uuid
 
 from sqlalchemy import text
 
+TEST_DATABASE   = "lupin_db_test"
 DEMO_DOMAIN     = "test.com"
 DEMO_SENDER     = "demo-seed"
 DEMO_ID_PATTERN = re.compile( r"^[A-Za-z0-9-]{1,40}$" )
@@ -31,7 +36,7 @@ class DemoSeedRefused( RuntimeError ):
     """The seed was refused: wrong database, bad seed document, or rows left after cleanup."""
 
 
-def load_seed( path ) -> dict:
+def load_seed( path ):
     """
     Read and check a seed document.
 
@@ -45,7 +50,7 @@ def load_seed( path ) -> dict:
         - DemoSeedRefused when demo_id is missing or not letters, digits and dashes, or a section is not a list
         - OSError or json.JSONDecodeError when the file cannot be read or parsed
     """
-    with open( path ) as handle: document = json.load( handle )
+    with open( path, encoding="utf-8" ) as handle: document = json.load( handle )
     demo_id = document.get( "demo_id", "" )
     if not isinstance( demo_id, str ) or not DEMO_ID_PATTERN.match( demo_id ):
         raise DemoSeedRefused( f"demo_id must be 1-40 letters, digits or dashes, got {demo_id!r}" )
@@ -54,7 +59,7 @@ def load_seed( path ) -> dict:
     return { "demo_id": demo_id, "jobs": document.get( "jobs", [] ), "notifications": document.get( "notifications", [] ) }
 
 
-def check_test_database( session ) -> str:
+def check_test_database( session ):
     """
     Refuse unless the session is connected to a test database.
 
@@ -62,14 +67,14 @@ def check_test_database( session ) -> str:
         - session.execute( text ).scalar() answers the database name
 
     Ensures:
-        - returns the database name when it contains "test"
+        - returns the database name when it is exactly lupin_db_test
 
     Raises:
         - DemoSeedRefused for any other database, before anything is written
     """
     name = session.execute( text( "SELECT current_database()" ) ).scalar()
-    if not isinstance( name, str ) or "test" not in name:
-        raise DemoSeedRefused( f"refusing: database {name!r} is not a test database" )
+    if name != TEST_DATABASE:
+        raise DemoSeedRefused( f"refusing: database {name!r} is not {TEST_DATABASE}" )
     return name
 
 
@@ -80,7 +85,7 @@ class DemoSeed:
     Use as a context manager; the rows are removed on exit even when the body raised.
     """
 
-    def __init__( self, session, seed: dict, password_hash: str ):
+    def __init__( self, session, seed, password_hash ):
         """
         Hold the session and the seed; write nothing yet.
 
@@ -112,6 +117,7 @@ class DemoSeed:
         try:
             self._create()
         except BaseException:
+            self.session.rollback()
             self.remove()
             raise
         return self
@@ -122,8 +128,13 @@ class DemoSeed:
 
         Ensures:
             - the rows are removed; the body's own exception, if any, still propagates
+            - when cleanup also fails after a body exception, the cleanup error is raised from the body's
         """
-        self.remove()
+        try:
+            self.remove()
+        except DemoSeedRefused as cleanup_error:
+            if exc is None: raise
+            raise cleanup_error from exc
         return False
 
     def _create( self ):
@@ -164,15 +175,17 @@ class DemoSeed:
 
     def remove( self ):
         """
-        Delete the ids this seed recorded and no others, then check none is left.
+        Delete the recorded ids, each by its own key, then check none is left.
 
         Ensures:
+            - the session is rolled back first, so a transaction aborted by a failed write cannot block cleanup
             - notifications, jobs and the user are deleted by id, never by pattern
             - the recorded lists are emptied once the check passes; calling it twice is harmless
 
         Raises:
             - DemoSeedRefused when a recorded row is still present after the delete
         """
+        self.session.rollback()
         for note_id in self.note_ids:
             self.session.execute( text( "DELETE FROM notifications WHERE id = :id" ), { "id": note_id } )
         for id_hash in self.job_ids:
@@ -184,7 +197,7 @@ class DemoSeed:
         if left: raise DemoSeedRefused( f"{left} demo row(s) still present after cleanup" )
         self.note_ids, self.job_ids, self.user_id = [], [], None
 
-    def _count_left( self ) -> int:
+    def _count_left( self ):
         """
         Count the recorded ids that still exist.
 

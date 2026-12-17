@@ -24,8 +24,20 @@ class _Result:
     def scalar( self ): return self.value
 
 
+DELETES = {
+    "DELETE FROM notifications WHERE id = :id",
+    "DELETE FROM job_history WHERE id_hash = :id",
+    "DELETE FROM users WHERE id = :id",
+}
+
+
 class FakeSession:
-    """Rows per table, keyed by id; sql is routed by its leading words."""
+    """
+    Rows per table, keyed by id; sql is routed by its leading words.
+
+    A delete is accepted only when its text is one of the pinned ones, so a widened filter fails the test.
+    A failed insert aborts the transaction, as Postgres does, until rollback() is called.
+    """
 
     def __init__( self, database="lupin_db_test", keep=False ):
         self.database = database
@@ -33,17 +45,23 @@ class FakeSession:
         self.rows     = { "users": {}, "job_history": {}, "notifications": {} }
         self.commits  = 0
         self.fail_on  = None      # a table name whose INSERT raises
+        self.aborted  = False     # True after a failed statement, until rollback
+        self.rollbacks = 0
 
     def execute( self, statement, params=None ):
         sql   = str( statement )
+        if self.aborted: raise RuntimeError( "current transaction is aborted" )
         table = re.search( r"(?:INTO|FROM)\s+(\w+)", sql )
         if "current_database" in sql: return _Result( self.database )
         table = table.group( 1 )
         if sql.startswith( "INSERT" ):
-            if table == self.fail_on: raise RuntimeError( "insert failed" )
+            if table == self.fail_on:
+                self.aborted = True
+                raise RuntimeError( "insert failed" )
             self.rows[ table ][ params[ "id_hash" ] if table == "job_history" else params[ "id" ] ] = params
             return _Result( None )
         if sql.startswith( "DELETE" ):
+            assert sql in DELETES, f"unexpected DELETE text: {sql}"
             if not self.keep: self.rows[ table ].pop( params[ "id" ], None )
             return _Result( None )
         if "count(*)" in sql: return _Result( 1 if params[ "id" ] in self.rows[ table ] else 0 )
@@ -51,6 +69,10 @@ class FakeSession:
         return _Result( found[ 0 ][ "id" ] if found else None )
 
     def commit( self ): self.commits += 1
+
+    def rollback( self ):
+        self.aborted   = False
+        self.rollbacks += 1
 
 
 def _write_seed( tmp_path, document ):
@@ -78,12 +100,12 @@ def test_check_test_database_accepts_a_test_database():
     assert check_test_database( FakeSession( "lupin_db_test" ) ) == "lupin_db_test"
 
 
-@pytest.mark.parametrize( "name", [ "lupin_db_dev", "lupin_db_prod", None ] )
+@pytest.mark.parametrize( "name", [ "lupin_db_dev", "lupin_db_prod", "lupin_db_test_shadow", "contest", "lupin_db_latest", None ] )
 def test_check_test_database_refuses_any_other_database( name ):
-    with pytest.raises( DemoSeedRefused, match="not a test database" ): check_test_database( FakeSession( name ) )
+    with pytest.raises( DemoSeedRefused, match="refusing: database" ): check_test_database( FakeSession( name ) )
 
 
-@pytest.mark.parametrize( "name", [ "lupin_db_dev", "lupin_db_prod" ] )
+@pytest.mark.parametrize( "name", [ "lupin_db_dev", "lupin_db_prod", "lupin_db_test_shadow" ] )
 def test_seed_on_a_real_database_writes_nothing( name ):
     session = FakeSession( name )
     with pytest.raises( DemoSeedRefused ):
@@ -154,3 +176,31 @@ def test_a_seed_with_no_rows_still_makes_and_removes_the_user():
     with DemoSeed( session, { "demo_id": "bare", "jobs": [], "notifications": [] }, "hash" ):
         assert len( session.rows[ "users" ] ) == 1
     assert not any( session.rows.values() )
+
+
+def test_a_failed_write_is_rolled_back_before_cleanup_so_the_first_error_survives():
+    session = FakeSession()
+    session.fail_on = "notifications"
+    with pytest.raises( RuntimeError, match="insert failed" ):
+        with DemoSeed( session, SEED, "hash" ): pytest.fail( "the block must not run" )
+    assert session.rollbacks >= 1 and not session.aborted
+
+
+def test_cleanup_works_after_the_body_aborted_the_transaction():
+    session = FakeSession()
+    with DemoSeed( session, SEED, "hash" ):
+        session.aborted = True
+    assert not any( session.rows.values() ) and not session.aborted
+
+
+def test_a_widened_delete_is_caught_by_the_fake():
+    session = FakeSession()
+    with pytest.raises( AssertionError, match="unexpected DELETE" ):
+        session.execute( "DELETE FROM users WHERE email LIKE '%@test.com' OR id = :id", { "id": "x" } )
+
+
+def test_cleanup_failure_after_a_body_error_is_raised_from_the_body_error():
+    session = FakeSession( keep=True )
+    with pytest.raises( DemoSeedRefused, match="still present" ) as caught:
+        with DemoSeed( session, SEED, "hash" ): raise ValueError( "body broke" )
+    assert isinstance( caught.value.__cause__, ValueError )
