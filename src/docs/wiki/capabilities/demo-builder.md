@@ -1,10 +1,10 @@
 # Demo builder
 
-A plain-language brief becomes one clarification card, and the answers become a scene list. The job then tries the scenes out and writes a demo script ([[demo-builder-exploration]]). It buys no speech. The plan is `src/rnd/v0.2.6/2026.12.16-demo-builder-agent-plan.md`, slices 3 and 4.
+A plain-language brief becomes one clarification card, and the answers become a scene list. The job then tries the scenes out and writes a demo script ([[demo-builder-exploration]]). One more card shows the talk track, and a yes records the silent video. It buys no speech. The plan is `src/rnd/v0.2.6/2026.12.16-demo-builder-agent-plan.md`, slices 3 to 5.
 
 ## How it runs
 
-`DemoBuilderJob` (`src/cosa/agents/demo_builder/job.py`, prefix `db`) runs in the agentic pool. It is submitted by name through `POST /api/v2/submit` with the command `agent router go to demo builder`, args `brief` and an optional `release`. Only an admin person's submit builds it, as for Narrate. It is not speakable and not on the router prompt.
+`DemoBuilderJob` (`src/cosa/agents/demo_builder/job.py`, prefix `db`) runs in the agentic pool. It is submitted by name through `POST /api/v2/submit` with the command `agent router go to demo builder`, args `brief` and an optional `release`. Only the operator's own admin login may submit it, because nobody else may answer its cards. It is not speakable and not on the router prompt.
 
 | step | what happens |
 |---|---|
@@ -16,14 +16,20 @@ A plain-language brief becomes one clarification card, and the answers become a 
 
 A card nobody answers, or that anyone but the operator answers, fails the job. So does nothing kept with no round left. A length may be written in, such as "90 seconds". One that cannot be read, or that has other words beside it, goes to the next round. In the last round it becomes the first length offered, and the notes name it. A cancel is seen after every model call and card. None of these leaves a folder.
 
+## The script card
+
+`script_card.py` builds it and `edit_texts` sends it: one text box per spoken line, filled in, then a last box for yes or no. The abstract links each scene's stills and names what was left out or refused. A lone dash makes a line silent. Only a plain yes records. Any other answer, or a talk track over `demo narration max characters`, sends the card again with his edits and the reason.
+
+An unanswered card is sent again every `card timeout seconds`, `script card asks` times in all. After that the job fails and the script stays. A no saves his edits and records nothing. A yes replays `script.json` once more, and `record_demo` moves `video.webm`, `timeline.json` and `title.txt` into the folder, where the gallery lists it.
+
 ## `scenes.json`
 
 Top-level keys: `demo_id`, `brief`, `summary`, `audience`, `length_seconds`, `rounds`, `notes` and `scenes`. `notes` is the free text left over after the last round. Each scene has `number`, `name`, `shows` and `kind`, which is `facet` or `extra`.
 
 ## Settings
 
-Eleven INI keys start with `demo builder`. For the model calls: `model` and `max turns`. For the card: `max facets`, `max extras`, `max brief characters`, `max card rounds`, `card timeout seconds`, `audiences` and `length targets seconds`. For trying scenes out: `max scene tries` and `replay timeout seconds`. Each has an explainer in `lupin-app-splainer.ini`. The model has no default in code.
+Twelve INI keys start with `demo builder`. For the model calls: `model` and `max turns`. For the cards: `max facets`, `max extras`, `max brief characters`, `max card rounds`, `card timeout seconds`, `script card asks`, `audiences` and `length targets seconds`. For trying scenes out: `max scene tries` and `replay timeout seconds`. Each has an explainer in `lupin-app-splainer.ini`. The model has no default in code.
 
 ## Not here yet
 
-The script card and the recording are slice 5. The landing and Narrate by demo id are slice 7.
+The landing and Narrate by demo id are slice 7.

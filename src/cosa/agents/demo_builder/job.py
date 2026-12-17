@@ -1,30 +1,36 @@
 """
-The demo builder job: a brief becomes a clarification card, scenes and a demo script.
+The demo builder job: a brief becomes a scene list, a demo script and a silent video.
 
 It runs in the agentic pool on bounded Claude Code with read-only tools. It reads the feature, sends one
 clarification card, and saves the kept facets as scenes.json in the demo's own folder. It sends a second
 card only when Rick wrote something new into the first. It then tries each scene in the live app (see explore) and
-saves the steps that worked, the talk track and the stills beside it. It records no finished video and buys no speech.
+saves the steps that worked, the talk track and the stills beside it. One more card shows the talk track, to edit and
+approve. On a yes the job records the silent video. It buys no speech.
 """
+
+import asyncio
+import time
 
 from cosa.agents.agentic_job_base import AgenticJobBase
 from cosa.agents.demo_builder import card as cards
 from cosa.agents.demo_builder import cosa_interface
 from cosa.agents.demo_builder import explore
 from cosa.agents.demo_builder import folder as demo_folders
-from cosa.agents.demo_builder import scenes
+from cosa.agents.demo_builder import scenes, script_card
 from cosa.agents.demo_builder.brief import carry_kept, understand
 from cosa.agents.demo_builder.config import load_config
 from cosa.agents.demo_narration import video_folder as folders
+from cosa.agents.shared.config_loader import required_positive_int
 from cosa.agents.test_fix_expediter.state import VoiceGateTimeoutError
 from cosa.agents.utils.agent_notification_dispatcher import take_last_ask_answer_source
 
-CANCELLED = "Demo builder cancelled; nothing was saved."
+CANCELLED    = "Demo builder cancelled; nothing was saved."
+POLL_SECONDS = 5   # how often a wait between two cards looks for a cancel
 
 
 class DemoBuilderJob( AgenticJobBase ):
     """
-    Turn a brief into a clarification card, then a scene list, then a demo script.
+    Turn a brief into a scene list, a demo script and, once approved, a silent video.
 
     Requires:
         - brief is the plain-language brief, spoken or typed
@@ -34,7 +40,8 @@ class DemoBuilderJob( AgenticJobBase ):
         - scenes.json is written in a new folder under io/demo-videos/<release>/
         - script.json, narration.txt, cards.json, exploration.json and stills/ are written beside it once the scenes replay
         - a run that fails or is cancelled before its answers are in makes no folder; after that the scene list is kept
-        - the job never asks more than `demo builder max card rounds` cards
+        - video.webm and timeline.json are there only after a yes to the script card
+        - the job never asks more than `demo builder max card rounds` clarification cards
     """
 
     JOB_TYPE   = "demo_builder"
@@ -84,7 +91,7 @@ class DemoBuilderJob( AgenticJobBase ):
 
     async def _execute( self ):
         """
-        Send the card, save the scene list, then try the scenes out and save the script.
+        Ask what to show, try the scenes out, get the script approved and record it.
 
         Ensures:
             - refuses a bad brief, release or card setting before any model call
@@ -92,16 +99,17 @@ class DemoBuilderJob( AgenticJobBase ):
             - what was kept in one round is offered again in the next, even when the model leaves it out
             - writes scenes.json from the last round's kept facets and extras, in a folder made only then
             - then writes the demo script, talk track and stills, as explore.build_script does
-            - artifacts hold abstract (the note with the links), and scenes_path and script_path, relative to io/
-            - returns a sentence naming the demo, its scene count, its estimated length and how many scenes were left out
+            - then sends the script card, and on a yes saves his words and records the video
+            - artifacts hold abstract (the note with the links), and scenes_path, script_path and video_path, relative to io/
+            - returns a sentence naming the demo, its scene count, its estimated length, how many scenes were left out and whether it was recorded
             - a cancel is seen before the first model call, after every model call and card, and before every scene; the sentence says what was saved
 
         Raises:
             - ValueError for a bad brief, release or setting, or when nothing was kept and no round remains
-            - PermissionError when the card was answered by anyone but the operator
-            - VoiceGateTimeoutError when nobody answers the card
-            - RuntimeError when the card's answers cannot be read
-            - explore.ExploreError when no scene could be shown; scenes.json stays
+            - PermissionError when a card was answered by anyone but the operator
+            - VoiceGateTimeoutError when nobody answers a card
+            - RuntimeError when a card's answers cannot be read
+            - explore.ExploreError when no scene could be shown, or the recording stopped; what was saved stays
         """
         config = self.config or load_config()
         brief  = str( self.brief or "" ).strip()
@@ -134,7 +142,7 @@ class DemoBuilderJob( AgenticJobBase ):
                 raise
             source = take_last_ask_answer_source()
             if self._cancel_requested: return CANCELLED
-            if source in ( "default", "not_operator" ): raise PermissionError( f"the card was not answered by the operator ({source})" )
+            _check_answered_by_operator( source )
             answers = cards.read_answers( response[ "answers" ], understanding, config )
             previous, kept, added, length = understanding, answers.kept_facets + answers.kept_extras, answers.added, answers.length_secs
             if not answers.added_something or round_number >= config.max_card_rounds: break
@@ -157,9 +165,70 @@ class DemoBuilderJob( AgenticJobBase ):
         outcome  = f"Demo {demo_id} has a script of {len( summary[ 'scenes' ] )} scenes{left_out}, about {cards.length_label( round( summary[ 'estimated_seconds' ] ) )} long."
         links    = ", ".join( folders.view_link( directory, name, name ) for name in ( explore.SCRIPT_NAME, folders.NARRATION, explore.EXPLORATION_NAME ) )
         note    += f"\n\n{outcome} {links}"
-        for entry in summary[ "dropped" ]: note += f"\n\n- Left out: {entry[ 'name' ]}. Why: {entry[ 'reason' ]}."
-        for entry in summary[ "refused" ]: note += f"\n\n- Refused step in {entry[ 'scene' ]}: {entry[ 'step' ]}. Why: {entry[ 'reason' ]}."
+        for line in script_card.left_out_notes( summary ): note += f"\n\n{line}"
         self.artifacts[ "script_path" ] = f"{relative}/{explore.SCRIPT_NAME}"
         self.artifacts[ "abstract" ]    = note
-        await cosa_interface.notify_progress( "The demo script is ready.", priority="low", abstract=note, job_id=self.id_hash )
-        return outcome
+
+        approved = await self._approve_script( directory, summary, config )
+        if self._cancel_requested: return f"Demo builder cancelled; the script of {demo_id} was saved and not recorded."
+        if not approved: return f"{outcome} It was not recorded, as you asked."
+        await cosa_interface.notify_progress( "Recording the demo now.", priority="low", job_id=self.id_hash )
+        await script_card.record_demo( directory, self.user_id, config.replay_timeout_seconds )
+        self.artifacts[ "video_path" ] = f"{relative}/{folders.VIDEO_NAME}"
+        self.artifacts[ "abstract" ]   = f"{folders.view_link( directory, folders.VIDEO_NAME, 'Watch the silent video' )}\n\n{note}"
+        return f"{outcome} The silent video is in the gallery."
+
+    async def _approve_script( self, directory, summary, config ):
+        """
+        Send the script card until it has a plain answer, and save his words.
+
+        Ensures:
+            - returns True for a yes and False for a no; both save the lines as he left them
+            - returns False when cancelled, saving nothing
+            - an answer that is neither, or a talk track too long to narrate, sends the card again with his edits and the reason
+
+        Raises:
+            - PermissionError, VoiceGateTimeoutError and RuntimeError as _execute says
+        """
+        lines, problem, approved = summary[ "lines" ], "", None
+        limit = required_positive_int( "demo narration max characters" )
+        while approved is None:
+            questions, abstract = script_card.build_script_card( directory, summary, lines, problem )
+            response = await self._ask_until_answered( questions, abstract, config )
+            if self._cancel_requested: return False
+            _check_answered_by_operator( take_last_ask_answer_source() )
+            approved, lines, problem = script_card.read_script_answers( response[ "answers" ], lines, limit )
+        script_card.save_lines( directory, lines )
+        return approved
+
+    async def _ask_until_answered( self, questions, abstract, config ):
+        """
+        Send the script card, and send it again while nobody answers.
+
+        Ensures:
+            - returns the answer, or None when cancelled
+            - a card that could not be delivered, as when he is offline, still waits its full time before the next one
+
+        Raises:
+            - VoiceGateTimeoutError after `demo builder script card asks` cards without an answer
+        """
+        asked = 0
+        while True:
+            asked += 1
+            ends   = time.monotonic() + config.card_timeout_seconds
+            try:
+                return await cosa_interface.edit_texts(
+                    questions, "The demo script is ready. Edit any line, then say whether to record it.",
+                    timeout=config.card_timeout_seconds, title="Demo script", abstract=abstract, job_id=self.id_hash
+                )
+            except VoiceGateTimeoutError:
+                if self._cancel_requested: return None
+                if asked >= config.script_card_asks: raise
+            while time.monotonic() < ends:
+                await asyncio.sleep( min( POLL_SECONDS, max( ends - time.monotonic(), 0 ) ) )
+                if self._cancel_requested: return None
+
+
+def _check_answered_by_operator( source ):
+    """Raise PermissionError when a card was answered by a default or not by the operator."""
+    if source in ( "default", "not_operator" ): raise PermissionError( f"the card was not answered by the operator ({source})" )

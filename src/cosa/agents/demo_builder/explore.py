@@ -368,6 +368,19 @@ async def explore_demo( client, replay, scene_list, config, card_seconds, cancel
     raise ExploreError( "no scene could be shown: " + "; ".join( f"{entry[ 'name' ]}: {entry[ 'reason' ]}" for entry in found.dropped ) )
 
 
+def narration_text( lines ):
+    """
+    Write a talk track as narration.txt holds it.
+
+    Requires:
+        - lines are { at, scene, say }, in speaking order
+
+    Ensures:
+        - returns one paragraph per line that has words, each starting with its [at ...] mark
+    """
+    return "\n\n".join( f"[at {line[ 'at' ]}] {line[ 'say' ]}" for line in lines if line[ "say" ] ) + "\n"
+
+
 def write_demo( directory, scene_list, found, result ):
     """
     Save what the script card and the recording need.
@@ -379,11 +392,11 @@ def write_demo( directory, scene_list, found, result ):
         - script.json holds the joined steps, and narration.txt one marked paragraph per step that has words
         - cards.json holds the title card, the closing card when it has a heading, and one chapter per scene
         - stills/ holds up to three pictures per scene, spread over its steps and always its last; a step that left the page as it was adds none
-        - exploration.json holds the scenes with their stills, what was dropped, what was refused and the estimated length
+        - exploration.json holds the scenes with their stills, the talk track's lines, what was dropped, what was refused and the estimated length
         - returns exploration.json's content
     """
     frame      = found.frame
-    paragraphs = [ f"[at title] {frame[ 'opening' ]}" ] if frame[ "opening" ] else [ ]
+    lines      = [ { "at": "title", "scene": "Opening card", "say": frame[ "opening" ] } ] if frame[ "opening" ] else [ ]
     chapters, kept, number = [ ], [ ], 0
     ( directory / STILLS_NAME ).mkdir()
     for take in found.takes:
@@ -397,16 +410,16 @@ def write_demo( directory, scene_list, found, result ):
             stills.append( f"{STILLS_NAME}/scene-{take.scene[ 'number' ]}-{len( stills ) + 1}.png" )
             ( directory / stills[ -1 ] ).write_bytes( pictures[ position ] )
         number     += len( take.steps )
-        paragraphs += [ f"[at {step}] {say}" for step, say in take.says.items() ]
+        lines      += [ { "at": step, "scene": f"Scene {take.scene[ 'number' ]}, {take.scene[ 'name' ]}", "say": say } for step, say in take.says.items() ]
         chapters.append( { "at": take.steps[ 0 ][ "name" ], "caption": take.scene[ "name" ] } )
         kept.append( { "number": take.scene[ "number" ], "name": take.scene[ "name" ], "seconds": round( take.seconds, 1 ), "steps": [ step[ "name" ] for step in take.steps ], "stills": stills } )
     cards = { "title": { "heading": frame[ "title" ], "lines": [ f"For {scene_list[ 'audience' ]}" ] }, "chapters": chapters }
     if frame[ "closing_title" ]: cards[ "closing" ] = { "heading": frame[ "closing_title" ], "lines": [ ] }
-    if frame[ "closing" ]: paragraphs.append( f"[at closing] {frame[ 'closing' ]}" )
-    summary = { "target_seconds": scene_list[ "length_seconds" ], "estimated_seconds": round( found.seconds, 1 ), "scenes": kept, "dropped": found.dropped, "refused": found.refused }
+    if frame[ "closing" ]: lines.append( { "at": "closing", "scene": "Closing card", "say": frame[ "closing" ] } )
+    summary = { "target_seconds": scene_list[ "length_seconds" ], "estimated_seconds": round( found.seconds, 1 ), "scenes": kept, "lines": lines, "dropped": found.dropped, "refused": found.refused }
     write_json_atomic( directory / SCRIPT_NAME, joined_script( found.takes, frame ), indent=2, trailing_newline=True )
     write_json_atomic( directory / CARDS, cards, indent=2, trailing_newline=True )
-    ( directory / NARRATION ).write_text( "\n\n".join( paragraphs ) + "\n", encoding="utf-8" )
+    ( directory / NARRATION ).write_text( narration_text( lines ), encoding="utf-8" )
     write_json_atomic( directory / EXPLORATION_NAME, summary, indent=2, trailing_newline=True )
     return summary
 

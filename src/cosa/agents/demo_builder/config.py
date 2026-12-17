@@ -16,6 +16,7 @@ KEY_MAP = {
     "max_brief_characters"   : "demo builder max brief characters",
     "max_card_rounds"        : "demo builder max card rounds",
     "card_timeout_seconds"   : "demo builder card timeout seconds",
+    "script_card_asks"       : "demo builder script card asks",
     "max_scene_tries"        : "demo builder max scene tries",
     "replay_timeout_seconds" : "demo builder replay timeout seconds",
     "audiences"              : "demo builder audiences",
@@ -61,6 +62,7 @@ class DemoBuilderConfig:
     max_brief_characters   : int = 4000
     max_card_rounds        : int = 2
     card_timeout_seconds   : int = 600
+    script_card_asks       : int = 6
     max_scene_tries        : int = 3
     replay_timeout_seconds : int = 300
     audiences              : str = "engineers,operators,executives,new users"
