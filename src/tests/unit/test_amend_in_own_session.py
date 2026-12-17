@@ -45,3 +45,9 @@ def test_a_missing_or_skipped_row_is_left_alone( row, item, skip ):
     row.item = item
     assert tr.amend_in_own_session( ROW, "a note", "a caller", skip_statuses=skip ) is False
     assert row.amended == []
+
+
+def test_a_live_row_is_amended_when_the_caller_names_other_statuses_to_skip( row ):
+    row.item = SimpleNamespace( status="in_progress" )
+    assert tr.amend_in_own_session( ROW, "a note", "a caller", reason="why", skip_statuses=( "done", "dropped" ) ) is True
+    assert len( row.amended ) == 1 and row.amended[ 0 ][ "item" ] is row.item and row.amended[ 0 ][ "reason" ] == "why"
