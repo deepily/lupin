@@ -115,7 +115,7 @@ SEEDED_WRITES     = ( "/api/notify/response", )
 # The address cosa.agents.test_suite.demo_seed gives the account it makes. No real user has one.
 SEEDED_EMAIL_RE   = re.compile( r"demo-[A-Za-z0-9-]{1,40}@test\.com" )
 # What a script writer needs to pick a selector: each control on show, with its names and first words. Typed values are left out.
-OUTLINE_SCRIPT    = """limit => {
+OUTLINE_SCRIPT    = """( page, limit ) => {
     const WANTED = 'button, a, input, select, textarea, summary, [role=button], [role=tab], [role=menuitem], [data-testid], h1, h2, h3';
     const shown  = node => { const box = node.getBoundingClientRect(); return box.width > 0 && box.height > 0 && getComputedStyle( node ).visibility !== 'hidden'; };
     const found  = [ ...document.querySelectorAll( WANTED ) ].filter( shown );
@@ -337,6 +337,7 @@ def guard_writes( context, blocked, base_url, allowed=None ):
 
     Ensures:
         - reads (get, head, options) are passed on to whatever handles them next, or the network, except ACTING_READS
+        - opening a page of any other server, in this tab, a new one or a frame, is turned away like a write
         - with allowed given, a DELETE or a path in SEEDED_WRITES, sent to the venue itself, also goes on and is noted there
         - a redirect of a request that went on is followed by the browser and not seen here
         - any other request, to any address, is aborted and noted without its query or body
@@ -350,7 +351,8 @@ def guard_writes( context, blocked, base_url, allowed=None ):
         reads   = request.method in SAFE_METHODS
         venue   = urllib.parse.urlsplit( address ).netloc == urllib.parse.urlsplit( base_url ).netloc
         own     = allowed is not None and venue and ( request.method == "DELETE" or path in SEEDED_WRITES )
-        if own or ( reads and path not in ACTING_READS ):
+        leaves  = request.is_navigation_request() and not venue
+        if own or ( reads and path not in ACTING_READS and not leaves ):
             if not reads: allowed.append( f"{request.method} {address}" )
             route.fallback()
             return
@@ -369,6 +371,21 @@ def guard_writes( context, blocked, base_url, allowed=None ):
     context.add_init_script( NO_WORKERS )
     context.route( "**/*", handler )
     context.route_web_socket( re.compile( "" ), on_socket )
+
+
+def save_outline( page, folder ):
+    """
+    Write outline.json, the controls the page shows now, when the page can still say.
+
+    Ensures:
+        - waits at most DRAW_LIMIT_MS, so a frozen page cannot hold the replay
+        - a page that is frozen or moving on writes nothing and raises nothing, so the replay's own result stands
+    """
+    try:
+        outline = page.locator( "html" ).evaluate( OUTLINE_SCRIPT, OUTLINE_LIMIT, timeout=DRAW_LIMIT_MS )
+    except Exception:   # whatever the browser says here, the outline is only a help to the script's writer
+        return
+    write_json_atomic( folder / OUTLINE_NAME, outline, indent=2 )
 
 
 def record( script, venue, base_url, login, folder, pause, playwright_factory=None, targets=None, seeded=False, explore=False ):
@@ -431,7 +448,7 @@ def record_in( playwright, script, base_url, login, folder, pause, report, timel
         - for a seeded account the writes guard_writes allows go through, and a browser question is answered yes
         - a denied step sets report status to "denied", is listed in report["denied"], and ends the replay
         - the video is moved to folder/video.webm after the page closes
-        - with explore, outline.json is written also when a step is denied or fails
+        - with explore, outline.json is written also when a step is denied or fails, if the page can still be read
 
     Raises:
         - Playwright's error when a step fails, or when the page does not draw within DRAW_LIMIT_MS
@@ -458,11 +475,11 @@ def record_in( playwright, script, base_url, login, folder, pause, report, timel
                     break
                 except Exception:
                     report[ "failed_step" ] = step[ "name" ]
-                    if explore: write_json_atomic( folder / OUTLINE_NAME, page.evaluate( OUTLINE_SCRIPT, OUTLINE_LIMIT ), indent=2 )
+                    if explore: save_outline( page, folder )
                     raise
                 finally:
                     for entry in timeline.actions[ before: ]: entry[ "step" ] = step[ "name" ]
-        if explore: write_json_atomic( folder / OUTLINE_NAME, page.evaluate( OUTLINE_SCRIPT, OUTLINE_LIMIT ), indent=2 )
+        if explore: save_outline( page, folder )
         page.wait_for_timeout( END_HOLD_MS )
         # Asked for while the page is open, the path waits for the first frame. A page closed before it leaves no file.
         # That wait has no limit of its own, so a page that never draws must fail at the screenshot first.

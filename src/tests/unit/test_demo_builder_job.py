@@ -231,6 +231,19 @@ def test_text_written_under_any_question_reaches_the_model_and_sends_a_second_ca
     assert len( desk.asked ) == 2 and f"He added: {said}" in client.asked[ 1 ]
 
 
+def test_a_cancel_reaches_the_exploration_while_it_runs( root, desk, tried, monkeypatch ):
+    seen = [ ]
+    async def build( client, scene_list, directory, user_id, config, cancelled ):
+        seen.append( cancelled() )
+        job.request_cancel()
+        seen.append( cancelled() )
+    monkeypatch.setattr( explore_mod, "build_script", build )
+    desk.answers.append( _answers() )
+    job = _job( FakeClient( _reply( "Open menu" ) ) )
+    job.do_all()
+    assert seen == [ False, True ]
+
+
 @pytest.mark.parametrize( "asks, sent", [ ( 1, 0 ), ( 2, 1 ) ] )
 def test_a_cancel_during_a_model_call_sends_no_card_after_it( root, desk, asks, sent ):
     desk.answers.append( _answers( Add="more" ) )

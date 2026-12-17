@@ -39,6 +39,7 @@ MAX_STEPS        = 12
 MAX_STILLS       = 3
 MIN_SCENE_SECONDS = 10      # the least a scene is asked to fill, however little time is left
 LONGEST_NAME     = 60
+WORDS_SLACK      = 1.25     # how far past its word limit a scene may go before it is sent back
 
 FRAME_PROMPT = """You write the opening and closing of a short narrated demo video of one feature of the Lupin application, for {audience}.
 Speak of the feature as a whole and do not list the scenes, because some may be cut.
@@ -68,6 +69,10 @@ Reply with one JSON object and nothing else:
 
 class ExploreError( Exception ):
     """An exploration that cannot go on, with the reason in plain words."""
+
+
+class ReplayTimeout( ExploreError ):
+    """A replay that ran past its time, which costs a scene and not the whole exploration."""
 
 
 @dataclass
@@ -101,20 +106,22 @@ def run_replay( script, folder, token, timeout, run=subprocess.run ):
 
     Ensures:
         - the token reaches the replay through its environment only
+        - its temporary files go beside folder, so the caller's clean-up takes them even when it is stopped
         - returns { "report", "timeline", "outline", "folder" }; outline is None when the replay wrote none
 
     Raises:
-        - ExploreError when the replay wrote no report, or ran past timeout seconds
+        - ReplayTimeout when it ran past timeout seconds
+        - ExploreError when the replay wrote no report
     """
     path = folder.with_suffix( ".json" )
     write_json_atomic( path, script )
     try:
         done = run(
             [ sys.executable, "-m", REPLAY_MODULE, str( path ), "--venue", VENUE, "--explore", str( folder ) ],
-            env={ **os.environ, "PYTHONPATH": cu.get_project_root() + "/src", demo_replay.TOKEN_ENV: token }, capture_output=True, text=True, timeout=timeout,
+            env={ **os.environ, "PYTHONPATH": cu.get_project_root() + "/src", demo_replay.TOKEN_ENV: token, "TMPDIR": str( folder.parent ) }, capture_output=True, text=True, timeout=timeout,
         )
     except subprocess.TimeoutExpired as error:
-        raise ExploreError( f"the replay did not finish within {timeout} seconds" ) from error
+        raise ReplayTimeout( f"the replay did not finish within {timeout} seconds" ) from error
     if not ( folder / demo_replay.REPORT_NAME ).exists():
         raise ExploreError( f"the replay could not run: {( done.stderr.strip().splitlines() or [ f'exit code {done.returncode}' ] )[ -1 ]}" )
     def read( name ): return json.loads( ( folder / name ).read_text( encoding="utf-8" ) )
@@ -162,8 +169,9 @@ def spoken_line( text, limit=None ):
     Ensures:
         - returns the text with square brackets dropped and white space collapsed, cut to limit characters when given
         - returns "" for None and for text with no word in it, which a voice could not say
+        - half of a split emoji is dropped, because no file can hold it
     """
-    line = " ".join( str( text or "" ).replace( "[", " " ).replace( "]", " " ).split() )
+    line = " ".join( str( text or "" ).encode( "utf-8", "ignore" ).decode( "utf-8" ).replace( "[", " " ).replace( "]", " " ).split() )
     if not count_spoken_words( line ): return ""
     return line if limit is None else line[ :limit ].strip()
 
@@ -194,12 +202,12 @@ def narrated_seconds( timeline, says ):
     return max( picture, placed[ -1 ] + lengths[ -1 ] ) if placed else picture
 
 
-def read_scene( reply, number ):
+def read_scene( reply, number, words ):
     """
     Turn the model's JSON reply into one scene's steps and words.
 
     Requires:
-        - reply is the object the client recovered, and number is the scene's
+        - reply is the object the client recovered, number is the scene's, and words the most it was told to say
 
     Ensures:
         - returns ( steps, says ): steps for the replay, and the words of each step that has any
@@ -219,6 +227,8 @@ def read_scene( reply, number ):
         action = str( entry.get( "action" ) )
         steps.append( { "name": name, "action": action, **{ key: entry[ key ] for key in demo_script.ACTION_FIELDS.get( action, ( ) ) if key in entry } } )
         if spoken_line( entry.get( "say" ) ): says[ name ] = spoken_line( entry.get( "say" ) )
+    said = sum( count_spoken_words( say ) for say in says.values() )
+    if said > words * WORDS_SLACK: raise ValueError( f"the scene says {said} words; use at most {words}" )
     try:
         demo_script.validate_script( { "title": "scene", "steps": steps } )
     except demo_script.ScriptError as error:
@@ -226,25 +236,35 @@ def read_scene( reply, number ):
     return steps, says
 
 
-async def write_frame( client, scene_list, card_seconds ):
+async def write_frame( client, scene_list, card_seconds, tries ):
     """
     Ask the model for the title card, the closing card and the words over each.
 
     Requires:
-        - card_seconds is ( title card seconds, closing card seconds )
+        - card_seconds is ( title card seconds, closing card seconds ), and tries is at least 1
 
     Ensures:
         - returns { title, opening, closing_title, closing }, each one line
+        - a reply that cannot be used is asked for again, tries times in all
         - the words over a card that is not shown are blank, because Narrate refuses them
 
     Raises:
-        - ValueError when the reply gives no title
+        - ValueError saying what was wrong with the last reply
     """
     words  = [ max( 6, int( seconds * WORDS_PER_MINUTE / 60 ) ) for seconds in card_seconds ]
     prompt = FRAME_PROMPT.format( audience=scene_list[ "audience" ], opening=words[ 0 ], closing=words[ 1 ] )
-    reply  = await client.call_with_json_output( prompt, f"Brief: {scene_list[ 'brief' ]}\nFeature: {scene_list[ 'summary' ]}" )
-    frame  = { key: spoken_line( reply.get( key ) ) for key in ( "title", "opening", "closing_title", "closing" ) }
-    if not frame[ "title" ]: raise ValueError( "the reply gives the demo no title" )
+    asked  = f"Brief: {scene_list[ 'brief' ]}\nFeature: {scene_list[ 'summary' ]}"
+    frame, trouble = None, None
+    for _ in range( tries ):
+        try:
+            reply = await client.call_with_json_output( prompt, asked + ( f"\nYour last reply could not be used: {trouble}" if trouble else "" ) )
+            frame = { key: spoken_line( reply.get( key ) ) for key in ( "title", "opening", "closing_title", "closing" ) }
+            if frame[ "title" ]: break
+            trouble = ValueError( "the reply gives the demo no title" )
+        except ValueError as error:
+            trouble = error
+    else:
+        raise trouble
     if card_seconds[ 0 ] <= 0: frame[ "opening" ] = ""
     if card_seconds[ 1 ] <= 0 or not frame[ "closing_title" ]: frame[ "closing" ] = ""
     return frame
@@ -264,18 +284,19 @@ def trouble_in( result ):
     return report.get( "failed_step" ), report[ "error" ]
 
 
-async def explore_scene( client, replay, scene, scene_list, earlier, seconds_left, tries, refused ):
+async def explore_scene( client, replay, scene, scene_list, earlier, seconds_left, tries, refused, cancelled ):
     """
     Find one scene's clicks: ask, replay, and ask again with what went wrong.
 
     Requires:
         - replay is an async function of one script that returns what run_replay does
         - earlier holds the Takes found so far, and seconds_left is how long this scene may run
-        - refused is a list every step the deny-list refused is added to
+        - refused is a list every step the deny-list refused is added to, and cancelled says whether to stop
 
     Ensures:
         - returns ( Take, None ) for the first try that replays to its end
-        - returns ( None, the last reason ) after tries failed tries
+        - returns ( None, the last reason ) after tries failed tries, or at once when cancelled
+        - a replay that ran past its time is a failed try like any other
 
     Raises:
         - ExploreError when a replay fails outside any step, which another try cannot mend
@@ -291,24 +312,29 @@ async def explore_scene( client, replay, scene, scene_list, earlier, seconds_lef
     if earlier: lines.append( f"Steps that worked in the scene before: {json.dumps( earlier[ -1 ].steps )}" )
     reason, feedback = None, [ ]
     for _ in range( tries ):
+        if cancelled(): break
         feedback = [ f"Your last try did not work: {reason}", *feedback ] if reason else [ ]
         try:
-            steps, says = read_scene( await client.call_with_json_output( prompt, "\n".join( lines + feedback ) ), scene[ "number" ] )
+            steps, says = read_scene( await client.call_with_json_output( prompt, "\n".join( lines + feedback ) ), scene[ "number" ], words )
         except ValueError as error:
             reason, feedback = str( error ), [ ]
             continue
+        if cancelled(): break
         script  = { "title": scene[ "name" ], "steps": steps }
         denied  = [ { "scene": scene[ "name" ], "step": name, "reason": why } for name, why in demo_script.denied_steps( script ) ]
         outline = None
         if denied:
             reason = "; ".join( f"{entry[ 'step' ]}: {entry[ 'reason' ]}" for entry in denied )
         else:
-            result  = await replay( script )
-            trouble = trouble_in( result )
-            if trouble is None: return Take( scene, steps, says, narrated_seconds( result[ "timeline" ], says ) ), None
-            if trouble[ 0 ] is None: raise ExploreError( trouble[ 1 ] )
-            reason, outline = f"{trouble[ 0 ]}: {trouble[ 1 ]}", result[ "outline" ]
-            denied = [ { "scene": scene[ "name" ], "step": entry[ "step" ], "reason": entry[ "reason" ] } for entry in result[ "report" ][ "denied" ] ]
+            try:
+                result  = await replay( script )
+                trouble = trouble_in( result )
+                if trouble is None: return Take( scene, steps, says, narrated_seconds( result[ "timeline" ], says ) ), None
+                if trouble[ 0 ] is None: raise ExploreError( trouble[ 1 ] )
+                reason, outline = f"{trouble[ 0 ]}: {trouble[ 1 ]}", result[ "outline" ]
+                denied = [ { "scene": scene[ "name" ], "step": entry[ "step" ], "reason": entry[ "reason" ] } for entry in result[ "report" ][ "denied" ] ]
+            except ReplayTimeout as error:
+                reason = str( error )
         refused += denied
         feedback = [ f"The steps you tried: {json.dumps( steps )}" ]
         if outline is not None: feedback.append( f"What the page showed when it stopped: {json.dumps( outline )}" )
@@ -331,12 +357,14 @@ async def explore_demo( client, replay, scene_list, config, card_seconds, cancel
     Ensures:
         - returns ( Exploration, the result of the last joined replay ), or None when cancelled
         - dropped names every scene left out and why: no steps worked, it would pass the length target, or it failed in the joined replay
+        - once the target is filled no further scene is tried
+        - a cancel is seen after every model call and every replay
         - the first scene that works is kept even when it alone passes the target
 
     Raises:
         - ExploreError when no scene is left, or a replay fails outside any step
     """
-    frame  = await write_frame( client, scene_list, card_seconds )
+    frame  = await write_frame( client, scene_list, card_seconds, config.max_scene_tries )
     found  = Exploration( frame=frame )
     target = scene_list[ "length_seconds" ]
     spent  = card_length( card_seconds[ 0 ], spoken_seconds( frame[ "opening" ] ) )
@@ -344,23 +372,32 @@ async def explore_demo( client, replay, scene_list, config, card_seconds, cancel
     scenes = scene_list[ "scenes" ]
 
     def drop( scene, reason ): found.dropped.append( { "number": scene[ "number" ], "name": scene[ "name" ], "reason": reason } )
+    def drop_untried( untried ):
+        for scene in untried: drop( scene, f"not tried: the {target} second target was already filled by better scenes" )
 
     for position, scene in enumerate( scenes ):
-        if cancelled(): return None
         left = target - spent - sum( take.seconds for take in found.takes )
-        take, reason = await explore_scene( client, replay, scene, scene_list, found.takes, left / ( len( scenes ) - position ), config.max_scene_tries, found.refused )
+        if found.takes and left <= 0:
+            drop_untried( scenes[ position: ] )
+            break
+        take, reason = await explore_scene( client, replay, scene, scene_list, found.takes, left / ( len( scenes ) - position ), config.max_scene_tries, found.refused, cancelled )
+        if cancelled(): return None
         if take is None:
             drop( scene, f"no steps worked after {config.max_scene_tries} tries; the last problem was {reason}" )
         elif found.takes and take.seconds > left:
-            drop( scene, f"it runs about {take.seconds:.0f} seconds and {max( left, 0 ):.0f} were left of the {target} second target" )
-            for later in scenes[ position + 1: ]: drop( later, f"not tried: the {target} second target was already filled by better scenes" )
+            drop( scene, f"it runs about {take.seconds:.0f} seconds and {left:.0f} were left of the {target} second target" )
+            drop_untried( scenes[ position + 1: ] )
             break
         else:
             found.takes.append( take )
 
     while found.takes:
+        try:
+            result = await replay( joined_script( found.takes, frame ) )
+        except ReplayTimeout as error:
+            drop( found.takes.pop().scene, f"all scenes together could not be replayed: {error}" )
+            continue
         if cancelled(): return None
-        result  = await replay( joined_script( found.takes, frame ) )
         trouble = trouble_in( result )
         if trouble is not None:
             if trouble[ 0 ] is None: raise ExploreError( trouble[ 1 ] )
@@ -400,7 +437,16 @@ def write_demo( directory, scene_list, found, result ):
         - stills/ holds up to three pictures per scene, spread over its steps and always its last; a step that left the page as it was adds none
         - exploration.json holds the scenes with their stills, the talk track's lines, what was dropped, what was refused and the estimated length
         - returns exploration.json's content
+        - the files are made in a hidden folder beside them and then moved in, so a failure leaves none of them
     """
+    with tempfile.TemporaryDirectory( dir=directory, prefix=".writing-" ) as work:
+        summary = write_files( Path( work ), scene_list, found, result )
+        for name in ( STILLS_NAME, SCRIPT_NAME, CARDS, NARRATION, EXPLORATION_NAME ): os.replace( Path( work ) / name, directory / name )
+    return summary
+
+
+def write_files( directory, scene_list, found, result ):
+    """Write the files write_demo lists into a folder; return exploration.json's content."""
     frame      = found.frame
     lines      = [ { "at": "title", "scene": "Opening card", "say": frame[ "opening" ] } ] if frame[ "opening" ] else [ ]
     chapters, kept, number = [ ], [ ], 0
@@ -445,7 +491,7 @@ async def build_script( client, scene_list, directory, user_id, config, cancelle
 
     Raises:
         - ExploreError when the default venue is not the dev server, or as explore_demo does
-        - ValueError when the model gives the demo no title
+        - ValueError when no reply gives the demo a title
     """
     venue = required_text( demo_replay.DEFAULT_VENUE_KEY )
     if venue != VENUE: raise ExploreError( f"the demo builder explores only on {VENUE}; '{demo_replay.DEFAULT_VENUE_KEY}' is {venue}" )

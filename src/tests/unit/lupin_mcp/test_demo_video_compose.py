@@ -599,3 +599,15 @@ def test_an_anchor_may_name_a_replay_step_in_full():
     actions = [ { "target": "#a", "t": 1.0, "step": "Scene 1: open" }, { "target": "#b", "t": 2.0, "step": "Scene 1: open the list" } ]
     assert mod.find_anchor_times( [ "scene 1: Open the list" ], actions ) == [ 2.0 ]
     with pytest.raises( mod.ComposeError, match="matches no action" ): mod.find_anchor_times( [ "Scene 1" ], actions )
+
+
+def test_a_step_name_wins_over_an_earlier_target_that_holds_the_same_words():
+    actions = [ { "target": "text=Release 0.1.3", "t": 1.0, "step": "1.2 look" }, { "target": "#b", "t": 2.0, "step": "1.3" } ]
+    assert mod.find_anchor_times( [ "1.3" ], actions ) == [ 2.0 ]
+    assert mod.find_anchor_times( [ "release" ], actions ) == [ 1.0 ]
+
+
+def test_the_reader_keeps_each_actions_step( tmp_path ):
+    path = tmp_path / "timeline.json"
+    path.write_text( json.dumps( { "actions": [ { "target": "#a", "t": 1, "step": "1.1 open" }, { "target": "#b", "t": 2 } ] } ) )
+    assert mod.read_actions( path ) == [ { "target": "#a", "t": 1.0, "step": "1.1 open" }, { "target": "#b", "t": 2.0, "step": "" } ]
