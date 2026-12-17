@@ -19,6 +19,7 @@ from playwright.sync_api import sync_playwright
 
 from cosa.config.configuration_manager import MissingConfigKeyError
 from lupin_mcp.demo_video import demo_replay, demo_script
+from lupin_mcp.demo_video.compose import read_actions, read_trim_seconds
 
 DEV_ORIGIN  = "http://dev-venue.test"
 TEST_ORIGIN = "http://test-venue.test"
@@ -164,6 +165,9 @@ def test_a_three_step_script_records_on_7999_with_a_token( tmp_path, capsys ):
         ( "Locator.wait_for", "#panel", "see the panel" ),
     ]
     assert timeline[ "last_action_seconds" ] == max( a[ "end" ] for a in timeline[ "actions" ] ) > 0
+    # The narration step's own readers must take the file, or a replayed demo could never be narrated.
+    assert read_trim_seconds( folder / "timeline.json" ) == pytest.approx( timeline[ "last_action_seconds" ] + 0.5 )
+    assert read_actions( folder / "timeline.json" ) == [ { "t": a[ "t" ], "target": a[ "target" ] } for a in timeline[ "actions" ] ]
     report = json.loads( ( folder / "report.json" ).read_text( encoding="utf-8" ) )
     assert ( report[ "status" ], report[ "venue" ], report[ "denied" ], report[ "blocked_requests" ] ) == ( "recorded", "7999", [], [] )
 
