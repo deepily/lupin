@@ -18,6 +18,7 @@ from cosa.repo.symindex.candidates import search as cs_search
 from cosa.repo.symindex.candidates import vector_store as vs
 from cosa.repo.symindex.candidates import wiki_list
 from cosa.repo.symindex.candidates.errors import CandidateError
+from cosa.utils.bounded_retry import RetryPolicy, retry_call
 from cosa.utils.http_json import send_json
 from lupin_mcp.reuse_needset import expansion_replay
 
@@ -35,6 +36,8 @@ TIMEOUT_SECONDS         = 60
 SET_TRIES               = 4             # searches one lookup may make when other lookups keep replacing the shared vector set
 SET_PAUSE_SECONDS       = 0.05          # the wait before another try; the two renames that replace the set take far less
 SWAP_FAILURES           = ( VECTOR_SET_REPLACED, vs.VECTOR_SET_UNAVAILABLE, vs.VECTOR_SET_CORRUPT )      # how a set replaced during the search or its load looks
+MANIFEST_RETRY          = RetryPolicy( max_attempts=SET_TRIES, initial_backoff=SET_PAUSE_SECONDS, backoff_multiplier=1.0, retry_on=( CandidateError, ),
+                                       retry_if_error=lambda e: e.code == vs.VECTOR_SET_UNAVAILABLE )     # no manifest: the set may be between the two renames
 
 
 def canonical( obj ):
@@ -118,27 +121,6 @@ class CandidateStage:
         if vs.manifest_hash( manifest ) != manifest.get( "manifest_hash" ):
             raise CandidateError( vs.VECTOR_SET_CORRUPT, "the manifest does not hash to its manifest_hash" )
         return manifest
-
-    def _manifest_after_swap( self, once ):
-        """
-        Read the manifest, trying again while the set is between the two renames of a replacement.
-
-        Requires:
-            - once is True for a replay, which reads one time only
-
-        Ensures:
-            - returns what manifest returns, after at most SET_TRIES reads with a pause between them
-
-        Raises:
-            - CandidateError VECTOR_SET_UNAVAILABLE when every read found no manifest
-            - CandidateError VECTOR_SET_CORRUPT at once, because the manifest is one file and is never half replaced
-        """
-        for _ in range( 0 if once else SET_TRIES - 1 ):
-            try: return self.manifest()
-            except CandidateError as e:
-                if e.code != vs.VECTOR_SET_UNAVAILABLE: raise
-            time.sleep( SET_PAUSE_SECONDS )
-        return self.manifest()
 
     def _vectors( self, ranking_text, manifest, cache_only ):
         """
@@ -238,7 +220,7 @@ class CandidateStage:
         attempt  = 0
         while True:
             attempt += 1
-            manifest = self._manifest_after_swap( cache_only )
+            manifest = self.manifest() if cache_only else retry_call( self.manifest, MANIFEST_RETRY )
             if check:
                 info = fr.read_build_info( self.vectors_dir )                                    # read after the manifest: a swap between the two fails the search's hash check
                 if info is not None and info[ "index_manifest" ] == index_manifest: fresh = { "state": "refreshed" if fresh[ "state" ] == "refreshed" else "fresh" }
