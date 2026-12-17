@@ -288,6 +288,22 @@ def test_a_link_to_another_server_is_not_followed( tmp_path, selector ):
     assert report[ "blocked_requests" ] == [ "GET http://outside.test/api/page" ] and not any( "outside" in line for line in ARRIVED )
 
 
+def test_the_outline_lists_what_is_on_show_cut_to_size( monkeypatch, tmp_path ):
+    monkeypatch.setattr( demo_replay, "OUTLINE_LIMIT", 3 )
+    body = ( '<button data-testid="first">' + "long " * 20 + '</button><button style="display:none">gone</button><button style="visibility:hidden">unseen</button>'
+             '<p>plain words</p><a href="/x" title="A link">go</a><h2>Head</h2><button>fourth</button><button>fifth</button>' )
+    with stubbed_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page    = browser.new_context().new_page()
+        page.set_content( body )
+        demo_replay.save_outline( page, tmp_path )
+        browser.close()
+    outline = json.loads( ( tmp_path / "outline.json" ).read_text( encoding="utf-8" ) )
+    assert [ ( line[ "tag" ], line[ "testid" ], line[ "label" ], line[ "text" ] ) for line in outline[ "controls" ] ] == [
+        ( "button", "first", "", ( "long " * 12 ).strip() + " " ), ( "a", "", "A link", "go" ), ( "h2", "", "", "Head" ) ]
+    assert outline[ "left_out" ] == 2
+
+
 def test_a_page_that_cannot_answer_costs_only_its_outline( monkeypatch, tmp_path ):
     monkeypatch.setattr( demo_replay, "DRAW_LIMIT_MS", 400 )
     with stubbed_playwright() as playwright:
