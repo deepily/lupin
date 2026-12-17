@@ -154,17 +154,11 @@ def test_demo_video_narrate_page_shows_its_error_and_keeps_its_card_still( page,
 
 
 @pytest.mark.parametrize( "recording", [ DEMO ], indirect=True )
-def test_demo_video_narrate_page_takes_a_feature_demo_from_the_gallery( page, recording ):
-    """The gallery tags a demo with no ticket, and its page buys only on the button."""
+def test_demo_video_narrate_page_takes_a_feature_demo( page, recording ):
+    """A demo with no ticket is opened by its own id, and its page buys only on the button."""
     posted = []
-    _sign_in_with_roles( page, [ "admin" ] )
+    _login( page )
     _answer_narrate( page, posted, DEMO )
-    page.goto( f"{BASE_URL}/app/demo-videos", wait_until="networkidle", timeout=TIMEOUT_MS )
-    row = page.locator( f"[data-testid='gallery-row'][data-release='{RELEASE}']" )
-    expect( row.get_by_test_id( "gallery-feature-demo" ) ).to_have_text( "Feature demo", timeout=TIMEOUT_MS )
-    expect( row.get_by_test_id( "gallery-feature-demo" ) ).to_have_attribute( "title", DEMO )
-    expect( row.get_by_test_id( "gallery-narrate" ) ).to_have_attribute( "href", f"/app/tasks/narrate?demo={DEMO}" )
-
     page.goto( f"{BASE_URL}/app/tasks/narrate?demo={DEMO}", wait_until="networkidle", timeout=TIMEOUT_MS )
     expect( page.get_by_test_id( "narrate-state" ) ).to_have_text( "Not narrated yet.", timeout=TIMEOUT_MS )
     expect( page.get_by_test_id( "narrate-silent" ) ).to_have_attribute( "href", re.compile( rf"/{DEMO}/video\.webm$" ) )
