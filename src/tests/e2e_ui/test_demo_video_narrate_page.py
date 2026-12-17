@@ -62,6 +62,23 @@ def _login( page ):
     )
 
 
+def _sign_in_with_roles( page, roles ):
+    """
+    Sign in, then fix the roles the page reads.
+
+    The shared test account is not an admin on every server.
+
+    Requires:
+        - page has not loaded a Lupin page yet
+
+    Ensures:
+        - every page loaded afterwards reads exactly these roles for the signed-in user
+    """
+    _login( page )
+    user = json.dumps( { "email" : "frozen@example.test", "roles" : roles } )
+    page.context.add_init_script( f"window.localStorage.setItem('user_data', {json.dumps( user )});" )
+
+
 def _answer_narrate( page, posted, video_id=r"[0-9a-f-]{36}" ):
     def handle( route ):
         posted.append( route.request.method )
@@ -140,7 +157,7 @@ def test_demo_video_narrate_page_shows_its_error_and_keeps_its_card_still( page,
 def test_demo_video_narrate_page_takes_a_feature_demo_from_the_gallery( page, recording ):
     """The gallery tags a demo with no ticket, and its page buys only on the button."""
     posted = []
-    _login( page )
+    _sign_in_with_roles( page, [ "admin" ] )
     _answer_narrate( page, posted, DEMO )
     page.goto( f"{BASE_URL}/app/demo-videos", wait_until="networkidle", timeout=TIMEOUT_MS )
     row = page.locator( f"[data-testid='gallery-row'][data-release='{RELEASE}']" )
