@@ -186,3 +186,49 @@ def test_a_probe_whose_profile_or_tree_was_never_made_is_refused_as_on_the_vm( r
     tree.rmdir()
     with pytest.raises( err.HarnessError ) as caught: ports.session.probes.probe( config, arms.SURFACE_CHECK_EXISTS )
     assert caught.value.code == err.SEAT_WRAPPER and "cannot be honoured" in caught.value.detail
+
+
+def refuse_to_stop( vm, monkeypatch ):
+    """Make the seat account's stop-all refuse, as it did on the VM."""
+    def refuse( run_id=None ):
+        raise err.HarnessError( err.SEAT_WRAPPER, "stop-all answered 1: FileNotFoundError 'atq'" )
+    monkeypatch.setattr( vm.client, "stop_all", refuse )
+
+
+def test_a_refused_stop_says_what_the_arm_proof_gave_and_still_removes_the_profile( repo, tmp_path, vm, monkeypatch ):
+    spec  = make_spec( repo, arm=arms.ARM_NOTHING )
+    ports = seat_ports( vm, spec, wire( repo, spec, StubSession(), tmp_path )[ 0 ] )
+    refuse_to_stop( vm, monkeypatch )
+    with pytest.raises( err.HarnessError ) as caught: driver.dry_run( spec, ports )
+    assert "atq" in caught.value.detail and "the arm proof answered" in caught.value.detail and "check_exists" in caught.value.detail
+    assert not os.path.exists( vm.profiles / "run1.json" )
+
+
+def test_a_refused_stop_after_a_failed_proof_says_how_the_proof_failed( repo, tmp_path, vm, monkeypatch ):
+    spec  = make_spec( repo, arm=arms.ARM_NOTHING )
+    ports = seat_ports( vm, spec, wire( repo, spec, StubSession(), tmp_path )[ 0 ] )
+    refuse_to_stop( vm, monkeypatch )
+    monkeypatch.setattr( arms, "verify_arm", lambda arm, config, session : 1 / 0 )
+    with pytest.raises( err.HarnessError ) as caught: driver.dry_run( spec, ports )
+    assert "the arm proof failed with ZeroDivisionError" in caught.value.detail
+
+
+def test_a_stop_that_is_refused_before_the_proof_ran_says_so( repo, tmp_path, vm, monkeypatch ):
+    spec  = make_spec( repo, arm=arms.ARM_NOTHING )
+    ports = seat_ports( vm, spec, wire( repo, spec, StubSession(), tmp_path )[ 0 ] )
+    refuse_to_stop( vm, monkeypatch )
+    monkeypatch.setattr( ports.session, "bind", lambda path, handle : ( _ for _ in () ).throw( KeyboardInterrupt() ) )
+    with pytest.raises( err.HarnessError ) as caught: driver.dry_run( spec, ports )
+    assert "the arm proof was never reached" in caught.value.detail
+
+
+def test_a_profile_that_cannot_be_read_back_is_not_left_behind_as_on_the_vm_when_the_admin_cannot_see_the_seats_tree( repo, tmp_path, vm ):
+    spec  = make_spec( repo, arm=arms.ARM_NOTHING )
+    ports = seat_ports( vm, spec, wire( repo, spec, StubSession(), tmp_path )[ 0 ] )
+    config = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
+    ports.session.bind( str( repo[ "root" ] ), { "url" : "http://127.0.0.1:0" } )    # run_tree is the seat's tree, which is not there to see
+    with pytest.raises( err.HarnessError ) as caught: ports.session.write_profile( config, str( repo[ "root" ] ) )
+    assert caught.value.code == err.BAD_SPEC and not os.path.exists( vm.profiles / "run1.json" )
+    ( vm.profiles / "run1.json" ).write_text( "someone else's" )
+    with pytest.raises( err.HarnessError ): ports.session.write_profile( config, str( repo[ "root" ] ) )
+    assert ( vm.profiles / "run1.json" ).read_text() == "someone else's"
