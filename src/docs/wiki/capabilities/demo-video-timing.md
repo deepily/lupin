@@ -24,7 +24,7 @@ pins:
 How a narration and its cards are timed against the recording. The join itself is [[demo-video]] and the cards file is [[demo-video-cards]].
 ## Marks in the narration
 - `split_anchored` takes the `[at <text>]` mark off the start of a paragraph and returns it as that sentence's anchor. A blank or misplaced mark is an error, so a mark is never voiced.
-- `read_actions` reads `timeline.json`. `find_anchor_times` gives each anchor the start of the first later action whose target contains it.
+- `read_actions` reads `timeline.json`. `find_anchor_times` gives each anchor the start of the first later action whose step has that name, or else whose target contains it.
 - `place_sentences` says when each sentence starts, and which frames are held for a late voice. `pad_speech` puts silence in front of an early one.
 - `read_trim_seconds` is where the picture is cut: the last action plus the tail. `read_video_seconds` and `read_video_size` ask `ffprobe`.
 ## Cards
