@@ -23,7 +23,7 @@ from typing import Optional, Callable, Awaitable, List, Tuple
 
 import websockets
 
-from .state import ScriptSegment, PodcastScript, strip_prosody_markers
+from .state import VOICE_TYPE_BY_SPEAKER, ScriptSegment, PodcastScript, strip_prosody_markers
 
 logger = logging.getLogger( __name__ )
 
@@ -116,8 +116,9 @@ class PodcastTTSClient:
     # Eleven v3 only and out of scope for our turbo/multilingual models.
     WS_URL_TEMPLATE = (
         "wss://api.elevenlabs.io/v1/text-to-speech/{voice_id}/stream-input"
-        "?model_id={model_id}&output_format=pcm_24000&enable_ssml_parsing=true"
+        "?model_id={model_id}&output_format={sound_format}&enable_ssml_parsing=true"
     )
+    SOUND_FORMAT = "pcm_24000"
 
     def __init__(
         self,
@@ -237,15 +238,8 @@ class PodcastTTSClient:
             VoiceConfig: Loaded or default configuration with language_code set
         """
         # Determine voice type based on speaker name
-        speaker_lower = speaker.lower()
-
-        # Map common curious host names to female voice
-        if speaker_lower in [ "maria", "nora", "alex", "curious" ]:
-            voice_type = "female"
-        # Map common expert host names to male voice
-        elif speaker_lower in [ "mr radio", "mr. radio", "quentin", "jordan", "expert" ]:
-            voice_type = "male"
-        else:
+        voice_type = VOICE_TYPE_BY_SPEAKER.get( speaker.lower() )
+        if voice_type is None:
             # Default to female for unknown speakers
             voice_type = "female"
             logger.warning( f"Unknown speaker '{speaker}', defaulting to female voice" )
@@ -355,6 +349,41 @@ class PodcastTTSClient:
 
         return lang_map.get( language, lang_map.get( base_lang, "" ) )
 
+    def describe_request( self, segment: ScriptSegment, language: str = "en" ) -> dict:
+        """
+        Say what a segment's speech is made from, without sending anything.
+
+        Requires:
+            - segment and language are as generate_segment_audio takes them
+
+        Ensures:
+            - returns a dict of text (cleaned), model, sound_format, voice_id, language, stability,
+              similarity_boost and style, which are the values generate_segment_audio sends
+            - the speaker's name is not in it, because only the voice it selects is sent
+            - the settings written into the client, such as the speaker boost, are the same for every
+              request and are not in it
+            - needs no API key
+        """
+        return self._build_request( *self._resolve_segment( segment, language ) )
+
+    def _resolve_segment( self, segment: ScriptSegment, language: str ) -> Tuple[ str, VoiceConfig ]:
+        """Return a segment's cleaned text and the voice its speaker has in a language."""
+        voice_config = self.get_voice_config_for_speaker( segment.speaker, language )
+        return self._clean_text_for_tts( segment.text ), voice_config
+
+    def _build_request( self, text: str, voice_config: VoiceConfig ) -> dict:
+        """Return the values that go to the speech service for a cleaned text and a voice."""
+        return {
+            "text"             : text,
+            "model"            : self._get_model_for_language( voice_config.language_code ),
+            "sound_format"     : self.SOUND_FORMAT,
+            "voice_id"         : voice_config.voice_id,
+            "language"         : voice_config.language_code,
+            "stability"        : voice_config.stability,
+            "similarity_boost" : voice_config.similarity_boost,
+            "style"            : voice_config.style,
+        }
+
     async def generate_segment_audio(
         self,
         segment  : ScriptSegment,
@@ -393,11 +422,8 @@ class PodcastTTSClient:
                 error_message = "ELEVENLABS_API_KEY not set",
             )
 
-        # Get voice config for speaker and language
-        voice_config = self.get_voice_config_for_speaker( segment.speaker, language )
-
-        # Extract clean text (remove prosody annotations for TTS)
-        text = self._clean_text_for_tts( segment.text )
+        # The text without its prosody annotations, and the voice for the speaker and language
+        text, voice_config = self._resolve_segment( segment, language )
 
         if not text.strip():
             return TTSSegmentResult(
@@ -498,13 +524,14 @@ class PodcastTTSClient:
             - For non-English languages, uses the multilingual model and passes
               language_code in the config message.
         """
-        # Select model based on language
-        model_id = self._get_model_for_language( voice_config.language_code )
+        # What describe_request reports is what is sent
+        request = self._build_request( text, voice_config )
 
         # Build WebSocket URL
         ws_url = self.WS_URL_TEMPLATE.format(
-            voice_id = voice_config.voice_id,
-            model_id = model_id,
+            voice_id     = request[ "voice_id" ],
+            model_id     = request[ "model" ],
+            sound_format = request[ "sound_format" ],
         )
 
         # Connect to ElevenLabs
@@ -517,9 +544,9 @@ class PodcastTTSClient:
             config_msg = {
                 "text"           : " ",  # Initial space to start stream
                 "voice_settings" : {
-                    "stability"        : voice_config.stability,
-                    "similarity_boost" : voice_config.similarity_boost,
-                    "style"            : voice_config.style,
+                    "stability"        : request[ "stability" ],
+                    "similarity_boost" : request[ "similarity_boost" ],
+                    "style"            : request[ "style" ],
                     "use_speaker_boost": True,
                 },
                 "generation_config": {
@@ -528,14 +555,14 @@ class PodcastTTSClient:
             }
 
             # Add language_code for multilingual model
-            if voice_config.language_code != "en":
-                config_msg[ "language_code" ] = voice_config.language_code
+            if request[ "language" ] != "en":
+                config_msg[ "language_code" ] = request[ "language" ]
 
             await ws.send( json.dumps( config_msg ) )
 
             # Send text
             text_msg = {
-                "text"                   : text,
+                "text"                   : request[ "text" ],
                 "try_trigger_generation" : True,
             }
             await ws.send( json.dumps( text_msg ) )

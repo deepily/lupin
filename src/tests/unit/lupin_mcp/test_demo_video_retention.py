@@ -56,6 +56,74 @@ def test_only_an_old_silent_unlisted_folder_is_deleted( tmp_path, capsys ):
     assert "(apply, 30 days): narrated 1, listed 1, recent 1, expired 1; removed 1, failed 0" in out
 
 
+def plant( root, name, age_days ):
+    """Make one saved speech file under root, last used age_days ago."""
+    path = root / "io/process-explainer/clips" / name
+    path.parent.mkdir( parents=True, exist_ok=True )
+    path.write_bytes( b"sound" )
+    os.utime( path, ( NOW - age_days * DAY, ) * 2 )
+    return path
+
+
+def test_the_sweep_clears_an_old_clip_and_keeps_a_new_one( tmp_path, capsys ):
+    old, half, new = plant( tmp_path, "a.pcm", 90.001 ), plant( tmp_path, "b.0.part", 91 ), plant( tmp_path, "c.pcm", 90 )
+    assert run( tmp_path, "--apply" ) == 0
+    assert not old.exists() and not half.exists() and new.is_file()
+    assert "speech clips (90 days without use): kept 1, removed 2, failed 0\n" in capsys.readouterr().out
+
+
+def test_a_dry_run_keeps_every_clip( tmp_path, capsys ):
+    old = plant( tmp_path, "a.pcm", 91 )
+    assert run( tmp_path ) == 0
+    assert old.is_file()
+    assert "kept 0, would remove 1, failed 0\n" in capsys.readouterr().out
+
+
+def test_a_folder_and_a_link_among_the_clips_are_left_alone( tmp_path ):
+    target = tmp_path / "elsewhere.pcm"
+    target.write_bytes( b"sound" )
+    os.utime( target, ( NOW - 91 * DAY, ) * 2 )
+    clips = plant( tmp_path, "new.pcm", 0 ).parent
+    ( clips / "folder" ).mkdir()
+    ( clips / "link.pcm" ).symlink_to( target )
+    assert retention.sweep_clips( clips, True, NOW ) == ( 1, [], [] )
+    assert target.is_file() and ( clips / "folder" ).is_dir() and ( clips / "link.pcm" ).is_symlink()
+
+
+def test_no_clip_folder_is_nothing_to_do( tmp_path ):
+    assert retention.sweep_clips( tmp_path / "none", True, NOW ) == ( 0, [], [] )
+
+
+def test_a_clip_that_cannot_be_deleted_is_reported_and_the_rest_are_swept( tmp_path, capsys, monkeypatch ):
+    stuck, other = plant( tmp_path, "a.pcm", 91 ), plant( tmp_path, "b.pcm", 91 )
+    real = Path.unlink
+    def unlink( path ):
+        if path == stuck: raise PermissionError( "read only" )
+        real( path )
+    monkeypatch.setattr( Path, "unlink", unlink )
+    assert run( tmp_path, "--apply" ) == 1
+    assert stuck.is_file() and not other.exists()
+    captured = capsys.readouterr()
+    assert "failed io/process-explainer/clips/a.pcm: read only" in captured.err
+    assert "kept 0, removed 1, failed 1" in captured.out
+
+
+@pytest.mark.parametrize( "link, target", [ ( "io/process-explainer/clips", "inside" ), ( "io/process-explainer", "../outside" ) ] )
+def test_a_clip_folder_that_leads_elsewhere_is_refused_after_the_videos_are_swept( tmp_path, capsys, link, target ):
+    project = tmp_path / "project"
+    video   = make( project, "v1/aaaaaaaa", 90 )
+    real    = project / target
+    sound   = ( real / "clips" if link == "io/process-explainer" else real ) / "a.pcm"
+    sound.parent.mkdir( parents=True )
+    sound.write_bytes( b"sound" )
+    os.utime( sound, ( NOW - 91 * DAY, ) * 2 )
+    ( project / link ).parent.mkdir( parents=True, exist_ok=True )
+    ( project / link ).symlink_to( real )
+    assert run( project, "--apply" ) == 1
+    assert sound.is_file() and not video.exists()
+    assert "speech clip sweep refused" in capsys.readouterr().err
+
+
 def test_a_dry_run_lists_and_deletes_nothing( tmp_path, capsys ):
     old = make( tmp_path, "v1/aaaaaaaa", 31 )
     assert run( tmp_path ) == 0

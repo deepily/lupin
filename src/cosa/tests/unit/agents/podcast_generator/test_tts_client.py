@@ -14,6 +14,7 @@ import json
 import base64
 import asyncio
 from unittest.mock import MagicMock, AsyncMock, patch
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -23,7 +24,7 @@ from cosa.agents.podcast_generator.tts_client import (
     VoiceConfig,
     PodcastTTSClient,
 )
-from cosa.agents.podcast_generator.state import ScriptSegment, PodcastScript
+from cosa.agents.podcast_generator.state import VOICE_TYPE_BY_SPEAKER, ScriptSegment, PodcastScript
 
 
 def _run( coro ):
@@ -168,6 +169,21 @@ class TestVoiceConfigResolution:
     def test_unknown_speaker_warns_and_defaults_female( self, caplog ):
         cfg = _client().get_voice_config_for_speaker( "Zaphod" )
         assert cfg.name == "Maria"                          # female default
+
+    @pytest.mark.parametrize( "speaker,voice", [
+        ( "maria", "Maria" ), ( "Nora", "Maria" ), ( "ALEX", "Maria" ), ( "curious", "Maria" ),
+        ( "mr radio", "Mr. Radio" ), ( "Mr. Radio", "Mr. Radio" ), ( "quentin", "Mr. Radio" ), ( "Jordan", "Mr. Radio" ), ( "expert", "Mr. Radio" ),
+        ( " Maria", "Maria" ), ( "Jordan ", "Maria" ), ( "", "Maria" ),
+    ] )
+    def test_each_name_keeps_its_voice( self, speaker, voice ):
+        assert _client().get_voice_config_for_speaker( speaker ).name == voice
+
+    def test_the_public_names_are_the_ones_that_are_not_unknown( self, caplog ):
+        c = _client()
+        for speaker in VOICE_TYPE_BY_SPEAKER: c.get_voice_config_for_speaker( speaker )
+        assert len( VOICE_TYPE_BY_SPEAKER ) == 9 and caplog.records == []
+        c.get_voice_config_for_speaker( "Zaphod" )
+        assert [ record.getMessage() for record in caplog.records ] == [ "Unknown speaker 'Zaphod', defaulting to female voice" ]
 
     def test_config_mgr_english_success( self ):
         cm = MagicMock()
@@ -329,6 +345,68 @@ class TestGenerateViaWebsocket:
         with self._patch_connect( ws ):
             out = _run( c._generate_via_websocket( "x", vc ) )
         assert out == b"\xaa\xbb"
+
+
+# ----------------------------------------------------------------------------
+# describe_request
+# ----------------------------------------------------------------------------
+class TestDescribeRequest:
+    """describe_request says what generate_segment_audio sends, and sends nothing itself."""
+
+    SEGMENT = ScriptSegment( speaker="Quentin", role="expert", text="So *[excited]*  hear   this." )
+
+    def test_names_every_value_for_the_default_voice( self ):
+        assert _client().describe_request( self.SEGMENT ) == {
+            "text"             : "So hear this.",
+            "model"            : "eleven_turbo_v2_5",
+            "sound_format"     : "pcm_24000",
+            "voice_id"         : "Aa6nEBJJMKJwJkCx8VU2",
+            "language"         : "en",
+            "stability"        : 0.55,
+            "similarity_boost" : 0.80,
+            "style"            : 0.50,
+        }
+
+    @pytest.mark.parametrize( "language", [ "en", "es-MX" ] )
+    def test_equals_what_goes_over_the_wire( self, language ):
+        settings = { "id": "MV1", "name": "Quentin", "stability": 0.51, "similarity boost": 0.62, "style": 0.73 }
+        cm = MagicMock()
+        cm.get.side_effect = lambda key, return_type=None: settings[ key.removeprefix( "podcast voice male " ) ]
+        ws      = _FakeWS( [ _audio_msg(), json.dumps( { "isFinal": True } ) ] )
+        connect = MagicMock( return_value=_FakeConnect( ws ) )
+        c       = _client( config_mgr=cm )
+        with patch.object( tc.websockets, "connect", connect ):
+            assert _run( c.generate_segment_audio( self.SEGMENT, 0, language ) ).success
+
+        url    = urlsplit( connect.call_args[ 0 ][ 0 ] )
+        query  = parse_qs( url.query )
+        config, words, end = [ json.loads( message ) for message in ws.sent ]
+        assert end == { "text": "" }
+        assert c.describe_request( self.SEGMENT, language ) == {
+            "text"             : words[ "text" ],
+            "model"            : query[ "model_id" ][ 0 ],
+            "sound_format"     : query[ "output_format" ][ 0 ],
+            "voice_id"         : url.path.split( "/" )[ 3 ],
+            "language"         : config.get( "language_code", "en" ),
+            "stability"        : config[ "voice_settings" ][ "stability" ],
+            "similarity_boost" : config[ "voice_settings" ][ "similarity_boost" ],
+            "style"            : config[ "voice_settings" ][ "style" ],
+        }
+
+    def test_the_address_is_the_one_podcasts_have_always_used( self ):
+        connect = MagicMock( return_value=_FakeConnect( _FakeWS( [] ) ) )
+        with patch.object( tc.websockets, "connect", connect ):
+            _run( _client().generate_segment_audio( self.SEGMENT, 0 ) )
+        assert connect.call_args[ 0 ][ 0 ] == (
+            "wss://api.elevenlabs.io/v1/text-to-speech/Aa6nEBJJMKJwJkCx8VU2/stream-input"
+            "?model_id=eleven_turbo_v2_5&output_format=pcm_24000&enable_ssml_parsing=true" )
+
+    def test_needs_no_key_and_opens_no_connection( self ):
+        c = _client()
+        c._api_key = None
+        with patch.object( tc.websockets, "connect", MagicMock( side_effect=AssertionError( "connected" ) ) ) as connect:
+            assert c.describe_request( self.SEGMENT )[ "text" ] == "So hear this."
+        connect.assert_not_called()
 
 
 # ----------------------------------------------------------------------------
