@@ -17,7 +17,7 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [],
-          "acceptance": "a hand-written scene file for the cascaded review video loads, and each refusal listed above has a test that produces it and reads its message"
+          "acceptance": "a hand-written scene file for the cascaded review video loads, each refusal listed above has a test that produces it and reads its message, and a line with \"e.g.\" counts as one sentence"
         },
         {
           "key": "ph1-s2",
@@ -67,7 +67,7 @@
           "depends_on": [
             "ph2-s2"
           ],
-          "acceptance": "two renders give identical frames; the video's length is the last time in the list, to one frame; a 90-second video draws in under five minutes inside the server container"
+          "acceptance": "two renders give identical frames; the video's length is the last time in the list, to one frame; a 90-second video draws in under five minutes inside the server container; a caption and a title card on a 1920 by 1080 video have been looked at, and still read well"
         },
         {
           "key": "ph2-s4",
@@ -78,7 +78,7 @@
           "depends_on": [
             "ph2-s3"
           ],
-          "acceptance": "it names every element and arrow of the scene, and a Mermaid parser accepts it"
+          "acceptance": "it names every element and arrow of the scene, and equals a committed text, which has been drawn once with the Mermaid command line tool (run by hand, not added as a dependency)"
         },
         {
           "key": "ph2-s5",
@@ -104,7 +104,7 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
-            "ph2-s3"
+            "ph1-s1"
           ],
           "acceptance": "with a counting stand-in for the paid client: a second run buys nothing, rewording one sentence buys one clip, changing the voice buys them all, and a failed sentence saves nothing"
         },
@@ -115,7 +115,7 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
-            "ph3-s1"
+            "ph1-s1"
           ],
           "acceptance": "it makes no network call, and its lengths follow the INI rate"
         },
@@ -126,6 +126,8 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
+            "ph2-s3",
+            "ph3-s1",
             "ph3-s2"
           ],
           "acceptance": "a drawn video joined by compose() has no held frame and no cut, for a preview and for a narrated run"
@@ -228,7 +230,7 @@
           "depends_on": [
             "ph5-s1"
           ],
-          "acceptance": "in a browser: the shown sentence lights up, a click plays from it, an edit is checked and redrawn, and a refusal appears beside its sentence"
+          "acceptance": "in a browser: the shown sentence lights up, a click plays from it, an edit is checked and redrawn, a refusal appears beside its sentence, two sentences in one box become two lines, and an emptied box removes its sentence unless it is the scene's last"
         },
         {
           "key": "ph5-s3",
@@ -276,7 +278,8 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
-            "ph5-s3"
+            "ph2-s3",
+            "ph4-s4"
           ],
           "acceptance": "it writes a still per scene and prints each check's result"
         },
@@ -309,7 +312,8 @@
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
-            "ph6-s2"
+            "ph6-s2",
+            "ph5-s3"
           ],
           "acceptance": "a run with one edited sentence and one chart note ends with both changes in the scene file beside the explainer"
         }
