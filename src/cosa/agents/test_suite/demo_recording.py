@@ -14,7 +14,7 @@ import shutil
 from dataclasses import dataclass
 
 from lupin_cli.claude_code.hooks.lib import task_store_client
-from lupin_mcp.demo_video.timeline import TIMELINE_ENV, TIMELINE_NAME
+from lupin_mcp.demo_video.timeline import CLICK_PAUSE_ENV, CLICK_PAUSE_SECONDS, TIMELINE_ENV, TIMELINE_NAME
 
 ENV_PREFIX       = "LUPIN_TEST_DEMO_"
 ROW_ENV          = "LUPIN_TEST_DEMO_VIDEO_ROW"
@@ -24,6 +24,7 @@ RECORDED_SUITES  = ( "e2e", "e2e_a", "e2e_b", "pytest_direct" )
 ENABLED_KEY      = "demo video record enabled"
 RELEASE_KEY      = "demo video release"
 TAIL_KEY         = "demo video tail seconds"
+PAUSE_KEY        = "demo video click pause seconds"
 STORE_URL_KEY    = "demo video task store url"
 STORE_TIMEOUT    = 5.0
 
@@ -45,6 +46,7 @@ class DemoRecordingPlan:
     tail_seconds : float
     capture_dir  : str
     target_dir   : str
+    click_pause_seconds : float = CLICK_PAUSE_SECONDS
 
 
 def read_row_priority( store_url, row_id, project_root ):
@@ -98,6 +100,7 @@ def plan_recording( env_vars, config_mgr, job_id, project_root ):
         row_id       = row_id,
         priority     = priority,
         tail_seconds = config_mgr.get( TAIL_KEY, default=1.5, return_type="float" ),
+        click_pause_seconds = config_mgr.get( PAUSE_KEY, default=CLICK_PAUSE_SECONDS, return_type="float" ),
         capture_dir  = os.path.join( project_root, CAPTURE_ROOT, "demo-" + re.sub( r"[^A-Za-z0-9-]", "-", job_id ) ),
         target_dir   = os.path.join( project_root, TARGET_ROOT, release, row_id[ :8 ] ),
     ), None
@@ -119,9 +122,9 @@ def suite_env( plan, suite_type ):
     Give the environment that makes the E2E conftest time the actions.
 
     Ensures:
-        - returns the timeline switch for a recording suite, else an empty dict
+        - returns the timeline switch and the pause before each click for a recording suite, else an empty dict
     """
-    return { TIMELINE_ENV: "1" } if suite_args( plan, suite_type ) else {}
+    return { TIMELINE_ENV: "1", CLICK_PAUSE_ENV: repr( plan.click_pause_seconds ) } if suite_args( plan, suite_type ) else {}
 
 
 def collect_recording( plan, exit_code, job_id, recorded_at ):

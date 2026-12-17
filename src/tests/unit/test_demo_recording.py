@@ -91,7 +91,7 @@ def test_nothing_is_recorded_without_the_switch_a_row_and_a_high_priority( tmp_p
 def test_only_a_suite_that_runs_browser_tests_records( tmp_path ):
     plan = make_plan( tmp_path )
     assert demo.suite_args( plan, "e2e_a" ) == [ "--video", "on", "--output", plan.capture_dir ]
-    assert demo.suite_env( plan, "pytest_direct" ) == { "LUPIN_TEST_DEMO_TIMELINE": "1" }
+    assert demo.suite_env( plan, "pytest_direct" ) == { "LUPIN_TEST_DEMO_TIMELINE": "1", "LUPIN_TEST_DEMO_CLICK_PAUSE": "1.0" }
     for none, suite in ( ( plan, "unit" ), ( None, "e2e" ) ):
         assert demo.suite_args( none, suite ) == [] and demo.suite_env( none, suite ) == {}
 
@@ -302,7 +302,17 @@ def test_a_full_uuid_with_junk_after_it_is_not_a_row_id( tmp_path, junk ):
     assert plan is None and "full id" in said
 
 
-@pytest.mark.parametrize( "name", [ demo.ROW_ENV, demo.TIMELINE_ENV, "LUPIN_TEST_DEMO_NEW" ] )
+def test_the_click_pause_is_read_from_the_ini_and_handed_to_the_run( tmp_path ):
+    plan, reason = demo.plan_recording( ENV, Config( **{ demo.PAUSE_KEY: 0.25 } ), "ts-1::u", str( tmp_path ) )
+    assert reason is None and plan.click_pause_seconds == 0.25
+    assert demo.suite_env( plan, "e2e_b" )[ demo.CLICK_PAUSE_ENV ] == "0.25"
+
+
+def test_a_caller_cannot_set_the_click_pause():
+    assert job_mod.TestSuiteJob._filter_env_vars( { demo.CLICK_PAUSE_ENV: "9", **ENV } ) == ENV
+
+
+@pytest.mark.parametrize( "name", [ demo.ROW_ENV, demo.TIMELINE_ENV, demo.CLICK_PAUSE_ENV, "LUPIN_TEST_DEMO_NEW" ] )
 def test_the_env_option_cannot_set_a_demo_recording_name( capsys, name ):
     sts = load_submit_script()
     assert sts.main( [ "--test-types", "e2e", "--env", f"{name}=P0" ] ) == 1
