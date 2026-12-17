@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from cosa.agents.demo_narration.video_folder import write_title
 from lupin_cli.claude_code.hooks.lib import task_store_client
-from lupin_mcp.demo_video.cards import CARDS_NAME
+from lupin_mcp.demo_video.cards import CARDS_NAME, non_negative_seconds
 from lupin_mcp.demo_video.timeline import CLICK_PAUSE_ENV, CLICK_PAUSE_SECONDS, TIMELINE_ENV, TIMELINE_NAME
 
 ENV_PREFIX       = "LUPIN_TEST_DEMO_"
@@ -84,6 +84,7 @@ def plan_recording( env_vars, config_mgr, job_id, project_root ):
     Ensures:
         - returns ( None, None ) when no row was named
         - returns ( None, reason ) when a row was named but nothing is to be recorded
+        - returns ( None, reason ) when the click pause setting is not a number of at least 0, before any test runs
         - returns ( plan, None ) when the switch is on, the row id is a full UUID and the priority is P0 or P1
     """
     row_id = env_vars.get( ROW_ENV )
@@ -100,11 +101,15 @@ def plan_recording( env_vars, config_mgr, job_id, project_root ):
     release = config_mgr.get( RELEASE_KEY, default="" )
     if not RELEASE_RE.fullmatch( release ):
         return None, f"'{RELEASE_KEY}' is not a folder name: {release!r}"
+    try:
+        pause = non_negative_seconds( config_mgr.get( PAUSE_KEY, default=CLICK_PAUSE_SECONDS, return_type="float" ), f"'{PAUSE_KEY}'" )
+    except ValueError as error:
+        return None, str( error )
     return DemoRecordingPlan(
         row_id       = row_id,
         priority     = priority,
         tail_seconds = config_mgr.get( TAIL_KEY, default=1.5, return_type="float" ),
-        click_pause_seconds = config_mgr.get( PAUSE_KEY, default=CLICK_PAUSE_SECONDS, return_type="float" ),
+        click_pause_seconds = pause,
         row_title    = row.get( "title" ) or "",
         capture_dir  = os.path.join( project_root, CAPTURE_ROOT, "demo-" + re.sub( r"[^A-Za-z0-9-]", "-", job_id ) ),
         target_dir   = os.path.join( project_root, TARGET_ROOT, release, row_id[ :8 ] ),
@@ -145,6 +150,7 @@ def collect_recording( plan, exit_code, job_id, recorded_at ):
           number of tests with both a video and a timeline is not exactly one
         - an existing narration.txt or cards.json is never touched
         - the row's short title is saved by write_title, and a new cards.json holds it with the priority as its title card
+        - a title or card that cannot be written is named in the message, and the video is still kept
         - the capture folder is removed whatever the outcome
     """
     try:
@@ -177,12 +183,16 @@ def collect_recording( plan, exit_code, job_id, recorded_at ):
         shutil.copyfile( video, os.path.join( plan.target_dir, VIDEO_NAME ) )
         with open( os.path.join( plan.target_dir, TIMELINE_NAME ), "w", encoding="utf-8" ) as handle:
             json.dump( data, handle, indent=2 )
-        title = write_title( plan.target_dir, plan.row_title )
-        cards = os.path.join( plan.target_dir, CARDS_NAME )
-        if title and not os.path.lexists( cards ):
-            with open( cards, "w", encoding="utf-8" ) as handle:
-                json.dump( { "title": { "heading": title, "lines": [ plan.priority ] } }, handle, indent=2 )
-        return True, f"recorded {data[ 'test' ]}"
+        message = f"recorded {data[ 'test' ]}"
+        try:
+            title = write_title( plan.target_dir, plan.row_title )
+            cards = os.path.join( plan.target_dir, CARDS_NAME )
+            if title and not os.path.lexists( cards ):
+                with open( cards, "w", encoding="utf-8" ) as handle:
+                    json.dump( { "title": { "heading": title, "lines": [ plan.priority ] } }, handle, indent=2 )
+        except OSError as error:
+            message += f"; its title card could not be saved: {error}"
+        return True, message
     finally:
         shutil.rmtree( plan.capture_dir, ignore_errors=True )
 

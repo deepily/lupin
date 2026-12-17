@@ -5,7 +5,7 @@ import math
 
 import pytest
 
-from lupin_mcp.demo_video import cards as mod
+from lupin_mcp.demo_video import cards as mod, compose
 
 
 def write( tmp_path, data ):
@@ -60,6 +60,13 @@ def test_a_time_moves_by_the_holds_before_its_frame_only():
     assert mod.finished_time( 0.4, holds, 25 ) == pytest.approx( 1.0 )   # frame 10 is after frame 9
     assert mod.finished_time( 0.36, holds, 25 ) == 0.36                  # frame 9 is the held frame itself
     assert mod.finished_time( 2.0, holds, 25 ) == pytest.approx( 3.6 )
+
+
+def test_a_chapter_on_a_marked_action_starts_with_its_sentence_after_several_holds():
+    times         = [ 2.0, 4.0, 6.0, 7.0 ]
+    starts, holds = compose.place_sentences( [ 5.0, 5.0, 4.0, 1.0 ], times )
+    assert len( holds ) == 3
+    assert [ mod.finished_time( time, holds, compose.FRAME_RATE ) for time in times ] == pytest.approx( starts )
 
 
 @pytest.mark.parametrize( "anchors, groups", [

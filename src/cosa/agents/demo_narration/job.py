@@ -142,7 +142,7 @@ class DemoNarrationJob( AgenticJobBase ):
             await self._notify( "Narrating the demo video.", "low" )
             options  = { "timeline_path": timeline } if timeline.is_file() else { }
             if cards.is_file():
-                # Read now, so an INI edit takes effect on the next click with no restart.
+                # Read now, so an INI edit needs no restart. A video already narrated is not built again for it.
                 options.update( cards_path=cards, title_seconds=required_non_negative_float( TITLE_KEY ), closing_seconds=required_non_negative_float( CLOSING_KEY ) )
             try:
                 # compose runs its own event loop, so it needs a thread of its own.

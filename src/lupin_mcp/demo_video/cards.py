@@ -16,8 +16,9 @@ from pathlib import Path
 
 CARDS_NAME   = "cards.json"
 CARD_COLOR   = "0x0f172a"
-CARD_STYLE   = "Alignment=5,Bold=1,FontSize=28"
-CHAPTER_STYLE = "Alignment=8,Bold=1,FontSize=18,BorderStyle=3,Outline=1,Shadow=0"
+# force_style numbers Alignment the old SSA way: 10 is the middle of the picture and 6 is the top, both centred.
+CARD_STYLE    = "Alignment=10,Bold=1,FontSize=28"
+CHAPTER_STYLE = "Alignment=6,Bold=1,FontSize=18,BorderStyle=3,Outline=1,Shadow=0"
 RESERVED     = ( "title", "closing" )
 
 
@@ -116,13 +117,16 @@ def finished_time( time, holds, frame_rate ):
 
     Requires:
         - time is a time in the recording, at least 0
-        - holds is the ( frame, count ) list of place_sentences
+        - holds is the ( frame, count ) list of place_sentences, in order; each frame is numbered in the picture
+          as the holds before it left it
 
     Ensures:
-        - adds count / frame_rate for every hold whose frame comes before the frame at time
+        - adds count / frame_rate for every hold whose frame comes before the frame at time, once the earlier holds have moved it
     """
-    frame = round( time * frame_rate )
-    return time + sum( count for held, count in holds if held < frame ) / frame_rate
+    frame, added = round( time * frame_rate ), 0
+    for held, count in holds:
+        if held < frame + added: added += count
+    return time + added / frame_rate
 
 
 def group_sentences( anchors ):

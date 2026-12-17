@@ -329,6 +329,23 @@ def test_the_click_pause_is_read_from_the_ini_and_handed_to_the_run( tmp_path ):
     assert demo.suite_env( plan, "e2e_b" )[ demo.CLICK_PAUSE_ENV ] == "0.25"
 
 
+@pytest.mark.parametrize( "pause", [ -1, float( "nan" ) ] )
+def test_a_bad_click_pause_is_refused_before_any_test_runs( tmp_path, pause ):
+    plan, reason = demo.plan_recording( ENV, Config( **{ demo.PAUSE_KEY: pause } ), "ts-1", str( tmp_path ) )
+    assert plan is None and demo.PAUSE_KEY in reason
+
+
+def test_a_title_that_cannot_be_written_is_named_and_the_video_is_kept( tmp_path, store ):
+    store[ "answer" ] = ( True, 200, { "id": ROW, "priority": "P1", "title": "[LUPIN] A title" } )
+    plan = make_plan( tmp_path )
+    record( plan, "test-fix" )
+    os.makedirs( plan.target_dir )
+    os.symlink( tmp_path / "elsewhere", os.path.join( plan.target_dir, "title.txt" ) )
+    kept, message = demo.collect_recording( plan, 0, "ts-1", "2026-12-16T00:00:00" )
+    assert kept is True and message.startswith( "recorded test-fix; its title card could not be saved: " )
+    assert os.path.isfile( os.path.join( plan.target_dir, "video.webm" ) ) and not os.path.exists( tmp_path / "elsewhere" )
+
+
 def test_a_caller_cannot_set_the_click_pause():
     assert job_mod.TestSuiteJob._filter_env_vars( { demo.CLICK_PAUSE_ENV: "9", **ENV } ) == ENV
 
