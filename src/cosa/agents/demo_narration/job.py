@@ -7,7 +7,6 @@ It calls no language model. Speech is the one paid step, so only an admin's clic
 """
 
 import asyncio
-from datetime import datetime, timezone
 from pathlib import Path
 
 from cosa.agents.agentic_job_base import AgenticJobBase
@@ -30,15 +29,9 @@ def amend_row( row_id, note ):
     Raises:
         - ValueError when no row has that id
     """
-    import uuid
-    from cosa.rest.db.database import get_db
-    from cosa.rest.db.repositories.task_repository import TaskRepository
-    with get_db() as session:
-        repo = TaskRepository( session )
-        item = repo.get_by_id_for_update( uuid.UUID( row_id ) )
-        if item is None:
-            raise ValueError( f"no task row {row_id}" )
-        repo.apply_amendment( item=item, note=note, actor=ROW_ACTOR, authority="standing", now=datetime.now( timezone.utc ) )
+    from cosa.rest.db.repositories.task_repository import amend_in_own_session
+    if not amend_in_own_session( row_id, note, ROW_ACTOR ):
+        raise ValueError( f"no task row {row_id}" )
 
 
 class DemoNarrationJob( AgenticJobBase ):
