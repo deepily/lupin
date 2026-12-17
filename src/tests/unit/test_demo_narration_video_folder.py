@@ -76,6 +76,17 @@ def test_is_narrated_needs_an_output_no_older_than_its_inputs( tmp_path ):
     assert folders.is_narrated( directory ) is False
 
 
+def test_a_newer_cards_file_makes_the_narrated_video_stale( tmp_path ):
+    directory = _folder( tmp_path )
+    ( directory / "narrated.mp4" ).write_text( "x" )
+    os.utime( directory / "narrated.mp4", ( 1000, 1000 ) )
+    ( directory / "cards.json" ).write_text( "{}" )
+    os.utime( directory / "cards.json", ( 999, 999 ) )
+    assert folders.is_narrated( directory ) is True
+    os.utime( directory / "cards.json", ( 1001, 1001 ) )
+    assert folders.is_narrated( directory ) is False
+
+
 def test_a_claim_holds_until_released_or_stale( tmp_path ):
     directory = _folder( tmp_path )
     assert folders.is_narrating( directory ) is False

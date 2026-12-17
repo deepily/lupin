@@ -22,6 +22,7 @@ DEMO_DIR      = "io/demo-videos"
 VIDEO_NAME    = "video.webm"
 NARRATION     = "narration.txt"
 TIMELINE      = "timeline.json"
+CARDS         = "cards.json"
 NARRATED_NAME = "narrated.mp4"
 MARKER_NAME   = ".narrating"
 LOCK_NAME     = ".narrating.lock"
@@ -108,14 +109,14 @@ def is_narrated( directory ):
     Whether narrated.mp4 is current.
 
     Ensures:
-        - True only when narrated.mp4 exists and is no older than the video, narration and timeline that are there
-        - a re-recorded video, a rewritten narration or a newer timeline makes it False, so it can be bought again
+        - True only when narrated.mp4 exists and is no older than the video, narration, timeline and cards file that are there
+        - a re-recorded video, a rewritten narration, a newer timeline or a newer cards file makes it False, so it can be bought again
     """
     directory = Path( directory )
     narrated  = directory / NARRATED_NAME
     if not narrated.is_file(): return False
     made   = narrated.stat().st_mtime
-    inputs = [ directory / VIDEO_NAME, directory / NARRATION, directory / TIMELINE ]
+    inputs = [ directory / VIDEO_NAME, directory / NARRATION, directory / TIMELINE, directory / CARDS ]
     return all( path.stat().st_mtime <= made for path in inputs if path.is_file() )
 
 

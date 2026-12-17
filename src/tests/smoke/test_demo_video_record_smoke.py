@@ -40,12 +40,12 @@ def test_the_button_says_done( page ):
 
 class Config:
     def get( self, key, default=None, return_type="string" ):
-        return { demo.STORE_URL_KEY: "http://unused", demo.ENABLED_KEY: True, demo.RELEASE_KEY: "smoke", demo.TAIL_KEY: 1.5 }[ key ]
+        return { demo.STORE_URL_KEY: "http://unused", demo.ENABLED_KEY: True, demo.RELEASE_KEY: "smoke", demo.TAIL_KEY: 1.5, demo.PAUSE_KEY: 1.0 }[ key ]
 
 
 def test_a_real_recording_is_kept_with_its_timeline( tmp_path, monkeypatch ):
     if shutil.which( "ffmpeg" ) is None: pytest.skip( "ffmpeg is not installed" )
-    monkeypatch.setattr( demo, "read_row_priority", lambda url, row_id, root: ( "P1", None ) )
+    monkeypatch.setattr( demo, "read_row", lambda url, row_id, root: ( { "priority": "P1", "title": "[LUPIN] The button says done" }, None ) )
     env_vars     = { demo.ROW_ENV: ROW }
     plan, reason = demo.plan_recording( env_vars, Config(), "ts-smoke", str( tmp_path ) )
     assert reason is None
@@ -69,6 +69,7 @@ def test_a_real_recording_is_kept_with_its_timeline( tmp_path, monkeypatch ):
     assert "secret-value" not in ( folder / "timeline.json" ).read_text()
     assert data[ "last_action_seconds" ] >= 1.2
     assert ( folder / "video.webm" ).stat().st_size > 0
+    assert json.loads( ( folder / "cards.json" ).read_text() ) == { "title": { "heading": "The button says done", "lines": [ "P1" ] } }
     assert compose.read_trim_seconds( folder / "timeline.json" ) == pytest.approx( data[ "last_action_seconds" ] + 1.5 )
     # The video clock and the timeline clock start apart: 3.24 s of video was measured against 3.31 s of actions.
     assert compose.read_video_seconds( folder / "video.webm" ) >= data[ "last_action_seconds" ] - 0.25
