@@ -155,6 +155,17 @@ def _pin( world, monkeypatch, email ):
     monkeypatch.setattr( world.manager, "agy_listener_email", email )
 
 
+@pytest.fixture( autouse=True )
+def _no_agy_account_unless_pinned( world, monkeypatch ):
+    """
+    Starts every test with no AGY listener account, whatever lupin-app.ini ships.
+
+    Ensures:
+        - a test that wants an account names it with _pin, so the shipped value never decides a result
+    """
+    _pin( world, monkeypatch, "" )
+
+
 def test_the_agy_inbox_belongs_to_the_configured_account( world, monkeypatch ):
     _pin( world, monkeypatch, "Alice@Example.com" )
     alice, bob = ( { **user, "email": f"{name}@example.com" } for user, name in ( ( ALICE, "alice" ), ( BOB, "bob" ) ) )
