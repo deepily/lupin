@@ -189,6 +189,8 @@ def test_an_install_that_fails_stops_the_script( host ):
     ( ( "ADMIN", ), { "STUB_NO_STAT": "u" }, "cannot read who owns" ),
     ( ( "ADMIN", ), { "STUB_SERVER_UID": "2001" }, "which the live server runs as" ),
     ( ( "ADMIN", ), { "STUB_NO_SERVER": "1" }, "cannot ask the live server" ),
+    ( ( "ADMIN", ), { "STUB_NO_STAT": "g" }, "cannot read which groups own" ),
+    ( ( "ADMIN", ), { "STUB_NO_SERVER_GROUPS": "1" }, "cannot ask the live server for its groups" ),
 ] )
 def test_the_account_script_refuses_before_it_makes_an_account( host, args, extra, why ):
     done = host( ACCOUNT, *[ str( host.admin ) for _ in args ], **extra )
@@ -202,8 +204,6 @@ def test_the_account_script_refuses_before_it_makes_an_account( host, args, extr
     ( { "STUB_GIDS": "1500 1001" }, "is in the group number 1001" ),
     ( { "STUB_OWNER_GROUP": "1500" }, "is in the group number 1500" ),
     ( { "STUB_SERVER_GIDS": "1001 1500" }, "is in the group number 1500" ),
-    ( { "STUB_NO_STAT": "g" }, "cannot read which groups own" ),
-    ( { "STUB_NO_SERVER_GROUPS": "1" }, "cannot ask the live server for its groups" ),
     ( { "STUB_GROUPS": "lupin-seat docker" }, "in the group docker" ),
     ( { "STUB_GROUPS": "lupin-seat google-sudoers" }, "in the group google-sudoers" ),
 ] )

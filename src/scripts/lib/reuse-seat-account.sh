@@ -30,13 +30,13 @@ owners=" $( stat -c %u "${live_paths[@]}" | tr '\n' ' ' )" || die "cannot read w
 case "$owners" in *" $seat_uid "*) die "$SEAT_USER has the number $seat_uid, which owns the live checkout or the admin home: give it another with usermod --uid" ;; esac
 server_uid="$( docker exec "$container" id -u )" || die "cannot ask the live server for its uid"
 [ "$server_uid" != "$seat_uid" ] || die "$SEAT_USER has the number $seat_uid, which the live server runs as: give it another with usermod --uid"
-id -u "$SEAT_USER" >/dev/null 2>&1 || useradd --uid "$SEAT_UID" --user-group --create-home --shell /bin/bash "$SEAT_USER"
-# usermod --uid leaves the account's group as it was, so every group number is checked as well.
 live_gids=" $( stat -c %g "${live_paths[@]}" | tr '\n' ' ' )" || die "cannot read which groups own $VM_ROOT"
 server_gids="$( docker exec "$container" id -G )" || die "cannot ask the live server for its groups"
+id -u "$SEAT_USER" >/dev/null 2>&1 || useradd --uid "$SEAT_UID" --user-group --create-home --shell /bin/bash "$SEAT_USER"
+# usermod --uid leaves the account's group as it was, so every group number is checked as well.
 seat_gids="$( id -G "$SEAT_USER" )" || die "cannot read the groups of $SEAT_USER"
 for gid in $seat_gids; do
-    case "$live_gids $server_gids " in *" $gid "*) die "$SEAT_USER is in the group number $gid, which the live checkout, the admin home or the live server uses: give it another with groupmod --gid" ;; esac
+    case "$live_gids $server_gids " in *" $gid "*) die "$SEAT_USER is in the group number $gid, which the live checkout, the admin home or the live server uses: take it out of that group, or give its own group another number" ;; esac
 done
 groups=" $( id -nG "$SEAT_USER" ) "
 for group in sudo google-sudoers docker adm; do
