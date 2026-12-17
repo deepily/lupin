@@ -277,7 +277,7 @@ def agy_models( agy_bin=DEFAULT_AGY_BIN, runner=None ):
     return names
 
 
-def build_argv( *, model, timeout_seconds, effort=None, agent=None, agy_bin=DEFAULT_AGY_BIN, settings=LOCKDOWN_SETTINGS ):
+def build_argv( *, model, timeout_seconds, effort=None, agent=None, agy_bin=DEFAULT_AGY_BIN, settings=None ):
     """
     Build the agy print-mode command line for one call.
 
@@ -286,7 +286,7 @@ def build_argv( *, model, timeout_seconds, effort=None, agent=None, agy_bin=DEFA
         - timeout_seconds is a positive integer
         - effort is None or one of agy's reasoning effort names
         - agent is None or the name of an agent agy can find from its working directory
-        - settings is LOCKDOWN_SETTINGS, or what picture_settings returned
+        - settings is None for LOCKDOWN_SETTINGS, or what picture_settings returned
 
     Ensures:
         - the prompt flag is attached empty (`-p=`); the prompt itself goes on stdin
@@ -297,6 +297,8 @@ def build_argv( *, model, timeout_seconds, effort=None, agent=None, agy_bin=DEFA
         - never carries --mode accept-edits, --sandbox or --dangerously-skip-permissions
         - carries --effort only when effort is given, and --agent only when agent is given
     """
+    if settings is None: settings = LOCKDOWN_SETTINGS
+
     argv = [
         agy_bin,
         "-p=",
