@@ -16,9 +16,9 @@
             <h1>Narrate a demo video</h1>
             <p class="subtitle">See where the recording stands, then buy its speech</p>
         </div>
-        <p id="narrate-error" class="error-message" role="alert" data-testid="narrate-error" hidden></p>
+        <p id="narrate-error" class="error-message shown-by-hidden" role="alert" data-testid="narrate-error" hidden></p>
         <section id="narrate-row" data-testid="narrate-row" hidden>
-            <div class="admin-card">
+            <div class="admin-card admin-card-static">
                 <p><a id="narrate-silent" data-testid="narrate-silent">Silent video</a></p>
                 <p><a id="narrate-narrated" data-testid="narrate-narrated" hidden>Narrated video</a></p>
                 <p id="narrate-state" data-testid="narrate-state"></p>
@@ -39,7 +39,6 @@
             function showError( message ) {
                 errorEl.textContent = message;
                 errorEl.hidden      = false;
-                errorEl.style.display = "block";
             }
 
             async function refreshToken() {
