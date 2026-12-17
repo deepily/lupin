@@ -219,7 +219,7 @@
             "ph3-s3",
             "ph4-s4"
           ],
-          "acceptance": "a run makes a folder, checks it, draws the preview and sends the card; a refused check stops before drawing; a non-admin is refused"
+          "acceptance": "a run makes a folder, checks it, draws the preview and sends the card; a refused check stops before drawing; a non-admin is refused; the folder holds preview.mp4 and no video.webm"
         },
         {
           "key": "ph5-s2",
@@ -252,7 +252,7 @@
           "depends_on": [
             "ph5-s3"
           ],
-          "acceptance": "in a browser with speech stubbed: No sends nothing, Yes sends one request, a second click buys nothing, and words that were not checked are refused by the server"
+          "acceptance": "in a browser with speech stubbed: No sends nothing, Yes sends one request, a second click buys nothing, and words that were not checked are refused by the server; the ordinary narrate door refuses an explainer's folder; the claim is renewed after each stage; the existing narration job's own tests still pass"
         },
         {
           "key": "ph5-s5",
@@ -263,7 +263,7 @@
           "depends_on": [
             "ph5-s4"
           ],
-          "acceptance": "a narrated explainer is listed and tagged, and an unfinished preview is not"
+          "acceptance": "a narrated explainer is listed, tagged, and linked to its viewer, with no microphone, also after an edit made it out of date; a folder that holds only a preview is not listed"
         }
       ]
     },
