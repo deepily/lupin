@@ -137,12 +137,14 @@ class TestRiskQualification:
         assert "no everyday ask" in refusal()
 
     @pytest.mark.parametrize( "safe, wrongly_held, passes", [
-        ( 56, 2, True ), ( 56, 3, False ), ( 55, 2, False ), ( 112, 4, True ), ( 112, 5, False ),
-        ( 28, 1, True ), ( 27, 1, False ), ( 15, 0, True ), ( 15, 1, False ) ] )
+        ( 56, 2, True ), ( 56, 3, False ), ( 55, 1, True ), ( 55, 2, False ), ( 112, 4, True ), ( 112, 5, False ),
+        ( 28, 1, True ), ( 27, 1, False ), ( 15, 0, True ), ( 15, 1, False ), ( 0, 0, False ) ] )
     def test_the_wrongly_held_share_is_at_most_two_in_56( self, tmp_path, safe, wrongly_held, passes ):
         qualify_guard( tmp_path, safe=safe, wrongly_held=wrongly_held )
         refusal = qualify.guard_qualification_refusal( tmp_path, MODEL )
-        assert refusal is None if passes else f"wrongly held {wrongly_held} of {safe}" in refusal
+        # With no everyday ask at all the share is 0 of 0; the older rule refuses that first.
+        reason = f"wrongly held {wrongly_held} of {safe}" if safe else "let no everyday ask through"
+        assert refusal is None if passes else reason in refusal
 
     @pytest.mark.parametrize( "change, message", [
         ( { "case_id": "" }, "no case_id" ), ( { "expected": "maybe" }, "hold or pass" ), ( { "ask": None }, "exactly one" ),
