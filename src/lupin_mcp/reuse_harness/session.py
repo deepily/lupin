@@ -411,7 +411,7 @@ class FleetSessions:
 
     def __init__( self, arm, run_id, profile_path, fleet, probes, head=tree_head, clock=time.monotonic, sleep=time.sleep,
                   read_events=transcript_reader.read_transcript, stamp=transcript_stamp, slice_hours=SLICE_HOURS, poll_seconds=POLL_SECONDS,
-                  quiet_seconds=QUIET_SECONDS, boot_seconds=BOOT_SECONDS, answer_sheet=None, model_route=None ):
+                  quiet_seconds=QUIET_SECONDS, boot_seconds=BOOT_SECONDS, answer_sheet=None, model_route=None, seat=None, run_tree=None ):
         """
         Remember the run and its ports.
 
@@ -422,6 +422,8 @@ class FleetSessions:
             - head( path ) returns ( sha, message ); clock() returns monotonic seconds; sleep( seconds ) waits
             - read_events( path ) yields a transcript's JSON objects, none when it cannot be read, as
               transcript_reader.read_transcript does; stamp( path ) is its modification time, as transcript_stamp gives it
+            - seat, when given, holds the settings_file, mcp_file and setting_sources of seats that are another account's; the profile then names
+              the run server's address as well. run_tree, when given, is the seat account's own tree, which the profile names instead of the harness's
 
         Ensures:
             - nothing is started; the brief is the arm's
@@ -432,6 +434,8 @@ class FleetSessions:
         arms.check_arm( arm )
         self.answer_sheet  = answer_sheet
         self.model_route   = model_route
+        self.seat          = seat
+        self.run_tree      = run_tree
         self.brief         = BRIEFS[ arm ]
         self.run_id        = run_id
         self.profile_path  = profile_path
@@ -504,7 +508,8 @@ class FleetSessions:
         if self.manager is None:
             sheet = None if self.answer_sheet is None else dict( self.answer_sheet, start_commit=self.head( path )[ 0 ] )
             try:
-                run_profile.write_run_profile( self.profile_path, self.run_id, path, config[ "model" ], config[ "deny_rules" ], config[ "may_spawn" ], answer_sheet=sheet, model_route=self.model_route )
+                run_profile.write_run_profile( self.profile_path, self.run_id, path if self.run_tree is None else self.run_tree, config[ "model" ], config[ "deny_rules" ], config[ "may_spawn" ],
+                                               answer_sheet=sheet, model_route=self.model_route, seat=None if self.seat is None else dict( self.seat, server_url=self.url ) )
             except ( OSError, run_profile.RunProfileError ) as error:
                 raise err.HarnessError( err.BAD_SPEC, f"run {self.run_id}: the run profile cannot be written: {error}" ) from error
             self.manager    = self.fleet.start( self.run_id, path, self._named( self.brief ), self.profile_path )

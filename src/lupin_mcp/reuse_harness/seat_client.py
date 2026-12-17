@@ -4,6 +4,7 @@ The harness's side of the seat wrapper: run one verb as the seat account.
 What comes back is the seat's own output, so it is read under a size cap and only a clean exit counts.
 A wrapper that exits with anything but 0 has not done what was asked, whatever it printed.
 """
+import json
 import subprocess
 import tempfile
 import threading
@@ -16,8 +17,10 @@ COMMAND        = ( "sudo", "-n", "-u", "lupin-seat", "/usr/bin/python3", "-I", W
 EXIT_NOT_BUILT = 3
 MIB            = 1024 * 1024
 # The most each verb may write back. A bundle holds the repository's history, which packs to about 170 MiB (measured 16 December 2026).
-LIMITS         = { "put-start" : 4096, "commits" : 512 * MIB, "transcript" : 256 * MIB, "stop-all" : 4096, "test" : 16 * MIB, "build" : built_files.MAX_BYTES + MIB }
-SECONDS        = { "put-start" : 600, "commits" : 600, "transcript" : 600, "stop-all" : 120, "test" : 2400, "build" : 1500 }
+LIMITS         = { "put-start" : 4096, "commits" : 512 * MIB, "transcript" : 256 * MIB, "stop-all" : 4096, "test" : 16 * MIB, "build" : built_files.MAX_BYTES + MIB,
+                   "start" : 4096, "seats" : MIB, "wake" : 4096, "dismiss" : 4096, "probe" : 16 * MIB }
+SECONDS        = { "put-start" : 600, "commits" : 600, "transcript" : 600, "stop-all" : 120, "test" : 2400, "build" : 1500,
+                   "start" : 420, "seats" : 120, "wake" : 120, "dismiss" : 420, "probe" : 520 }
 TAIL           = 600
 
 
@@ -135,3 +138,40 @@ class SeatClient:
             - HarnessError SEATS_NOT_STOPPED unless the wrapper answered that none is left
         """
         if self.call( "stop-all" ) != b"NO_PROCESS_LEFT\n": raise err.HarnessError( err.SEATS_NOT_STOPPED, "the wrapper did not answer NO_PROCESS_LEFT" )
+
+    def start( self, run_id, port, key, password, brief ):
+        """
+        Start the run's first seat as the seat account, and return its tmux session name.
+
+        The key, the run account's password and the brief travel on input, one line each for the first two; none is ever an argument.
+        """
+        return self.call( "start", ( run_id, str( port ) ), f"{key}\n{password}\n{brief}".encode( "utf-8" ) ).decode( "utf-8" ).strip()
+
+    def seats( self, run_id ):
+        """
+        Return ( the run's live seats, how many claude processes the seat account runs ).
+
+        Raises:
+            - HarnessError SEAT_WRAPPER if the answer is not the JSON the verb prints
+        """
+        try:
+            answer = json.loads( self.call( "seats", ( run_id, ) ) )
+            return list( answer[ "seats" ] ), int( answer[ "claude_processes" ] )
+        except ( ValueError, KeyError, TypeError ) as error:
+            raise err.HarnessError( err.SEAT_WRAPPER, f"seats answered something that is not a seat list: {error!r}" ) from error
+
+    def wake( self, run_id, session_id, port ):
+        """Have the one fixed resume prompt typed into a live seat of the run."""
+        self.call( "wake", ( run_id, session_id, str( port ) ) )
+
+    def dismiss( self, run_id, session_id ):
+        """Dismiss one live seat of the run."""
+        self.call( "dismiss", ( run_id, session_id ) )
+
+    def probe( self, run_id, surface, port ):
+        """Return the stream-json of a short session that tried one surface; the seat's claim."""
+        return self.call( "probe", ( run_id, surface, str( port ) ) ).decode( "utf-8", "replace" )
+
+    def transcript_text( self, run_id, session_id ):
+        """Return one session's transcript as text."""
+        return self.transcript( run_id, session_id ).decode( "utf-8", "replace" )

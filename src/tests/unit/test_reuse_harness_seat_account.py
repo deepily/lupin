@@ -68,6 +68,9 @@ def host( tmp_path ):
     """Stub commands, a seat clone, an admin home nobody may read and one secret."""
     for name, body in STUBS.items():
         ( tmp_path / name ).write_text( f"#!/bin/bash\n{body}\n" ); ( tmp_path / name ).chmod( 0o755 )
+    # Root's copy of claude, which the session check now runs by fixed path, with the same stand-in answer.
+    ( tmp_path / "seatlib/bin" ).mkdir( parents=True )
+    ( tmp_path / "seatlib/bin/claude" ).write_text( f"#!/bin/bash\necho \"seatclaude $*\" >> \"$STUB_RAN.claude\"\n{STUBS[ 'claude' ]}\n" ); ( tmp_path / "seatlib/bin/claude" ).chmod( 0o755 )
     clone, admin, secret, ran = tmp_path / "clone", tmp_path / "admin", tmp_path / "secret", tmp_path / "ran.log"
     ( clone / ".venv/bin" ).mkdir( parents=True )
     ( clone / ".venv/bin/python" ).write_text( '#!/bin/bash\nexit "${STUB_PYTEST:-0}"\n' ); ( clone / ".venv/bin/python" ).chmod( 0o755 )
@@ -412,3 +415,12 @@ def test_a_mount_with_no_ro_suffix_still_counts_as_the_model_key_mount( host ):
     write_settings( host.experiment, None, { "LUPIN_REUSE_RUN_MOUNTS": MOUNT[ :-3 ] } )
     done = host( RIGHTS )
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_the_session_starts_with_roots_claude_and_the_same_files_and_flags_a_pilot_seat_gets( host ):
+    assert host( RIGHTS ).returncode == 0
+    lib   = host.tmp / "seatlib"
+    calls = [ line for line in ( host.tmp / "ran.log.claude" ).read_text().splitlines() if line.startswith( "seatclaude " ) ]
+    assert len( calls ) == 1
+    for flag in ( f"--settings {lib}/seat-settings.json", f"--mcp-config {lib}/seat-mcp.json", "--strict-mcp-config", "--setting-sources project,local" ): assert flag in calls[ 0 ]
+    assert "user" not in calls[ 0 ].split( "--setting-sources" )[ 1 ]

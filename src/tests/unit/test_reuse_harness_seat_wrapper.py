@@ -33,7 +33,7 @@ def bundle_of( folder ):
 def call( home, *argv, data=b"", verbs=wrapper.VERBS, hide=lambda : None ):
     """Run the wrapper and return ( exit code, what it wrote )."""
     sink = io.BytesIO()
-    return wrapper.main( list( argv ), source=io.BytesIO( data ), sink=sink, home=home, verbs=verbs, isolated=1, hide=hide ), sink.getvalue()
+    return wrapper.main( list( argv ), source=io.BytesIO( data ), sink=sink, home=home, verbs=verbs, isolated=1, hide=hide, check_caller=lambda : None ), sink.getvalue()
 
 
 def test_the_start_commit_goes_in_and_the_run_branch_comes_out( tmp_path ):
@@ -340,7 +340,7 @@ def test_the_home_is_the_password_files_and_the_streams_are_the_programs( monkey
     assert str( wrapper.home_of_caller() ) != "/elsewhere"
     assert wrapper.main( [] ) == 2
     assert "python3 -I" in capsys.readouterr().err
-    assert wrapper.main( [], isolated=1, hide=lambda : None ) == 2
+    assert wrapper.main( [], isolated=1, hide=lambda : None, check_caller=lambda : None ) == 2
     assert "the verbs are" in capsys.readouterr().err
 
 
@@ -354,3 +354,73 @@ def test_a_status_file_that_cannot_be_read_any_more_is_a_process_that_has_ended(
 @pytest.mark.parametrize( "state, ended", [ ( "Z (zombie)", True ), ( "X (dead)", True ), ( "S (sleeping)", False ), ( "R (running)", False ) ] )
 def test_a_zombie_or_dead_state_is_an_ended_process( state, ended ):
     assert gone( SimpleNamespace( read_text=lambda : f"Name:\tx\nState:\t{state}\n" ) ) is ended
+
+
+# ---- the fleet verbs (row 98bc8f2e) ----
+
+def fleet_call( *argv, data=b"", run=None ):
+    """Run one fleet verb with a stand-in process; return ( exit code, output, calls )."""
+    calls = []
+
+    def fake( args, **kwargs ):
+        calls.append( ( args, kwargs ) )
+        return run( args, kwargs ) if run else SimpleNamespace( returncode=0, stdout=b"out", stderr=b"" )
+
+    sink = io.BytesIO()
+    original = wrapper.run_fleet
+    wrapper.run_fleet = lambda action, args, home, source, sink_, run=fake: original( action, args, home, source, sink_, run=run )
+    try:
+        code = wrapper.main( list( argv ), source=io.BytesIO( data ), sink=sink, home=Path( "/h" ), isolated=1, hide=lambda : None, check_caller=lambda : None )
+    finally:
+        wrapper.run_fleet = original
+    return code, sink.getvalue(), calls
+
+
+@pytest.mark.parametrize( "argv", [
+    [ "start", "run-1", "8001" ], [ "seats", "run-1" ], [ "wake", "run-1", SESSION, "8001" ], [ "dismiss", "run-1", SESSION ], [ "probe", "run-1", "check_exists", "8001" ] ] )
+def test_each_fleet_verb_runs_the_fixed_module_with_a_built_environment( argv ):
+    code, out, calls = fleet_call( *argv, data=b"input" )
+    args, kwargs = calls[ 0 ]
+    assert ( code, out ) == ( 0, b"out" )
+    assert args == [ wrapper.PYTHON, "-s", "-B", "-m", wrapper.FLEET_MODULE, *argv ]
+    assert kwargs[ "input" ] == b"input" and kwargs[ "cwd" ] == wrapper.CHECKOUT
+    assert kwargs[ "env" ] == { "PATH" : "/usr/bin:/bin", "HOME" : "/h", "PYTHONNOUSERSITE" : "1", "LUPIN_ROOT" : wrapper.CHECKOUT, "PYTHONPATH" : f"{wrapper.CHECKOUT}/src" }
+
+
+@pytest.mark.parametrize( "argv", [
+    [ "start", "../x", "8001" ], [ "start", "run-1", "80x1" ], [ "start", "run-1", "٣" ], [ "start", "run-1" ], [ "seats", "run-1\n" ], [ "wake", "run-1", "abc", "8001" ],
+    [ "dismiss", "run-1", SESSION + "x" ], [ "probe", "run-1", "rm", "8001" ], [ "probe", "run-1", "check_exists;", "8001" ], [ "seats", "run-1", "extra" ] ] )
+def test_a_fleet_verb_with_a_bad_argument_runs_nothing( argv ):
+    code, _, calls = fleet_call( *argv )
+    assert code == 2 and calls == []
+
+
+def test_the_modules_own_refusal_is_passed_on_and_any_other_failure_says_only_that_it_failed( capsys ):
+    code, _, _ = fleet_call( "seats", "run-1", run=lambda args, kwargs : SimpleNamespace( returncode=2, stdout=b"", stderr=b"REFUSED: no tree\n" ) )
+    assert code == 2 and "REFUSED: no tree" in capsys.readouterr().err
+    code, _, _ = fleet_call( "seats", "run-1", run=lambda args, kwargs : SimpleNamespace( returncode=1, stdout=b"", stderr=b"Traceback /etc/shadow" ) )
+    err = capsys.readouterr().err
+    assert code == 2 and "seats failed with 1" in err and "shadow" not in err
+
+
+def test_a_fleet_verb_that_runs_too_long_is_refused( capsys ):
+    def slow( args, kwargs ): raise subprocess.TimeoutExpired( args, 1 )
+
+    code, _, _ = fleet_call( "seats", "run-1", run=slow )
+    assert code == 2 and "ran past 60 seconds" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize( "name, uid", [ ( "admin", 1000 ), ( "lupin-seat", 0 ), ( "root", 0 ) ] )
+def test_the_program_refuses_root_and_any_account_but_the_seat( name, uid ):
+    with pytest.raises( wrapper.Refused ): wrapper.check_seat_caller( caller=lambda : name, uid=lambda : uid )
+
+
+def test_the_seat_account_is_let_through_and_main_stops_for_anyone_else( capsys ):
+    wrapper.check_seat_caller( caller=lambda : "lupin-seat", uid=lambda : 2001 )
+    code = wrapper.main( [ "stop-all" ], isolated=1, hide=lambda : None, check_caller=lambda : wrapper.check_seat_caller( caller=lambda : "admin", uid=lambda : 1000 ) )
+    assert code == 2 and "runs only as lupin-seat" in capsys.readouterr().err
+
+
+def test_the_default_caller_check_reads_the_real_account( capsys ):
+    assert wrapper.main( [ "stop-all" ], isolated=1, hide=lambda : None ) == 2
+    assert "runs only as lupin-seat" in capsys.readouterr().err

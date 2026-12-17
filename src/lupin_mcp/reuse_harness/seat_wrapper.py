@@ -34,6 +34,12 @@ DUMPABLE       = 4    # prctl's PR_SET_DUMPABLE
 SUBREAPER      = 36   # prctl's PR_SET_CHILD_SUBREAPER
 SEAT_USER      = "lupin-seat"
 LINGER_DIR     = Path( "/var/lib/systemd/linger" )
+# The fleet verbs run a module of the harness's own checkout, which the seat account cannot write, as the seat account.
+CHECKOUT       = "/mnt/lupin-data/reuse-experiment/lupin"
+FLEET_MODULE   = "lupin_mcp.reuse_harness.seat_fleet"
+SURFACE        = re.compile( r"check_exists|fetch_similar|read_capability|reuse-reviewer" )
+INPUT_BYTES    = 40 * 1024
+FLEET_SECONDS  = { "start" : 300, "seats" : 60, "wake" : 60, "dismiss" : 300, "probe" : 400 }
 # git reads no system or user file and runs no hook, whatever the seat left in its home.
 GIT            = [ "git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=always" ]
 GIT_ENV        = { "PATH" : "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM" : "1", "GIT_CONFIG_GLOBAL" : "/dev/null" }
@@ -349,6 +355,52 @@ def build( home, run_id, number, source, sink, step=run_step, end=None, root=TES
                 if before.get( name ) != stamp: tar.add( client / name, arcname=f"{CLIENT_ROOT}/{name}", recursive=False )
 
 
+def run_fleet( action, args, home, source, sink, run=subprocess.run ):
+    """
+    Run one fleet verb of the checkout as this account, with a built environment.
+
+    Ensures:
+        - the program, the module and the environment are fixed here; the caller supplies only checked ids and the verb's input
+        - the module's own refusal is passed on; any other failure says only that it failed, so no file body or path leaks
+
+    Raises:
+        - Refused if the module refuses, fails, or runs past the verb's seconds
+    """
+    env = { "PATH" : "/usr/bin:/bin", "HOME" : str( home ), "PYTHONNOUSERSITE" : "1", "LUPIN_ROOT" : CHECKOUT, "PYTHONPATH" : f"{CHECKOUT}/src" }
+    try:
+        done = run( [ PYTHON, "-s", "-B", "-m", FLEET_MODULE, action, *args ], cwd=CHECKOUT, env=env, input=source.read( INPUT_BYTES ),
+                    capture_output=True, timeout=FLEET_SECONDS[ action ] )
+    except subprocess.TimeoutExpired:
+        raise Refused( f"{action} ran past {FLEET_SECONDS[ action ]} seconds" ) from None
+    if done.returncode == 2 and done.stderr.startswith( b"REFUSED: " ): raise Refused( done.stderr.decode( "utf-8", "replace" ).strip()[ 9 : 509 ] )
+    if done.returncode != 0: raise Refused( f"{action} failed with {done.returncode}" )
+    sink.write( done.stdout )
+
+
+def fleet_verb( action, patterns ):
+    """
+    Make the verb that runs one fleet action.
+
+    Ensures:
+        - each argument must whole-match its pattern before anything runs; the patterns are run id, number, session id or surface, in the order the verb takes them
+    """
+    def verb( home, *given ):
+        *args, source, sink = given
+        for pattern, value in zip( patterns, args ): check_id( pattern, value, "value" )
+        run_fleet( action, args, home, source, sink )
+    return verb
+
+
+def check_seat_caller( caller=name_of_caller, uid=os.getuid ):
+    """
+    Refuse to run as root or as any account but the seat account.
+
+    Raises:
+        - Refused if the user id is 0 or the account is not lupin-seat, so a sudoers line that named another account stops the program instead of using it
+    """
+    if uid() == 0 or caller() != SEAT_USER: raise Refused( f"this program runs only as {SEAT_USER}" )
+
+
 def hide_from_own_account( libc=None ):
     """
     Make this process non-dumpable, and the parent of any orphan under it.
@@ -363,15 +415,19 @@ def hide_from_own_account( libc=None ):
     if libc.prctl( SUBREAPER, 1, 0, 0, 0 ) != 0: raise Refused( "this process could not adopt orphans" )
 
 
-VERBS = { "put-start" : ( put_start, 1 ), "commits" : ( commits, 1 ), "transcript" : ( transcript, 2 ), "stop-all" : ( stop_all, 0 ), "test" : ( test, 3 ), "build" : ( build, 2 ) }
+VERBS = { "put-start" : ( put_start, 1 ), "commits" : ( commits, 1 ), "transcript" : ( transcript, 2 ), "stop-all" : ( stop_all, 0 ), "test" : ( test, 3 ), "build" : ( build, 2 ),
+          "start" : ( fleet_verb( "start", ( RUN_ID, NUMBER ) ), 2 ), "seats" : ( fleet_verb( "seats", ( RUN_ID, ) ), 1 ),
+          "wake" : ( fleet_verb( "wake", ( RUN_ID, SESSION_ID, NUMBER ) ), 3 ), "dismiss" : ( fleet_verb( "dismiss", ( RUN_ID, SESSION_ID ) ), 2 ),
+          "probe" : ( fleet_verb( "probe", ( RUN_ID, SURFACE, NUMBER ) ), 3 ) }
 
 
-def main( argv, source=None, sink=None, home=None, verbs=None, isolated=None, hide=hide_from_own_account ):
+def main( argv, source=None, sink=None, home=None, verbs=None, isolated=None, hide=hide_from_own_account, check_caller=check_seat_caller ):
     """
     Run one verb.
 
     Ensures:
         - nothing runs unless Python was started with -I, so no file in the account's home is loaded into this program
+        - nothing runs as root or as any account but lupin-seat
         - returns 0 when it ran; 3 when the client did not build; 2 with a message when the verb or the count of its arguments is wrong, or it refused
     """
     source = sys.stdin.buffer if source is None else source
@@ -381,6 +437,7 @@ def main( argv, source=None, sink=None, home=None, verbs=None, isolated=None, hi
     verbs    = VERBS if verbs is None else verbs
     try:
         if not isolated: raise Refused( "start this program with python3 -I" )
+        check_caller()
         # Before anything of the seat's runs as a child of this program.
         hide()
         if not argv or argv[ 0 ] not in verbs: raise Refused( f"the verbs are {', '.join( verbs )}" )

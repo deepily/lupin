@@ -61,7 +61,7 @@ COMMAND         = "cd /var/lupin/src && exec python3 -m lupin_app.main"
 class Servers:
     """Starts, inspects and stops the server of each run."""
 
-    def __init__( self, databases, image, sender_key, runner=commands.run_command, environ=None, login=dp.clone_login, port_free=port_is_free,
+    def __init__( self, databases, image, sender_key, sender_password=None, runner=commands.run_command, environ=None, login=dp.clone_login, port_free=port_is_free,
                   health=answers_health, sleep=time.sleep, clock=time.monotonic, boot_timeout=BOOT_TIMEOUT, model_route=None ):
         """
         Remember the ports this adapter works through.
@@ -70,6 +70,7 @@ class Servers:
             - databases has create, drop and is_fresh
             - image names the server image, the one the test service of docker-compose.yml runs
             - sender_key is the plaintext key the run's tests send; seed stores its hash in the run's database
+            - sender_password, when given, is the sign-in password of that key's account for this run, which the seat's hooks use
             - runner( argv, env ) returns ( exit code, output ); login() returns ( user, password ) or None
 
         Ensures:
@@ -78,6 +79,7 @@ class Servers:
         self.databases    = databases
         self.image        = image
         self.sender_key   = sender_key
+        self.sender_password = sender_password
         self.runner       = runner
         self.environ      = os.environ if environ is None else environ
         self.login        = login
@@ -132,7 +134,7 @@ class Servers:
         Raises:
             - HarnessError DB_UNAVAILABLE from the database port
         """
-        self.databases.provision_sender_key( handle[ "db_name" ], self.sender_key )
+        self.databases.provision_sender_key( handle[ "db_name" ], self.sender_key, self.sender_password )
 
     def db_is_fresh( self, handle ):
         """Say whether the run's database holds no account and no notification yet."""

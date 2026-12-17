@@ -37,7 +37,7 @@ def test_the_default_command_is_the_wrapper_run_as_the_seat_account_through_sudo
 
 
 def test_every_verb_has_a_size_limit_and_a_time_limit():
-    assert set( seat_client.LIMITS ) == set( seat_client.SECONDS ) == { "put-start", "commits", "transcript", "stop-all", "test", "build" }
+    assert set( seat_client.LIMITS ) == set( seat_client.SECONDS ) == { "put-start", "commits", "transcript", "stop-all", "test", "build", "start", "seats", "wake", "dismiss", "probe" }
 
 
 def test_the_verb_and_its_arguments_follow_the_command_and_the_input_goes_to_stdin_and_the_output_comes_back():
@@ -109,3 +109,29 @@ def test_a_stop_all_that_runs_out_of_time_does_not_ask_for_a_stop_again():
     port = client( SLEEPS, seconds={ "stop-all" : 0.3 } )
     port.stop_all = lambda: ( _ for _ in () ).throw( AssertionError( "stop_all called again" ) )
     assert code_of( lambda: port.call( "stop-all" ) ) == err.SEAT_WRAPPER
+
+
+# ---- the fleet verbs (row 98bc8f2e) ----
+
+def test_start_sends_the_key_the_password_and_the_brief_on_input_and_never_as_an_argument():
+    echoed = client( "import sys; sys.stdout.write( sys.stdin.read() + '>' + ' '.join( sys.argv[ 1: ] ) )" )
+    data, _, arguments = echoed.start( "run1", 8123, "ck_live_k", "pw", "the brief" ).partition( ">" )
+    assert data == "ck_live_k\npw\nthe brief" and arguments == "start run1 8123"
+
+
+def test_seats_returns_the_records_and_the_process_count_and_refuses_anything_else():
+    good = client( "import sys; sys.stdout.write( '{\"seats\": [{\"session_id\": \"a\"}], \"claude_processes\": 2}' )" )
+    assert good.seats( "run1" ) == ( [ { "session_id" : "a" } ], 2 )
+    for text in ( "not json", "{}", "[1]", "{\"seats\": 3, \"claude_processes\": 1}" ):
+        assert code_of( lambda text=text : client( f"import sys; sys.stdout.write( {text!r} )" ).seats( "run1" ) ) == err.SEAT_WRAPPER
+
+
+def test_wake_dismiss_and_probe_pass_only_ids_and_the_probe_returns_the_sessions_stream():
+    sees = client( "import sys; sys.stdout.write( ' '.join( sys.argv[ 1: ] ) )" )
+    assert sees.probe( "run1", "check_exists", 8123 ) == "probe run1 check_exists 8123"
+    assert sees.wake( "run1", "sid", 8123 ) is None and sees.dismiss( "run1", "sid" ) is None
+    assert code_of( lambda : client( FAIL.replace( "int( sys.argv[ 2 ] )", "2" ) ).wake( "run1", "sid", 1 ) ) == err.SEAT_WRAPPER
+
+
+def test_a_transcript_comes_back_as_text():
+    assert client( "import sys; sys.stdin.buffer.read(); sys.stdout.write( 'line' )" ).transcript_text( "run1", "sid" ) == "line"
