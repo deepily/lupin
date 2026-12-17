@@ -84,9 +84,9 @@ def case( name, child=None, classname=CLASS ):
 class Runner:
     """A runner that records calls, writes a given report for pytest and answers fixed codes."""
 
-    def __init__( self, report="", pytest_code=0, build_code=0, write=True ):
+    def __init__( self, report="", pytest_code=0, write=True ):
         """Choose the report text and the exit codes."""
-        self.report, self.pytest_code, self.build_code, self.write = report, pytest_code, build_code, write
+        self.report, self.pytest_code, self.write = report, pytest_code, write
         self.calls = []
 
     def __call__( self, argv, env=None, cwd=None, timeout=None ):
@@ -95,7 +95,7 @@ class Runner:
         if "pytest" in argv:
             if self.write: open( [ word for word in argv if word.startswith( "--junitxml=" ) ][ 0 ].split( "=", 1 )[ 1 ], "w" ).write( f"<testsuites><testsuite>{self.report}</testsuite></testsuites>" )
             return self.pytest_code, "collected 2 items\nFAILED something"
-        return self.build_code, ""
+        raise AssertionError( "only pytest may be run: nothing builds as the admin user" )
 
 
 def make( tree, runner, **options ):
@@ -116,23 +116,15 @@ def code_of( call ):
 
 
 def test_real_pytest_report_gives_one_verdict_per_id_and_a_skip_an_error_or_one_failed_case_is_not_a_pass( tree ):
-    port    = acceptance.Acceptance( tree[ "commit" ], "k", tree[ "reports" ], python=sys.executable, build_command=( sys.executable, "-c", "pass" ), removed=( SKILL, ) )
+    port    = acceptance.Acceptance( tree[ "commit" ], "k", tree[ "reports" ], python=sys.executable, removed=( SKILL, ) )
     wanted  = ids( "test_passes", "test_fails", "test_skipped", "test_one_case_fails", "test_errors", "test_not_collected" )
     outcome = port.run( HANDLE, tree[ "path" ], wanted )
     assert outcome[ "results" ] == dict( zip( wanted, [ True, False, False, False, False, False ] ) )
-    assert outcome[ "client_builds" ] is True
+    assert outcome == { "results" : outcome[ "results" ] }
 
 
-def test_the_build_verdict_follows_the_build_commands_exit_code( tree ):
-    runner = Runner( report=case( "test_passes" ), build_code=1 )
-    assert make( tree, runner ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) )[ "client_builds" ] is False
-    assert make( tree, Runner( report=case( "test_passes" ) ) ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) )[ "client_builds" ] is True
 
 
-def test_a_client_with_no_build_command_to_run_scores_false_and_keeps_the_test_verdicts( tree ):
-    port = acceptance.Acceptance( tree[ "commit" ], "k", tree[ "reports" ], python=sys.executable, build_command=( "/no/such/build", ), removed=( SKILL, ) )
-    outcome = port.run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
-    assert outcome[ "client_builds" ] is False and set( outcome[ "results" ] ) == set( ids( "test_passes" ) )
 
 
 def test_pytest_gets_the_servers_url_and_the_key_only_in_its_environment_and_runs_in_the_worktree( tree ):
@@ -145,11 +137,6 @@ def test_pytest_gets_the_servers_url_and_the_key_only_in_its_environment_and_run
     assert call[ "timeout" ] == acceptance.TEST_TIMEOUT
 
 
-def test_the_build_runs_in_the_worktree_with_the_build_timeout_and_the_chosen_command( tree ):
-    runner = Runner( report=case( "test_passes" ) )
-    make( tree, runner, build_command=[ "make", "client" ] ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
-    assert ( runner.calls[ 1 ][ "argv" ], runner.calls[ 1 ][ "cwd" ], runner.calls[ 1 ][ "timeout" ] ) == ( [ "make", "client" ], tree[ "path" ], acceptance.BUILD_TIMEOUT )
-    assert make( tree, runner ).build_command == [ "npm", "--prefix", CLIENT_ROOT, "run", "build" ]
 
 
 def test_each_call_keeps_its_own_report( tree ):
@@ -350,8 +337,8 @@ def test_the_default_runner_environment_and_interpreter_are_the_real_ones( tree 
     assert ( port.runner, port.environ, port.python ) == ( commands.run_command, os.environ, None )
 
 
-def test_pytest_and_the_build_are_pointed_at_the_run_tree_not_the_tree_the_harness_runs_from( tree ):
+def test_pytest_is_pointed_at_the_run_tree_not_the_tree_the_harness_runs_from( tree ):
     runner = Runner( report=case( "test_passes" ) )
     make( tree, runner, environ={ "LUPIN_ROOT" : "/operator", "PYTHONPATH" : "/operator/src" } ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
-    assert len( runner.calls ) == 2
+    assert len( runner.calls ) == 1
     for call in runner.calls: assert ( call[ "env" ][ "LUPIN_ROOT" ], call[ "env" ][ "PYTHONPATH" ] ) == ( tree[ "path" ], tree[ "path" ] + "/src" )

@@ -59,9 +59,9 @@ def boot_check( spec, ports ):
         - spec passes check_spec; ports are the real ports of that run
 
     Ensures:
-        - the order is: worktree, server and database, fresh check, seed, one container sample, one acceptance run
+        - the order is: worktree, server and database, fresh check, seed, one container sample, one acceptance run, by the harness's own port on the unchanged start tree
         - the server, the database and the worktree are removed on every exit
-        - returns { url, fresh, sample, passing_tests, total_tests, client_builds, gone_after_stop }
+        - returns { url, fresh, sample, passing_tests, total_tests, gone_after_stop }
         - gone_after_stop is true when a sample taken after the stop finds no container
 
     Raises:
@@ -75,13 +75,13 @@ def boot_check( spec, ports ):
             fresh   = ports.server.db_is_fresh( handle )
             ports.server.seed( handle )
             sample  = ports.server.sample( handle )
-            outcome = ports.tests.run( handle, path, list( spec[ "test_ids" ] ) )
+            outcome = ports.boot_tests.run( handle, path, list( spec[ "test_ids" ] ) )
         finally:
             ports.server.stop( handle )
     finally:
         ports.worktree.remove( path )
     return { "url" : handle[ "url" ], "fresh" : fresh, "sample" : sample, "passing_tests" : sum( outcome[ "results" ].values() ), "total_tests" : len( outcome[ "results" ] ),
-             "client_builds" : outcome[ "client_builds" ], "gone_after_stop" : ports.server.sample( handle ) is None }
+             "gone_after_stop" : ports.server.sample( handle ) is None }
 
 
 def parse( argv ):
