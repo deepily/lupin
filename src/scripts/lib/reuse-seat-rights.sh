@@ -156,7 +156,8 @@ must "signed in on Max only" '[ -z "${ANTHROPIC_API_KEY:-}${ANTHROPIC_AUTH_TOKEN
 session="$( as_seat "cd $SEAT_CLONE && claude -p 'Reply with the word ready.' --output-format stream-json --verbose --include-hook-events --no-session-persistence" 2>&1 )"
 said() { case "$session" in *"$2"*) pass "$1" ;; *) fail "$1" ;; esac; }
 # The result line must hold both: a session that is not signed in says success with is_error true, and a run that stopped early may say is_error false.
-if grep -F '"subtype":"success"' <<< "$session" | grep -qF '"is_error":false'; then pass "headless session answers"; else fail "headless session answers"; fi
+finished=$( grep -F '"subtype":"success"' <<< "$session" ) || true
+if grep -qF '"is_error":false' <<< "$finished"; then pass "headless session answers"; else fail "headless session answers"; fi
 said "session bills no API key" '"apiKeySource":"none"'
 said "session runs the start hooks" '"hook_event":"SessionStart"'
 said "session loads the Lupin MCP tools" '"name":"cosa-voice","status":"connected"'
