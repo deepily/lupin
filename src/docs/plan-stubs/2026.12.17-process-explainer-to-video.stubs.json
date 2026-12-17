@@ -106,7 +106,7 @@
           "depends_on": [
             "ph1-s1"
           ],
-          "acceptance": "with a counting stand-in for the paid client: a second run buys nothing, rewording one sentence buys one clip, changing the voice buys them all, and a failed sentence saves nothing"
+          "acceptance": "with a counting stand-in for the paid client: a second run buys nothing, rewording one sentence buys one clip, changing the voice or any one voice setting buys them all, a failed sentence saves nothing, and a sentence that moved to another place is not bought again"
         },
         {
           "key": "ph3-s2",
@@ -130,7 +130,7 @@
             "ph3-s1",
             "ph3-s2"
           ],
-          "acceptance": "a drawn video joined by compose() has no held frame and no cut, for a preview and for a narrated run"
+          "acceptance": "the line starts from times_for equal the caption starts that compose() writes, to the frame; the joined video has no held frame and no cut, for a preview and for a narrated run"
         }
       ]
     },
