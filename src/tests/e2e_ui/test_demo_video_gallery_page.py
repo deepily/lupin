@@ -98,10 +98,10 @@ def test_demo_video_gallery_looks_like_the_other_pages( page, assert_snapshot ):
         { "release": "v0.2.6", "name": ROW[ :8 ], "title": "Gallery shows what each video is", "narrated": True, "narrating": False, "recorded_at": "2026-01-02T12:00:00Z",
           "narrate_link": f"[Narrate ▶](/app/tasks/narrate?row={ROW})", "row_link": f"[{ROW[ :8 ]}](/app/tasks/view?row={ROW})",
           "narrated_link": "[Narrated](/app/docs?path=lupin/newer.mp4)", "video_link": "[Silent](/app/docs?path=lupin/newer.webm)" },
-        { "release": "v0.2.6", "name": "older000", "title": "older000", "narrated": False, "narrating": False, "recorded_at": "2026-01-01T12:00:00Z",
-          "narrate_link": None, "row_link": None, "narrated_link": None, "video_link": "[Silent](/app/docs?path=lupin/older.webm)" },
         { "release": "v0.2.6", "name": "middle00", "title": "A video being narrated now", "narrated": False, "narrating": True, "recorded_at": "2026-01-01T18:00:00Z",
           "narrate_link": f"[Narrate ▶](/app/tasks/narrate?row={ROW})", "row_link": None, "narrated_link": None, "video_link": "[Silent](/app/docs?path=lupin/middle.webm)" },
+        { "release": "v0.2.6", "name": "older000", "title": "older000", "narrated": False, "narrating": False, "recorded_at": "2026-01-01T12:00:00Z",
+          "narrate_link": None, "row_link": None, "narrated_link": None, "video_link": "[Silent](/app/docs?path=lupin/older.webm)" },
     ]
     _login( page )
     page.context.add_init_script( "window.localStorage.setItem('user_data', JSON.stringify({ email: 'frozen@example.test', roles: ['admin'] }));" )

@@ -239,8 +239,8 @@ def read_title( directory, row_id=None, fetch_title=None ):
         - fetch_title is None or a callable taking row_id and returning the row's full title or None
 
     Ensures:
-        - returns the short form of the text in title.txt when it is not blank; a title.txt that is a link, is not
-          valid UTF-8 or cannot be read counts as absent
+        - returns the short form of the text in title.txt when it is not blank; a title.txt that is a link, is not a regular
+          file (a named pipe would hang the read), is not valid UTF-8 or cannot be read counts as absent
         - otherwise, with row_id and fetch_title, returns the short form of what fetch_title gives and saves it
           in title.txt so the next read makes no store call
         - a fetch that raises, gives nothing or gives a blank title falls through; never raises
@@ -249,7 +249,7 @@ def read_title( directory, row_id=None, fetch_title=None ):
     directory = Path( directory )
     path = directory / TITLE_NAME
     try:
-        saved = "" if path.is_symlink() else short_title( path.read_text( encoding="utf-8" ) )
+        saved = "" if path.is_symlink() or not path.is_file() else short_title( path.read_text( encoding="utf-8" ) )
     except ( OSError, ValueError ):
         saved = ""
     if saved: return saved

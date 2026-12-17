@@ -72,7 +72,7 @@ def list_videos( project_root=None, fetch_title=None, clock=time.monotonic ):
         - newest is by the recording's mtime, or the narrated file's where there is no recording
         - a folder that resolves outside io/demo-videos is left out
         - title is video_folder.read_title's: title.txt, else the row's store title through fetch_title( row_id ) (default: store_title), else the folder name
-        - the store is read for at most STORE_BUDGET seconds in all; after that an untitled video shows its folder name
+        - no store lookup starts after STORE_BUDGET seconds have passed, so the page can overrun it by one lookup's timeout; later untitled videos show their folder name
         - returns [] when there is no demo video folder
     """
     found = []

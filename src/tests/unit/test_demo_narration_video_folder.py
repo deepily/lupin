@@ -257,3 +257,8 @@ def test_a_saved_title_carries_the_videos_modification_time( tmp_path, name ):
 def test_a_saved_title_with_no_video_keeps_its_own_time( tmp_path ):
     folders.write_title( tmp_path, "Fix it" )
     assert ( tmp_path / "title.txt" ).stat().st_mtime > 1_000_000
+
+
+def test_read_title_does_not_open_a_named_pipe( tmp_path ):
+    os.mkfifo( tmp_path / "title.txt" )
+    assert folders.read_title( tmp_path ) == tmp_path.name
