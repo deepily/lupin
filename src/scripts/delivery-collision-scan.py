@@ -66,6 +66,10 @@ MIN_PROBE_LINE = 45
 # What an amend, a rebase and a cherry-pick all keep: the author date and the subject.
 CHANGE_KEY = "%at %s"
 
+# Opens a commit's field in NUL-separated `git log -z` output, where the other fields are file names.
+# The -z matters: without it git quotes a name holding an accent or a quote mark, and the suffix test misses it.
+COMMIT_MARK = "\x01"
+
 
 def _git( *args, check=False ):
     """
@@ -76,13 +80,14 @@ def _git( *args, check=False ):
 
     Ensures:
         - returns stdout as str (empty string when git fails and check is False)
+        - a byte that is not UTF-8 reads as the replacement character
 
     Raises:
         - subprocess.CalledProcessError when check is True and git exits non-zero
     """
     result = subprocess.run(
         [ "git", "-C", str( REPO_ROOT ), *args ],
-        capture_output=True, text=True
+        capture_output=True, text=True, encoding="utf-8", errors="replace"
     )
     if check and result.returncode != 0:
         raise subprocess.CalledProcessError( result.returncode, args, result.stdout, result.stderr )
@@ -103,11 +108,13 @@ def discover_tips( target, max_tip_age_days ):
     Ensures:
         - returns ( inside, excluded ), each [ ( label, tip_unixtime, sha ), ... ]
         - the tips are the branches, the HEADs of detached worktrees and the pins under refs/keep
+        - a pin on an annotated tag stands for the commit the tag names
         - a commit is listed once; its label joins all its names with NAME_JOIN, worktrees first
         - target itself is in neither list
         - `inside` holds tips newer than max_tip_age_days; `excluded` holds the rest
 
     Raises:
+        - LookupError when git cannot name the main checkout or list its worktrees
         - subprocess.CalledProcessError when git cannot list the refs or read a tip
 
     Notes:
@@ -118,14 +125,19 @@ def discover_tips( target, max_tip_age_days ):
     """
     cutoff = time.time() - max_tip_age_days * 86400
     main   = main_checkout_of( REPO_ROOT )
+    trees  = list_worktrees( main ) if main is not None else []
+    if not trees:
+        # list_worktrees answers [] when git fails, and a working repo always lists its main checkout
+        raise LookupError( "git could not list the worktrees, so the work on detached heads cannot be seen." )
     names  = defaultdict( list )
-    for tree in list_worktrees( main ):
+    for tree in trees:
         if tree[ "branch" ] is None and tree[ "head" ] is not None:
             names[ tree[ "head" ] ].append( tree[ "path" ].removeprefix( f"{main}/{SEAT_TREES}" ) )
     refs = _git( "for-each-ref", "refs/heads", "refs/keep", "--format=%(objectname) %(refname:short)", check=True )
-    for line in refs.splitlines():
-        sha, name = line.split( " ", 1 )
-        if name != target: names[ sha ].append( name )
+    refs   = [ line.split( " ", 1 ) for line in refs.splitlines() ]
+    peeled = _git( "rev-parse", *( f"{sha}^{{}}" for sha, _ in refs ), check=True ).split()
+    for commit, ( _, name ) in zip( peeled, refs ):
+        if name != target: names[ commit ].append( name )
     if not names: return [], []
 
     inside   = []
@@ -176,16 +188,16 @@ def commit_file_map( branch, target ):
         - So this is a pre-filter and never a verdict, and survivors go through `is_absent_from`.
     """
     out = _git(
-        "log", "--no-merges", f"--format=%x00%H%x00{CHANGE_KEY}", "--name-only", branch, "--not", target, check=True
+        "log", "-z", "--no-merges", f"--format={COMMIT_MARK}%H {CHANGE_KEY}", "--name-only", branch, "--not", target, check=True
     )
 
     commits = []
-    for line in out.splitlines():
-        if line.startswith( "\x00" ):
-            _, sha, change = line.split( "\x00", 2 )
+    for field in out.split( "\0" ):
+        if field.startswith( COMMIT_MARK ):
+            sha, change = field.removeprefix( COMMIT_MARK ).split( " ", 1 )
             commits.append( ( sha, change, [] ) )
-        elif line.strip().endswith( CODE_SUFFIXES ):
-            commits[ -1 ][ 2 ].append( line.strip() )
+        elif field.endswith( CODE_SUFFIXES ):
+            commits[ -1 ][ 2 ].append( field.removeprefix( "\n" ) )      # git puts a newline before a commit's first name
     return [ ( sha, change, sorted( set( files ) ) ) for sha, change, files in commits ]
 
 
@@ -199,11 +211,8 @@ def code_files_of( sha ):
     Ensures:
         - returns a sorted list of repo-relative paths ending in a CODE_SUFFIXES entry
     """
-    out = _git( "show", "--name-only", "--format=", sha )
-    return sorted( {
-        line.strip() for line in out.splitlines()
-        if line.strip().endswith( CODE_SUFFIXES )
-    } )
+    out = _git( "show", "-z", "--name-only", "--format=", sha )
+    return sorted( { name for name in out.split( "\0" ) if name.endswith( CODE_SUFFIXES ) } )
 
 
 _ABSENCE_CACHE = {}
@@ -226,8 +235,13 @@ def is_absent_from( sha, target, path ):
         - returns False when that line is present (delivered by some other route)
         - returns False when no probe line can be found, because unprobeable is not evidence of absence.
           Silence is the safe direction for a check that must not cry wolf.
+        - a path that target does not have reads absent, and a path that sha does not touch has no probe line
+
+    Raises:
+        - subprocess.CalledProcessError when git cannot read the commit or target's copy
 
     Notes:
+        - A line holding a byte that is not UTF-8 is no probe, because it was not decoded exactly.
         - Ancestry, patch-id and subject-matching each failed one direction, because delivery here is by squash.
         - Results are memoised per ( sha, path ).
         - One commit touches many contested files, so the naive loop asked about 17x more questions than exist.
@@ -238,17 +252,20 @@ def is_absent_from( sha, target, path ):
     if key in _ABSENCE_CACHE: return _ABSENCE_CACHE[ key ]
 
     verdict = False
-    diff    = _git( "show", sha, "--", path )
+    diff    = _git( "show", sha, "--", path, check=True )
     for line in diff.splitlines():
         if not line.startswith( "+" ) or line.startswith( "+++" ): continue
         probe = line[ 1: ]
-        if len( probe ) <= MIN_PROBE_LINE: continue
+        if len( probe ) <= MIN_PROBE_LINE or "\ufffd" in probe: continue
         # `git grep -q` answers in its EXIT CODE, which _git discards, so this call
         # is made directly rather than through the helper.
         hit = subprocess.run(
             [ "git", "-C", str( REPO_ROOT ), "grep", "-qF", "--", probe, target, "--", path ],
-            capture_output=True, text=True
+            capture_output=True, text=True, encoding="utf-8", errors="replace"
         )
+        # 1 means no match, but git also answers 1 for a file it could not read, and then it prints an error
+        if hit.returncode > 1 or hit.stderr.strip():
+            raise subprocess.CalledProcessError( hit.returncode, ( "grep", target, path ), hit.stdout, hit.stderr )
         verdict = hit.returncode != 0
         break
 
@@ -274,22 +291,25 @@ def find_rivals( by_change ):
     }
 
 
-def scan( target, max_tip_age_days, deadline_seconds=None, progress=None ):
+def scan( target, max_tip_age_days, deadline_seconds=None, progress=None, mine=None ):
     """
     Find files carrying undelivered edits from more than one line of work.
 
     Requires:
         - target is a branch name that exists
+        - mine is None or one name of a tip: a branch, a detached worktree or a pin
 
     Ensures:
         - returns ( collisions, stats ) where collisions maps
           path -> [ ( label, sha ), ... ] with at least two distinct labels
         - a change is delivered when target holds its content or a rewritten copy of it
         - stats carries the denominators this scan actually covered
+        - stats "mine" holds the labels of the lines that contain mine's tip, none when target contains it
 
     Raises:
         - LookupError when discovery is vacuous, with zero tips or zero candidate commits.
           An empty scan passes every per-item check, so it must refuse.
+        - LookupError when mine names no tip inside the window, because its collisions cannot be told apart
         - TimeoutError when deadline_seconds elapses mid-probe. A partial scan is not a clean scan.
           It has looked at some of the corpus and none of the rest. Reporting its findings as
           complete is the same substitution this script exists to stop. It refuses and says how far it reached.
@@ -302,6 +322,12 @@ def scan( target, max_tip_age_days, deadline_seconds=None, progress=None ):
             f"discovered ZERO branches, worktrees or pins with a tip inside {max_tip_age_days} days. "
             "Nothing was scanned; this is not an all-clear."
         )
+    mine_tips = [ sha for label, _, sha in inside if mine in label.split( NAME_JOIN ) ]
+    if mine is not None and not mine_tips:
+        if any( mine in label.split( NAME_JOIN ) for label, _, _ in aged ):
+            raise LookupError( f"--mine {mine} has a tip older than {max_tip_age_days} days. Raise --max-tip-age-days." )
+        raise LookupError( f"--mine {mine} names no branch, detached worktree or pin other than the target." )
+
     lines    = independent_tips( inside, target )
     excluded = [ tip for tip in independent_tips( inside + aged, target ) if tip in aged ]
 
@@ -319,7 +345,7 @@ def scan( target, max_tip_age_days, deadline_seconds=None, progress=None ):
 
     # A rewritten copy is committed no earlier than the change was authored, so older history cannot hold one.
     oldest    = min( int( change.split( " ", 1 )[ 0 ] ) for _, _, change, _ in rows )
-    rewritten = set( _git( "log", "--no-merges", f"--since={oldest}", f"--format={CHANGE_KEY}", target, check=True ).splitlines() )
+    rewritten = set( _git( "log", "--no-merges", f"--since={oldest}", f"--format={CHANGE_KEY}", target, check=True ).split( "\n" ) )
 
     # file -> { change -> [ ( label, sha ), ... ] }
     touch = defaultdict( lambda: defaultdict( list ) )
@@ -353,7 +379,13 @@ def scan( target, max_tip_age_days, deadline_seconds=None, progress=None ):
         confirmed = find_rivals( surviving )
         if confirmed: collisions[ path ] = sorted( entry for entries in confirmed.values() for entry in entries )
 
+    mine_lines = {
+        label for label, _, tip_sha in lines
+        if mine_tips and mine_tips[ 0 ] in _git( "rev-list", tip_sha, "--not", target, check=True ).split()
+    }
+
     stats = {
+        "mine"              : mine_lines,
         "tips"              : len( inside ),
         "lines"             : len( lines ),
         "candidate_commits" : len( { sha for _, sha, _, _ in rows } ),
@@ -410,7 +442,7 @@ def main( argv=None ):
 
     Ensures:
         - prints its own denominators on every run, clean or not
-        - exit 0 no collision, 1 collision, 2 refused (nothing scanned)
+        - exit 0 no collision, 1 collision, 2 refused: nothing scanned, or git or the deadline stopped it
     """
     parser = argparse.ArgumentParser( description=__doc__.splitlines()[ 1 ] )
     parser.add_argument( "--target", default=None,
@@ -418,7 +450,7 @@ def main( argv=None ):
     parser.add_argument( "--max-tip-age-days", type=float, default=7.0,
                          help="ignore branches, worktrees and pins whose tip commit is older than this" )
     parser.add_argument( "--mine", default=None,
-                         help="only fail when THIS branch, worktree or pin is one of the colliding parties" )
+                         help="only fail when the line of work holding THIS branch, worktree or pin is a colliding party" )
     parser.add_argument( "--deadline-seconds", type=float, default=300.0,
                          help="refuse (exit 2) rather than return a PARTIAL scan" )
     parser.add_argument( "--quiet", action="store_true", help="suppress progress lines" )
@@ -430,16 +462,19 @@ def main( argv=None ):
         target = args.target
         if target is None:
             main_root = main_checkout_of( REPO_ROOT )
-            target    = main_worktree_branch( list_worktrees( main_root ) )
+            target    = main_worktree_branch( list_worktrees( main_root ) ) if main_root is not None else None
         if target is None:
-            raise LookupError( "no --target given and the main checkout is on no branch. Pass --target <branch>." )
+            raise LookupError(
+                "no --target given, and the main checkout is on no branch or git could not list the worktrees. "
+                "Pass --target <branch>."
+            )
         collisions, stats = scan(
             target, args.max_tip_age_days,
-            deadline_seconds=args.deadline_seconds, progress=progress
+            deadline_seconds=args.deadline_seconds, progress=progress, mine=args.mine
         )
     except subprocess.CalledProcessError as failure:
         print( f"REFUSED: git {failure.cmd[ 0 ]} failed: {failure.stderr.strip()}", file=sys.stderr )
-        print( "exit 2 — nothing was scanned. Do not read this as a clean run.", file=sys.stderr )
+        print( "exit 2 — the scan could not finish. Do not read this as a clean run.", file=sys.stderr )
         return 2
     except LookupError as refusal:
         print( f"REFUSED: {refusal}", file=sys.stderr )
@@ -464,7 +499,7 @@ def main( argv=None ):
     if args.mine is not None:
         reportable = {
             p: v for p, v in collisions.items()
-            if any( args.mine in label.split( NAME_JOIN ) for label, _ in v )
+            if any( label in stats[ "mine" ] for label, _ in v )
         }
         print( f"  filtered to collisions involving {args.mine}: {len( reportable )}" )
 
