@@ -4,6 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_harness.seat_fleet_client.SeatFleet@1a6c80f1de
   - lupin_mcp.reuse_harness.seat_fleet_client.SeatProbes@90cfcbf06f
+  - lupin_mcp.reuse_harness.mcp_config.main@ab054f599c
   - lupin_mcp.reuse_harness.driver.seat_sessions@33967fd622
   - lupin_mcp.reuse_harness.driver.local_sessions@7c1acf3b58
   - lupin_mcp.reuse_harness.driver.make_password@faa34f8b23
@@ -20,3 +21,4 @@ pins:
 ## The driver
 - `seat_sessions` builds the session port for this path, and `make_password` makes the run's password.
 - `local_sessions` keeps the older same-account path. The command line flag `--local-seats` chooses it, for a machine with no seat account.
+- `mcp_config.main` writes the MCP file the install reads: the checkout, then the folder to write into.

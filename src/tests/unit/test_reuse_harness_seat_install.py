@@ -15,15 +15,17 @@ ROOT    = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) )
 INSTALL = ROOT / "src/scripts/lib/reuse-seat-install.sh"
 
 STUBS = {
-    "id"      : '''case "$*" in "-u") echo "${STUB_UID:-0}" ;; "-u "*) [ "$2" != "${STUB_MISSING:-none}" ] && echo 1500 ;; esac''',
+    "id"      : '''case "$*" in "-u") echo "${STUB_UID:-0}" ;; "-u "*) [ "$2" != "${STUB_MISSING:-none}" ] && echo "${STUB_SEAT_UID:-1500}" ;; esac''',
     "install" : '''echo "install $*" >> "$STUB_RAN"
 if [ "$1" = -d ]; then mkdir -p "${@: -1}"; else cp "${@: -2:1}" "${@: -1}"; fi''',
     "visudo"  : '''echo "visudo $1" >> "$STUB_RAN"; cp "$2" "$STUB_CHECKED"; exit "${STUB_VISUDO:-0}"''',
     "getent"  : '''echo "lupin-seat:x:2001:2001::${STUB_SEAT_HOME}:/bin/bash"''',
     "useradd"   : '''echo "useradd $*" >> "$STUB_RAN"''',
+    "loginctl"  : '''echo "loginctl $*" >> "$STUB_RAN"''',
     "systemctl" : '''echo "systemctl $*" >> "$STUB_RAN"''',
     "iptables"  : '''echo "iptables $*" >> "$STUB_RAN"; [ "$1" != -C ] || exit "${STUB_NO_RULE:-1}"''',
 }
+CLAUDE_SHA = hashlib.sha256( b"#!/bin/sh\necho claude\n" ).hexdigest()
 SETTINGS = { "LUPIN_PROXY_ADDRESS" : "172.30.0.1", "LUPIN_PROXY_PORT" : "17999", "LUPIN_PROXY_UPSTREAM" : "https://model.example",
              "LUPIN_PROXY_KEY_NAME" : "model-key" }
 
@@ -44,15 +46,17 @@ def host( tmp_path ):
     ( keys / "model-key" ).write_text( "the-key\n" )
     ( tmp_path / "ran.log" ).write_text( "" )
     ( tmp_path / "experiment/mcp.json" ).write_text( '{"mcpServers": {"cosa-voice": {"type": "stdio"}}}' )
-    ( tmp_path / "seat-home/.local/bin" ).mkdir( parents=True )
-    ( tmp_path / "seat-home/.local/bin/claude" ).write_text( "#!/bin/sh\necho claude\n" )
-    ( tmp_path / "seat-home/.local/bin/claude" ).chmod( 0o755 )
+    ( tmp_path / "seat-home" ).mkdir()
+    ( tmp_path / "trusted" ).mkdir( mode=0o755 )
+    ( tmp_path / "trusted/claude" ).write_text( "#!/bin/sh\necho claude\n" )
+    ( tmp_path / "trusted/claude" ).chmod( 0o755 )
     env = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "STUB_RAN": str( tmp_path / "ran.log" ), "STUB_CHECKED": str( tmp_path / "checked" ),
             "LUPIN_VM_EXPERIMENT_DIR": str( tmp_path / "experiment" ), "LUPIN_SEAT_LIB_DIR": str( tmp_path / "lib" ),
             "LUPIN_SEAT_SUDOERS": str( tmp_path / "sudoers" ), "LUPIN_PROXY_DIR": str( tmp_path / "proxy" ),
             "LUPIN_PROXY_UNIT": str( tmp_path / "proxy.service" ), "STUB_SEAT_HOME": str( tmp_path / "seat-home" ), "LUPIN_SEAT_SLICE_DIR": str( tmp_path / "slices" ), "LUPIN_VM_ROOT": str( tmp_path / "checkout" ) }
 
     def run( *args, **extra ):
+        if len( args ) == 1: args = ( *args, str( tmp_path / "trusted/claude" ), CLAUDE_SHA )
         return subprocess.run( [ "bash", str( INSTALL ), *args ], capture_output=True, text=True, env={ **env, **extra }, timeout=60 )
 
     run.tmp = tmp_path
@@ -195,7 +199,7 @@ def test_a_second_install_keeps_the_files_it_replaces_so_the_step_can_be_undone(
     ( lambda tmp : ( tmp / "experiment/mcp.json" ).unlink(), "no MCP file" ),
     ( lambda tmp : ( tmp / "experiment/mcp.json" ).write_text( "[]" ), "does not name the one cosa-voice server" ),
     ( lambda tmp : ( tmp / "experiment/mcp.json" ).write_text( '{"mcpServers": {"cosa-voice": {}, "other": {}}}' ), "does not name the one cosa-voice server" ),
-    ( lambda tmp : ( tmp / "seat-home/.local/bin/claude" ).unlink(), "no claude program" ) ] )
+    ( lambda tmp : ( tmp / "trusted/claude" ).unlink(), "must be a regular file" ) ] )
 def test_a_missing_or_wrong_start_file_stops_the_install_before_anything_is_put_in_place( host, change, said ):
     change( host.tmp )
     done = host( "admin_user" )
@@ -206,3 +210,42 @@ def test_a_missing_or_wrong_start_file_stops_the_install_before_anything_is_put_
 def test_a_limit_that_is_not_a_plain_number_is_refused( host, name, value, said ):
     done = host( "admin_user", **{ name : value } )
     assert done.returncode == 3 and said in done.stderr
+
+
+def source_of_claude( host, change ):
+    """Change the trusted claude program, run the install and return what it did."""
+    change( host.tmp )
+    return host( "admin_user" )
+
+
+@pytest.mark.parametrize( "change, said", [
+    ( lambda tmp : ( tmp / "trusted/claude" ).chmod( 0o775 ), "can be written by a group or by anyone" ),
+    ( lambda tmp : ( tmp / "trusted" ).chmod( 0o777 ), "can be written by a group or by anyone" ),
+    ( lambda tmp : ( tmp / "trusted/claude" ).write_text( "#!/bin/sh\necho swapped\n" ), "does not match the sha256 given" ),
+    ( lambda tmp : ( ( tmp / "trusted/real" ).write_text( "x" ), ( tmp / "trusted/claude" ).unlink(), ( tmp / "trusted/claude" ).symlink_to( tmp / "trusted/real" ) ), "must be a regular file" ) ] )
+def test_a_claude_program_the_seat_could_change_or_that_is_not_the_one_named_installs_nothing( host, change, said ):
+    done = source_of_claude( host, change )
+    assert done.returncode == 3 and said in done.stderr
+    assert not ( host.tmp / "lib/bin/claude" ).exists() and not ( host.tmp / "lib/seat_wrapper.py" ).exists() and not ( host.tmp / "sudoers" ).exists()
+
+
+def test_a_program_owned_by_the_seat_or_inside_its_home_is_refused( host ):
+    """Name this user's own uid as the seat's, so the program counts as the seat's."""
+    done = host( "admin_user", STUB_SEAT_UID=str( os.getuid() ) )
+    assert done.returncode == 3 and "belongs to the seat account" in done.stderr and not ( host.tmp / "lib/bin/claude" ).exists()
+    ( host.tmp / "seat-home/claude" ).write_text( "x" )
+    done = host( "admin_user", str( host.tmp / "seat-home/claude" ), CLAUDE_SHA )
+    assert done.returncode == 3 and not ( host.tmp / "lib/bin/claude" ).exists()
+
+
+def test_the_hash_is_asked_for_and_must_be_a_sha256( host ):
+    assert "sha256" in host( "admin_user", str( host.tmp / "trusted/claude" ), "abc" ).stderr
+    assert "sha256" in host( "admin_user", str( host.tmp / "trusted/claude" ) ).stderr
+
+
+def test_linger_is_enabled_so_the_accounts_own_manager_carries_the_limits_and_a_missing_mcp_file_names_its_command( host ):
+    assert host( "admin_user" ).returncode == 0
+    assert "loginctl enable-linger lupin-seat" in ( host.tmp / "ran.log" ).read_text()
+    ( host.tmp / "experiment/mcp.json" ).unlink()
+    done = host( "admin_user" )
+    assert done.returncode == 3 and "lupin_mcp.reuse_harness.mcp_config" in done.stderr and "as the admin user" in done.stderr

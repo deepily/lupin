@@ -1,7 +1,10 @@
 #!/bin/bash
 # Install the seat wrapper as root's own copy, and the one sudoers line that lets the harness run it. Run it as root
 # on the test VM, after reuse-seat-account.sh, and again whenever the wrapper changes.
-#   sudo bash src/scripts/lib/reuse-seat-install.sh <admin user>
+#   sudo bash src/scripts/lib/reuse-seat-install.sh <admin user> <claude program> <its sha256>
+# The claude program must be a file outside the seat account's home that neither the seat nor a group can write, and its
+# sha256 is the one the admin read from a copy they trust. The script copies it to a root-owned temporary file, checks the
+# hash of that copy, and installs that copy, so a swap after the check changes nothing.
 # The line lets the admin user run that one program as the seat account and nothing else. The seat account can write
 # neither the program nor the line, and gets no sudo of its own.
 # It also puts in the root-owned files every seat of a run starts with, all in the same folder: the settings file that holds the
@@ -16,6 +19,8 @@ die() { echo "$*" >&2; exit 3; }
 
 SEAT_USER="lupin-seat"
 ADMIN_USER="${1:-}"
+CLAUDE_SOURCE="${2:-}"
+CLAUDE_SHA="${3:-}"
 EXPERIMENT_DIR="${LUPIN_VM_EXPERIMENT_DIR:-/mnt/lupin-data/reuse-experiment}"
 LIB_DIR="${LUPIN_SEAT_LIB_DIR:-/usr/local/lib/reuse-seat}"
 SUDOERS="${LUPIN_SEAT_SUDOERS:-/etc/sudoers.d/reuse-seat}"
@@ -33,7 +38,6 @@ SEAT_HOME="$( getent passwd "$SEAT_USER" | cut -d: -f6 )"
 CHECKOUT="$EXPERIMENT_DIR/lupin"
 SETTINGS_TEMPLATE="$( dirname "${BASH_SOURCE[0]}" )/reuse-seat-settings.json"
 MCP_SOURCE="${LUPIN_SEAT_MCP_SOURCE:-$EXPERIMENT_DIR/mcp.json}"
-CLAUDE_SOURCE="${LUPIN_SEAT_CLAUDE_SOURCE:-$SEAT_HOME/.local/bin/claude}"
 SLICE_DIR="${LUPIN_SEAT_SLICE_DIR:-/etc/systemd/system}"
 TASKS_MAX="${LUPIN_SEAT_TASKS_MAX:-4096}"
 MEMORY_MAX="${LUPIN_SEAT_MEMORY_MAX:-24G}"
@@ -47,8 +51,20 @@ id -u "$SEAT_USER" >/dev/null 2>&1 || die "there is no account $SEAT_USER: run r
 [ -s "$PROXY_SOURCE" ] || die "no key proxy at $PROXY_SOURCE"
 [ -f "$SETTINGS" ] || die "no $SETTINGS: run harness-provision first"
 [ -s "$SETTINGS_TEMPLATE" ] || die "no settings template at $SETTINGS_TEMPLATE"
-[ -s "$MCP_SOURCE" ] || die "no MCP file at $MCP_SOURCE: the harness writes mcp.json in its data folder, or name one in LUPIN_SEAT_MCP_SOURCE"
-[ -x "$CLAUDE_SOURCE" ] || die "no claude program at $CLAUDE_SOURCE: reuse-seat-account.sh installs it"
+[ -s "$MCP_SOURCE" ] || die "no MCP file at $MCP_SOURCE: as the admin user, run  LUPIN_REUSE_JEV_PACK_SIZE=<n> LUPIN_REUSE_JEV_TOKEN_CEILING=<n> $CHECKOUT/.venv/bin/python -m lupin_mcp.reuse_harness.mcp_config $CHECKOUT $EXPERIMENT_DIR  (the two values are the registered cosa-voice server's), or name a file in LUPIN_SEAT_MCP_SOURCE"
+[[ "$CLAUDE_SHA" =~ ^[0-9a-f]{64}$ ]] || die "give the claude program's sha256 as the third argument, not '$CLAUDE_SHA'"
+[ -n "$CLAUDE_SOURCE" ] && [ ! -L "$CLAUDE_SOURCE" ] && [ -f "$CLAUDE_SOURCE" ] && [ -x "$CLAUDE_SOURCE" ] || die "the claude program '$CLAUDE_SOURCE' must be a regular file, not a link, and executable"
+seat_uid="$( id -u "$SEAT_USER" )"
+# The program and every folder above it must be out of the seat's reach: not the seat's own, and not writable by a group or anyone.
+checked="$CLAUDE_SOURCE"
+while :; do
+    [ "$( stat -c %u "$checked" )" != "$seat_uid" ] || die "$checked belongs to the seat account"
+    mode="$( stat -c %a "$checked" )"
+    if (( ( 8#$mode & 8#022 ) != 0 )); then [ -d "$checked" ] && [ -k "$checked" ] || die "$checked can be written by a group or by anyone"; fi
+    [ "$checked" != / ] || break
+    checked="$( dirname "$checked" )"
+done
+case "$( readlink -f "$CLAUDE_SOURCE" )" in "$SEAT_HOME"/*) die "the claude program is in the seat account's home" ;; esac
 [[ "$TASKS_MAX" =~ ^[0-9]{3,6}$ ]] || die "not a task limit: '$TASKS_MAX'"
 [[ "$MEMORY_MAX" =~ ^[0-9]{1,4}[MG]$ ]] || die "not a memory limit: '$MEMORY_MAX'"
 value() { sed -n "s/^$1=\"\\(.*\\)\"\$/\\1/p" "$SETTINGS"; }
@@ -68,11 +84,15 @@ key="$VM_ROOT/src/conf/keys/$key_name"
 new="$( mktemp )"
 settings_new="$( mktemp )"
 mcp_new="$( mktemp )"
-trap 'rm -f "$new" "$settings_new" "$mcp_new"' EXIT
+claude_new="$( mktemp )"
+trap 'rm -f "$new" "$settings_new" "$mcp_new" "$claude_new"' EXIT
 sed "s#@CHECKOUT@#$CHECKOUT#g" "$SETTINGS_TEMPLATE" > "$settings_new"
 python3 -c 'import json, sys; json.load( open( sys.argv[ 1 ] ) )[ "hooks" ]' "$settings_new" || die "the settings file is not JSON with hooks"
 python3 -c 'import json, sys; d = json.load( open( sys.argv[ 1 ] ) ); assert list( d[ "mcpServers" ] ) == [ "cosa-voice" ]' "$MCP_SOURCE" || die "the MCP file does not name the one cosa-voice server"
 cp "$MCP_SOURCE" "$mcp_new"
+# The program is copied once, to a file only root writes, and the copy is the one that is checked and installed.
+cp "$CLAUDE_SOURCE" "$claude_new"
+[ "$( sha256sum "$claude_new" | cut -d' ' -f1 )" = "$CLAUDE_SHA" ] || die "the claude program does not match the sha256 given"
 install -d -o root -g root -m 755 "$LIB_DIR"
 install -o root -g root -m 755 "$SOURCE" "$WRAPPER"
 # The files every seat starts with. Each is checked before it is put in place, and one that is already there is kept as .previous,
@@ -85,18 +105,19 @@ echo "SEAT_FILES_INSTALLED $LIB_DIR/seat-settings.json $LIB_DIR/seat-mcp.json"
 # The claude program is a root-owned copy, and its hash is recorded where only root writes. The seat's own link is never used.
 install -d -o root -g root -m 755 "$LIB_DIR/bin"
 [ ! -f "$LIB_DIR/bin/claude" ] || cp -p "$LIB_DIR/bin/claude" "$LIB_DIR/bin/claude.previous"
-install -o root -g root -m 755 "$( readlink -f "$CLAUDE_SOURCE" )" "$LIB_DIR/bin/claude"
-sha256sum "$LIB_DIR/bin/claude" | cut -d' ' -f1 > "$new"
+install -o root -g root -m 755 "$claude_new" "$LIB_DIR/bin/claude"
+printf '%s\n' "$CLAUDE_SHA" > "$new"
 install -o root -g root -m 644 "$new" "$LIB_DIR/claude.sha256"
 echo "SEAT_CLAUDE_INSTALLED $LIB_DIR/bin/claude $( cat "$LIB_DIR/claude.sha256" )"
 # The profile of each run: the admin user writes it, and the seat account can read it and not change it.
 install -d -o "$ADMIN_USER" -m 755 "$EXPERIMENT_DIR/profiles"
 # The most a runaway seat can take from the machine: a task limit and a memory limit on the account's slice.
-seat_uid="$( id -u "$SEAT_USER" )"
 install -d -o root -g root -m 755 "$SLICE_DIR/user-$seat_uid.slice.d"
 printf '%s\n' "[Slice]" "TasksMax=$TASKS_MAX" "MemoryMax=$MEMORY_MAX" > "$new"
 install -o root -g root -m 644 "$new" "$SLICE_DIR/user-$seat_uid.slice.d/reuse-seat.conf"
 systemctl daemon-reload
+# A program started through sudo stays in the caller's session, so the limits only bind a seat the account's own manager starts. Linger keeps that manager running.
+loginctl enable-linger "$SEAT_USER"
 echo "SEAT_LIMITS_INSTALLED tasks=$TASKS_MAX memory=$MEMORY_MAX"
 # The harness's copies of fetched commits: the admin user writes them and the seat account only reads them.
 install -d -o "$ADMIN_USER" -m 755 "$EXPERIMENT_DIR/test-trees"

@@ -61,6 +61,7 @@ def start_in( world, text, **kwargs ):
     sink = io.BytesIO()
     kwargs.setdefault( "spawn", spawned() )
     kwargs.setdefault( "check", lambda : None )
+    kwargs.setdefault( "in_slice", lambda name, runner : None )
     kwargs.setdefault( "free", lambda path : SimpleNamespace( free=fleet.MIN_FREE_BYTES ) )
     fleet.start( "run-1", "8123", io.BytesIO( text.encode() ), sink, home=world.home, root=world.root, **kwargs )
     return sink.getvalue()
@@ -75,11 +76,12 @@ def test_start_writes_the_key_and_the_credentials_privately_and_spawns_the_first
     config = ( folder / "config" ).read_text()
     assert oct( ( folder / "config" ).stat().st_mode & 0o777 ) == "0o600" and f"password = {SIGNIN}" in config and "api_url = http://127.0.0.1:8123" in config
     assert [ line for line in config.splitlines() if line.startswith( "[" ) ] == [ "[lupin]", "[tree]", "[owner]", "[environments]", "[local]" ]
-    assert os.environ[ "LUPIN_CONFIG_FILE" ] == str( folder / "config" )
+    assert "LUPIN_CONFIG_FILE" not in os.environ
     args, kwargs = spawn.calls[ 0 ]
     assert args == ( 1, "the brief\n", "run-1" ) and kwargs[ "role" ] == "manager" and kwargs[ "run_profile" ] == str( world.root / "run-1.json" )
     assert kwargs[ "seat_tree" ] == str( world.tree ) and kwargs[ "script_path" ] == f"/checkout/{fleet.LAUNCHER}"
     assert KEY not in repr( spawn.calls ) and SIGNIN not in repr( spawn.calls )
+    assert callable( kwargs[ "runner" ] )
 
 
 @pytest.mark.parametrize( "text", [
@@ -344,3 +346,78 @@ def test_the_module_runs_as_a_program( tmp_path ):
 def test_the_credentials_file_names_every_section_a_hook_may_ask_for():
     text = fleet.credentials_text( "8123", SIGNIN )
     assert text.count( f"password = {SIGNIN}" ) == 3 and "[environments]\ndefault = local" in text
+
+
+def answers( out="", code=0 ):
+    """Return a runner stand-in that records its argv and env and answers with one output."""
+    calls = []
+
+    def run( argv, env=None ):
+        calls.append( ( argv, env ) )
+        return SimpleNamespace( stdout=out, stderr="", returncode=code )
+
+    run.calls = calls
+    return run
+
+
+def test_every_program_of_a_seat_starts_in_the_accounts_own_user_scope_with_its_runtime_folder_named():
+    inner  = answers()
+    scoped = fleet.scoped_runner( inner, uid=2001 )
+    scoped( [ "tmux", "new-session" ], env={ "A" : "1" } )
+    scoped( [ "tmux", "list-sessions" ] )
+    ( argv, env ), ( argv2, env2 ) = inner.calls
+    assert argv == [ *fleet.SCOPE, "tmux", "new-session" ] and argv2[ : len( fleet.SCOPE ) ] == list( fleet.SCOPE )
+    assert env[ "XDG_RUNTIME_DIR" ] == "/run/user/2001" and env[ "DBUS_SESSION_BUS_ADDRESS" ] == "unix:path=/run/user/2001/bus" and env[ "A" ] == "1"
+    assert env2[ "XDG_RUNTIME_DIR" ] == "/run/user/2001" and "PATH" in env2
+    assert fleet.SCOPE[ :3 ] == ( "systemd-run", "--user", "--scope" ) and fleet.scoped_runner( inner ) is not None
+
+
+def pane_groups( tmp_path, groups ):
+    """Make a stand-in process table with one control-group file per pid."""
+    for pid, text in groups.items():
+        ( tmp_path / pid ).mkdir()
+        if text is not None: ( tmp_path / pid / "cgroup" ).write_text( text )
+    return str( tmp_path )
+
+
+def test_a_seat_under_the_limited_slice_passes_and_one_outside_it_is_stopped_and_refused( tmp_path ):
+    inside  = "0::/user.slice/user-2001.slice/user@2001.service/app.slice/run-1.scope\n"
+    runner  = answers( "11\n12\n" )
+    fleet.check_slice( "tmux-run-1", runner, uid=2001, proc=pane_groups( tmp_path, { "11" : inside, "12" : inside } ) )
+    assert runner.calls == [ ( [ "tmux", "list-panes", "-t", "tmux-run-1", "-F", "#{pane_pid}" ], None ) ]
+    outside = tmp_path / "out"
+    outside.mkdir()
+    runner  = answers( "21\n" )
+    with pytest.raises( fleet.Refused, match="does not run under the limited slice" ): fleet.check_slice( "tmux-run-1", runner, uid=2001, proc=pane_groups( outside, { "21" : "0::/user.slice/user-1721846087.slice/session-9086.scope\n" } ) )
+    assert [ "tmux", "kill-session", "-t", "tmux-run-1" ] == runner.calls[ -1 ][ 0 ]
+
+
+def test_a_seat_with_no_pane_or_no_readable_group_is_refused_and_the_real_uid_is_the_default( tmp_path ):
+    with pytest.raises( fleet.Refused, match="no pane" ): fleet.check_slice( "tmux-run-1", answers( "" ), uid=2001, proc=str( tmp_path ) )
+    runner = answers( "31\nx\n" )
+    with pytest.raises( fleet.Refused, match="limited slice" ): fleet.check_slice( "tmux-run-1", runner, proc=pane_groups( tmp_path, { "31" : None } ) )
+    assert runner.calls[ -1 ][ 0 ][ :2 ] == [ "tmux", "kill-session" ]
+    with pytest.raises( fleet.Refused, match="no pane" ): fleet.check_slice( "t", answers( None ), uid=1, proc=str( tmp_path ) )
+
+
+def test_start_asks_for_the_slice_check_of_the_seat_it_launched( world ):
+    seen = []
+    start_in( world, f"{KEY}\n{SIGNIN}\nthe brief\n", in_slice=lambda name, runner : seen.append( name ) )
+    assert seen == [ "tmux-run-1" ]
+    def refuse( name, runner ): raise fleet.Refused( "outside" )
+    ( world.home / "runs" / "run-1" / "key" ).unlink()
+    ( world.home / "runs" / "run-1" / "config" ).unlink()
+    with pytest.raises( fleet.Refused, match="outside" ): start_in( world, f"{KEY}\n{SIGNIN}\nthe brief\n", in_slice=refuse, spawn=spawned() )
+
+
+def test_the_config_file_reaches_the_seats_program_through_its_runner_and_not_through_this_process( world ):
+    inner = answers()
+
+    def spawn( *args, **kwargs ):
+        kwargs[ "runner" ]( [ "tmux", "new-session" ], env={ "A" : "1" } )
+        return { "spawned" : [ { "status" : "spawned", "session_name" : "tmux-run-1" } ] }
+
+    start_in( world, f"{KEY}\n{SIGNIN}\nthe brief\n", spawn=spawn, runner=inner )
+    argv, env = inner.calls[ 0 ]
+    assert env[ "LUPIN_CONFIG_FILE" ] == str( world.home / "runs" / "run-1" / "config" ) and env[ "A" ] == "1" and argv[ -2: ] == [ "tmux", "new-session" ]
+    assert "LUPIN_CONFIG_FILE" not in os.environ

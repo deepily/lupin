@@ -48,6 +48,8 @@ case "$1" in -) cat > /dev/null; exit "${STUB_CRON_SET:-1}" ;; -l) exit "${STUB_
     "loginctl" : '''echo "loginctl $*" >> "$STUB_RAN"
 case "$1" in enable-linger) exit "${STUB_ENABLE_LINGER:-1}" ;; show-user) exit "${STUB_ADMIN_LOGIND:-0}" ;; *) exit "${STUB_LINGER:-0}" ;; esac''',
     "curl"     : '''echo "curl $*" >> "$STUB_RAN"; [ -z "${STUB_NO_NET:-}" ] || exit 6; echo 'mkdir -p "$HOME/.local/bin"; cp "${STUB_UV}" "$HOME/.local/bin/uv"' ''',
+    "systemd-run" : '''[ -z "${STUB_NO_SCOPE:-}" ] || exit 1; echo "0::/user.slice/user-${STUB_CGROUP_UID:-${STUB_UID:-0}}.slice/user@0.service/app.slice/run-1.scope"''',
+    "systemctl" : '''[ "$1" = show ] || exit 0; echo "TasksMax=${STUB_TASKS:-4096}"; echo "MemoryMax=${STUB_MEMORY:-25769803776}"''',
     "claude"   : '''printf '%s\\n' "$STUB_SESSION"''',
 }
 
@@ -242,7 +244,7 @@ def test_the_secrets_read_by_default_are_every_secret_file_the_vm_holds():
 def test_a_correct_account_passes_every_check( host ):
     done = host( RIGHTS )
     assert done.returncode == 0 and failed( done ) == [], done.stdout + done.stderr
-    assert len( done.stdout.splitlines() ) == 35
+    assert len( done.stdout.splitlines() ) == 37
 
 
 @pytest.mark.parametrize( "extra, check", [
@@ -256,6 +258,10 @@ def test_a_correct_account_passes_every_check( host ):
     ( { "STUB_PYTEST": "1" }, "unit test in its clone" ),
     ( { "STUB_DOWN": "http://run" }, "reaches the run server" ),
     ( { "STUB_DOWN": "http://model" }, "reaches the model server" ),
+    ( { "STUB_NO_SCOPE": "1" }, "a seat program runs under the limited slice" ),
+    ( { "STUB_CGROUP_UID": "1721846087" }, "a seat program runs under the limited slice" ),
+    ( { "STUB_TASKS": "infinity" }, "the seat slice has a task and a memory limit" ),
+    ( { "STUB_MEMORY": "infinity" }, "the seat slice has a task and a memory limit" ),
     ( { "ANTHROPIC_API_KEY": "x" }, "signed in on Max only" ),
     ( { "STUB_SESSION": "\n".join( SESSION[ 1: ] ) }, "headless session answers" ),
     ( { "STUB_SESSION": "\n".join( ( '{"subtype":"success","is_error":true,"result":"Not logged in"}', *SESSION[ 1: ] ) ) }, "headless session answers" ),
@@ -424,3 +430,14 @@ def test_the_session_starts_with_roots_claude_and_the_same_files_and_flags_a_pil
     assert len( calls ) == 1
     for flag in ( f"--settings {lib}/seat-settings.json", f"--mcp-config {lib}/seat-mcp.json", "--strict-mcp-config", "--setting-sources project,local" ): assert flag in calls[ 0 ]
     assert "user" not in calls[ 0 ].split( "--setting-sources" )[ 1 ]
+
+
+def test_linger_the_install_turned_on_is_left_on_and_linger_that_was_off_is_put_back( host ):
+    linger = host.tmp / "linger"
+    linger.mkdir()
+    assert host( RIGHTS, LUPIN_LINGER_DIR=str( linger ) ).returncode == 0
+    assert "loginctl disable-linger lupin-seat" in host.ran.read_text()
+    host.ran.write_text( "" )
+    ( linger / "lupin-seat" ).write_text( "" )
+    assert host( RIGHTS, LUPIN_LINGER_DIR=str( linger ) ).returncode == 0
+    assert "disable-linger lupin-seat" not in host.ran.read_text()

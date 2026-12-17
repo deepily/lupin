@@ -8,6 +8,7 @@ The file holds no secret. The model key reaches the server through the session's
 """
 import json
 import os
+import sys
 
 from lupin_mcp.reuse_harness import errors as err
 
@@ -53,3 +54,32 @@ def write_config( repo_root, out_dir, environ=None ):
     with open( part, "w", encoding="utf-8" ) as f: json.dump( { "mcpServers" : { SERVER_NAME : server } }, f, indent=2, sort_keys=True )
     os.replace( part, path )
     return path
+
+
+def main( argv=None, environ=None, out=None, errors=None ):
+    """
+    Write the config for a checkout and a folder from the command line; print its path.
+
+    Requires:
+        - argv is the checkout, then the folder to write into
+
+    Ensures:
+        - returns 0 after printing the path write_config returned
+        - returns 2, printing the reason, for a wrong argument count or a missing lookup variable; nothing is written
+    """
+    argv   = sys.argv[ 1: ] if argv is None else argv
+    out    = sys.stdout if out is None else out
+    errors = sys.stderr if errors is None else errors
+    if len( argv ) != 2:
+        print( "usage: python -m lupin_mcp.reuse_harness.mcp_config <checkout> <folder to write mcp.json into>", file=errors )
+        return 2
+    try: path = write_config( argv[ 0 ], argv[ 1 ], environ )
+    except err.HarnessError as error:
+        print( str( error ), file=errors )
+        return 2
+    print( path, file=out )
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover -- the module entry point; main is covered whole
+    sys.exit( main() )

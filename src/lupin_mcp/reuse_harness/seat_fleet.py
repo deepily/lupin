@@ -46,6 +46,7 @@ PROBE_BYTES     = 16 * 1024 * 1024
 PROBE_SECONDS   = session.PROBE_TIMEOUT
 ENVIRONMENT     = { "PATH" : f"{FOLDER}/bin:/usr/bin:/bin", "PYTHONNOUSERSITE" : "1" }
 NOT_WRITABLE    = stat.S_IWGRP | stat.S_IWOTH
+SCOPE           = ( "systemd-run", "--user", "--scope", "--quiet", "--collect" )
 
 
 class Refused( Exception ):
@@ -198,7 +199,47 @@ def credentials_text( port, password ):
              + f"\n[environments]\ndefault = local\n\n[local]\napi_url = http://127.0.0.1:{port}\n" )
 
 
-def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_sessions, check=check_claude, free=shutil.disk_usage, root=None, own=None ):
+def scoped_runner( runner=session_spawner.default_runner, uid=None, extra=None ):
+    """
+    Return a runner that starts every program in the account's own systemd user scope.
+
+    A program started through sudo stays in the caller's session, so the account's slice limits do not
+    bind it. The scope puts it under the account's own manager, and that manager sits in the limited slice.
+    The variables in extra reach the program, so the caller's own environment is never changed.
+    """
+    uid = os.getuid() if uid is None else uid
+
+    def run( argv, env=None ):
+        """Run argv in a user scope, with the account's runtime folder and bus named."""
+        full = dict( os.environ if env is None else env, **( extra or {} ), XDG_RUNTIME_DIR=f"/run/user/{uid}", DBUS_SESSION_BUS_ADDRESS=f"unix:path=/run/user/{uid}/bus" )
+        return runner( [ *SCOPE, *argv ], env=full )
+
+    return run
+
+
+def check_slice( session_name, runner=session_spawner.default_runner, uid=None, proc="/proc" ):
+    """
+    Refuse and stop the seat unless its panes run under the account's limited slice.
+
+    Requires:
+        - session_name matches the tmux name pattern
+
+    Raises:
+        - Refused when the session has no pane, or a pane's control group is not under the account's slice
+    """
+    uid  = os.getuid() if uid is None else uid
+    done = runner( [ "tmux", "list-panes", "-t", session_name, "-F", "#{pane_pid}" ] )
+    pids = [ line for line in ( done.stdout or "" ).split() if line.isdigit() ]
+    for pid in pids:
+        try: groups = ( Path( proc ) / pid / "cgroup" ).read_text()
+        except OSError: groups = ""
+        if f"/user-{uid}.slice/" in groups: continue
+        runner( [ "tmux", "kill-session", "-t", session_name ] )
+        raise Refused( f"the seat does not run under the limited slice of account {uid}, so it was stopped" )
+    if not pids: raise Refused( "the seat has no pane to read the control group of" )
+
+
+def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_sessions, check=check_claude, free=shutil.disk_usage, root=None, own=None, runner=session_spawner.default_runner, in_slice=check_slice ):
     """
     Start the run's first seat as a real fleet seat, and print its tmux session name.
 
@@ -209,6 +250,7 @@ def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_se
         - nothing starts unless the claude program, the profile and its two files pass their checks and the disk has room
         - the key goes into runs/<run id>/key of the seat's home, mode 0600, and the hook credentials into runs/<run id>/config; neither is an argument, and the environment holds only the config file's name
         - the seat is spawned by the fleet's own path under the profile, so its children get the same files
+        - the seat is spawned in the account's own systemd user scope, and is stopped and refused unless its panes run under the account's limited slice
 
     Raises:
         - Refused for any failed check, a spawner that refuses, or a seat that did not launch
@@ -227,13 +269,14 @@ def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_se
     if not tree.is_dir() or seat_records( run_id ): raise Refused( f"run {run_id} has no tree, or already has a seat" )
     write_private( tree.parent / "key", key )
     write_private( tree.parent / "config", credentials_text( port, password ) )
-    os.environ[ "LUPIN_CONFIG_FILE" ] = str( tree.parent / "config" )
+    scoped = scoped_runner( runner, extra={ "LUPIN_CONFIG_FILE" : str( tree.parent / "config" ) } )
     try:
-        result = spawn( 1, brief, run_id, script_path=str( Path( os.environ[ "LUPIN_ROOT" ] ) / LAUNCHER ), role=session.SEAT_ROLE, run_profile=profile[ "path" ], seat_tree=str( tree ) )
+        result = spawn( 1, brief, run_id, script_path=str( Path( os.environ[ "LUPIN_ROOT" ] ) / LAUNCHER ), role=session.SEAT_ROLE, run_profile=profile[ "path" ], seat_tree=str( tree ), runner=scoped )
     except ValueError as error:
         raise Refused( f"the spawner refused: {error}" ) from error
     seat = result[ "spawned" ][ 0 ]
     if seat[ "status" ] != "spawned": raise Refused( f"the first seat did not launch: {clean_text( seat.get( 'reason' ) )}" )
+    in_slice( seat[ "session_name" ], runner )
     sink.write( ( seat[ "session_name" ] + "\n" ).encode( "utf-8" ) )
 
 
