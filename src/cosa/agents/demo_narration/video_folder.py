@@ -210,10 +210,24 @@ def write_title( directory, full_title ):
 
     Ensures:
         - writes title.txt holding short_title( full_title ) and returns that text
+        - title.txt carries the video's modification time, so saving a title never makes a folder look newer to the retention sweep
         - writes nothing and returns "" when the short title is empty
+
+    Raises:
+        - OSError when title.txt is a link (it is never written through) or cannot be written
     """
     title = short_title( full_title )
-    if title: ( Path( directory ) / TITLE_NAME ).write_text( title + "\n", encoding="utf-8" )
+    if not title: return title
+    directory = Path( directory )
+    path      = directory / TITLE_NAME
+    descriptor = os.open( path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644 )
+    with os.fdopen( descriptor, "w", encoding="utf-8" ) as handle:
+        handle.write( title + "\n" )
+    for name in ( VIDEO_NAME, NARRATED_NAME ):
+        if ( directory / name ).is_file():
+            stamp = ( directory / name ).stat().st_mtime
+            os.utime( path, ( stamp, stamp ) )
+            break
     return title
 
 
@@ -225,16 +239,18 @@ def read_title( directory, row_id=None, fetch_title=None ):
         - fetch_title is None or a callable taking row_id and returning the row's full title or None
 
     Ensures:
-        - returns the text in title.txt when it is not blank
+        - returns the short form of the text in title.txt when it is not blank; a title.txt that is a link, is not
+          valid UTF-8 or cannot be read counts as absent
         - otherwise, with row_id and fetch_title, returns the short form of what fetch_title gives and saves it
           in title.txt so the next read makes no store call
         - a fetch that raises, gives nothing or gives a blank title falls through; never raises
         - returns the folder's name when no title is found
     """
     directory = Path( directory )
+    path = directory / TITLE_NAME
     try:
-        saved = ( directory / TITLE_NAME ).read_text( encoding="utf-8" ).strip()
-    except OSError:
+        saved = "" if path.is_symlink() else short_title( path.read_text( encoding="utf-8" ) )
+    except ( OSError, ValueError ):
         saved = ""
     if saved: return saved
     if row_id and fetch_title:

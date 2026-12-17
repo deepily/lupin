@@ -215,3 +215,45 @@ def test_read_title_falls_through_when_the_fetch_raises( tmp_path ):
 def test_read_title_still_answers_when_the_folder_cannot_be_written( tmp_path, monkeypatch ):
     monkeypatch.setattr( folders, "write_title", lambda directory, title: ( _ for _ in () ).throw( PermissionError( "read-only" ) ) )
     assert folders.read_title( tmp_path, ROW, lambda row: "Kept" ) == "Kept"
+
+
+def test_read_title_treats_a_title_that_is_not_utf8_as_absent( tmp_path ):
+    ( tmp_path / "title.txt" ).write_bytes( b"\xff\xfe" )
+    assert folders.read_title( tmp_path ) == tmp_path.name
+
+
+def test_read_title_cuts_a_saved_title_to_the_short_form( tmp_path ):
+    ( tmp_path / "title.txt" ).write_text( "[X] " + "word " * 40000 )
+    assert folders.read_title( tmp_path ) == folders.short_title( "word " * 40000 ) and len( folders.read_title( tmp_path ) ) <= folders.TITLE_MAX
+
+
+def test_read_title_ignores_a_title_that_is_a_link( tmp_path ):
+    target = tmp_path / "elsewhere.txt"
+    target.write_text( "From a link" )
+    folder = tmp_path / "v1"
+    folder.mkdir()
+    ( folder / "title.txt" ).symlink_to( target )
+    assert folders.read_title( folder ) == "v1"
+
+
+def test_write_title_never_writes_through_a_link( tmp_path ):
+    target = tmp_path / "elsewhere.txt"
+    folder = tmp_path / "v1"
+    folder.mkdir()
+    ( folder / "title.txt" ).symlink_to( target )
+    with pytest.raises( OSError ):
+        folders.write_title( folder, "Anything" )
+    assert not target.exists()
+
+
+@pytest.mark.parametrize( "name", [ "video.webm", "narrated.mp4" ] )
+def test_a_saved_title_carries_the_videos_modification_time( tmp_path, name ):
+    ( tmp_path / name ).write_text( "x" )
+    os.utime( tmp_path / name, ( 1000, 1000 ) )
+    folders.write_title( tmp_path, "Fix it" )
+    assert ( tmp_path / "title.txt" ).stat().st_mtime == 1000
+
+
+def test_a_saved_title_with_no_video_keeps_its_own_time( tmp_path ):
+    folders.write_title( tmp_path, "Fix it" )
+    assert ( tmp_path / "title.txt" ).stat().st_mtime > 1_000_000

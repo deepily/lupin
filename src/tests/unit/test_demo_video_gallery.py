@@ -207,3 +207,20 @@ def test_the_default_fetcher_is_store_title_for_this_project_root( root, monkeyp
     ( root / "io/demo-videos/v1/bbbbbbbb/timeline.json" ).write_text( json.dumps( { "row_id" : FULL } ) )
     monkeypatch.setattr( gallery, "store_title", lambda row_id, project_root=None: f"Title of {row_id[ :4 ]} in {project_root.name}" )
     assert { v[ "name" ] : v[ "title" ] for v in gallery.list_videos( root ) }[ "bbbbbbbb" ] == f"Title of bbbb in {root.name}"
+
+
+def test_one_page_load_reads_the_store_for_a_limited_time_in_all( root ):
+    for name in ( "aaaaaaaa", "bbbbbbbb" ):
+        ( root / "io/demo-videos/v1" / name / "timeline.json" ).write_text( json.dumps( { "row_id" : f"{name}-1111-4222-8333-444444444444" } ) )
+    ticks = iter( [ 0.0, 1.0, gallery.STORE_BUDGET + 1 ] )
+    asked = []
+    titles = { v[ "name" ] : v[ "title" ] for v in gallery.list_videos( root, fetch_title=lambda row_id: asked.append( row_id ) or "Store title", clock=lambda: next( ticks ) ) }
+    assert len( asked ) == 1, "the second untitled video found the budget spent"
+    assert sorted( [ titles[ "aaaaaaaa" ], titles[ "bbbbbbbb" ] ] ) == sorted( [ "Store title", "aaaaaaaa" if titles[ "bbbbbbbb" ] == "Store title" else "bbbbbbbb" ] )
+
+
+def test_the_pr_list_asks_the_store_for_nothing( root, monkeypatch ):
+    ( root / "io/demo-videos/v1/bbbbbbbb/timeline.json" ).write_text( json.dumps( { "row_id" : FULL } ) )
+    monkeypatch.setattr( gallery, "store_title", lambda *a, **k: pytest.fail( "the PR list must not read the store" ) )
+    gallery.pr_list( "v1", "http://h", root, NOW, mark=False )
+    assert not ( root / "io/demo-videos/v1/bbbbbbbb/title.txt" ).exists()

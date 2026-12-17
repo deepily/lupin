@@ -69,7 +69,7 @@ def test_demo_video_gallery_lists_the_videos_newest_first( page, recordings ):
     expect( newer.get_by_test_id( "gallery-sound" ) ).to_have_attribute( "aria-label", "Narrated" )
     expect( newer.get_by_test_id( "gallery-sound" ) ).to_have_attribute( "title", "Narrated" )
     expect( newer.get_by_test_id( "gallery-narrate" ) ).to_have_attribute( "href", f"/app/tasks/narrate?row={ROW}" )
-    expect( newer.get_by_test_id( "gallery-narrate" ) ).to_have_attribute( "aria-label", f"Narrate again: {TITLE}" )
+    expect( newer.get_by_test_id( "gallery-narrate" ) ).to_have_attribute( "aria-label", f"Open the Narrate page: {TITLE}" )
     expect( newer.locator( "td" ).nth( 5 ).locator( "a" ) ).to_have_text( [ "Narrated", "Silent" ] )
     expect( older.locator( "td" ).nth( 3 ) ).to_have_text( "older000" )
     expect( newer.locator( "td" ).nth( 3 ).locator( "a" ) ).to_have_attribute( "href", f"/app/tasks/view?row={ROW}" )
@@ -100,6 +100,8 @@ def test_demo_video_gallery_looks_like_the_other_pages( page, assert_snapshot ):
           "narrated_link": "[Narrated](/app/docs?path=lupin/newer.mp4)", "video_link": "[Silent](/app/docs?path=lupin/newer.webm)" },
         { "release": "v0.2.6", "name": "older000", "title": "older000", "narrated": False, "narrating": False, "recorded_at": "2026-01-01T12:00:00Z",
           "narrate_link": None, "row_link": None, "narrated_link": None, "video_link": "[Silent](/app/docs?path=lupin/older.webm)" },
+        { "release": "v0.2.6", "name": "middle00", "title": "A video being narrated now", "narrated": False, "narrating": True, "recorded_at": "2026-01-01T18:00:00Z",
+          "narrate_link": f"[Narrate ▶](/app/tasks/narrate?row={ROW})", "row_link": None, "narrated_link": None, "video_link": "[Silent](/app/docs?path=lupin/middle.webm)" },
     ]
     _login( page )
     page.context.add_init_script( "window.localStorage.setItem('user_data', JSON.stringify({ email: 'frozen@example.test', roles: ['admin'] }));" )
@@ -109,6 +111,9 @@ def test_demo_video_gallery_looks_like_the_other_pages( page, assert_snapshot ):
     expect( page.get_by_test_id( "gallery-row" ) ).to_have_count( 3, timeout=TIMEOUT_MS )
     expect( page.get_by_test_id( "gallery-row" ).first.locator( "td" ).nth( 1 ) ).to_have_text( "1/2/2026, 7:00:00 AM" )
     expect( page.get_by_test_id( "gallery-narrate" ) ).to_have_count( 1 )     # none on the entry being narrated or the one with no row
+    narrating = page.get_by_test_id( "gallery-row" ).nth( 1 )
+    expect( narrating.get_by_test_id( "gallery-sound" ) ).to_have_attribute( "aria-label", "Being narrated" )
+    expect( narrating.get_by_test_id( "gallery-narrate" ) ).to_have_count( 0 )
 
     park_mouse_for_capture( page )
     page.evaluate( "() => document.fonts.ready" )

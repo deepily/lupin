@@ -98,7 +98,7 @@
             function narrateLink( video ) {
                 const anchor = anchorOf( video.narrate_link );
                 anchor.textContent = "🎙️";
-                const label  = video.narrated ? "Narrate again" : "Narrate";
+                const label  = "Open the Narrate page";
                 anchor.title = label;
                 anchor.setAttribute( "aria-label", label + ": " + video.title );
                 anchor.dataset.testid = "gallery-narrate";

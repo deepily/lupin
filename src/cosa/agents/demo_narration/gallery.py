@@ -11,6 +11,7 @@ Usage:  python -m cosa.agents.demo_narration.gallery --release <name> [--base-ur
 import argparse
 import datetime
 import json
+import time
 
 import cosa.utils.util as cu
 from lupin_cli.claude_code.hooks.lib import task_store_client
@@ -20,11 +21,15 @@ PR_LISTED_NAME   = "pr-listed"      # one ISO time; the retention sweep keeps a 
 DEFAULT_BASE_URL = "http://localhost:7999"
 STORE_URL_KEY    = "demo video task store url"
 STORE_TIMEOUT    = 5.0
+STORE_BUDGET     = 10.0     # seconds of store reading one page load may spend in all; after it, titles fall back to the folder name
 
 
 def store_title( row_id, project_root=None ):
     """
     A fix row's full title from the task store, for videos recorded before titles were saved.
+
+    Requires:
+        - row_id is a full row id
 
     Ensures:
         - returns the row's title, or None when the store cannot be reached or read
@@ -57,7 +62,7 @@ def row_id_of( directory ):
     return None
 
 
-def list_videos( project_root=None, fetch_title=None ):
+def list_videos( project_root=None, fetch_title=None, clock=time.monotonic ):
     """
     Every demo video, newest first.
 
@@ -67,10 +72,13 @@ def list_videos( project_root=None, fetch_title=None ):
         - newest is by the recording's mtime, or the narrated file's where there is no recording
         - a folder that resolves outside io/demo-videos is left out
         - title is video_folder.read_title's: title.txt, else the row's store title through fetch_title( row_id ) (default: store_title), else the folder name
+        - the store is read for at most STORE_BUDGET seconds in all; after that an untitled video shows its folder name
         - returns [] when there is no demo video folder
     """
     found = []
     if fetch_title is None: fetch_title = lambda row_id: store_title( row_id, project_root )
+    started, fetch = clock(), fetch_title
+    fetch_title    = lambda row_id: fetch( row_id ) if clock() - started < STORE_BUDGET else None
     for path in folders.demo_root( project_root ).glob( "*/*" ):
         try:
             directory = folders.resolve_folder( f"{path.parent.name}/{path.name}", project_root )
@@ -116,7 +124,7 @@ def pr_list( release, base_url, project_root, now, mark=True ):
     """
     from lupin_mcp.reuse_tools import write_once                 # here, so the server does not load it to list videos
 
-    every  = list_videos( project_root )
+    every  = list_videos( project_root, fetch_title=lambda row_id: None )      # the list ignores titles, so it asks no store
     videos = [ video for video in every if video[ "release" ] == release ]
     if not videos:
         others = ", ".join( sorted( { video[ "release" ] for video in every } ) ) or "none"
