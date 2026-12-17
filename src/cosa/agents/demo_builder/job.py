@@ -40,7 +40,7 @@ class DemoBuilderJob( AgenticJobBase ):
         Requires:
             - release is a `demo video release` folder name, or None to read it from the INI when the job runs
             - config is a DemoBuilderConfig, or None to read it when the job runs
-            - client is a stand-in with ask_json, or None to build the bounded Claude Code client
+            - client is a stand-in with call_with_json_output, or None to build the bounded Claude Code client
 
         Ensures:
             - the job id has the "db" prefix

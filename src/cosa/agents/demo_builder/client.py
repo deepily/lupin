@@ -72,15 +72,3 @@ class DemoBuilderClient( BoundedCCClientBase ):
             ( ClaudeAgentOptions, sdk_query, AssistantMessage, TextBlock, ResultMessage ),
             DEMO_BUILDER_TOOLS, DEMO_BUILDER_PERMISSION, self.config.max_turns, APIResponse,
         )
-
-    async def ask_json( self, system_prompt, user_message ):
-        """
-        Ask for one JSON object.
-
-        Ensures:
-            - returns the object the model's reply holds
-
-        Raises:
-            - ValueError when the reply holds no recoverable JSON object
-        """
-        return await self.call_with_json_output( system_prompt, user_message )

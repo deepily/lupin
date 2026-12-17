@@ -33,7 +33,7 @@ class FakeClient:
         self.replies = list( replies )
         self.asked   = [ ]
 
-    async def ask_json( self, system_prompt, user_message ):
+    async def call_with_json_output( self, system_prompt, user_message ):
         self.asked.append( user_message )
         return self.replies.pop( 0 )
 
@@ -162,7 +162,7 @@ def test_defaults_come_from_the_ini_and_the_bounded_client( root, desk, monkeypa
     built = [ ]
     class Stand:
         def __init__( self, config, debug=False, verbose=False ): built.append( ( config.model, debug, verbose ) )
-        async def ask_json( self, system_prompt, user_message ): return _reply( "Open menu" )
+        async def call_with_json_output( self, system_prompt, user_message ): return _reply( "Open menu" )
     monkeypatch.setattr( client_mod, "DemoBuilderClient", Stand )
     monkeypatch.setattr( folder_mod, "configured_release", lambda: "v1" )
     job = _job( None, release=None, config=None, debug=True )

@@ -114,7 +114,7 @@ async def understand( client, brief, config, previous=None, kept=None, added=Non
     Ask the model what the brief means, once.
 
     Requires:
-        - client has an async ask_json( system_prompt, user_message )
+        - client has an async call_with_json_output( system_prompt, user_message )
 
     Ensures:
         - returns the Understanding read_understanding makes of the reply
@@ -122,5 +122,5 @@ async def understand( client, brief, config, previous=None, kept=None, added=Non
     Raises:
         - ValueError as read_understanding does
     """
-    reply = await client.ask_json( build_system_prompt( config ), build_user_message( brief, previous, kept, added ) )
+    reply = await client.call_with_json_output( build_system_prompt( config ), build_user_message( brief, previous, kept, added ) )
     return read_understanding( reply, config )

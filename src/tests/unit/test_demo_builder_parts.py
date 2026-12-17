@@ -87,7 +87,7 @@ def sdk( monkeypatch ):
 
 def test_the_client_reads_with_read_only_tools_and_the_configured_turn_limit( sdk ):
     client = client_mod.DemoBuilderClient( _config( max_turns=5 ) )
-    reply  = asyncio.run( client.ask_json( "SYS", "USER" ) )
+    reply  = asyncio.run( client.call_with_json_output( "SYS", "USER" ) )
     assert reply == { "facets": [ { "name": "a" } ] }
     prompt, options = sdk[ 0 ]
     assert prompt == "USER" and options[ "tools" ] == [ "Read", "Grep", "Glob" ] and options[ "max_turns" ] == 5
@@ -100,7 +100,7 @@ def test_a_reply_with_no_json_is_refused( sdk, monkeypatch ):
         yield _Assistant( [ _Text( "no object here" ) ] )
         yield _Result()
     monkeypatch.setattr( client_mod, "sdk_query", chatter )
-    with pytest.raises( ValueError ): asyncio.run( client_mod.DemoBuilderClient( _config() ).ask_json( "S", "U" ) )
+    with pytest.raises( ValueError ): asyncio.run( client_mod.DemoBuilderClient( _config() ).call_with_json_output( "S", "U" ) )
 
 
 def test_the_client_needs_the_sdk( monkeypatch ):
@@ -146,7 +146,7 @@ def test_a_reply_that_cannot_make_a_card_is_refused( reply ):
 def test_understand_asks_the_client_once():
     calls = []
     class Client:
-        async def ask_json( self, system_prompt, user_message ):
+        async def call_with_json_output( self, system_prompt, user_message ):
             calls.append( ( system_prompt, user_message ) )
             return { "summary": "s", "facets": [ { "name": "A", "shows": "a" } ] }
     got = asyncio.run( brief_mod.understand( Client(), "brief", _config() ) )
