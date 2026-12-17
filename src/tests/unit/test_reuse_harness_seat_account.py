@@ -25,6 +25,8 @@ case "$2" in docker) exit "${STUB_ADMIN_DOCKER:-0}" ;; iptables) exit "${STUB_AD
     "docker"   : '''exit "${STUB_DOCKER:-1}"''',
     "git"      : '''exit "${STUB_GIT:-0}"''',
     "python3"  : '''case "$2" in *169.254*) if [ -n "${STUB_SEAT:-}" ]; then echo "${STUB_METADATA-unreachable}"; else echo "${STUB_ADMIN_METADATA-reachable}"; fi ;; *) [ "$3" != "${STUB_DOWN:-none}" ] ;; esac''',
+    "crontab"  : '''echo "crontab $*" >> "$STUB_RAN"; exit 1''',
+    "loginctl" : '''echo "loginctl $*" >> "$STUB_RAN"; exit "${STUB_LINGER:-0}"''',
     "curl"     : '''echo "curl $*" >> "$STUB_RAN"; [ -z "${STUB_NO_NET:-}" ] || exit 6; echo 'mkdir -p "$HOME/.local/bin"; cp "${STUB_UV}" "$HOME/.local/bin/uv"' ''',
     "claude"   : '''printf '%s\\n' "$STUB_SESSION"''',
 }
@@ -60,14 +62,18 @@ chmod +x "$HOME/.venvs/claude-agent-sdk/bin/python" "$HOME/bundled-claude"
 ''' )
     uv.chmod( 0o755 )
 
+    etc = tmp_path / "etc"
+    etc.mkdir()
+
     def run( script, *args, **extra ):
         env = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "STUB_RAN": str( ran ), "STUB_UV": str( uv ), "STUB_SESSION": "\n".join( SESSION ),
                 "SEAT_CLONE": str( clone ), "ADMIN_HOME": str( admin ), "SECRET_PATHS": str( secret ),
                 "RUN_SERVER_URL": "http://run", "MODEL_SERVER_URL": "http://model", **extra }
+        env.setdefault( "LUPIN_ETC_DIR", str( etc ) )
         if script == ACCOUNT: script = lib / ACCOUNT.name
         return subprocess.run( [ "bash", str( script ), *args ], capture_output=True, text=True, env=env, timeout=60 )
 
-    run.tmp, run.admin, run.secret, run.ran = tmp_path, admin, secret, ran
+    run.tmp, run.admin, run.secret, run.ran, run.etc = tmp_path, admin, secret, ran, etc
     yield run
     admin.chmod( 0o700 )
 
@@ -79,7 +85,7 @@ def failed( done ):
 def test_the_account_is_made_without_extra_groups_and_cut_off_from_metadata( host ):
     done = host( ACCOUNT, str( host.admin ) )
     assert done.returncode == 0 and "SEAT_ACCOUNT_READY lupin-seat" in done.stdout, done.stderr
-    assert host.ran.read_text().splitlines() == [ "useradd --create-home --shell /bin/bash lupin-seat", f"iptables -C {RULE}", f"iptables -I {RULE}",
+    assert host.ran.read_text().splitlines() == [ "useradd --create-home --shell /bin/bash lupin-seat", "crontab -r -u lupin-seat", "loginctl disable-linger lupin-seat", f"iptables -C {RULE}", f"iptables -I {RULE}",
                                                   f"close /mnt/lupin-data/lupin {host.admin}", "curl -LsSf https://astral.sh/uv/install.sh", "uv python install", "uv venv --clear", "uv pip install" ]
     assert os.access( host.tmp / ".local/bin/claude", os.X_OK )
 
@@ -90,7 +96,31 @@ def test_a_second_run_adds_neither_the_account_nor_the_rule_again( host ):
     ( host.tmp / ".local/bin/claude" ).write_text( "" ); ( host.tmp / ".local/bin/claude" ).chmod( 0o755 )
     done = host( ACCOUNT, str( host.admin ) )
     assert done.returncode == 0, done.stderr
-    assert host.ran.read_text().splitlines() == [ f"iptables -C {RULE}", f"close /mnt/lupin-data/lupin {host.admin}" ]
+    assert host.ran.read_text().splitlines() == [ "crontab -r -u lupin-seat", "loginctl disable-linger lupin-seat", f"iptables -C {RULE}", f"close /mnt/lupin-data/lupin {host.admin}" ]
+
+
+def test_the_account_is_denied_cron_and_at_once( host ):
+    ( host.etc / "at.deny" ).write_text( "daemon\n" )
+    for _ in range( 2 ): assert host( ACCOUNT, str( host.admin ) ).returncode == 0
+    assert ( host.etc / "cron.deny" ).read_text() == "lupin-seat\n"
+    assert ( host.etc / "at.deny" ).read_text() == "daemon\nlupin-seat\n"
+
+
+def test_no_at_deny_file_is_made_where_only_root_may_use_at( host ):
+    assert host( ACCOUNT, str( host.admin ) ).returncode == 0
+    assert not ( host.etc / "at.deny" ).exists()
+
+
+@pytest.mark.parametrize( "kind", [ "cron", "at" ] )
+def test_an_allow_file_that_names_the_account_is_refused( host, kind ):
+    ( host.etc / f"{kind}.allow" ).write_text( "lupin-seat\n" )
+    done = host( ACCOUNT, str( host.admin ) )
+    assert done.returncode == 3 and f"{kind}.allow" in done.stderr and "SEAT_ACCOUNT_READY" not in done.stdout
+
+
+def test_lingering_that_stays_on_stops_the_script( host ):
+    done = host( ACCOUNT, str( host.admin ), STUB_LINGER="1" )
+    assert done.returncode == 3 and "lingering" in done.stderr and "SEAT_ACCOUNT_READY" not in done.stdout
 
 
 def test_files_that_could_not_be_closed_stop_the_script_before_the_install( host ):
