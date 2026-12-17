@@ -8,6 +8,20 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.17 - Session a030b3aa (Mr. Radio 🦉, manager; in-session helpers only, skeleton crew from about 18:40) | Process explainer planned and half built, live-session takeover closed
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's Merge. Nothing was pushed.
+- **Process explainer to video (P0 9993fe2e):** Rick's design documents became the plan `src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-implementation-plan.md`, with 13 rulings. Rick approved the 47 rows.
+  - Merged: the scene file, the first two timing steps, and the fact check with its outside judge (b3eec2b04).
+  - The judge passed its measured run on gemini-4-neon-high (row 6d633ce9). It refused each of the 10 planted faults in 3 of 3 runs, and passed the clean file 3 of 3.
+  - Built and reviewed, not merged: the recorder and join fixes, timing and the preview job, combined at WIP pin `refs/keep/mr-radio/2026-12-17/explainer-combined-wip` (a8461bacc). Its merge checks found two census reds, fixed in that WIP; reuse outcome lines still owed. Viewer page fixed at pin explainer-viewer (f0ce6060f).
+  - Rick signed AGY in on the dev server; a call answers from inside it (row 535d4c39). Recreate and rebuild checks owed on c0a63383.
+- **Live-session takeover (row 9c47e766, closed):** merged 57b70498c; real-browser tests 649ee664c, 4 of 4 on `:8000`.
+- **AGY inbox listener (row 134d270f, closed):** owned by claude.code@lupin.deepily.ai, 5883ea564. A probe from another account was refused with 4005.
+- **Test server:** `lupin-rest-test` recreated while idle, so it matches compose (row c36bf11c).
+- **Memento sweep:** 6 from 16 Dec digested (the demo builder and gallery seats), 8 trashed, 21 kept for seats active today. Lesson carried: on 16 Dec, `fetch_similar` failed when calls ran side by side; tonight two side-by-side calls both answered.
+- **Open:** merge the combined explainer tree, then the viewer and its `:8000` browser test. Then chart notes, narrate run and gallery, and story edits before Rick approves the first video.
+
 ## 2026.12.17 - Session 27704a69 (Cheech 🌿, manager; crew Rio, Chloé, Sam) | The reuse pilot's seat account works on the test VM
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had Chloé's verdict of Merge. Nothing was pushed.

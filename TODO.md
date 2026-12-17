@@ -16,6 +16,15 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-12-17 (Mr. Radio 🦉 `a030b3aa`, manager; in-session helpers only, skeleton crew from about 18:40; times Eastern)
+
+- **Process explainer to video** (P0 `9993fe2e`): Rick made 13 rulings in the walkthrough and on cards. They are kept in `src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-implementation-plan.md`. The 13th lets him accept a sentence the judge refused or could not check, with his own click, one sentence at a time. A false quote can never be accepted. He approved the 47 rows at about 14:54.
+- **Voice start** (row `1199039d`): "Yes, after the first video". The command stays out of the router until it works end to end (about 15:00).
+- **Built from Maria's new voice skill** (about 15:06): Rick and Mr. Radio finish the prototype first, then wire it end to end by voice. Maria compares the build with her skill.
+- **The judge's order control** (row `6d633ce9`): ruled by Mr. Radio. A chart label that shows viewers an instruction the document does not contain must be refused, so the control now expects that refusal.
+- **AGY inbox listener's account** (row `134d270f`): Rick named `claude.code@lupin.deepily.ai` by card at about 18:25, correcting his first answer.
+- **Archives** (about 19:05): Rick chose "Next session" for history.md (projected 18.3k tokens) and "No" for TODO.md (1,206 lines). Both are in the backlog below.
+
 ## 📚 Decisions log 2026-12-17 (Cheech 🌿 `27704a69`, reuse pilot setup on the test VM; crew Rio, Chloé, Sam, all reaped with verified mementos; times Eastern)
 
 - **Pilot VM steps** (row `69ac92fb`): Rick said yes at about 11:00, so the seat account `lupin-seat` was set up and checked on the test VM.
@@ -1091,6 +1100,8 @@ book above · Mr Radio's DM 16:51 EDT.
 - [ ] **[LUPIN] Full-REMOVAL of the legacy commons-DM path (revisit-later)** — note-to-revisit per Rick's 2026-06-15 ruling (comment-out now, full-delete deferred). After the dm_send cutover has soaked and telemetry shows zero legacy-path hits, DELETE the commented-out machinery: `commons_send_to`, `ask_async`/`ask_sync` DM-mode, `register-question` + `CommonsQuestionWatcher` + main.py lifespan, the 2 legacy listener handlers. KEEP polling-mode + broadcasts + presence + `_handle_broadcast_received`. Prereq already handled at comment-out time: arbiter `make_dm_push_fn` migrated to `/api/notify-peer`. Design: `src/rnd/v0.1.8/2026.06.13-cosa-voice-token-reduction/03-phase4-legacy-commons-dm-retirement-proposal.md`.
 
 ## Pending
+
+- [ ] **Archive history.md and TODO.md, next session** (deferred by Rick on 17 Dec 2026, about 19:05). After the 17 Dec entries, history.md projects to 18.3k tokens. The warning line is 17k and the critical line 19k: `/plan-history-management`. TODO.md is 1,206 lines: `/plan-todo archive`, dry run first. Check that no other session is writing either file.
 
 ### 🔎 Sweep finding, NOT filed as a row (Rick's 2026-08-19 no-new-bugs-until-zero order)
 
