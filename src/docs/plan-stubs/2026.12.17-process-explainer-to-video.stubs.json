@@ -106,7 +106,7 @@
           "depends_on": [
             "ph1-s1"
           ],
-          "acceptance": "with a counting stand-in for the paid client: a second run buys nothing, rewording one sentence buys one clip, changing the voice or any one voice setting buys them all, a failed sentence saves nothing, and a sentence that moved to another place is not bought again"
+          "acceptance": "with a counting stand-in for the paid client: a second run buys nothing, rewording one sentence buys one clip, changing the voice or any one voice setting buys them all, a failed sentence saves nothing, a changed model buys them all, and a sentence that moved to another place is not bought again; a run stopped by a failed sentence keeps the earlier clips, and the next run buys only the rest"
         },
         {
           "key": "ph3-s2",
@@ -117,7 +117,7 @@
           "depends_on": [
             "ph1-s1"
           ],
-          "acceptance": "it makes no network call, and its lengths follow the INI rate"
+          "acceptance": "it makes no network call, and its lengths follow the INI rate; the rate was measured on every narrated demo video on disk, and the figures are in the review request"
         },
         {
           "key": "ph3-s3",
@@ -130,7 +130,7 @@
             "ph3-s1",
             "ph3-s2"
           ],
-          "acceptance": "the line starts from times_for equal the caption starts that compose() writes, to the frame; the joined video has no held frame and no cut, for a preview and for a narrated run; joining the 90-second video in the server container takes under half of the 300 seconds run_command allows"
+          "acceptance": "the line starts from times_for equal the caption starts that compose() writes, to the frame, and with a title card they differ by exactly the card's length; the joined video has no held frame and no cut, for a preview and for a narrated run; joining the 90-second video in the server container takes under half of the 300 seconds run_command allows"
         }
       ]
     },
