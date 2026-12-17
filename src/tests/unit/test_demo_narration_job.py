@@ -139,8 +139,26 @@ def test_a_failed_amend_is_said_on_the_card_and_the_job_still_completes( folder,
     job = _job( row_id=ROW, compose_fn=_compose( [ ] ), amend_fn=broken )
     job.do_all()
     assert job.state == JobState.COMPLETED
-    assert "store is down" in cards[ -1 ][ 1 ][ "abstract" ]
+    assert cards[ -1 ][ 1 ][ "abstract" ].endswith( f"The video is ready. Only its link on row {ROW} could not be written: store is down" )
     assert job.artifacts[ "abstract" ] == cards[ -1 ][ 1 ][ "abstract" ]
+
+
+def test_a_server_older_than_the_code_is_named_on_the_card( folder, cards, monkeypatch ):
+    from cosa.rest.db.repositories import task_repository
+    monkeypatch.delattr( task_repository, "amend_in_own_session" )   # the module as loaded before the merge that added it
+    job = _job( row_id=ROW, compose_fn=_compose( [ ] ) )
+    job.do_all()
+    assert job.state == JobState.COMPLETED
+    assert job.artifacts[ "abstract" ].endswith( "could not be written: Restart the server, then try again: it is running older code than the files on disk. "
+                                                  "cosa.rest.db.repositories.task_repository now has amend_in_own_session." )
+
+
+def test_any_job_that_meets_newer_code_says_so_in_its_error( folder, cards ):
+    def stale( *args, **kwargs ): raise ImportError( f"cannot import name 'DemoNarrationJob' from 'demo.job' ({mod.__file__})" )
+    job = _job( compose_fn=stale )
+    with pytest.raises( ImportError ): job.do_all()
+    assert job.error.startswith( "Restart the server, then try again" ) and job.error in job.answer_conversational
+    assert cards[ -1 ][ 1 ][ "abstract" ] == job.error
 
 
 def test_a_failed_compose_sends_a_high_card_releases_and_raises( folder, cards ):

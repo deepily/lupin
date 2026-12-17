@@ -28,5 +28,4 @@ A changed card length does not rebuild a video that is already narrated. Save `c
 
 ## Code
 
-- `lupin_mcp.demo_video.cards`: reads and checks the file and does the card sums.
-- `lupin_mcp.demo_video.compose`: draws the cards, shifts the voice and writes the mp4.
+`lupin_mcp.demo_video.cards` reads and checks the file and does the card sums ([[demo-video-timing]]). `compose` draws the cards and writes the mp4 ([[demo-video]]).

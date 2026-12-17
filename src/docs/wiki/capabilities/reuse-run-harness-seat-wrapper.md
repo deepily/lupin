@@ -1,0 +1,27 @@
+---
+capability: reuse-run-harness-seat-wrapper
+pin_algorithm: py3.13.xd4331a/ts5.9.3
+pins:
+  - lupin_mcp.reuse_harness.seat_wrapper.main@033abedbd2
+  - lupin_mcp.reuse_harness.seat_wrapper.Refused@b8d2a43698
+  - lupin_mcp.reuse_harness.seat_wrapper.NotBuilt@43e0ce11a7
+  - lupin_mcp.reuse_harness.seat_wrapper.put_start@9f379cb51a
+  - lupin_mcp.reuse_harness.seat_wrapper.commits@4b8632e962
+  - lupin_mcp.reuse_harness.seat_wrapper.transcript@b9b3cd4e8f
+  - lupin_mcp.reuse_harness.seat_wrapper.build@dc24a1b48f
+  - lupin_mcp.reuse_harness.seat_wrapper.test@b84e99bea5
+  - lupin_mcp.reuse_harness.seat_wrapper.stop_all@444935d36b
+---
+# Reuse run harness: the seat wrapper
+
+`seat_wrapper.py` is the one program the harness may run as `lupin-seat`, through one sudoers line. It uses the standard library only, because an installed copy runs outside the repo. Its caller is [[reuse-run-harness-seat-account]].
+
+## The rules
+- `main` takes a fixed verb and checked ids, never a path, a prompt or a shell string. It refuses to run unless Python was started with `-I`. It returns 0 when it ran, 3 when the client did not build and 2 when it refused.
+- `Refused` and `NotBuilt` are its two errors. The checks behind each verb are on [[reuse-run-harness-seat-wrapper-checks]].
+
+## The verbs
+- `put_start` makes the run's tree from a git bundle, and refuses when the run already has one. `commits` writes the run branch out as a bundle. `transcript` writes one session's transcript.
+- `build` builds the client from its lockfile on a copy. It returns a tar of what changed, found by size and time.
+- `test` runs the acceptance tests on a fresh copy, with an empty home folder and a cleared environment.
+- `stop_all` removes the account's crontab and queued jobs, then stops its processes. It answers only after a look finds none of them.

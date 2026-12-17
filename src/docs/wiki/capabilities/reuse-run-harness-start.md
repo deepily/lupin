@@ -5,11 +5,11 @@ pins:
   - lupin_mcp.reuse_harness.driver.image_of@292ecb1da0
   - lupin_mcp.reuse_harness.driver.run_dir_of@9fa8dc9b7c
   - lupin_mcp.reuse_harness.driver.make_key@28fd368a5d
-  - lupin_mcp.reuse_harness.driver.build_ports@4d9ac96d7a
+  - lupin_mcp.reuse_harness.driver.build_ports@4b4efbcb9f
   - lupin_mcp.reuse_harness.driver.execute@3390406653
   - lupin_mcp.reuse_harness.driver.dry_run@3af3bdee6c
-  - lupin_mcp.reuse_harness.driver.parse@b4fc5c3b79
-  - lupin_mcp.reuse_harness.driver.main@270ab26ebe
+  - lupin_mcp.reuse_harness.driver.parse@57a126cf9c
+  - lupin_mcp.reuse_harness.driver.main@8015e5471d
   - lupin_mcp.reuse_harness.log.RunLog@bed612fd92
   - lupin_mcp.reuse_harness.log.RunLog.write@d15f7ea029
 ---
@@ -25,6 +25,7 @@ This page covers the command and the files of a run. The run itself is described
 - A dry run cuts the tree and its start commit, probes the four surfaces and removes the tree. It starts no server and no database.
 - `build_ports` makes one fresh sender key per run. The server, the tests and the session share it.
 - Its session port is `FleetSessions`, which starts the first seat through the launcher of the repo root and probes with headless sessions ([[reuse-run-harness-fleet]]). The run profile is written to `run-profile.json` in the run's folder, outside every tree.
+- Further options are on [[reuse-run-harness-options]]. The seat account runs the tests that judge a run ([[reuse-run-harness-seat-account]]).
 - The image comes from `image_of`, which reads the test service of `docker-compose.yml`.
 - `--mcp-config` names the MCP servers for both arms. Without it `write_config` writes one in the data root, the same for either arm ([[reuse-run-harness-live-check]]).
 

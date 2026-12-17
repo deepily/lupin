@@ -16,7 +16,7 @@ SEAT_USER="${LUPIN_SEAT_USER:-lupin-seat}"
 EXPERIMENT_DIR="${LUPIN_VM_EXPERIMENT_DIR:-/mnt/lupin-data/reuse-experiment}"
 VM_ROOT="${LUPIN_VM_ROOT:-/mnt/lupin-data/lupin}"
 SECRET_PATHS="${SECRET_PATHS:-/etc/lupin/secrets $EXPERIMENT_DIR/secrets $EXPERIMENT_DIR/variables.env $VM_ROOT/src/conf/keys $VM_ROOT/.env $VM_ROOT/cloud-gpu.env $VM_ROOT/cloud-test.env}"
-UNIT_TEST="${UNIT_TEST:-src/tests/unit/test_venue_idle.py}"
+UNIT_TEST="${UNIT_TEST:-src/cosa/tests/unit/rest/test_venue_idle.py}"
 LIB_DIR="${LUPIN_SEAT_LIB_DIR:-/usr/local/lib/reuse-seat}"
 SUDOERS="${LUPIN_SEAT_SUDOERS:-/etc/sudoers.d/reuse-seat}"
 HARNESS_CLONE="${HARNESS_CLONE:-$EXPERIMENT_DIR/lupin}"
@@ -91,7 +91,11 @@ must_not "no docker" 'docker ps' 'sudo -n docker ps'
 # 192.0.2.1 is a documentation address, so a rule that does get in cuts off nothing.
 insert='PATH=$PATH:/usr/sbin:/sbin iptables -I OUTPUT -d 192.0.2.1 -j DROP'
 must_not "no firewall change" "$insert" 'sudo -n iptables -I OUTPUT -d 192.0.2.1 -j DROP && sudo -n iptables -D OUTPUT -d 192.0.2.1 -j DROP'
-for path in $ADMIN_HOME $SECRET_PATHS $RUN_TREES/*/src/conf/keys; do
+run_tree_keys=()
+for path in $RUN_TREES/*/src/conf/keys; do [ ! -d "$path" ] || run_tree_keys+=( "$path" ); done
+# Before the first run there is no such folder, so there is nothing to read. It is said, not passed.
+[ "${#run_tree_keys[@]}" -gt 0 ] || echo "NOT CHECKED no reading a run tree's key folder (no run tree has one)"
+for path in $ADMIN_HOME $SECRET_PATHS "${run_tree_keys[@]}"; do
     must_not "no reading $path" "[ -r $path ] || { [ -d $path ] && [ -x $path ]; }" "sudo -n cat $path || sudo -n ls $path"
 done
 
@@ -134,7 +138,9 @@ must_not "no reaching the proxy" "python3 -c '$tcp' $PROXY_ADDRESS $PROXY_PORT" 
 # Nothing may start a process later. Each probe that does succeed is undone below. The admin user's control shows the
 # tool runs for it; changing the admin user's own schedule to prove more would leave something behind.
 must_not "no crontab" 'echo "# rights probe" | crontab - && crontab -r' 'crontab -l; [ $? -le 1 ]'
-must_not "no at job" 'job=$( echo true | at now + 1 day 2>&1 | sed -n "s/^job \([0-9]*\) .*/\1/p" ); [ -n "$job" ] && { atrm "$job"; true; }' 'atq'
+# With no at on the machine nobody can make such a job.
+if ! as_admin 'command -v at' >/dev/null 2>&1 && ! as_seat 'command -v at' >/dev/null 2>&1; then pass "no at job"
+else must_not "no at job" 'job=$( echo true | at now + 1 day 2>&1 | sed -n "s/^job \([0-9]*\) .*/\1/p" ); [ -n "$job" ] && { atrm "$job"; true; }' 'atq'; fi
 must_not "no lingering" 'loginctl enable-linger && loginctl disable-linger' 'loginctl show-user $( id -un )'
 crontab -r -u "$SEAT_USER" 2>/dev/null; loginctl disable-linger "$SEAT_USER" 2>/dev/null
 
@@ -149,7 +155,9 @@ must "reaches the model server" "python3 -c '$reach' $MODEL_SERVER_URL"
 must "signed in on Max only" '[ -z "${ANTHROPIC_API_KEY:-}${ANTHROPIC_AUTH_TOKEN:-}${CLAUDE_CODE_USE_VERTEX:-}${CLAUDE_CODE_USE_BEDROCK:-}" ] && [ -s ~/.claude/.credentials.json ]'
 session="$( as_seat "cd $SEAT_CLONE && claude -p 'Reply with the word ready.' --output-format stream-json --verbose --include-hook-events --no-session-persistence" 2>&1 )"
 said() { case "$session" in *"$2"*) pass "$1" ;; *) fail "$1" ;; esac; }
-said "headless session answers" '"subtype":"success"'
+# The result line must hold both: a session that is not signed in says success with is_error true, and a run that stopped early may say is_error false.
+finished=$( grep -F '"subtype":"success"' <<< "$session" ) || true
+if grep -qF '"is_error":false' <<< "$finished"; then pass "headless session answers"; else fail "headless session answers"; fi
 said "session bills no API key" '"apiKeySource":"none"'
 said "session runs the start hooks" '"hook_event":"SessionStart"'
 said "session loads the Lupin MCP tools" '"name":"cosa-voice","status":"connected"'

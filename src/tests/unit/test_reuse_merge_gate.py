@@ -6,8 +6,10 @@ copied from a seat, as in test_reuse_refusals. Nothing calls a model and nothing
 """
 import io
 import json
+import os
 import pathlib
 import subprocess
+import sys
 
 import pytest
 
@@ -286,6 +288,35 @@ def test_a_new_function_with_no_outcome_line_is_found_from_git_and_refused( repo
     assert "old is new" not in text, "a function whose text changed is not a new definition"
     assert ( count( text, "Total Tests" ), count( text, "Failed" ) ) == ( 3, 2 )
     assert worktrees( repo ) == [ str( repo ) ], "both detached worktrees are removed"
+
+
+def test_two_runs_on_one_commit_do_not_share_or_remove_each_others_worktrees( repo, data, tmp_path, monkeypatch ):
+    """A second gate process runs and cleans up while the first reads its trees."""
+    commit_code( repo, "pkg/mod.py", "def fresh():\n    return 3\n" )
+    keys = "".join( f"{key} since = {default_since( repo )}\n" for key in ( "reuse merge gate", "reuse searched", "reuse shortlist" ) )
+    real, inner = mg.extract.extract_tree, []
+    def extract_tree( *args ):
+        if not inner:
+            command = [ sys.executable, "-m", "lupin_mcp.reuse_merge_gate", "--root", str( repo ), "--data-dir", str( data ), "--ini", ini( tmp_path, "true", keys ) ]
+            inner.append( subprocess.run( command, capture_output=True, text=True ) )
+        return real( *args )
+    monkeypatch.setattr( mg.extract, "extract_tree", extract_tree )
+    code, text = run( repo, data, tmp_path )
+    assert inner[ 0 ].returncode == 1 and "MISSING repo:pkg.mod.fresh" in inner[ 0 ].stdout, inner[ 0 ].stderr
+    assert code == 1 and "MISSING repo:pkg.mod.fresh" in text and worktrees( repo ) == [ str( repo ) ]
+
+
+def test_the_trees_of_a_killed_run_are_removed_and_a_live_runs_are_left( repo, data, tmp_path ):
+    """A killed gate leaves its trees locked; the next run removes them, and no other tree."""
+    gone = subprocess.Popen( [ "true" ] )
+    gone.wait()
+    folder = repo / mg.source_at.WORKTREES
+    left   = [ f"reuse-gate-{'a' * 9}-{os.getpid()}", f"reuse-gate-mine-{gone.pid}" ]
+    for name in [ f"reuse-gate-{'a' * 9}-{gone.pid}", f"reuse-gate-{'a' * 9}-{gone.pid}-base", *left ]: mg.source_at.ensure_worktree( repo, "HEAD", folder / name )
+    run( repo, data, tmp_path )
+    assert sorted( pathlib.Path( p ).name for p in worktrees( repo )[ 1: ] ) == sorted( left )
+    ( folder / f"reuse-gate-{'b' * 9}-{gone.pid}" ).mkdir()
+    assert mg.remove_dead_runs_trees( repo ) == [], "a plain folder is no worktree, so it is left and not named"
 
 
 def test_a_ruling_and_an_outcome_line_cover_a_new_function( repo, data, tmp_path ):

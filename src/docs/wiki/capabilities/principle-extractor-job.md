@@ -9,7 +9,7 @@ pins:
   - cosa.agents.principle_learner.extractor_job.default_embed@e98982141d
   - cosa.agents.principle_learner.extractor_job.default_session@42b97853f4
   - cosa.agents.principle_learner.extractor_job.encoder_version@226928f982
-  - cosa.agents.principle_learner.extractor_rules.owners_own_answer@8e98e27f88
+  - cosa.agents.principle_learner.extractor_rules.owners_own_answer@4814156a64
   - cosa.agents.principle_learner.extractor_rules.repeated_prompt_family@88ee84771e
 ---
 # Principle extractor job
@@ -30,5 +30,5 @@ A queued job that turns one human answer into evidence. It sends the owner nothi
 - The provider must make 768-dimension vectors. Another width fails loudly when a principle is stored.
 - `default_session` opens a database session that commits on success and rolls back on error.
 - `extractor_rules.owners_own_answer( row, actorless_ui )` is True when the answering user is the recipient and the source is the screen. The extractor and the review cards both gate on it. The extractor passes the switch `principle learner actorless ui answers enabled`.
-- With that switch on, a screen answer that names no user also counts as the owner's, unless its message is a repeated prompt. With it off, an answer with no user is False. A timeout default, a proxy answer and another account's answer are False either way.
+- With that switch on, a screen answer that names no user also counts as the owner's, unless its message is a repeated prompt. Nor does a cancelled answer count. With it off, an answer with no user is False. A timeout default, a proxy answer and another account's answer are False either way.
 - `repeated_prompt_family( message )` names the family of prompt a machine repeats word for word. Its families are the stop hook's "anything else" and a re-spin at the context ceiling. They also include a promotion out of the holding area and a job's confirm or review step. It returns the first family with a pattern found in the message, ignoring case, else None.

@@ -36,5 +36,5 @@ Read `timeline.json` and write what the viewer is seeing at each point. When the
 
 ## Code
 
-- `cosa.agents.test_suite.demo_recording`: who is recorded and what is kept.
-- `lupin_mcp.demo_video.timeline`: the action timeline, turned on by the E2E conftest. `lupin_mcp.demo_video.compose`: the join. Cards: `demo-video-cards.md`.
+- The recording and its timeline: [[demo-video-recording-code]]. The join: [[demo-video]]. Cards: [[demo-video-cards]].
+- The gallery and the Narrate button: [[demo-video-gallery-and-narration]].

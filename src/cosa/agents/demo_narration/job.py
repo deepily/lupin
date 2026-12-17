@@ -13,6 +13,7 @@ from cosa.agents.agentic_job_base import AgenticJobBase
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.utils.agent_notification_dispatcher import set_dispatch_context
 from cosa.agents.shared.config_loader import required_non_negative_float, required_positive_int
+from cosa.agents.shared.stale_server import describe_failure
 from cosa.rest.v2.source_document import resolve_within_root
 from lupin_mcp.demo_video.compose import compose
 
@@ -148,7 +149,7 @@ class DemoNarrationJob( AgenticJobBase ):
                 # compose runs its own event loop, so it needs a thread of its own.
                 await asyncio.to_thread( self.compose_fn or compose, video, narration, narrated, **options )
             except Exception as failure:
-                await self._notify( "The demo video narration failed.", "high", abstract=str( failure ) )
+                await self._notify( "The demo video narration failed.", "high", abstract=describe_failure( failure ) )
                 raise
         finally:
             folders.release_narration( directory )
@@ -164,7 +165,7 @@ class DemoNarrationJob( AgenticJobBase ):
                 ( self.amend_fn or amend_row )( self.row_id, note )
             except Exception as failure:
                 print( f"[demo-narration] {self.id_hash} could not amend row {self.row_id}: {failure!r}" )
-                note = f"{note}\n\nThe link could not be written on row {self.row_id}: {failure}"
+                note = f"{note}\n\nThe video is ready. Only its link on row {self.row_id} could not be written: {describe_failure( failure )}"
         # The queue reads this for the done card; the card sent below is only a progress message.
         self.artifacts[ "abstract" ] = note
         await self._notify( "The narrated demo video is ready.", "low", abstract=note )

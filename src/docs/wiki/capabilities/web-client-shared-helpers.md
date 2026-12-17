@@ -14,6 +14,9 @@ pins:
   - src.lupin_app.static.js.shared.pane-title.publishOnWindow@2436e1b875
   - src.lupin_app.static.js.shared.row-stamp.formatShortStamp@de701fc299
   - src.lupin_app.static.js.shared.row-stamp.publishOnWindow@e0598bb0e8
+  - src.lupin_app.static.js.shared.reply-format.formatMultipleChoiceResponse@c7a5e01790
+  - src.lupin_app.static.js.shared.reply-format.formatReplyText@b2f8de608c
+  - src.lupin_app.static.js.shared.reply-format.publishOnWindow@3fd760421e
 ---
 # Web client: helpers shared by both clients
 
@@ -31,3 +34,7 @@ Small modules in `static/js/shared/` that the multiplexer imports and `notificat
 - `operatorMessagePath` builds the `/api/notify` request with `direction=human_to_ai`.
 - `operatorMessageReceipt` reads the reply. Nobody got it and no row id means a failure; with a row id the message is kept as not delivered.
 - `sentReceipt`, in the multiplexer's `types.ts`, returns just the receipt.
+
+## Replies to an ask
+- `formatReplyText`, in `reply-format.js`, makes a stored multiple-choice or batch reply readable and leaves any other text alone. `formatMultipleChoiceResponse` does the work: the answers without their headers, joined with " • ".
+- `notifications.js` reads them from `window.LUPIN_REPLY_FORMAT`, which `publishOnWindow` sets.

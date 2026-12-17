@@ -2,7 +2,7 @@
 capability: cj-flow-queue
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.rest.running_fifo_queue.RunningFifoQueue@7d22cca510
+  - cosa.rest.running_fifo_queue.RunningFifoQueue@c254e2b6f9
   - cosa.rest.running_fifo_queue.RunningFifoQueue.get_pool_status@3a08a734df
   - cosa.rest.queue_consumer.start_todo_producer_run_consumer_thread@f6dc7ec19a
   - cosa.rest.queue_protocol.QueueableJob@92f93edba8

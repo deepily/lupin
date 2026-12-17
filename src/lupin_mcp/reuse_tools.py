@@ -76,6 +76,7 @@ EXCLUDED_SENSITIVE_CONTENT = "EXCLUDED_SENSITIVE_CONTENT"   # sendable() dropped
 EXCLUDED_PREFIX            = "EXCLUDED_PREFIX"              # sendable() dropped the entry: its id is under an excluded prefix
 INDEX_REFRESH_SLOW         = "INDEX_REFRESH_SLOW"           # note: from the call's start to the end of its lookup took longer than INDEX_REFRESH_BOUND_SECONDS
 INDEX_REFRESH_BOUND_SECONDS = 30                            # 30 s proposed by the plan; measured 25 Oct 2026 on dual-rtx-4090s: the index rebuild after one edited file takes 13.2 s (symbol layer only)
+CANDIDATE_STAGE_FAILED     = "CANDIDATE_STAGE_FAILED"       # note: the shortlist could not be made; the detail holds the stage's own error code
 JEV_PAYMENT_REQUIRED       = "JEV_PAYMENT_REQUIRED"         # note: Jev answered 402, so the account needs paying; the cause stays CALL_FAILED
 PAYMENT_NOTE               = { "note": JEV_PAYMENT_REQUIRED, "detail": "Jev answered 402 Payment Required during this call: the TypeSafe account needs paying, and every lookup fails until it is" }
 PURPOSE_LINE_TORN          = "PURPOSE_LINE_TORN"         # note: the purpose file ends in a line that is still being written, so it was skipped
@@ -1530,7 +1531,7 @@ def _expansion_of( block ):
     return { name: block[ name ] for name in ( "expansion", "protected_head" ) if name in block }
 
 
-def _widen( ctx, client, stage, routed, need, entries, every, whole, flags, policy, ranking_text, index_sha, exclude_id, language ):
+def _widen( ctx, client, stage, routed, need, entries, every, whole, flags, policy, ranking_text, index_sha, exclude_id, language, index_manifest=None ):
     """
     Widen a lookup whose first sweep sat near a cut-off.
 
@@ -1538,13 +1539,14 @@ def _widen( ctx, client, stage, routed, need, entries, every, whole, flags, poli
         - returns ( routed, stage, error )
         - asks the stage for WIDE_K with the first call's wiki list and expansion, so the first set is the head of the wider one and the expander is not asked twice
         - gives the stage the whole list of every language, as the first call did, so one index has one stage whatever the language asked
+        - asks with the first call's index manifest and no second refresh, so a set replaced by another tree's since is answered from as stale
         - drops the wider set's ids of another language, as the first set's were dropped
         - a stage that fails answers the first sweep's decision with CALL_FAILED added, and error names the failure
         - no extra entries leaves routed and stage as they were
         - otherwise the stage dict gains K, widened and widened_ids, and routed holds both sweeps
     """
     try:
-        wide = client.shortlist( ranking_text, whole, index_sha, ctx.pages, exclude_id=exclude_id, K=WIDE_K, wiki_ids=stage[ "wiki_ids" ], **_expansion_of( stage ) )
+        wide = client.shortlist( ranking_text, whole, index_sha, ctx.pages, exclude_id=exclude_id, K=WIDE_K, wiki_ids=stage[ "wiki_ids" ], index_manifest=index_manifest, refresh=False, **_expansion_of( stage ) )
     except CandidateError as x:
         d = vd.decide( routed[ "sw" ][ "answers" ], [ e[ "id" ] for e in routed[ "deciding" ] ], routed[ "sw" ][ "failed" ], flags | { "CALL_FAILED" }, policy )
         return { **routed, "d": d }, stage, { "code": x.code, "detail": x.detail }
@@ -1603,7 +1605,8 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
         - with write=False nothing is stored (used by replay at HEAD)
         - a check_exists or fetch_similar question on a context with a candidate stage asks the shortlist's entries only (route "candidates"), and the
           receipt's candidate_stage says how many entries were asked, how many were not and why
-        - a failed candidate stage answers UNCERTAIN_READ_SOURCE with cause CALL_FAILED and no sweep; the receipt's candidate_stage.error names it
+        - a failed candidate stage answers UNCERTAIN_READ_SOURCE with cause CALL_FAILED and no sweep; the receipt's candidate_stage.error names it,
+          and the returned notes end with a CANDIDATE_STAGE_FAILED note holding this call's error, which is never stored
         - question "provides" asks the Noul and Score pair on the packed path: one sweep of every entry, no candidate stage,
           the receipt names the question and carries its policy, template and shape
         - only entries of `language` are asked (`all` asks every language), and the receipt names the language and holds it in its id
@@ -1638,7 +1641,8 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
     stage, stage_error, widen_error = None, None, None
     if staged is not None and entries and not hard:
         try:
-            stage = _stage_in_language( staged.shortlist( _ranking, whole, sha_, ctx.pages, exclude_id=exclude_id, index_manifest=fr.index_manifest( sx_build.read_header( gen ) ) ), every, language )
+            built_for = fr.index_manifest( sx_build.read_header( gen ) )
+            stage     = _stage_in_language( staged.shortlist( _ranking, whole, sha_, ctx.pages, exclude_id=exclude_id, index_manifest=built_for ), every, language )
         except CandidateError as e:
             stage_error = { "code": e.code, "detail": e.detail }
             flags       = flags | { "CALL_FAILED" }
@@ -1648,7 +1652,7 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
         else:
             routed = _route( ctx, need, entries, flags, policy=base_policy, candidate_ids=stage[ "ids" ] if stage is not None else None )
             if stage is not None and ctx.sweeper is not None and _should_widen( routed[ "d" ] ):
-                routed, stage, widen_error = _widen( ctx, staged, stage, routed, need, entries, every, whole, flags, base_policy, _ranking, sha_, exclude_id, language )
+                routed, stage, widen_error = _widen( ctx, staged, stage, routed, need, entries, every, whole, flags, base_policy, _ranking, sha_, exclude_id, language, index_manifest=built_for )
     else:
         none   = { "answers": [], "failed": [], "not_reached": [ e[ "id" ] for e in entries ], "calls": 0, "cache_hits": 0,
                    "attempts_answered": 0, "attempts_failed": 0, "failed_attempts": [] }
@@ -1706,6 +1710,10 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
     # The payment note describes this call, not the receipt: it is never written, because a stored receipt is reused by a later
     # call with the same id, which may have been answered or have failed for another reason
     if unpaid: stored = dict( stored, notes=( stored[ "notes" ] if "notes" in stored else [] ) + [ PAYMENT_NOTE ] )
+    # A second failure of the same question reads the first one's receipt, so this call's own error is added to the answer and never written
+    if stage_error is not None:
+        failed_note = { "note": CANDIDATE_STAGE_FAILED, "detail": f"{stage_error[ 'code' ]}: {stage_error[ 'detail' ]}" }
+        stored      = dict( stored, notes=( stored[ "notes" ] if "notes" in stored else [] ) + [ failed_note ] )
     return stored
 
 
