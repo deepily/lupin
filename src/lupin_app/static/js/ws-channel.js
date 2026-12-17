@@ -122,7 +122,7 @@ export function fullJitterDelay( attempt, base, cap ) {
  *   - opts.WebSocketCtor (optional) overrides the global WebSocket — used by tests
  *
  * Ensures:
- *   - Returns { connect, manualRetry, retryLater, close, destroy, state, attempts, name }
+ *   - Returns { connect, manualRetry, retryLater, revive, close, destroy, state, attempts, name }
  *   - Exactly one reconnect path: onclose -> scheduleReconnect (onerror NEVER schedules)
  *   - Counter resets only on `auth_success` envelope; never on TCP open, never on timer
  *   - readyState guard prevents `new WebSocket()` while the prior socket is
@@ -169,6 +169,7 @@ export function createChannel( opts ) {
     let watchdogTimerId  = null;
     let recentFailures   = [];
     let wasEverOpen      = false;
+    let circuitCode      = null;      // the close code that opened the circuit, or null
     let destroyed        = false;
 
     // -----------------------------------------------------------------------
@@ -411,12 +412,13 @@ export function createChannel( opts ) {
             cleanupSocket( ws );
             ws = null;
         }
+        circuitCode = ( typeof code === "number" ) ? code : null;
         setState( STATE.OPEN_CIRCUIT );
         const detail = {
             name     : name,
             attempts : attempts,
             reason   : reason || "budget-exhausted",
-            code     : ( typeof code === "number" ) ? code : null
+            code     : circuitCode
         };
         if ( typeof window !== "undefined" && typeof window.dispatchEvent === "function" ) {
             try {
@@ -460,13 +462,15 @@ export function createChannel( opts ) {
 
     // -----------------------------------------------------------------------
     // retryLater — drop a socket the server refused to sign in and reconnect
-    // with the normal backoff, at `newUrl` from now on when one is given. The attempt counter is kept, so a server that
+    // with the normal backoff, at `newUrl` from now on when one is given. A
+    // socket still on the old URL then gives way, signed in or not. The attempt counter is kept, so a server that
     // refuses every time ends in OPEN_CIRCUIT. Any other state has nothing to
     // drop: it is signed in, already on its way, or closed by the page.
     // -----------------------------------------------------------------------
     function retryLater( newUrl ) {
+        const moving = !!newUrl && state !== STATE.DISCONNECTED;
         if ( newUrl ) url = newUrl;
-        if ( state !== STATE.AUTHENTICATING && state !== STATE.OPEN_CIRCUIT ) return;
+        if ( !moving && state !== STATE.AUTHENTICATING && state !== STATE.OPEN_CIRCUIT ) return;
         cancelHandshake();
         if ( ws ) {
             cleanupSocket( ws );
@@ -474,6 +478,20 @@ export function createChannel( opts ) {
         }
         generation += 1;
         scheduleReconnect();
+    }
+
+    // -----------------------------------------------------------------------
+    // revive — the other channel has signed in, so the server is back. Retry
+    // at once if this channel gave up. A circuit opened by 4002 or 4003 stays
+    // open: the server closed that socket for good. With one session allowed
+    // per user, each sign-in closes the other socket with 4002, and reviving
+    // it would make the two channels close each other without end. After 4005
+    // the consumer is fetching a new session id and calls retryLater with it.
+    // -----------------------------------------------------------------------
+    function revive() {
+        if ( state !== STATE.OPEN_CIRCUIT ) return;
+        if ( circuitCode === 4002 || circuitCode === 4003 || circuitCode === SESSION_IN_USE_CLOSE_CODE ) return;
+        manualRetry();
     }
 
     // -----------------------------------------------------------------------
@@ -581,6 +599,7 @@ export function createChannel( opts ) {
         connect       : connect,
         manualRetry   : manualRetry,
         retryLater    : retryLater,
+        revive        : revive,
         close         : close,
         destroy       : destroy,
         send          : send,

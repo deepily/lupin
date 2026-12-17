@@ -3289,7 +3289,7 @@ class NotificationsUI {
             // a regular script, not an ES module — dynamic import is the only
             // way to pull in `createChannel` here).
             if ( !this._createChannel ) {
-                const mod = await import( "/static/js/ws-channel.js?v=d4850bbad0f6" );
+                const mod = await import( "/static/js/ws-channel.js?v=334b1cedda01" );
                 this._createChannel = mod.createChannel;
             }
 
@@ -3738,6 +3738,8 @@ class NotificationsUI {
                     // auth (per Q10 — global banner, not per-channel).
                     this._hideCircuitBanner();
                     this.signInRetried = false;
+                    // The audio socket may have given up during an outage, and the banner is now gone.
+                    if ( this.audioChannel ) this.audioChannel.revive();
 
                     // Store the server-provided user ID for notifications
                     this.notificationState.userId = envelope.user_id;
@@ -3869,6 +3871,8 @@ class NotificationsUI {
                     // Phase 3: same global-banner-hide as the queue auth_success path.
                     this._hideCircuitBanner();
                     this.signInRetried = false;
+                    // The queue socket may have given up during an outage, and the banner is now gone.
+                    if ( this.queueChannel ) this.queueChannel.revive();
                     break;
 
                 case "auth_error":

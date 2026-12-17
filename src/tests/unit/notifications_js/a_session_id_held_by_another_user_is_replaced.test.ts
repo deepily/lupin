@@ -25,7 +25,7 @@ const AUDIO_KEY = "notifications_audio_session_id";
 
 type Listener = ( event: unknown ) => void;
 
-interface Channel { state: string; manualRetry: () => void; destroy: () => void }
+interface Channel { state: string; manualRetry: () => void; revive: () => void; destroy: () => void }
 
 type PageUI = Record<string, unknown> & {
   queueChannel      : Channel;
@@ -189,6 +189,41 @@ test("a server that refuses every id ends in the banner, at the pace of the back
   page.queueChannel.manualRetry();
   await run( 5 );
   assert.equal( page.queueChannel.state, "CONNECTED", "Retry now still works" );
+});
+
+/** Refuse the queue's id and hold its new one back until the returned function is called. */
+async function refuseQueueAndHoldTheNewId(): Promise<() => Promise<void>> {
+  let deliver: () => void = () => {};
+  const answer = issue;
+  issue = () => new Promise( ( done ) => { deliver = () => done( answer() ); } );
+  sockets[ 0 ]!.serve();
+  await settle();
+  return async () => { deliver(); await settle(); };
+}
+
+test("the other socket signing in meanwhile does not send the refused id again", async () => {
+  const deliver = await refuseQueueAndHoldTheNewId();
+  sockets[ 1 ]!.serve();                       // audio signs in, which revives a queue that gave up
+  assert.deepEqual( opened( "queue" ), [ "their queue" ] );
+  await deliver();
+  await run( 5 );
+
+  assert.deepEqual( opened( "queue" ), [ "their queue", "new id 1" ] );
+  assert.equal( page.queueChannel.state, "CONNECTED" );
+});
+
+test("a retry on the old id that succeeds meanwhile gives way to the new id", async () => {
+  const deliver = await refuseQueueAndHoldTheNewId();
+  held = () => false;                          // the other user has left
+  page.queueChannel.manualRetry();
+  sockets.at( -1 )!.serve();
+  assert.equal( page.queueChannel.state, "CONNECTED" );
+  await deliver();
+  await run( 5 );
+
+  assert.deepEqual( opened( "queue" ), [ "their queue", "their queue", "new id 1" ] );
+  assert.equal( page.queueSessionId, sockets.at( -1 )!.id, "the page and its socket name the same id" );
+  assert.equal( page.queueChannel.state, "CONNECTED" );
 });
 
 test("a page that closed its socket while the id was on its way opens nothing", async () => {
