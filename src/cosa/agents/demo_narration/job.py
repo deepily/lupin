@@ -20,18 +20,19 @@ from lupin_mcp.demo_video.compose import compose
 ROW_ACTOR = "demo narration job"
 
 
-def amend_row( row_id, note ):
+def amend_row( row_id, note, actor=ROW_ACTOR ):
     """
     Append a note to a task-store row.
 
     Requires:
         - row_id is a full row id; note is non-blank
+        - actor names the job that writes, for the ticket's record
 
     Raises:
         - ValueError when no row has that id
     """
     from cosa.rest.db.repositories.task_repository import amend_in_own_session
-    if not amend_in_own_session( row_id, note, ROW_ACTOR ):
+    if not amend_in_own_session( row_id, note, actor ):
         raise ValueError( f"no task row {row_id}" )
 
 

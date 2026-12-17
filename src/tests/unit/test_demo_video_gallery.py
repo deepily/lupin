@@ -224,3 +224,12 @@ def test_the_pr_list_asks_the_store_for_nothing( root, monkeypatch ):
     monkeypatch.setattr( gallery, "store_title", lambda *a, **k: pytest.fail( "the PR list must not read the store" ) )
     gallery.pr_list( "v1", "http://h", root, NOW, mark=False )
     assert not ( root / "io/demo-videos/v1/bbbbbbbb/title.txt" ).exists()
+
+
+def test_a_feature_demo_is_tagged_and_has_a_narrate_link_without_a_ticket( root ):
+    demo = "demo-20261217T170000Z-a1b2"
+    ( _video( root, "v2", demo, [ "video.webm" ], 5000 ) / "title.txt" ).write_text( "Logging out" )
+    first, *others = gallery.list_videos( root, fetch_title=_no_store )
+    assert ( first[ "name" ], first[ "feature_demo" ], first[ "title" ], first[ "row_link" ] ) == ( demo, True, "Logging out", None )
+    assert first[ "narrate_link" ] == f"[Narrate ▶](/app/tasks/narrate?demo={demo})"
+    assert len( others ) == 3 and not any( video[ "feature_demo" ] for video in others )

@@ -34,7 +34,7 @@ from lupin_cli.notifications.notification_models import (
 )
 from lupin_cli.notifications.notify_user_sync import notify_user_sync as _notify_user_sync
 from lupin_cli.notifications.notify_user_async import notify_user_async as _notify_user_async
-from cosa.utils.notification_utils import format_questions_for_tts, convert_questions_for_api, extract_qualifier_comment
+from cosa.utils.notification_utils import format_questions_for_tts, convert_open_ended_batch_for_api, convert_questions_for_api, extract_qualifier_comment
 from cosa.agents.utils.sender_id import build_sender_id
 from cosa.rest.task_promotion_gate import answer_posted_by_the_operator
 
@@ -695,26 +695,79 @@ class AgentNotificationDispatcher:
         Returns:
             dict: {"answers": {...}} with selections keyed by header
         """
+        return await self._ask_for_answers( "present_choices", timeout, abstract, lambda: dict(
+            message          = format_questions_for_tts( questions ),
+            response_type    = ResponseType.MULTIPLE_CHOICE,
+            priority         = NotificationPriority( priority or self.default_priority or "high" ),
+            response_default = response_default,
+            response_options = { **convert_questions_for_api( questions ), **( response_options_extra or {} ) },
+            sender_id        = self._resolve_sender_id( role ),
+            title            = title,
+            job_id           = job_id,
+        ) )
+
+    async def edit_texts(
+        self,
+        questions: list,
+        message: str,
+        timeout: int = 120,
+        title: Optional[ str ] = None,
+        abstract: Optional[ str ] = None,
+        job_id: Optional[ str ] = None,
+        priority: str = "high"
+    ) -> dict:
+        """
+        Show one card of text boxes, each filled in with a text the person may change.
+
+        Requires:
+            - questions are { header, question, default_value }, with headers that differ
+            - message is the one sentence that is spoken
+
+        Ensures:
+            - returns { "answers": { header: text } }, with an empty dict when the card could not be read
+            - the auto-answer proxy never answers the card
+
+        Raises:
+            - VoiceGateTimeoutError when nobody answers, or the card cannot be delivered
+        """
+        return await self._ask_for_answers( "edit_texts", timeout, abstract, lambda: dict(
+            message          = message,
+            response_type    = ResponseType.OPEN_ENDED_BATCH,
+            priority         = NotificationPriority( priority ),
+            response_options = convert_open_ended_batch_for_api( questions ),
+            sender_id        = self._resolve_sender_id(),
+            title            = title,
+            job_id           = job_id,
+            human_only       = True,
+        ) )
+
+    async def _ask_for_answers( self, asked_by, timeout, abstract, make_fields ):
+        """
+        Send a card whose reply is a set of answers, and wait for them.
+
+        Requires:
+            - asked_by is the public method's name, for the messages
+            - make_fields returns the rest of NotificationRequest's fields; it runs in here, so bad input fails as sending does
+
+        Ensures:
+            - returns the reply's dict, { "answers": { header: answer } }
+            - leaves who answered for take_last_ask_answer_source
+            - returns { "answers": {} } when sending failed in a way that is neither a refusal nor a lost connection
+
+        Raises:
+            - VoiceGateTimeoutError when no answer came, every answer was empty, or the card could not be sent
+        """
         try:
             effective_target, was_redirected, original_target = self._resolve_routing( self._resolve_target_user() )
             if was_redirected:
                 abstract = _prepend_operator_routing( abstract, original_target )
 
-            message = format_questions_for_tts( questions )
-
             request = NotificationRequest(
-                message           = message,
-                response_type     = ResponseType.MULTIPLE_CHOICE,
                 notification_type = NotificationType.CUSTOM,
-                priority          = NotificationPriority( priority or self.default_priority or "high" ),
                 timeout_seconds   = timeout,
-                response_default  = response_default,
-                response_options  = { **convert_questions_for_api( questions ), **( response_options_extra or {} ) },
-                sender_id         = self._resolve_sender_id( role ),
                 target_user       = effective_target,
                 abstract          = abstract,
-                title             = title,
-                job_id            = job_id,
+                **make_fields()
             )
 
             _last_ask_answer_source.set( None )
@@ -740,7 +793,7 @@ class AgentNotificationDispatcher:
                     raise VoiceGateTimeoutError(
                         phase     = "choices",
                         message   = (
-                            f"present_choices returned empty answers after {timeout}s — "
+                            f"{asked_by} returned empty answers after {timeout}s — "
                             f"treating as no-response timeout"
                         ),
                         delivered = True,   # exit_code 0 came back → the ask reached a human, who did not answer (row 38a0b373)
@@ -754,7 +807,7 @@ class AgentNotificationDispatcher:
                 from cosa.agents.test_fix_expediter.state import VoiceGateTimeoutError
                 raise VoiceGateTimeoutError(
                     phase     = "choices",
-                    message   = f"present_choices timeout after {timeout}s — MCP exit_code=2",
+                    message   = f"{asked_by} timeout after {timeout}s — MCP exit_code=2",
                     delivered = True,   # exit_code 2 is the MCP's own timeout signal → the ask reached the MCP/human (row 38a0b373)
                 )
 
@@ -764,7 +817,7 @@ class AgentNotificationDispatcher:
             from cosa.agents.test_fix_expediter.state import VoiceGateTimeoutError
             raise VoiceGateTimeoutError(
                 phase   = "choices",
-                message = f"present_choices returned no response after {timeout}s"
+                message = f"{asked_by} returned no response after {timeout}s"
             )
 
         except Exception as e:
@@ -782,9 +835,9 @@ class AgentNotificationDispatcher:
             if isinstance( e, ( ValidationError, ConnectionError ) ):
                 raise VoiceGateTimeoutError(
                     phase   = "choices",
-                    message = f"present_choices pre-MCP failure ({type( e ).__name__}): {str( e )[:200]}"
+                    message = f"{asked_by} pre-MCP failure ({type( e ).__name__}): {str( e )[:200]}"
                 )
-            logger.warning( f"present_choices failed: {e}" )
+            logger.warning( f"{asked_by} failed: {e}" )
             return { "answers": {} }
 
 
