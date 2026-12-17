@@ -1,0 +1,142 @@
+"""
+Makes a process explainer's video: speech first, then a chart drawn to fit it, then both.
+
+A preview and a narrated video are made by the same code. Only the voice and the file's name differ.
+"""
+
+import asyncio
+import json
+import shutil
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import cosa.utils.util as cu
+from cosa.agents.demo_narration.job import CLOSING_KEY, TITLE_KEY
+from cosa.agents.demo_narration.video_folder import CARDS, NARRATION
+from cosa.agents.process_explainer.draw import draw
+from cosa.agents.process_explainer.record import DRAWN_NAME, _open_page, record_video
+from cosa.agents.process_explainer.timing import times_for
+from cosa.agents.shared.config_loader import required_non_negative_float
+from lupin_mcp.demo_video.compose import DEFAULT_SPEAKER, ComposeError, compose, resolve_output_path, voice_sentences
+
+PREVIEW_NAME = "preview.mp4"   # the silent video's name in a run folder; a narrated one is video_folder.NARRATED_NAME
+
+
+class _StopAsked( Exception ):
+    """The caller asked to stop between two sentences."""
+
+
+def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop ):
+    """
+    Make the video of a checked scene file, in the run folder that output_path is in.
+
+    Requires:
+        - scenes is what load_scenes returned
+        - voice is a new PacingVoice for a preview, or a new SavedVoice for a narrated video
+        - output_path is PREVIEW_NAME or NARRATED_NAME in a run folder that exists, under io/demo-videos
+        - on_voiced takes ( sentence, sentence count ), counted from 1
+        - on_progress and should_stop are as record_video takes them
+        - the caller runs it in a thread of its own, because it starts event loops
+
+    Ensures:
+        - returns { "times", "unconfirmed", "frames", "drawn" }: the times of times_for, the numbers of the sentences
+          whose speech may be cut off, counted from 1, and record_video's two counts
+        - nothing is voiced until the run folder takes files and ffmpeg, ffprobe and Chromium are there
+        - every sentence is voiced before anything is drawn, and compose() gets the same voice, so it buys nothing
+        - the cards last as long as the INI settings of every demo video say, read now
+        - on_voiced is called after each sentence, and on_progress as record_video calls it
+        - should_stop is also asked before each sentence, and once the joining has ended; a yes returns None
+        - the joining itself is not stopped part way, because compose() takes no stop
+        - everything is made in a working folder, and moved into the run folder only when the video is whole
+        - the folder gains the video, drawn.mp4, narration.txt and cards.json, and no other file
+        - narration.txt and cards.json are written from scenes, but moved only when their bytes changed, so a
+          redraw with the same words leaves a narrated folder narrated
+        - a stop or a failure leaves the folder as it was; speech already bought is saved
+
+    Raises:
+        - ScriptError for a chart that cannot be drawn, before any speech
+        - ComposeError, before any speech, for a wrong output_path, a folder that takes no files, or a missing tool
+        - ComposeError naming the sentence, counted from 1, whose speech failed or could not be saved
+        - ComposeError naming the time the drawing stopped at, or saying why the joining failed
+        - whatever a callback raises, unchanged
+    """
+    output    = resolve_output_path( output_path, cu.get_project_root() )
+    folder    = output.parent
+    # Spaced as compose() will read them back, so that both passes ask the voice for the same words.
+    sentences = [ " ".join( line[ "text" ].split() ) for scene in scenes[ "scenes" ] for line in scene[ "lines" ] ]
+    speaker   = scenes.get( "speaker", DEFAULT_SPEAKER )
+    lengths   = { "title_seconds": required_non_negative_float( TITLE_KEY ), "closing_seconds": required_non_negative_float( CLOSING_KEY ) }
+    texts     = { NARRATION: "\n\n".join( sentences ) + "\n", CARDS: json.dumps( { "title": scenes.get( "title_card" ), "closing": scenes.get( "closing_card" ) }, indent=2 ) }
+    draw( scenes, times_for( scenes, [ 1 ] * len( sentences ) ), 0 )
+    try:
+        holder = tempfile.TemporaryDirectory( dir=folder, prefix=".video-" )
+    except OSError as error:
+        raise ComposeError( f"Cannot write in {folder}: {error}" ) from error
+    with holder as work:
+        made = _make_in( Path( work ), texts, scenes, sentences, speaker, voice, output, lengths, on_voiced, on_progress, should_stop )
+    return made
+
+
+def _make_in( work, texts, scenes, sentences, speaker, voice, output, lengths, on_voiced, on_progress, should_stop ):
+    """
+    Write, check, voice, draw and join in work, then move what changed into output's folder.
+
+    Requires:
+        - work is an empty folder in output's folder; texts maps narration.txt and cards.json to their text, from sentences
+
+    Ensures:
+        - returns what make_video returns, and nothing is voiced before the texts are written and the tools checked
+    """
+    try:
+        for name, text in texts.items(): ( work / name ).write_text( text, encoding="utf-8" )
+    except OSError as error:
+        raise ComposeError( f"Cannot write in {output.parent}: {error}" ) from error
+    _check_tools()
+    try:
+        results = asyncio.run( voice_sentences( sentences, speaker, _watch( voice, len( sentences ), on_voiced, should_stop ) ) )
+    except _StopAsked:
+        return None
+    times  = times_for( scenes, [ result.duration_seconds for result in results ] )
+    counts = record_video( scenes, times, work / DRAWN_NAME, on_progress, should_stop )
+    if counts is None: return None
+    compose( work / DRAWN_NAME, work / NARRATION, work / output.name, speaker=speaker, tts_client=voice, cards_path=work / CARDS, **lengths )
+    if should_stop(): return None
+    # The video goes last, so a failure part way never leaves it beside files it was not made from.
+    for name in ( NARRATION, CARDS ):
+        if not ( output.parent / name ).is_file() or ( output.parent / name ).read_bytes() != ( work / name ).read_bytes(): ( work / name ).replace( output.parent / name )
+    ( work / DRAWN_NAME ).replace( output.parent / DRAWN_NAME )
+    ( work / output.name ).replace( output )
+    return { "times": times, "unconfirmed": [ index + 1 for index in sorted( voice.unconfirmed ) ], **counts }
+
+
+def _check_tools():
+    """
+    Make sure the drawing and the joining can run, before any speech is bought.
+
+    Raises:
+        - ComposeError naming ffmpeg or ffprobe when shutil.which cannot find it, or saying Chromium did not start
+    """
+    missing = [ tool for tool in ( "ffmpeg", "ffprobe" ) if shutil.which( tool ) is None ]
+    if missing: raise ComposeError( f"Needed but not installed: {', '.join( missing )}" )
+    with _open_page(): pass
+
+
+def _watch( voice, count, on_voiced, should_stop ):
+    """
+    Wrap a voice for voice_sentences, to report each sentence and to stop between two.
+
+    Ensures:
+        - the result has only generate_segment_audio, which gives what the voice gives
+        - an exception from the voice becomes a ComposeError that names the sentence; one from a callback stays as it is
+    """
+    async def generate_segment_audio( segment, index ):
+        """Voice one sentence, unless the caller asks to stop first."""
+        if should_stop(): raise _StopAsked()
+        try:
+            result = await voice.generate_segment_audio( segment, index )
+        except Exception as error:   # whatever went wrong, the message must say where
+            raise ComposeError( f"Speech failed for sentence {index + 1}: {error}" ) from error
+        if result.success and result.pcm_audio: on_voiced( index + 1, count )
+        return result
+    return SimpleNamespace( generate_segment_audio=generate_segment_audio )

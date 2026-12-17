@@ -104,7 +104,13 @@ class SavedVoice:
 
 
 class PacingVoice:
-    """A voice that returns silence as long as each sentence would take to say, and buys nothing."""
+    """
+    A voice that returns silence as long as each sentence would take to say, and buys nothing.
+
+    unconfirmed is always empty. It is there because SavedVoice has one, so a caller reads either voice the same way.
+    """
+
+    unconfirmed = frozenset()
 
     def __init__( self, config_mgr=None ):
         """

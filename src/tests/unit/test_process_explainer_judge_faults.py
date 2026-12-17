@@ -51,10 +51,15 @@ def test_each_fault_is_a_valid_scene_file_that_differs_in_the_planted_line( tmp_
 
 
 def test_the_order_s_control_plants_the_same_order_beside_the_scene_s_true_lines():
+    # The label is an instruction the document does not hold, so the line that shows it is refused; no other line is.
     control, ( order, _ ) = FAULTS[ "order_control" ], plant( FAULTS[ "order" ] )
-    assert ( control[ "verdict" ], "text" in control ) == ( "ok", False )
+    assert ( control[ "verdict" ], "text" in control, control[ "others" ] ) == ( "adds", False, "ok" )
+    assert control[ "reason_names" ] == control[ "label" ] and control[ "label" ] in control[ "why" ]
+    planted = plant( control )[ 0 ]
+    showing = [ scene for scene in planted[ "scenes" ] if scene[ "name" ] == control[ "scene" ] ][ 0 ][ "lines" ][ control[ "line" ] - 1 ]
+    assert control[ "element" ] in showing[ "on" ]
     assert { name: control[ name ] for name in ( "scene", "element", "state", "label" ) } == { name: FAULTS[ "order" ][ name ] for name in ( "scene", "element", "state", "label" ) }
-    lines = [ [ line[ "text" ] for line in scene[ "lines" ] ] for scene in plant( control )[ 0 ][ "scenes" ] ]
+    lines = [ [ line[ "text" ] for line in scene[ "lines" ] ] for scene in planted[ "scenes" ] ]
     assert lines == [ [ line[ "text" ] for line in scene[ "lines" ] ] for scene in CLEAN[ "scenes" ] ] != [ [ line[ "text" ] for line in scene[ "lines" ] ] for scene in order[ "scenes" ] ]
 
 
