@@ -133,6 +133,7 @@ TEST_PROFILES = {
         "dead_job_id"              : "dr-mock1234::user1",
         "resume_from"              : "tfe-mock1234::user1",
         "folder"                   : "v0.0.0/mock1234",
+        "brief"                    : "Show how a test suite is scheduled from the task page.",   # demo builder
         "source_test_suite_job_id" : "ts-mock1234::user1",     # START (test fix expediter)
         "recipients"               : "persona:test-recipient",  # heartbeat poker
         "extra_context"            : "none",
