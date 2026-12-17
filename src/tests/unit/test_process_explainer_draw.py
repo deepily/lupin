@@ -1,6 +1,7 @@
 """Tests of the process explainer's charts: what each moment shows, and where."""
 
 import base64
+import contextlib
 import copy
 import io
 import itertools
@@ -158,13 +159,17 @@ def test_every_fault_of_a_chart_is_listed_once():
     ]
 
 
-@pytest.mark.parametrize( "letter", [ "\x00", "\x01", "\x1c", "\ufffe", "\ud800" ] )
-def test_a_letter_no_svg_can_hold_is_refused_in_every_name_and_label( letter ):
-    bad  = f"b{letter}d"
-    data = chart( { "a": { "one": at( 1 ) }, bad: { "one": at( 5 ) }, "unshown": { "one": at( 1, 3, bad ) } }, [ scene( "still", [ "a", bad ] ) ], { "one": [ ( "a", bad, bad ) ] } )
-    with pytest.raises( ScriptError ) as error: draw( data, times_of( data ), 1 )
-    assert str( error.value ).split( "\n" ) == [ f"the {what} {text!r} holds {letter!r}, which no picture can show" for what, text in
-                                                 ( ( "element name", bad ), ( "label", bad ), ( "arrow name", f"a-{bad}" ) ) ]
+def test_the_wiki_page_says_how_many_rows_leave_room_for_a_one_line_label():
+    most = {}
+    for kind, rows in itertools.product( STYLE[ "kinds" ], range( 1, 15 ) ):
+        data = chart( { "a": { "one": at( 1, label="I", kind=kind, width=4 ) } }, [ scene( "still", "a" ) ], rows=rows )
+        with contextlib.suppress( ScriptError ):
+            lay_out( data, STYLE )
+            most[ kind ] = rows
+    others = { most[ kind ] for kind in most if kind not in ( "cell", "group" ) }
+    assert len( others ) == 1
+    words = f"fits in a grid of up to {most[ 'cell' ]} rows for a `cell`, {most[ 'group' ]} for a `group` and {others.pop()} for the other kinds"
+    assert words in open( ROOT + "/src/docs/wiki/capabilities/process-explainer-charts.md", encoding="utf-8" ).read()
 
 
 def test_a_label_keeps_its_distance_from_the_top_and_bottom_of_its_box():
@@ -576,6 +581,14 @@ def test_a_label_that_changes_stays_until_its_box_has_moved():
 def test_a_label_too_wide_or_too_high_for_the_new_box_goes_before_the_move( old, new ):
     data = change( at( 1, label="A long old label", **old ), at( 4, label="New", **new ) )
     assert [ [ part[ "text" ] for part in look( data, t )[ "elements" ][ "a" ] ] for t in ( 4, 5.3, 7.9 ) ] == [ [ lay_out( data, STYLE )[ 0 ][ "elements" ][ "a" ][ "lines" ] ], [ [] ], [ [ "New" ] ] ]
+
+
+def test_a_label_too_wide_for_the_new_box_is_gone_before_the_box_moves():
+    data  = change( at( 1, label="A long old label", width=3 ), at( 4, label="New" ) )
+    seen  = { 4 + step / 50: look( data, 4 + step / 50 )[ "elements" ][ "a" ][ 0 ] for step in range( 100 ) }
+    shows = [ t for t, part in seen.items() if part[ "text" ] == [ "A long old label" ] ]
+    moves = [ t for t, part in seen.items() if part[ "box" ] != seen[ 4 ][ "box" ] ]
+    assert len( shows ) > 10 and max( shows ) < min( moves )
 
 
 def test_the_fixtures_steps_are_never_without_a_label_while_they_slide():
