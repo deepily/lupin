@@ -42,6 +42,8 @@ HOME = """<html><body>
 <button id="worker" onclick="fetch('/api/seen-'+typeof Worker+'-'+typeof SharedWorker,{method:'POST'}).catch(()=>{})">Work</button>
 <button id="remove" onclick="if ( confirm('Sure?') ) fetch('/api/job/1',{method:'DELETE'}).catch(()=>{})">Delete</button>
 <button id="away" onclick="fetch('http://dev-venue.test/api/x',{method:'POST',mode:'no-cors'}).catch(()=>{})">Away</button>
+<button id="card" onclick="fetch('/api/get-speech-elevenlabs',{method:'POST'}).catch(()=>{});fetch('/api/v2/ask',{method:'POST'}).catch(()=>{});fetch('/api/notify/response',{method:'POST'}).catch(()=>{})">Open card</button>
+<button id="tidy" onclick="if ( confirm('Sure?') ) fetch('/api/confirmed')">Tidy</button>
 <button id="s1" onclick="fetch('/api/x',{method:'POST'})">Speak</button>
 <iframe id="frame" style="width:106px;height:56px" srcdoc="<body style='margin:8px'><button aria-label='Delete' style='width:90px;height:40px' onclick=&quot;fetch('/api/pressed')&quot;></button></body>"></iframe>
 <iframe id="toggle" style="width:106px;height:56px" srcdoc="<body style='margin:8px'><button style='width:90px;height:40px' onclick=&quot;fetch('/api/toggled')&quot;>Panel</button></body>"></iframe>
@@ -749,6 +751,22 @@ def test_a_seeded_account_writes_to_no_other_server_and_resets_nothing( tmp_path
     report = seeded_press( tmp_path / "b", "#init" )[ 1 ]
     assert ( report[ "blocked_requests" ], report[ "allowed_writes" ] ) == ( [ f"GET {TEST_ORIGIN}/api/init" ], [] )
     assert ARRIVED == []
+
+
+def test_a_seeded_page_cannot_buy_speech_or_start_a_job_whatever_the_label( tmp_path ):
+    ARRIVED.clear()
+    report = seeded_press( tmp_path, "#card" )[ 1 ]
+    assert sorted( report[ "blocked_requests" ] ) == [ f"POST {TEST_ORIGIN}/api/get-speech-elevenlabs", f"POST {TEST_ORIGIN}/api/v2/ask" ]
+    assert report[ "allowed_writes" ] == [ f"POST {TEST_ORIGIN}/api/notify/response" ] and ARRIVED == report[ "allowed_writes" ]
+
+
+def test_a_browser_question_is_answered_yes_for_a_seeded_account_only( tmp_path ):
+    ARRIVED.clear()
+    steps = [ OPEN_STEPS[ 0 ], { "name": "press", "action": "click", "selector": "#tidy" } ]
+    ( tmp_path / "a" ).mkdir()
+    assert replay( tmp_path / "a", steps, environ={ demo_replay.TOKEN_ENV: TOKEN } ) == 0 and ARRIVED == []
+    seeded_press( tmp_path / "b", "#tidy" )
+    assert ARRIVED == [ f"GET {TEST_ORIGIN}/api/confirmed" ]
 
 
 def test_a_seeded_account_still_may_not_buy_speech( tmp_path ):

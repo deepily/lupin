@@ -6,7 +6,7 @@ This module creates them from a per-demo JSON seed and records the id of every r
 When the recording is over it deletes the demo user, jobs and notifications it recorded, each by its own id.
 Deleting the user also cascades to the rows that hang off it, such as its notifications and tokens.
 Job history has no foreign key to the user, so the jobs the demo itself made are deleted by the user's id.
-A job still running when the recording ends can write its history afterwards; the between-suite reset clears that.
+The login also leaves a line in the auth audit log. The between-suite reset of the test database clears that.
 A process killed mid-recording keeps its ids only in memory and leaves the demo user behind.
 A rerun is then refused until that reset.
 It refuses to run unless the connected database is exactly lupin_db_test, so :7999's real data is out of reach.
@@ -28,6 +28,7 @@ import uuid
 
 from sqlalchemy import text
 
+import cosa.utils.util as cu
 from cosa.rest.password_service import hash_password
 
 TEST_DATABASE   = "lupin_db_test"
@@ -234,7 +235,8 @@ def record_seeded( session, script_path, seed_path, base_url, demo_id, run=subpr
         - run is subprocess.run, or a stand-in
 
     Ensures:
-        - the replay runs in its own process, as the seeded account, with writes to base_url allowed
+        - the replay runs in its own process, as the seeded account, with the writes a seeded demo may make
+        - that process imports from this checkout, also where the caller only has src on sys.path, as under pytest
         - the account's password is made for this run and reaches the replay through its environment only
         - the seeded rows are gone afterwards, also when the replay failed
         - returns the finished process: code 0 recorded, 1 failed, 3 a step was denied
@@ -248,5 +250,5 @@ def record_seeded( session, script_path, seed_path, base_url, demo_id, run=subpr
     with DemoSeed( session, seed, hash_password( password ) ) as demo:
         return run(
             [ sys.executable, "-m", REPLAY_MODULE, str( script_path ), "--venue", "8000", "--seeded", "--base-url", base_url, "--demo-id", demo_id ],
-            env={ **os.environ, "LUPIN_DEMO_EMAIL": demo.email, "LUPIN_DEMO_PASSWORD": password }, capture_output=True, text=True, timeout=600,
+            env={ **os.environ, "PYTHONPATH": cu.get_project_root() + "/src", "LUPIN_DEMO_EMAIL": demo.email, "LUPIN_DEMO_PASSWORD": password }, capture_output=True, text=True, timeout=600,
         )

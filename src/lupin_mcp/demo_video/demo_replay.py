@@ -102,6 +102,9 @@ WORDS_SCRIPT      = """el => {
     return [ ...new Set( [ el, around( el ), hit, around( hit ) ].filter( Boolean ).flatMap( said ).filter( Boolean ) ) ].join( ' ' );
 }"""
 SEEDED_VENUE      = "8000"
+# The writes a seeded account may make, besides DELETE. Pages also post by themselves, for speech or a new job, so this
+# names what is allowed. Add a path only when it is free and demo_seed removes what it leaves behind.
+SEEDED_WRITES     = ( "/api/notify/response", )
 # The address cosa.agents.test_suite.demo_seed gives the account it makes. No real user has one.
 SEEDED_EMAIL_RE   = re.compile( r"demo-[A-Za-z0-9-]{1,40}@test\.com" )
 EXIT_OK, EXIT_FAILED, EXIT_DENIED = 0, 1, 3
@@ -305,7 +308,8 @@ def guard_writes( context, blocked, base_url, allowed=None ):
 
     Ensures:
         - reads (get, head, options) are passed on to whatever handles them next, or the network, except ACTING_READS
-        - with allowed given, a write to the venue itself also goes on, and is noted there
+        - with allowed given, a DELETE or a path in SEEDED_WRITES, sent to the venue itself, also goes on and is noted there
+        - a redirect of a request that went on is followed by the browser and not seen here
         - any other request, to any address, is aborted and noted without its query or body
         - a page cannot start a worker, whose requests this guard would not see
         - a socket under SAFE_SOCKETS on the venue itself is connected; any other never reaches the server and is noted as "SOCKET address"
@@ -313,10 +317,11 @@ def guard_writes( context, blocked, base_url, allowed=None ):
     def handler( route ):
         request = route.request
         address = request.url.partition( "?" )[ 0 ]
-        acting  = urllib.parse.unquote( urllib.parse.urlsplit( address ).path ).rstrip( "/" ) in ACTING_READS
+        path    = urllib.parse.unquote( urllib.parse.urlsplit( address ).path ).rstrip( "/" )
         reads   = request.method in SAFE_METHODS
-        own     = allowed is not None and urllib.parse.urlsplit( address ).netloc == urllib.parse.urlsplit( base_url ).netloc
-        if ( reads or own ) and not acting:
+        venue   = urllib.parse.urlsplit( address ).netloc == urllib.parse.urlsplit( base_url ).netloc
+        own     = allowed is not None and venue and ( request.method == "DELETE" or path in SEEDED_WRITES )
+        if own or ( reads and path not in ACTING_READS ):
             if not reads: allowed.append( f"{request.method} {address}" )
             route.fallback()
             return
@@ -393,7 +398,7 @@ def record_in( playwright, script, base_url, login, folder, pause, report, timel
     Ensures:
         - the browser is closed on every path
         - the timeline's clock starts when the recording page opens, so login time is never in it
-        - for a seeded account the venue's own writes go through, and a browser question is answered yes
+        - for a seeded account the writes guard_writes allows go through, and a browser question is answered yes
         - a denied step sets report status to "denied", is listed in report["denied"], and ends the replay
         - the video is moved to folder/video.webm after the page closes
 
@@ -490,7 +495,8 @@ def main( argv=None, config=None, root=None, environ=os.environ, playwright_fact
         - returns 0 recorded, 1 could not run or failed, 3 a step was denied
         - a step the static deny-list refuses stops the run before any browser opens, and no folder is made
         - never prints a token, password or typed value
-        - --seeded lets the steps write, only on 8000 and only for an account with a demo seed's address
+        - --seeded lets the steps delete and answer, only on 8000 and only for an account with a demo seed's address; that
+          account exists in the test database alone, so any other server refuses its login
         - --base-url is refused without --seeded, so a person's login never goes to an address from the command line
         - the login's variables are removed from environ once read, so the browser process does not inherit them
     """

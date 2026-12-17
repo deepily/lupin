@@ -37,7 +37,8 @@ DENIED_WORDS  = ( "approve", "delete", "submit", "send", "pay", "speak", "remove
 # Found inside too many harmless words, so each of these counts only when it stands alone.
 DENIED_WHOLE  = ( "yes", "ok", "post", "reply", "buy", "accept", "grant", "reset", "run", "start", "kill", "cancel", "play", "listen", "voice",
                   "audio", "tts", "reload", "reinit", "restart", "resume", "archive", "reject", "stop", "clear" )
-# Refused for a seeded demo account too: these may buy speech or spend money.
+# Refused for a seeded demo account too, so a demo never shows a dead speech or payment control. The runner's write guard
+# turns the purchase itself away.
 ALWAYS_DENIED = ( "speak", "pay", "purchase", "checkout", "buy", "play", "listen", "voice", "audio", "tts" )
 CAMEL_RE      = re.compile( r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])" )
 WORD_RE       = re.compile( r"[a-z0-9]+" )

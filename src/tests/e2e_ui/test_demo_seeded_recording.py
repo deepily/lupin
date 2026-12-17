@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-E2E: a seeded demo account records a demo on the test server and leaves no rows behind.
+E2E: a seeded account records a demo on the test server and is then removed with its jobs.
 
 The seed makes one account with a finished job and a notification. The replay signs in as that account.
 It opens the job history on the notifications page and deletes the job. A real account's replay is refused that step.
@@ -26,6 +26,7 @@ from sqlalchemy import text
 import cosa.utils.util as cu
 from cosa.agents.demo_narration.video_folder import demo_root
 from cosa.agents.test_suite.demo_seed import DEMO_DOMAIN, record_seeded
+from lupin_mcp.demo_video.demo_replay import make_demo_id
 
 from .conftest import BASE_URL
 
@@ -38,6 +39,7 @@ SCRIPT = {
         { "name": "see the job",        "action": "wait_for", "selector": "#history-jobs-container .job-card-header" },
         { "name": "open the job",       "action": "click",    "selector": "#history-jobs-container .job-card-header" },
         { "name": "delete the job",     "action": "click",    "selector": "#history-jobs-container .history-action-btn.delete-btn" },
+        { "name": "see it gone",        "action": "wait_for", "selector": "#history-jobs-container .queue-empty-message" },
     ],
 }
 SEED = {
@@ -65,16 +67,16 @@ def test_demo_seeded_recording_deletes_its_job_and_leaves_no_rows( tmp_path ):
         script.write_text( json.dumps( SCRIPT ), encoding="utf-8" )
         seed.write_text( json.dumps( { "demo_id": f"e2e-{uuid.uuid4().hex[ :8 ]}", **SEED } ), encoding="utf-8" )
     account = json.loads( seed.read_text( encoding="utf-8" ) )[ "demo_id" ]
-    demo_id = f"demo-{account}"
-    with get_db() as session:
-        done = record_seeded( session, script, seed, BASE_URL, demo_id )
-        left = _rows_left( session, f"demo-{account}@{DEMO_DOMAIN}" )
-    assert left == ( 0, 0 )
-    assert done.returncode == 0, done.stderr[ -2000: ]
-
-    folder = pathlib.Path( done.stdout.strip().splitlines()[ -1 ] )
-    assert folder.name == demo_id and folder.is_relative_to( demo_root() )
+    demo_id = make_demo_id()   # not the account's name, so a seed file can be recorded again
     try:
+        with get_db() as session:
+            done = record_seeded( session, script, seed, BASE_URL, demo_id )
+            left = _rows_left( session, f"demo-{account}@{DEMO_DOMAIN}" )
+        assert left == ( 0, 0 )
+        assert done.returncode == 0, done.stderr[ -2000: ]
+
+        folder = pathlib.Path( done.stdout.strip().splitlines()[ -1 ] )
+        assert folder.name == demo_id and folder.is_relative_to( demo_root() )
         report   = json.loads( ( folder / "report.json" ).read_text( encoding="utf-8" ) )
         timeline = json.loads( ( folder / "timeline.json" ).read_text( encoding="utf-8" ) )
         assert ( report[ "status" ], report[ "denied" ] ) == ( "recorded", [] ) and ( folder / "video.webm" ).stat().st_size > 0
@@ -83,4 +85,5 @@ def test_demo_seeded_recording_deletes_its_job_and_leaves_no_rows( tmp_path ):
             assert len( deletes ) == 1 and "/api/job-history/demo-" in deletes[ 0 ], report
             assert [ action[ "step" ] for action in timeline[ "actions" ] ] == [ step[ "name" ] for step in SCRIPT[ "steps" ] ]
     finally:
-        if not any( given ): shutil.rmtree( folder )
+        if not any( given ):
+            for made in demo_root().glob( f"*/{demo_id}" ): shutil.rmtree( made )

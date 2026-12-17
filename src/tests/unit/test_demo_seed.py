@@ -250,6 +250,12 @@ def test_a_seeded_recording_signs_in_as_the_seeded_user_and_removes_it( tmp_path
     assert not any( session.rows.values() )
 
 
+def test_the_replay_process_finds_its_module_without_a_python_path( tmp_path, monkeypatch ):
+    monkeypatch.delenv( "PYTHONPATH", raising=False )
+    done = record_seeded( FakeSession(), tmp_path / "no-script.json", _write_seed( tmp_path, SEED ), "http://h", "demo-x" )
+    assert done.returncode == 1 and done.stderr.startswith( "demo replay: " ) and "no-script.json" in done.stderr
+
+
 def test_a_replay_that_never_ends_still_leaves_no_rows( tmp_path ):
     session = FakeSession()
     def run( argv, **kwargs ): raise TimeoutError( "too long" )
