@@ -479,7 +479,8 @@ def write_timeline( folder, script, venue, timeline ):
     Write timeline.json in the shape the narration step reads.
 
     Ensures:
-        - holds version, demo_id, venue, title, recorded_at, video, last_action_seconds and actions
+        - holds version, demo_id, venue, title, recorded_at, video, last_action_seconds, tail_seconds and actions
+        - tail_seconds is how long the page was filmed after the last action, which the narration step needs
         - each action has t, end, action, target and step, and never a typed value
     """
     data = {
@@ -490,6 +491,7 @@ def write_timeline( folder, script, venue, timeline ):
         "recorded_at"         : datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ),
         "video"               : VIDEO_NAME,
         "last_action_seconds" : timeline.last_action_seconds,
+        "tail_seconds"        : END_HOLD_MS / 1000,
         "actions"             : timeline.actions,
     }
     write_json_atomic( folder / TIMELINE, data, indent=2 )

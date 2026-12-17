@@ -165,7 +165,15 @@ def test_the_best_scene_is_kept_even_when_it_alone_is_too_long( browser ):
 def test_long_words_make_a_scene_longer_than_its_clicks():
     timeline = { "actions": [ { "step": "a", "t": 1 }, { "step": "a", "t": 2 }, { "step": "b", "t": 5 } ], "last_action_seconds": 6 }
     assert mod.narrated_seconds( timeline, { } ) == 6
-    assert mod.narrated_seconds( timeline, { "a": "word " * 25 } ) == 1 + 10 + 1
+    assert mod.narrated_seconds( timeline, { "a": "word " * 25 } ) == 1 + 10
+    assert mod.narrated_seconds( timeline, { "a": "word " * 25, "b": "word" } ) == pytest.approx( 1 + 10 + 1, abs=0.05 )
+
+
+def test_a_voice_runs_on_over_silent_steps():
+    steps    = [ { "step": name, "t": t } for name, t in ( ( "a", 0 ), ( "b", 2 ), ( "c", 4 ), ( "d", 6 ) ) ]
+    timeline = { "actions": steps, "last_action_seconds": 8 }
+    assert mod.narrated_seconds( timeline, { "a": "word " * 10 } ) == 8
+    assert mod.narrated_seconds( timeline, { "a": "word " * 20, "c": "word " * 5 } ) == pytest.approx( 8 + 4, abs=0.05 )
 
 
 def test_a_joined_replay_that_runs_long_drops_its_last_scene( browser ):

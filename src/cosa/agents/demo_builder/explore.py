@@ -27,6 +27,7 @@ from cosa.rest.user_service import get_user_by_id
 from cosa.utils.atomic_json import write_json_atomic
 from lupin_mcp.demo_video import demo_replay, demo_script
 from lupin_mcp.demo_video.cards import card_length
+from lupin_mcp.demo_video.compose import FRAME_RATE, place_sentences
 
 SCRIPT_NAME      = "script.json"
 EXPLORATION_NAME = "exploration.json"
@@ -180,12 +181,17 @@ def narrated_seconds( timeline, says ):
         - timeline is a replay's timeline.json, and says maps step names to their words
 
     Ensures:
-        - each step lasts until the next one starts, or as long as its words, whichever is longer
+        - the words are placed by compose's own place_sentences: a voice runs on over silent steps, and the
+          picture is held only when it would run into the next spoken one
+        - returns the end of the last action, moved by those holds, or of the last words, whichever is later
     """
     starts = { }
     for action in timeline[ "actions" ]: starts.setdefault( action[ "step" ], action[ "t" ] )
-    times = [ *starts.values(), timeline[ "last_action_seconds" ] ]
-    return times[ 0 ] + sum( max( times[ i + 1 ] - times[ i ], spoken_seconds( says.get( step, "" ) ) ) for i, step in enumerate( starts ) )
+    times   = [ start for step, start in starts.items() if says.get( step ) ]
+    lengths = [ spoken_seconds( says[ step ] ) for step in starts if says.get( step ) ]
+    placed, holds = place_sentences( lengths, times )
+    picture = timeline[ "last_action_seconds" ] + sum( count for _, count in holds ) / FRAME_RATE
+    return max( picture, placed[ -1 ] + lengths[ -1 ] ) if placed else picture
 
 
 def read_scene( reply, number ):
