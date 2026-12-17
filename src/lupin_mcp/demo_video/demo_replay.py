@@ -103,7 +103,8 @@ WORDS_SCRIPT      = """el => {
 }"""
 SEEDED_VENUE      = "8000"
 # The writes a seeded account may make, besides DELETE. Pages also post by themselves, for speech or a new job, so this
-# names what is allowed. Add a path only when it is free and demo_seed removes what it leaves behind.
+# names what is allowed. Add a path only when it is free and demo_seed removes what it leaves behind. An answer is free
+# while `prediction learner enqueue extractor on answer` and `prediction learner answer meaning on store enabled` are false.
 SEEDED_WRITES     = ( "/api/notify/response", )
 # The address cosa.agents.test_suite.demo_seed gives the account it makes. No real user has one.
 SEEDED_EMAIL_RE   = re.compile( r"demo-[A-Za-z0-9-]{1,40}@test\.com" )

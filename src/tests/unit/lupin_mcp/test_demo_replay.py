@@ -41,7 +41,7 @@ HOME = """<html><body>
 <button id="init" onclick="fetch('/api/init').catch(()=>{})">Settings</button>
 <button id="worker" onclick="fetch('/api/seen-'+typeof Worker+'-'+typeof SharedWorker,{method:'POST'}).catch(()=>{})">Work</button>
 <button id="remove" onclick="if ( confirm('Sure?') ) fetch('/api/job/1',{method:'DELETE'}).catch(()=>{})">Delete</button>
-<button id="away" onclick="fetch('http://dev-venue.test/api/x',{method:'POST',mode:'no-cors'}).catch(()=>{})">Away</button>
+<button id="away" onclick="fetch('http://dev-venue.test/api/x',{method:'DELETE'}).catch(()=>{})">Away</button>
 <button id="card" onclick="fetch('/api/get-speech-elevenlabs',{method:'POST'}).catch(()=>{});fetch('/api/v2/ask',{method:'POST'}).catch(()=>{});fetch('/api/notify/response',{method:'POST'}).catch(()=>{})">Open card</button>
 <button id="tidy" onclick="if ( confirm('Sure?') ) fetch('/api/confirmed')">Tidy</button>
 <button id="s1" onclick="fetch('/api/x',{method:'POST'})">Speak</button>
@@ -747,7 +747,7 @@ def test_a_seeded_account_may_delete_and_the_write_is_listed( tmp_path ):
 
 def test_a_seeded_account_writes_to_no_other_server_and_resets_nothing( tmp_path ):
     ARRIVED.clear()
-    assert seeded_press( tmp_path / "a", "#away" )[ 1 ][ "blocked_requests" ] == [ f"POST {DEV_ORIGIN}/api/x" ]
+    assert seeded_press( tmp_path / "a", "#away" )[ 1 ][ "blocked_requests" ] == [ f"DELETE {DEV_ORIGIN}/api/x" ]
     report = seeded_press( tmp_path / "b", "#init" )[ 1 ]
     assert ( report[ "blocked_requests" ], report[ "allowed_writes" ] ) == ( [ f"GET {TEST_ORIGIN}/api/init" ], [] )
     assert ARRIVED == []
