@@ -123,7 +123,7 @@ The message functions and their failures are in `src/docs/wiki/capabilities/agen
 
 ## 6. Register it
 
-Every process needs the first five edits. The last three depend on what you built. The tests in section 7 fail when one is missing.
+Every process needs the first five edits. The last three depend on what you built. The tests in section 7 catch a missing edit among the first six. Parts of the last two have no test, so check those by hand.
 
 1. **The contract**: one entry in `JOB_ARG_CONTRACTS`. Each argument sits beside the question that asks for it. A question listed in `fallback_questions` can be asked even when the argument is optional, so list only what is worth asking.
 2. **The builder**: a `_build_…` function in `src/cosa/rest/agentic_job_factory.py`, and its line in `_UNWRAPPED_JOB_BUILDERS`. Check the inputs and who is submitting here, and raise `ValueError` with a plain sentence. The caller receives that sentence. End with `_finish`, which stores the arguments and sets `interactive`.
