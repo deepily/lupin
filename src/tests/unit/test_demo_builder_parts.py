@@ -13,7 +13,8 @@ from cosa.agents.demo_builder import client as client_mod
 from cosa.agents.demo_builder import config as config_mod
 from cosa.agents.demo_builder import folder as folder_mod
 from cosa.agents.demo_builder import scenes as scenes_mod
-from cosa.agents.demo_narration import video_folder as folders
+from cosa.agents.io_models.utils import json_object_recovery
+from lupin_mcp.demo_video import demo_replay
 
 
 def _config( **over ):
@@ -46,7 +47,7 @@ def test_every_key_the_config_reads_has_a_splainer_line():
     for key in config_mod.KEY_MAP.values(): assert f"\n{key} " in text, key
 
 
-@pytest.mark.parametrize( "bad", [ "", "0,60", "sixty" ] )
+@pytest.mark.parametrize( "bad", [ "", "0,60", "sixty,90", "60", ",".join( [ "60" ] * 21 ) ] )
 def test_a_length_list_without_positive_whole_numbers_is_refused( bad ):
     with pytest.raises( ValueError ): _config( length_targets_seconds=bad ).length_list()
 
@@ -92,6 +93,7 @@ def test_the_client_reads_with_read_only_tools_and_the_configured_turn_limit( sd
     prompt, options = sdk[ 0 ]
     assert prompt == "USER" and options[ "tools" ] == [ "Read", "Grep", "Glob" ] and options[ "max_turns" ] == 5
     assert options[ "system_prompt" ] == "SYS" and options[ "model" ] == "m"
+    assert options[ "permission_mode" ] == "default" and options[ "cwd" ] == client_mod.cu.get_project_root()
     assert client.cost_estimate.total_api_calls == 1
 
 
@@ -100,6 +102,7 @@ def test_a_reply_with_no_json_is_refused( sdk, monkeypatch ):
         yield _Assistant( [ _Text( "no object here" ) ] )
         yield _Result()
     monkeypatch.setattr( client_mod, "sdk_query", chatter )
+    monkeypatch.setattr( json_object_recovery, "save_raw_response", lambda *args, **kwargs: None )   # it writes under io/
     with pytest.raises( ValueError ): asyncio.run( client_mod.DemoBuilderClient( _config() ).call_with_json_output( "S", "U" ) )
 
 
@@ -143,6 +146,18 @@ def test_a_reply_that_cannot_make_a_card_is_refused( reply ):
     with pytest.raises( ValueError ): brief_mod.read_understanding( reply, _config() )
 
 
+def test_a_reply_never_offers_more_than_a_card_question_can_hold():
+    got = brief_mod.read_understanding( { "facets": [ { "name": f"F{n}" } for n in range( 40 ) ] }, _config( max_facets=40 ) )
+    assert len( got.facets ) == 19
+
+
+def test_kept_items_come_back_first_and_only_when_missing():
+    new = brief_mod.Understanding( "new", [ brief_mod.Item( f"N{n}", "" ) for n in range( 19 ) ], [ brief_mod.Item( "SHORTCUT", "" ) ] )
+    got = brief_mod.carry_kept( new, _understanding(), [ "Click logout", "Shortcut" ] )
+    assert got.summary == "new" and [ i.name for i in got.facets ] == [ "Click logout" ] + [ f"N{n}" for n in range( 18 ) ]
+    assert [ i.name for i in got.extras ] == [ "SHORTCUT" ]
+
+
 def test_understand_asks_the_client_once():
     calls = []
     class Client:
@@ -160,13 +175,26 @@ def test_length_labels( seconds, label ):
     assert card_mod.length_label( seconds ) == label
 
 
+@pytest.mark.parametrize( "text, seconds", [
+    ( "1 minute", 60 ), ( "90 seconds", 90 ), ( "1.5 min", 90 ), ( "1 minute 30 seconds", 90 ), ( "1m30s", 90 ), ( "1:30", 90 ), ( "About 2 Minutes", 120 ),
+    ( "90", None ), ( "0 seconds", None ), ( "0:00", None ), ( "3 months", None ), ( "", None ), ( None, None ),
+] )
+def test_a_written_length_is_read_when_it_names_a_unit( text, seconds ):
+    assert card_mod.length_seconds( text ) == seconds
+
+
+def test_every_length_the_card_offers_reads_back_as_itself():
+    assert [ card_mod.length_seconds( card_mod.length_label( s ) ) for s in ( 30, 60, 90, 120, 150, 300 ) ] == [ 30, 60, 90, 120, 150, 300 ]
+
+
 def test_the_card_asks_the_five_things_in_order():
     questions, abstract = card_mod.build_card( _understanding(), _config(), 1 )
     assert [ q[ "header" ] for q in questions ] == [ "Keep", "Extras", "Audience", "Length", "Add" ]
     assert [ q[ "multiSelect" ] for q in questions ] == [ True, True, False, False, False ]
-    assert questions[ 0 ][ "options" ] == [ { "label": "Open menu", "description": "The user menu opens." }, { "label": "Click logout", "description": "The session ends." } ]
+    assert questions[ 0 ][ "options" ] == [ { "label": "Open menu", "description": "The user menu opens." }, { "label": "Click logout", "description": "The session ends." },
+                                           { "label": "None of these", "description": "Leave all of them out." } ]
     assert [ o[ "label" ] for o in questions[ 3 ][ "options" ] ] == [ "1 minute", "2 minutes", "3 minutes", "5 minutes" ]
-    assert [ o[ "label" ] for o in questions[ 4 ][ "options" ] ] == [ "Nothing to add" ]
+    assert [ o[ "label" ] for o in questions[ 4 ][ "options" ] ] == [ "Nothing to add", "Suggest other ideas" ]
     assert abstract == "**Round 1.** Show the logout button."
     assert all( o[ "description" ] for q in questions for o in q[ "options" ] )
 
@@ -174,8 +202,13 @@ def test_the_card_asks_the_five_things_in_order():
 def test_a_card_with_no_extras_leaves_that_question_out():
     understanding = _understanding()
     understanding.extras = [ ]
-    questions, _ = card_mod.build_card( understanding, _config(), 2 )
+    questions, _ = card_mod.build_card( understanding, _config(), 1 )
     assert [ q[ "header" ] for q in questions ] == [ "Keep", "Audience", "Length", "Add" ]
+
+
+def test_the_last_card_does_not_invite_text_no_round_will_act_on():
+    questions, _ = card_mod.build_card( _understanding(), _config(), 2 )
+    assert [ q[ "header" ] for q in questions ] == [ "Keep", "Extras", "Audience", "Length" ]
 
 
 def test_a_card_with_no_audience_is_refused():
@@ -183,12 +216,12 @@ def test_a_card_with_no_audience_is_refused():
 
 
 def _answers( **over ):
-    values = { "Keep": [ "Click logout", "Open menu", "Ghost" ], "Extras": [ ], "Audience": "operators", "Length": "2 minutes", "Add": "Nothing to add" }
+    values = { "Keep": [ "Click logout", "Open menu" ], "Extras": [ ], "Audience": "operators", "Length": "2 minutes", "Add": "Nothing to add" }
     values.update( over )
     return values
 
 
-def test_answers_are_read_in_card_order_and_ghosts_are_dropped():
+def test_answers_are_read_in_card_order():
     got = card_mod.read_answers( _answers( Extras=[ "Shortcut" ] ), _understanding(), _config() )
     assert got.kept_facets == [ "Open menu", "Click logout" ] and got.kept_extras == [ "Shortcut" ]
     assert ( got.audience, got.length_secs, got.added, got.added_something ) == ( "operators", 120, "", False )
@@ -204,14 +237,22 @@ def test_missing_answers_are_read_as_nothing():
     assert got.kept_extras == [ ] and got.added == "" and got.audience == "engineers"
 
 
-def test_nothing_kept_is_refused():
-    with pytest.raises( ValueError, match = "nothing was kept" ):
-        card_mod.read_answers( _answers( Keep=[ "Ghost" ] ), _understanding(), _config() )
+def test_none_of_these_keeps_nothing_and_adds_nothing():
+    got = card_mod.read_answers( _answers( Keep=[ "None of these" ], Extras=[ "None of these" ] ), _understanding(), _config() )
+    assert ( got.kept_facets, got.kept_extras, got.added ) == ( [ ], [ ], "" )
 
 
-def test_an_unoffered_length_is_refused():
-    with pytest.raises( ValueError, match = "not a length" ):
-        card_mod.read_answers( _answers( Length="7 minutes" ), _understanding(), _config() )
+def test_everything_written_in_is_joined():
+    got = card_mod.read_answers( _answers( Keep=[ "Open menu", " a ", " " ], Extras=[ "b" ], Length="soon", Add="c" ), _understanding(), _config() )
+    assert got.kept_facets == [ "Open menu" ] and got.added == "a; b; length: soon; c" and got.length_secs == 60
+
+
+def test_a_length_he_wrote_in_is_used():
+    assert card_mod.read_answers( _answers( Length="7 minutes" ), _understanding(), _config() ).length_secs == 420
+
+
+def test_answers_that_are_not_this_cards_are_refused():
+    with pytest.raises( RuntimeError, match="could not be read" ): card_mod.read_answers( { "response": "x" }, _understanding(), _config() )
 
 
 # ---- scenes ---------------------------------------------------------------------------------------------------
@@ -231,20 +272,20 @@ def test_the_scene_list_numbers_facets_then_extras_and_is_saved_whole( tmp_path 
 
 def test_a_new_demo_gets_its_own_folder_under_the_release( tmp_path, monkeypatch ):
     root = ( tmp_path / "io/demo-videos" ).resolve()
-    monkeypatch.setattr( folders, "demo_root", lambda project_root=None: root )
+    monkeypatch.setattr( demo_replay, "demo_root", lambda project_root=None: root )
     first, second = folder_mod.make_demo_folder( "v1" ), folder_mod.make_demo_folder( "v1" )
-    assert first != second and first.parent == root / "v1" and folder_mod.DEMO_ID_RE.fullmatch( first.name )
+    assert first != second and first.parent == root / "v1" and first.name.startswith( "demo-" )
     assert first.is_dir()
 
 
-@pytest.mark.parametrize( "release", [ "", "../x", None, "a/b" ] )
+@pytest.mark.parametrize( "release", [ "", "../x", 7, "a/b" ] )
 def test_a_release_that_is_not_a_folder_name_is_refused( release ):
-    with pytest.raises( ValueError ): folder_mod.make_demo_folder( release )
+    with pytest.raises( ValueError ): folder_mod.checked_release( release )
 
 
 def test_the_release_comes_from_the_ini():
-    assert folder_mod.configured_release() == "v0.2.6"
-    assert folder_mod.configured_release( SimpleNamespace( get_required=lambda key, silent=False: "vX" ) ) == "vX"
+    assert folder_mod.checked_release() == "v0.2.6"
+    assert folder_mod.checked_release( None, SimpleNamespace( get_required=lambda key, silent=False: "vX" ) ) == "vX"
 
 
 def test_a_manager_passed_in_is_read_instead_of_the_process_one():

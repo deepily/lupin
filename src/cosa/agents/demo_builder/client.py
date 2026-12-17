@@ -2,6 +2,7 @@
 
 import logging
 
+import cosa.utils.util as cu
 from cosa.agents.io_models.utils.json_object_recovery import recover_json_object
 from cosa.agents.presentation_generator.api_client import APIResponse
 from cosa.agents.shared.bounded_cc_client import BoundedCCClientBase, BoundedCCCostEstimate
@@ -64,11 +65,11 @@ class DemoBuilderClient( BoundedCCClientBase ):
         Make one bounded call through the in-process `sdk_query`.
 
         Ensures:
-            - runs with the read-only tools and config.max_turns
+            - runs with the read-only tools and config.max_turns, in the project root, so paths such as src/docs resolve
             - returns an APIResponse and records usage and cost
         """
         return await self._call_bounded(
             model, system_prompt, user_message, call_type, temperature, _no_steer,
             ( ClaudeAgentOptions, sdk_query, AssistantMessage, TextBlock, ResultMessage ),
-            DEMO_BUILDER_TOOLS, DEMO_BUILDER_PERMISSION, self.config.max_turns, APIResponse,
+            DEMO_BUILDER_TOOLS, DEMO_BUILDER_PERMISSION, self.config.max_turns, APIResponse, cwd=cu.get_project_root(),
         )

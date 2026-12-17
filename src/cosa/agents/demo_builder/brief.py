@@ -2,6 +2,11 @@
 
 from dataclasses import dataclass, field
 
+from cosa.agents.demo_builder.config import MAX_OPTIONS
+
+# One option of each tick-any question is "None of these".
+MAX_OFFERED = MAX_OPTIONS - 1
+
 SYSTEM_PROMPT = """You prepare a short narrated demo video of one feature of the Lupin application.
 Read the code, the wiki page and the tests of the feature the brief names, using your read-only tools.
 Then list the facets of the feature a demo could show, and up to {max_extras} extras worth adding that the brief did not ask for.
@@ -57,7 +62,7 @@ def build_user_message( brief, previous=None, kept=None, added=None ):
         lines.append( "Extras offered last time: " + ( "; ".join( item.name for item in previous.extras ) or "none" ) )
         lines.append( "Kept: " + ( "; ".join( kept ) or "nothing" ) )
         lines.append( f"He added: {added}" )
-        lines.append( "Revise the facets and extras to take what he added into account." )
+        lines.append( "Revise the facets and extras to take what he added into account. Repeat what he kept, with the name unchanged." )
     return "\n".join( lines )
 
 
@@ -70,7 +75,7 @@ def _items( raw, limit, label, taken=() ):
         - taken is the lowercase names already used by another list
 
     Ensures:
-        - returns at most limit Items, in order, each with a non-blank name and its own line of what it shows
+        - returns at most limit Items, and never more than a card question can offer, in order, each with a non-blank name and its own line of what it shows
         - drops an entry that is not an object, has a blank name, or repeats an earlier or taken name (ignoring case), before the limit counts
 
     Raises:
@@ -85,7 +90,7 @@ def _items( raw, limit, label, taken=() ):
         if not name or name.lower() in seen: continue
         seen.add( name.lower() )
         items.append( Item( name=name, shows=str( entry.get( "shows" ) or "" ).strip() ) )
-    return items[ :limit ]
+    return items[ :min( limit, MAX_OFFERED ) ]
 
 
 def read_understanding( reply, config ):
@@ -107,6 +112,26 @@ def read_understanding( reply, config ):
     if not facets: raise ValueError( "the reply names no facet to demo" )
     extras = _items( reply.get( "extras" ), config.max_extras, "extras", { item.name.lower() for item in facets } )
     return Understanding( summary=str( reply.get( "summary" ) or "" ).strip(), facets=facets, extras=extras )
+
+
+def carry_kept( understanding, previous, kept ):
+    """
+    Put back what he kept last round and the new reply left out.
+
+    Requires:
+        - understanding is this round's, previous is the last round's, and kept holds names from previous
+
+    Ensures:
+        - returns an Understanding whose facets and extras start with the kept ones the new reply does not name, ignoring case
+        - each list stays within what a card question can offer; a new item is dropped before one that was put back
+    """
+    named = { item.name.lower() for item in understanding.facets + understanding.extras }
+    def lost( items ): return [ item for item in items if item.name in kept and item.name.lower() not in named ]
+    return Understanding(
+        summary = understanding.summary,
+        facets  = ( lost( previous.facets ) + understanding.facets )[ :MAX_OFFERED ],
+        extras  = ( lost( previous.extras ) + understanding.extras )[ :MAX_OFFERED ],
+    )
 
 
 async def understand( client, brief, config, previous=None, kept=None, added=None ):

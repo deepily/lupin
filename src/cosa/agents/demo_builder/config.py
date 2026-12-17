@@ -20,6 +20,25 @@ KEY_MAP = {
 }
 
 
+# A card question needs at least two options and takes at most twenty; the notification model refuses others.
+MIN_OPTIONS, MAX_OPTIONS = 2, 20
+
+
+def _offered( entries, key ):
+    """
+    Check that a setting gives a card question a number of options it can show.
+
+    Ensures:
+        - returns entries unchanged
+
+    Raises:
+        - ValueError naming the key when there are fewer than two or more than twenty
+    """
+    if not MIN_OPTIONS <= len( entries ) <= MAX_OPTIONS:
+        raise ValueError( f"'{key}' needs {MIN_OPTIONS} to {MAX_OPTIONS} entries for the card, got {len( entries )}" )
+    return entries
+
+
 @dataclass
 class DemoBuilderConfig:
     """
@@ -48,8 +67,11 @@ class DemoBuilderConfig:
 
         Ensures:
             - returns the non-blank entries of audiences, in order
+
+        Raises:
+            - ValueError when there are fewer than two or more than twenty
         """
-        return split_csv( self.audiences )
+        return _offered( split_csv( self.audiences ), KEY_MAP[ "audiences" ] )
 
     def length_list( self ):
         """
@@ -59,10 +81,10 @@ class DemoBuilderConfig:
             - returns the entries of length_targets_seconds as ints, in order
 
         Raises:
-            - ValueError when an entry is not a positive whole number
+            - ValueError when an entry is not a positive whole number, or there are fewer than two or more than twenty
         """
-        lengths = [ int( entry ) for entry in split_csv( self.length_targets_seconds ) ]
-        if not lengths or any( length < 1 for length in lengths ):
+        lengths = _offered( [ int( entry ) for entry in split_csv( self.length_targets_seconds ) ], KEY_MAP[ "length_targets_seconds" ] )
+        if any( length < 1 for length in lengths ):
             raise ValueError( f"'demo builder length targets seconds' needs positive whole numbers, got {self.length_targets_seconds!r}" )
         return lengths
 

@@ -229,7 +229,7 @@ class BoundedCCClientBase:
         return "".join( collected ).strip(), input_tokens, output_tokens, sdk_cost_usd, stop_reason
 
     async def _call_bounded( self, model, system_prompt, user_message, call_type, temperature,
-                             steer, sdk, tools, permission_mode, max_turns, response_class ):
+                             steer, sdk, tools, permission_mode, max_turns, response_class, cwd=None ):
         """
         Run one text-synthesis call through the in-process `sdk_query` and wrap the reply.
 
@@ -240,10 +240,11 @@ class BoundedCCClientBase:
             - steer is the client's temperature-to-steer function, taking a float and returning a string
             - sdk is ( ClaudeAgentOptions, sdk_query, AssistantMessage, TextBlock, ResultMessage ), or stand-ins
             - response_class takes content, model, input_tokens, output_tokens, stop_reason, sdk_cost_usd, raw_response
+            - cwd is the folder file tools read from, or None for the process's own
 
         Ensures:
             - folds the steer for temperature into the system prompt
-            - builds the options with the given tools, permission mode and turn limit
+            - builds the options with the given tools, permission mode, turn limit and working folder
             - returns response_class with the reply, the usage, the stop reason and the SDK cost
             - with debug, prints the call and the usage, each led by the class label
 
@@ -263,6 +264,7 @@ class BoundedCCClientBase:
             tools           = tools,
             permission_mode = permission_mode,
             max_turns       = max_turns,
+            cwd             = cwd,
         )
 
         if self.debug: print( f"[{self.LABEL}] sdk_query {model} for {call_type} (max_turns={max_turns})" )

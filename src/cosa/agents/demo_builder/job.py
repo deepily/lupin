@@ -11,9 +11,12 @@ from cosa.agents.demo_builder import card as cards
 from cosa.agents.demo_builder import cosa_interface
 from cosa.agents.demo_builder import folder as demo_folders
 from cosa.agents.demo_builder import scenes
-from cosa.agents.demo_builder.brief import understand
+from cosa.agents.demo_builder.brief import carry_kept, understand
 from cosa.agents.demo_builder.config import load_config
 from cosa.agents.demo_narration import video_folder as folders
+from cosa.agents.utils.agent_notification_dispatcher import take_last_ask_answer_source
+
+CANCELLED = "Demo builder cancelled; nothing was saved."
 
 
 class DemoBuilderJob( AgenticJobBase ):
@@ -26,6 +29,7 @@ class DemoBuilderJob( AgenticJobBase ):
 
     Ensures:
         - scenes.json is written in a new folder under io/demo-videos/<release>/
+        - a run that fails or is cancelled before its answers are in makes no folder
         - the job never asks more than `demo builder max card rounds` cards
     """
 
@@ -79,46 +83,60 @@ class DemoBuilderJob( AgenticJobBase ):
         Send the card, read the answers and save the scene list.
 
         Ensures:
-            - refuses a blank or over-long brief before any model call
+            - refuses a bad brief, release or card setting before any model call
             - sends one card per round: the first always, a later one only when the answers added something and a round remains
-            - writes scenes.json from the last round's kept facets and extras
+            - what was kept in one round is offered again in the next, even when the model leaves it out
+            - writes scenes.json from the last round's kept facets and extras, in a folder made only then
             - artifacts hold abstract (the note with the link) and scenes_path, relative to io/
-            - returns a sentence naming the demo and its scene count; a cancel before the first call returns a sentence saying nothing was built
+            - returns a sentence naming the demo and its scene count
+            - a cancel is seen before the first model call and after every model call and card; it saves nothing and the sentence says so
 
         Raises:
-            - ValueError for a blank or over-long brief, or when nothing was kept or the length is not one offered
+            - ValueError for a bad brief, release or setting, or when nothing was kept and no round remains
+            - PermissionError when the card was answered by anyone but the operator
             - VoiceGateTimeoutError when nobody answers the card
+            - RuntimeError when the card's answers cannot be read
         """
         config = self.config or load_config()
         brief  = str( self.brief or "" ).strip()
         if not brief: raise ValueError( "the brief is blank" )
         if len( brief ) > config.max_brief_characters:
             raise ValueError( f"the brief has {len( brief )} characters; the limit is {config.max_brief_characters}" )
-        if self._cancel_requested: return "Demo builder cancelled before any model call."
+        release = demo_folders.checked_release( self.release )
+        config.audience_list()
+        config.length_list()
+        if self._cancel_requested: return CANCELLED
 
         self._set_chain_identity( cosa_interface )
-        client    = self._make_client( config )
-        directory = demo_folders.make_demo_folder( self.release or demo_folders.configured_release() )
-        demo_id   = directory.name
+        client = self._make_client( config )
         await cosa_interface.notify_progress( "Reading the feature for the demo.", priority="low", job_id=self.id_hash )
 
-        previous, kept, added = None, None, None
+        previous, kept, added = None, [ ], ""
         round_number = 0
         while True:
             round_number += 1
             understanding = await understand( client, brief, config, previous, kept, added )
-            questions, abstract = cards.build_card( understanding, config, round_number )
+            if self._cancel_requested: return CANCELLED
+            if previous is not None: understanding = carry_kept( understanding, previous, kept )
+            questions, abstract = cards.build_card( understanding, config, round_number, kept, added )
             response = await cosa_interface.present_choices(
                 questions, timeout=config.card_timeout_seconds, abstract=abstract, job_id=self.id_hash, priority="high"
             )
+            source = take_last_ask_answer_source()
+            if self._cancel_requested: return CANCELLED
+            if source in ( "default", "not_operator" ): raise PermissionError( f"the card was not answered by the operator ({source})" )
             answers = cards.read_answers( response[ "answers" ], understanding, config )
-            if not answers.added_something or round_number >= config.max_card_rounds: break
             previous, kept, added = understanding, answers.kept_facets + answers.kept_extras, answers.added
+            if not answers.added_something or round_number >= config.max_card_rounds: break
+        if not kept: raise ValueError( "nothing was kept, so there is no scene to build" )
 
+        directory  = demo_folders.make_demo_folder( release )
+        demo_id    = directory.name
         scene_list = scenes.build_scene_list( demo_id, brief, understanding, answers, round_number )
         path       = scenes.write_scene_list( directory, scene_list )
         relative   = f"demo-videos/{folders.relative_name( directory )}/{scenes.SCENES_NAME}"
-        note       = f"Scene list for {demo_id}: {folders.view_link( directory, scenes.SCENES_NAME, 'scenes.json' )}"
+        note       = f"Scene list for {demo_id}: {folders.view_link( directory, scenes.SCENES_NAME, 'scenes.json' )}\n\nFor {answers.audience}, {cards.length_label( answers.length_secs )}."
+        if added: note += f"\n\nNot acted on: {added}"
         self.artifacts[ "scenes_path" ] = relative
         self.artifacts[ "abstract" ]    = note
         await cosa_interface.notify_progress( f"The demo scene list is ready, {len( scene_list[ 'scenes' ] )} scenes.", priority="low", abstract=note, job_id=self.id_hash )
