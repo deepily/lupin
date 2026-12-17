@@ -534,6 +534,27 @@ JOB_ARG_CONTRACTS = {
         "fallback_defaults"  : {},
     },
 
+    # Submitted by name, not an agent a person asks for by voice (demo builder, row e33d7c42). It reads the
+    # feature on bounded Claude Code and sends one clarification card, so only an admin person's submit
+    # builds it. Not speakable, not user-initiable, not in the router prompt or corpus
+    # (see INITIAL_DETECTION_EXEMPTIONS).
+    "agent router go to demo builder" : {
+        "job_prefix"         : "db",
+        "cli_module"         : None,
+        "job_class_path"     : "cosa.agents.demo_builder.job.DemoBuilderJob",
+        "display_name"       : "Demo Builder",
+        "required_user_args" : [ "brief" ],
+        "system_provided"    : [ "user_id", "user_email", "session_id" ],
+        "arg_mapping"        : {
+            "brief"   : "brief",
+            "release" : "release",
+        },
+        "fallback_questions" : {
+            "brief" : "In a sentence or two, which feature should the demo show?",
+        },
+        "fallback_defaults"  : {},
+    },
+
     # Server-enqueued, not an agent a person asks for (principle learner, phase 1 step 5). The
     # extractor runs after an attributed human answer and the server enqueues it. This command
     # exists so the :8000 test run can submit the model-door probe through /api/v2/submit

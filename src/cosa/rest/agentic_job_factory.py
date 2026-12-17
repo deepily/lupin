@@ -774,6 +774,39 @@ def _build_demo_narration( command, args_dict, user_id, user_email, session_id, 
     return _finish( job, command, args_dict, scheduled_at, monopolize, spawned_by_id_hash )
 
 
+def _build_demo_builder( command, args_dict, user_id, user_email, session_id, debug, verbose,
+                         scheduled_at, monopolize, spawned_by_id_hash ):
+    """
+    Build the job for `agent router go to demo builder`.
+
+    Requires:
+        - args_dict carries brief, and may carry release, a `demo video release` folder name
+
+    Ensures:
+        - the job is built only for an admin person
+        - `_finish` records this command on the job
+
+    Raises:
+        - ValueError when the submitter is not an admin person, or the brief is not a non-blank string
+    """
+    from cosa.agents.demo_builder.job import DemoBuilderJob
+
+    _require_admin_person( user_email )
+    brief = args_dict.get( "brief" )
+    if not isinstance( brief, str ) or not brief.strip():
+        raise ValueError( "the demo builder needs a brief: a sentence or two naming the feature to show" )
+    job = DemoBuilderJob(
+        brief      = brief,
+        release    = args_dict.get( "release" ) or None,
+        user_id    = user_id,
+        user_email = user_email,
+        session_id = session_id,
+        debug      = debug,
+        verbose    = verbose
+    )
+    return _finish( job, command, args_dict, scheduled_at, monopolize, spawned_by_id_hash )
+
+
 def _build_bug_fix_expediter( command, args_dict, user_id, user_email, session_id, debug, verbose,
                         scheduled_at, monopolize, spawned_by_id_hash ):
     """
@@ -931,6 +964,7 @@ _UNWRAPPED_JOB_BUILDERS = {
     "agent router go to mock job"                  : _build_mock_job,
     "agent router go to principle extractor"       : _build_principle_extractor,
     "agent router go to demo narration"            : _build_demo_narration,
+    "agent router go to demo builder"              : _build_demo_builder,
     "agent router go to bug fix expediter"         : _build_bug_fix_expediter,
     "agent router go to test fix expediter"        : _build_test_fix_expediter,
     "agent router go to test fix expediter resume" : _build_test_fix_expediter_resume,

@@ -1,0 +1,14 @@
+"""How the demo builder job sends notifications and asks: its sender identity."""
+
+from typing import Optional
+
+from cosa.agents.utils.agent_notification_dispatcher import AgentNotificationDispatcher, make_interface_functions
+
+AGENT_TYPE  = "demo.builder.job"
+_dispatcher = AgentNotificationDispatcher( agent_type=AGENT_TYPE )
+
+SENDER_ID   = _dispatcher.build_sender_id()
+# The job owner's address, set by the job when it runs.
+TARGET_USER : Optional[ str ] = None
+
+notify_progress, _ask_confirmation, _get_feedback, present_choices = make_interface_functions( globals(), push_session_name=False, choices_extras=( "priority", ) )
