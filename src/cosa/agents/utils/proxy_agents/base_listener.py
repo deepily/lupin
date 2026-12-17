@@ -28,6 +28,7 @@ import requests
 import websockets
 
 from cosa.agents.utils.proxy_agents.base_config import (
+    CLOSE_CODE_SESSION_IN_USE,
     DEFAULT_SERVER_HOST,
     DEFAULT_SERVER_PORT,
     RECONNECT_INITIAL_DELAY,
@@ -63,7 +64,8 @@ class BaseWebSocketListener:
     LOG_PREFIX = "[Listener]"
 
     # Subclass override point: True keeps reconnecting while the server is unavailable,
-    # and stops only after RECONNECT_MAX_ATTEMPTS refused logins.
+    # and stops only after RECONNECT_MAX_ATTEMPTS refusals: a login the server rejects, or a
+    # session id it says another account is using.
     KEEPS_RETRYING = False
 
     def __init__(
@@ -201,7 +203,8 @@ class BaseWebSocketListener:
             - Reconnects with exponential backoff on disconnection
             - Stops after RECONNECT_MAX_ATTEMPTS consecutive failures
             - With KEEPS_RETRYING, failures alone never stop it; it stops after
-              RECONNECT_MAX_ATTEMPTS refused logins (401 or 403) since the last connect
+              RECONNECT_MAX_ATTEMPTS refusals since the last connect: logins answered 401
+              or 403, and sockets closed because another account is using the session id
             - Returns cleanly when stop() is called
             - Every reconnect decision is emitted through _log, so a subclass that
               timestamps its log records when each backoff wake fired
@@ -235,7 +238,7 @@ class BaseWebSocketListener:
 
         if self.KEEPS_RETRYING:
             if self._refused_logins >= RECONNECT_MAX_ATTEMPTS:
-                self._log( f"{self.LOG_PREFIX} Login refused {RECONNECT_MAX_ATTEMPTS} times. Giving up." )
+                self._log( f"{self.LOG_PREFIX} Login or session id refused {RECONNECT_MAX_ATTEMPTS} times. Giving up." )
         elif self._attempt >= RECONNECT_MAX_ATTEMPTS:
             self._log( f"{self.LOG_PREFIX} Max reconnection attempts ({RECONNECT_MAX_ATTEMPTS}) reached. Giving up." )
 
@@ -339,7 +342,11 @@ class BaseWebSocketListener:
             await ws.send( json.dumps( auth_msg ) )
 
             # Wait for auth response
-            auth_response = await asyncio.wait_for( ws.recv(), timeout=10.0 )
+            try:
+                auth_response = await asyncio.wait_for( ws.recv(), timeout=10.0 )
+            except websockets.ConnectionClosed as closed:
+                if closed.rcvd is not None and closed.rcvd.code == CLOSE_CODE_SESSION_IN_USE: self._refused_logins += 1
+                raise
             auth_data     = json.loads( auth_response )
 
             if auth_data.get( "type" ) == "auth_success":

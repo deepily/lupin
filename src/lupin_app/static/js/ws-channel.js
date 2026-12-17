@@ -41,7 +41,7 @@ export const STATE = Object.freeze( {
  * Name of the `window` event dispatched when a channel gives up reconnecting.
  *
  * The event detail holds `name`, `attempts`, `reason` and `code`. The reason is
- * "auth-permanent", "budget-exhausted" or "rapid-fail".
+ * "auth-permanent", "session-in-use", "budget-exhausted" or "rapid-fail".
  */
 export const CIRCUIT_OPEN_EVENT = "ws-circuit-open";
 /**
@@ -74,6 +74,10 @@ const WS_OPEN       = 1;
 // failure is transient (e.g. expired access token). 4001/4002/4003 mapping is
 // frozen in 01-design-review.md Q11 and added server-side in Phase 5.
 const PERMANENT_CLOSE_CODES = new Set( [ 4001, 4002, 4003 ] );
+
+// The session id in the channel's URL is connected under another user. The same URL would be
+// refused again, so the channel stops. The consumer calls `retryLater( newUrl )` with a new id.
+const SESSION_IN_USE_CLOSE_CODE = 4005;
 
 // ===========================================================================
 // Public helper — full-jitter exponential backoff
@@ -138,7 +142,7 @@ export function createChannel( opts ) {
         throw new Error( "ws-channel: opts.name is required (non-empty string)" );
     }
 
-    const url             = opts.url;
+    let   url             = opts.url;
     const name            = opts.name;
     const onMessage       = typeof opts.onMessage       === "function" ? opts.onMessage       : null;
     const onBinaryMessage = typeof opts.onBinaryMessage === "function" ? opts.onBinaryMessage : null;
@@ -324,6 +328,10 @@ export function createChannel( opts ) {
                 openCircuit( "auth-permanent", code );
                 return;
             }
+            if ( code === SESSION_IN_USE_CLOSE_CODE ) {
+                openCircuit( "session-in-use", code );
+                return;
+            }
             handleClose();
         };
 
@@ -383,16 +391,18 @@ export function createChannel( opts ) {
     // openCircuit — terminal state until manualRetry(). Cancels timers,
     // releases the socket, dispatches CIRCUIT_OPEN_EVENT with detail.reason
     // so the consumer can route the response (Phase 5: auth-permanent →
-    // token-refresh path; budget-exhausted / rapid-fail → standard banner).
+    // token-refresh path; session-in-use → a new session id;
+    // budget-exhausted / rapid-fail → standard banner).
     //
     // Phase 5: detail now carries `reason` (string) and optional `code`
     // (numeric WebSocket close code) alongside the existing name + attempts.
     //
-    // @param {string} [reason] one of "auth-permanent" | "budget-exhausted" |
-    //   "rapid-fail" — defaults to "budget-exhausted" for backward compat
+    // @param {string} [reason] one of "auth-permanent" | "session-in-use" |
+    //   "budget-exhausted" | "rapid-fail" — defaults to "budget-exhausted" for backward compat
     //   with any direct callers that did not pass a reason.
     // @param {number} [code] the underlying WebSocket close code when the
-    //   reason is "auth-permanent" (e.g. 4001/4002/4003). null otherwise.
+    //   reason is "auth-permanent" (e.g. 4001/4002/4003) or "session-in-use"
+    //   (4005). null otherwise.
     // -----------------------------------------------------------------------
     function openCircuit( reason, code ) {
         cancelBackoff();
@@ -450,11 +460,12 @@ export function createChannel( opts ) {
 
     // -----------------------------------------------------------------------
     // retryLater — drop a socket the server refused to sign in and reconnect
-    // with the normal backoff. The attempt counter is kept, so a server that
+    // with the normal backoff, at `newUrl` from now on when one is given. The attempt counter is kept, so a server that
     // refuses every time ends in OPEN_CIRCUIT. Any other state has nothing to
     // drop: it is signed in, already on its way, or closed by the page.
     // -----------------------------------------------------------------------
-    function retryLater() {
+    function retryLater( newUrl ) {
+        if ( newUrl ) url = newUrl;
         if ( state !== STATE.AUTHENTICATING && state !== STATE.OPEN_CIRCUIT ) return;
         cancelHandshake();
         if ( ws ) {

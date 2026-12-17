@@ -1634,7 +1634,7 @@ test("Test 44: retry click confirm → POST /api/v2/ask re-asking the stored que
   const bus  = createEventBusForTesting();
   const api  = makeStubApi();
   const jobs = createJobStore({ bus });
-  const renderer = createJobsPaneRenderer({ eventBus: bus, stores: { jobs }, api, websocketId: "wise-penguin" });
+  const renderer = createJobsPaneRenderer({ eventBus: bus, stores: { jobs }, api, websocketId: () => "wise-penguin" });
   const root = makeRoot();
   renderer.mount(root);
   emitJobAdded(bus, makeJob({ id_hash: "dead-1", status: "dead", meta: { question_text: "what is 2 + 2?" } }));
@@ -1684,7 +1684,7 @@ test("Test 45b: a card with no stored question does not POST and does not prompt
   const bus  = createEventBusForTesting();
   const api  = makeStubApi();
   const jobs = createJobStore({ bus });
-  const renderer = createJobsPaneRenderer({ eventBus: bus, stores: { jobs }, api, websocketId: "wise-penguin" });
+  const renderer = createJobsPaneRenderer({ eventBus: bus, stores: { jobs }, api, websocketId: () => "wise-penguin" });
   const root = makeRoot();
   renderer.mount(root);
   emitJobAdded(bus, makeJob({ id_hash: "dead-1", status: "dead", meta: {} }));
@@ -1707,7 +1707,7 @@ test("Test 46: retry confirm-CANCEL aborts with no POST (W5)", async () => {
   const bus  = createEventBusForTesting();
   const api  = makeStubApi();
   const jobs = createJobStore({ bus });
-  const renderer = createJobsPaneRenderer({ eventBus: bus, stores: { jobs }, api, websocketId: "wise-penguin" });
+  const renderer = createJobsPaneRenderer({ eventBus: bus, stores: { jobs }, api, websocketId: () => "wise-penguin" });
   const root = makeRoot();
   renderer.mount(root);
   emitJobAdded(bus, makeJob({ id_hash: "dead-1", status: "dead", meta: { question_text: "what is 2 + 2?" } }));
@@ -1725,7 +1725,7 @@ test("Test 47: retry POST failure logs + changes nothing (W5)", async () => {
   const bus  = createEventBusForTesting();
   const api  = makeControllableApi([], async (path) => { throw new ApiError(500, path, "boom"); });
   const jobs = createJobStore({ bus });
-  const renderer = createJobsPaneRenderer({ eventBus: bus, stores: { jobs }, api, websocketId: "wise-penguin" });
+  const renderer = createJobsPaneRenderer({ eventBus: bus, stores: { jobs }, api, websocketId: () => "wise-penguin" });
   const root = makeRoot();
   renderer.mount(root);
   // The question is REQUIRED for this test to test what it says. After the 2026-08-21

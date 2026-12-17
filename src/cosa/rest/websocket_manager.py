@@ -33,6 +33,19 @@ CLOSE_CODE_SUPERSEDED = 4004
 # named here so the two displacement paths read alike and neither spells a literal).
 CLOSE_CODE_AUTH_SESSION_CONFLICT = 4002
 
+# The session id a socket asked for is connected under another user, so the socket is refused
+# and the user who holds the id keeps theirs. The token is good: a client picks a new id, and
+# must not refresh its token or sign its user out. Defined here beside the check that decides it.
+CLOSE_CODE_SESSION_IN_USE = 4005
+
+
+class SessionHeldByAnotherUser( Exception ):
+    """
+    A session id is connected under a different user than the one asking for it.
+
+    Its text is safe to send to the client: it names neither the id's owner nor their sockets.
+    """
+
 
 class WebSocketManager:
     """
@@ -94,6 +107,11 @@ class WebSocketManager:
         # (`client_type` in auth_request); absent marker ⇒ "web" — existing web
         # clients and the audio WS never send it, so they can never suppress a wake.
         self.session_client_types: Dict[str, str] = {}
+        # Audio sockets that are open and have not signed in, each with the session id it asked for.
+        # They are in no other map, so an unsigned socket can replace nobody's and receives nothing.
+        # A speech request reads this to wait for the sign-in. Keyed by socket: the endpoint that
+        # added one takes it out when it signs in or closes, so disconnect() has nothing to sweep.
+        self.sockets_awaiting_sign_in: Dict[WebSocket, str] = {}
         # CC transcript console watchers (row 27760534): cc_session_id (a SEAT's
         # stable_session_id) → the set of BROWSER session_ids watching it. Note the two
         # id spaces: the KEY is a Claude Code seat, the VALUES are browser sockets, and
@@ -201,7 +219,7 @@ class WebSocketManager:
         self.main_loop = loop
         print( "[WS] Event loop reference stored for thread-safe operations" )
     
-    def connect( self, websocket: WebSocket, session_id: str, user_id: str = None, subscribed_events: List[str] = None, email: str = None, roles: list = None, client_type: str = None, device_id: str = None ):
+    def connect( self, websocket: WebSocket, session_id: str, user_id: str = None, subscribed_events: List[str] = None, email: str = None, roles: list = None, client_type: str = None, device_id: str = None, enforce_single_session: bool = True ):
         """
         Add a new WebSocket connection with optional user association.
 
@@ -217,9 +235,12 @@ class WebSocketManager:
             - device_id (if provided) is the `device_id` value from the same
               auth_request — a stable per-install id. It is only consulted for a
               mobile session
+            - enforce_single_session is False for an audio socket, which must not
+              displace the queue socket of its own page
 
         Ensures:
-            - Adds connection to active_connections dictionary
+            - Adds connection to active_connections dictionary, replacing the same
+              user's socket on this session_id, dead or alive
             - Associates session with user if user_id provided
             - Closes old sessions if single-session policy enabled
             - Sets up event subscriptions (defaults to "*" for all events)
@@ -232,17 +253,21 @@ class WebSocketManager:
             - Records the session's client type in session_client_types — "mobile"
               iff client_type == "mobile", any other explicit value means "web"; an
               absent client_type writes "web" only for an unmapped session_id and
-              never downgrades an established "mobile" entry (the mobile app's
-              audio-WS connect reuses the queue-WS session id without a marker).
-              This reuse is not universal: the web app notifications.js opens its
-              audio socket on a separate session id, so there it lands as its own
-              "web" entry rather than meeting an existing one.
+              never downgrades an established "mobile" entry (an audio socket may
+              reuse the mobile app's queue session id without a marker)
 
         Raises:
+            - SessionHeldByAnotherUser if another user is connected on session_id. The
+              check and the registration share one synchronous step, so no race
             - Exception if closing old WebSocket connections fails (handled gracefully)
         """
+        holder = self.session_to_user.get( session_id )
+        if session_id in self.active_connections and holder is not None and holder != user_id:
+            print( f"[WS] Refused session {session_id} to user {user_id}: it is connected under another user" )
+            raise SessionHeldByAnotherUser( "session_id_in_use" )
+
         # Check for single-session policy
-        if user_id and self.single_session_per_user and user_id in self.user_sessions:
+        if enforce_single_session and user_id and self.single_session_per_user and user_id in self.user_sessions:
             existing_sessions = self.user_sessions[user_id][:]
             if len( existing_sessions ) > 0:
                 print( f"[WS] User {user_id} already connected with {len(existing_sessions)} session(s), closing old ones" )

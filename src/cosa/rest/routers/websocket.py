@@ -16,7 +16,7 @@ from urllib.parse import unquote
 
 # Import dependencies
 from cosa.rest.auth import get_current_user, TokenExpiredException
-from cosa.rest.websocket_manager import WebSocketManager, CLOSE_CODE_SUPERSEDED
+from cosa.rest.websocket_manager import WebSocketManager, CLOSE_CODE_SESSION_IN_USE, CLOSE_CODE_SUPERSEDED, SessionHeldByAnotherUser
 
 router = APIRouter(tags=["websocket"])
 
@@ -53,6 +53,12 @@ router = APIRouter(tags=["websocket"])
 #         it is emitted, and imported here so this block stays the ONE place
 #         every application close code is catalogued. This module already imports
 #         that one, so defining it there and importing here avoids a cycle.
+#
+#   4005  Session id in use: the token is good, but the id is connected under
+#         another user, who keeps it. Sent by both endpoints with no auth_error
+#         before it, because clients answer auth_error with a token refresh. The
+#         client asks again with a new session id. Defined in `websocket_manager`
+#         beside the check.
 # =============================================================================
 CLOSE_CODE_AUTH_INVALID_TOKEN     = 4001
 CLOSE_CODE_AUTH_SESSION_CONFLICT  = 4002
@@ -227,8 +233,10 @@ async def websocket_audio_endpoint(websocket: WebSocket, session_id: str):
         - WebSocket connection must be established
 
     Postconditions:
-        - Manages WebSocket connection lifecycle
-        - Stores connection in websocket_manager for audio streaming
+        - Registers the socket in websocket_manager only once it has signed in
+        - Until then the socket replaces nobody's, receives no event and cancels no speech
+        - A refused token answers auth_error and leaves the socket open to sign in again
+        - A session id connected under another user closes this socket with 4005
         - Handles disconnection cleanup
     """
     # Get dependencies from main module
@@ -250,26 +258,12 @@ async def websocket_audio_endpoint(websocket: WebSocket, session_id: str):
     
     await websocket.accept()
     
-    # Check if this session has been pre-registered with a user (from TTS request)
-    user_id = websocket_manager.session_to_user.get(session_id)
-    
     # Audio WebSocket should only receive audio-related events
     audio_events = ["audio_streaming_status", "audio_streaming_complete", "sys_ping"]
     
-    if not user_id:
-        # If no pre-registration, audio WebSocket connections don't require immediate auth
-        # The user association will be established when TTS request comes in
-        print(f"[WS-AUDIO] No pre-registered user for session {session_id}, connecting without user association")
-        websocket_manager.connect(websocket, session_id, subscribed_events=audio_events)
-    else:
-        print(f"[WS-AUDIO] Found pre-registered user {user_id} for session {session_id}")
-        websocket_manager.connect(websocket, session_id, user_id, subscribed_events=audio_events)
+    websocket_manager.sockets_awaiting_sign_in[ websocket ] = session_id
     
-    if app_debug:
-        user_info = user_id if user_id else "no-user-yet"
-        print( f"[WEBSOCKET] New connection on /ws/audio/{session_id} endpoint (audio streaming WebSocket) for user {user_info}" )
-    
-    print(f"[WS-AUDIO] Audio WebSocket connected for session: {session_id}")
+    print(f"[WS-AUDIO] Audio WebSocket open for session: {session_id}, waiting for its sign-in")
     
     try:
         # Send connection confirmation
@@ -300,19 +294,12 @@ async def websocket_audio_endpoint(websocket: WebSocket, session_id: str):
                         user_info = await verify_token( token )
                         auth_user_id = user_info[ "uid" ]
 
-                        # Update session with user association
-                        websocket_manager.session_to_user[ session_id ] = auth_user_id
-                        if auth_user_id not in websocket_manager.user_sessions:
-                            websocket_manager.user_sessions[ auth_user_id ] = []
-                        if session_id not in websocket_manager.user_sessions[ auth_user_id ]:
-                            websocket_manager.user_sessions[ auth_user_id ].append( session_id )
-                        if user_info.get( "email" ):
-                            websocket_manager.user_to_email[ auth_user_id ] = user_info[ "email" ]
-
-                        # Update subscriptions from auth message
-                        subscribed_events = message.get( "subscribed_events", audio_events )
-                        valid_events = [ e for e in subscribed_events if e == "*" or e in websocket_manager.available_events ]
-                        websocket_manager.session_subscriptions[ session_id ] = valid_events
+                        websocket_manager.connect(
+                            websocket, session_id, auth_user_id,
+                            message.get( "subscribed_events" ) or audio_events,
+                            email=user_info.get( "email" ), enforce_single_session=False
+                        )
+                        websocket_manager.sockets_awaiting_sign_in.pop( websocket, None )
 
                         await websocket.send_json({
                             "type"       : "auth_success",
@@ -321,6 +308,10 @@ async def websocket_audio_endpoint(websocket: WebSocket, session_id: str):
                         })
                         print( f"[WS-AUDIO] Authenticated session [{session_id}] for user [{auth_user_id}] ({user_info.get( 'email', '?' )})" )
                         print( f"[WS] STATE after audio auth: {len( websocket_manager.active_connections )} active, {len( websocket_manager.user_sessions )} users: {list( websocket_manager.user_sessions.keys() )[ :3 ]}" )
+
+                    except SessionHeldByAnotherUser as refusal:
+                        await websocket.close( code=CLOSE_CODE_SESSION_IN_USE, reason=str( refusal ) )
+                        break
 
                     except Exception as auth_err:
                         print( f"[WS-AUDIO] Auth failed for session [{session_id}]: {auth_err}" )
@@ -345,23 +336,25 @@ async def websocket_audio_endpoint(websocket: WebSocket, session_id: str):
     except WebSocketDisconnect:
         pass
     finally:
-        # Cancel any active streaming tasks for this session
-        if session_id in active_tasks:
-            print(f"[WS-AUDIO] Cancelling active streaming task for session: {session_id}")
-            active_tasks[session_id].cancel()
-            try:
-                await active_tasks[session_id]
-            except asyncio.CancelledError:
-                pass
-            del active_tasks[session_id]
-        
-        # Only disconnect if OUR websocket is still the active one
-        # (prevents race: reconnection with same session_id already replaced us)
+        websocket_manager.sockets_awaiting_sign_in.pop( websocket, None )
+
+        # Only clean up if our websocket is still the active one: the session may belong to a newer
+        # socket of the same page, or to another user when this one never signed in
         if websocket_manager.active_connections.get( session_id ) is websocket:
             websocket_manager.disconnect( session_id )
             print( f"[WS-AUDIO] Audio WebSocket disconnected for session: {session_id}" )
+
+            # Cancel any active streaming task for this session
+            task = active_tasks.pop( session_id, None )
+            if task is not None:
+                print(f"[WS-AUDIO] Cancelling active streaming task for session: {session_id}")
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
         else:
-            print( f"[WS-AUDIO] Skipping disconnect for {session_id} — replaced by new connection" )
+            print( f"[WS-AUDIO] Skipping disconnect for {session_id} — not signed in, or replaced by new connection" )
 
 # ── CC transcript console verbs (row 27760534) ────────────────────────────────
 
@@ -629,6 +622,7 @@ async def websocket_queue_endpoint(websocket: WebSocket, session_id: str):
     Postconditions:
         - Manages WebSocket connection for queue updates
         - Associates connection with authenticated user
+        - A session id connected under another user closes this socket with 4005
         - Handles disconnection cleanup
     """
     # Get dependencies from main module
@@ -799,6 +793,10 @@ async def websocket_queue_endpoint(websocket: WebSocket, session_id: str):
                 "undelivered_count": undelivered_count
             })
 
+        except SessionHeldByAnotherUser as refusal:
+            # No auth_error: the token is good, and clients answer auth_error with a token refresh
+            await websocket.close( code=CLOSE_CODE_SESSION_IN_USE, reason=str( refusal ) )
+            return
         except TokenExpiredException:
             print( f"[WS-QUEUE-AUTH] Token expired for session [{session_id}] — client should refresh" )
             await websocket.send_json({

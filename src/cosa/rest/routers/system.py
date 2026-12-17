@@ -19,7 +19,7 @@ from typing import Dict, Any, Optional
 
 # Import dependencies
 from ..auth import get_current_user, get_current_user_id
-from cosa.rest.auth_middleware import require_admin
+from cosa.rest.auth_middleware import is_admin, require_admin
 from cosa.rest.middleware.api_key_auth import require_api_key_or_jwt
 from ..dependencies.config import get_config_manager, get_id_generator
 from cosa.config.configuration_manager import ConfigurationManager
@@ -607,13 +607,13 @@ async def auth_test(current_user: dict = Depends(get_current_user)):
 @router.get(
     "/api/websocket-sessions",
     summary     = "List WebSocket sessions",
-    description = "Return info about all active WebSocket sessions including user counts and policy state."
+    description = "Return the caller's own active WebSocket sessions, or every user's for an admin, with user counts and policy state."
 )
 async def get_websocket_sessions(
     current_user: dict = Depends(get_current_user)
 ):
     """
-    Get comprehensive information about all active WebSocket sessions with metrics.
+    Get the active WebSocket sessions the caller may see, with metrics over those sessions.
     
     Requires:
         - Valid JWT authentication token in Authorization header
@@ -622,8 +622,8 @@ async def get_websocket_sessions(
         - WebSocketManager has get_all_sessions_info() method
         
     Ensures:
-        - Retrieves all active WebSocket session information
-        - Calculates session metrics including total and unique users
+        - An admin gets every session; anybody else gets only the sessions of their own
+        - Calculates session metrics, total and unique users included, over the sessions returned
         - Identifies users with multiple concurrent sessions
         - Returns single session policy configuration status
         - Includes comprehensive session details and statistics
@@ -643,6 +643,8 @@ async def get_websocket_sessions(
     websocket_manager = main_module.websocket_manager
     
     sessions = websocket_manager.get_all_sessions_info()
+    if not is_admin( current_user ):
+        sessions = [ session for session in sessions if session[ "user_id" ] == current_user[ "uid" ] ]
     
     # Calculate metrics
     total_sessions = len(sessions)

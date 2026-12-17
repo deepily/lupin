@@ -340,7 +340,7 @@ class TestWebsocketSessionsFalsyUser( unittest.IsolatedAsyncioTestCase ):
         main.websocket_manager = wsm
         with patch( "cosa.utils.util.get_current_datetime_iso", return_value=_TS ), \
              _patch_fastapi_main( main ):
-            result = await get_websocket_sessions( { "user_id": "admin" } )
+            result = await get_websocket_sessions( { "uid": "admin", "roles": [ "admin" ] } )
         self.assertEqual( result[ "total_sessions" ], 3 )
         self.assertEqual( result[ "unique_users" ], 1 )    # only u1 counts
 

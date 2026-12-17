@@ -41,6 +41,10 @@ const DEFAULT_MAX_ATTEMPTS = 20;
 // 4003 → permission-denied.
 const PERMANENT_CLOSE_CODES = new Set<number>([ 4001, 4002, 4003 ]);
 
+// Another user holds this session id (row 9c47e766). The token is good, so the next attempt uses a
+// new id. It keeps the ordinary backoff and budget, so a server that refuses every id ends in `failed`.
+const SESSION_IN_USE_CLOSE_CODE = 4005;
+
 // Auth-handshake watchdog (parity with legacy ws-channel.js HANDSHAKE_TIMEOUT_MS;
 // audit 391781cd). After the reconnect-parity fix the CSM advances to `connected`
 // ONLY on auth_success, so a server that completes the WS handshake (TCP open) but
@@ -69,6 +73,7 @@ export interface Transport {
  * What a transport is built from.
  *
  * It needs the auth manager, the bus and the base URL. `WebSocketCtor`, `graceMs` and `maxAttempts` are optional.
+ * `replaceSessionId` returns the id to use once the server says another user holds the current one.
  */
 export interface BaseTransportOptions {
   authManager   : AuthManager;
@@ -77,6 +82,7 @@ export interface BaseTransportOptions {
   WebSocketCtor?: typeof WebSocket;
   graceMs?      : number;
   maxAttempts?  : number;
+  replaceSessionId? : () => string;
 }
 
 interface AuthRequestEnvelope {
@@ -107,6 +113,7 @@ export abstract class BaseTransportImpl implements Transport {
   protected readonly WSCtor?      : typeof WebSocket;
   protected readonly maxAttempts  : number;
   protected readonly graceMs?     : number;
+  protected readonly replaceSessionId? : () => string;
 
   protected abstract readonly transportName    : string;
   protected abstract readonly endpointPath     : string;
@@ -138,6 +145,7 @@ export abstract class BaseTransportImpl implements Transport {
     this.WSCtor      = opts.WebSocketCtor;
     this.maxAttempts = opts.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     if (opts.graceMs !== undefined) this.graceMs = opts.graceMs;
+    if (opts.replaceSessionId !== undefined) this.replaceSessionId = opts.replaceSessionId;
   }
 
   /**
@@ -382,6 +390,7 @@ export abstract class BaseTransportImpl implements Transport {
     this.cancelHandshakeTimer();
     /* c8 ignore next */ // post-stop callbacks: stop() unsubscribes + nulls csm; a straggler onClose firing after teardown finds csm=null and returns (same defensive pattern as onStateChange).
     if (!this.csm) return;
+    if (e.code === SESSION_IN_USE_CLOSE_CODE && this.replaceSessionId) this.sessionId = this.replaceSessionId();
     if (PERMANENT_CLOSE_CODES.has(e.code)) {
       this.csm.send({ type: "permanent_failure", reason: "auth-permanent", code: e.code });
     } else {

@@ -774,16 +774,16 @@ async def require_live_session( ws_manager, session_id, user_id, tag, debug=Fals
 
     Ensures:
         - returns None when the session is connected and belongs to user_id
-        - a connected session with no owner is given three seconds for its socket to sign in
+        - an open socket with no owner is given three seconds to sign in, when nobody else has the session
         - the wait also covers a page that replaces that socket, and it never blocks the event loop
         - naming a session with no owner never claims it, and a refused request registers nothing
         - every other refusal comes at once, with the same answer
-        - so a slow refusal does reveal one thing: the id named a connected socket not yet signed in
+        - so a slow refusal does reveal one thing: the id named an open socket not yet signed in
 
     Raises:
         - HTTPException 404 when the session is not connected, has no owner or belongs to another user
     """
-    if ws_manager.is_connected( session_id ):
+    if ws_manager.is_connected( session_id ) or session_id in ws_manager.sockets_awaiting_sign_in.values():
         for _ in range( SIGN_IN_CHECKS ):
             if ws_manager.session_to_user.get( session_id ) is not None: break
             await asyncio.sleep( SIGN_IN_CHECK_SECONDS )

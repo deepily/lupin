@@ -20,6 +20,12 @@ DEFAULT_SERVER_HOST = "localhost"
 DEFAULT_SERVER_PORT = 7999
 
 
+# The server's close code for a session id that is connected under another account. It is
+# repeated here because importing websocket_manager would pull the server into every listener;
+# a unit test holds the two equal.
+CLOSE_CODE_SESSION_IN_USE = 4005
+
+
 # ============================================================================
 # Reconnection Parameters
 # ============================================================================
