@@ -9,6 +9,7 @@ index and asks for the shortlist by key. A failure is a named CandidateError and
 import hashlib
 import json
 import pathlib
+import time
 import urllib.error
 import urllib.request
 
@@ -17,6 +18,7 @@ from cosa.repo.symindex.candidates import search as cs_search
 from cosa.repo.symindex.candidates import vector_store as vs
 from cosa.repo.symindex.candidates import wiki_list
 from cosa.repo.symindex.candidates.errors import CandidateError
+from cosa.utils.bounded_retry import RetryPolicy, retry_call
 from cosa.utils.http_json import send_json
 from lupin_mcp.reuse_needset import expansion_replay
 
@@ -31,6 +33,11 @@ DEFAULT_ARM             = "B1"          # Rick ruled B1 (row fcbc72d3); the INI 
 ARMS                    = { "B1": ( "concat", ), "B2": ( "prose", "code" ), "B2w": ( "prose", "code" ) }     # the matrices each arm asks about
 WIKI_ARMS               = ( "B2w", )
 TIMEOUT_SECONDS         = 60
+SET_TRIES               = 4             # searches one lookup may make when other lookups keep replacing the shared vector set
+SET_PAUSE_SECONDS       = 0.05          # the wait before another try; the two renames that replace the set take far less
+SWAP_FAILURES           = ( VECTOR_SET_REPLACED, vs.VECTOR_SET_UNAVAILABLE, vs.VECTOR_SET_CORRUPT )      # how a set replaced during the search or its load looks
+MANIFEST_RETRY          = RetryPolicy( max_attempts=SET_TRIES, initial_backoff=SET_PAUSE_SECONDS, backoff_multiplier=1.0, retry_on=( CandidateError, ),
+                                       retry_if_error=lambda e: e.code == vs.VECTOR_SET_UNAVAILABLE )     # no manifest: the set may be between the two renames
 
 
 def canonical( obj ):
@@ -162,7 +169,7 @@ class CandidateStage:
         return hashlib.sha256( canonical( { "v": STAGE_VERSION, "index_sha": index_sha, "entries": len( entries ),
                                             "purposes": hashlib.sha256( canonical( purposes ).encode( "utf-8" ) ).hexdigest(), "fusion": self.fusion } ).encode( "utf-8" ) ).hexdigest()[ :32 ]
 
-    def shortlist( self, ranking_text, entries, index_sha, pages, exclude_id=None, cache_only=False, wiki_ids=None, K=None, index_manifest=None, expansion=None, protected_head=None ):
+    def shortlist( self, ranking_text, entries, index_sha, pages, exclude_id=None, cache_only=False, wiki_ids=None, K=None, index_manifest=None, expansion=None, protected_head=None, refresh=True ):
         """
         Choose the candidates for a need.
 
@@ -175,6 +182,7 @@ class CandidateStage:
             - index_manifest is None, or the index generation's manifest name; with a refresher and without cache_only it is compared with the set's build info first
             - expansion is None, or the { paraphrases, identifiers } a receipt recorded, which then replaces the expander's answer and is never asked again
             - protected_head is None, or the count a receipt recorded, which then replaces the client's own; a replay (cache_only) given none protects nothing, and never falls back to the client's own
+            - refresh is False for a further search of one lookup, which never runs the refresher again
 
         Ensures:
             - returns { ids, ranking, lists, manifest_hash, embed_models, arm, K, widened, stage_key, wiki, wiki_ids, ranking_hash, freshness }
@@ -188,38 +196,54 @@ class CandidateStage:
             - cache_only never calls the expander: it uses the recorded expansion or none
             - an expander that answers None is a lookup without expansion
             - cache_only never embeds and never uploads: it is the replay's read
+            - every worktree of a repository shares one vector set, so another lookup may replace it between the manifest read and the search; the search
+              is then made again on the set now on disk, at most SET_TRIES times in all, with no second refresh
+            - a set missing between the two renames, or failing its own hash because it was replaced during the load, is tried again in the same way
+            - the build info is read after the manifest, so a set built from another index is answered from as "stale", and freshness.error says so
 
         Raises:
+            - CandidateError VECTOR_SET_REPLACED when the set was replaced on every try, or once in cache_only mode
             - CandidateError EMPTY_NEED when the ranking text holds no word
-            - CandidateError VECTOR_SET_UNAVAILABLE or VECTOR_SET_CORRUPT from the manifest
+            - CandidateError VECTOR_SET_UNAVAILABLE when no manifest is found on any try, or VECTOR_SET_CORRUPT from the manifest
             - CandidateError QUERY_VECTOR_MISSING in cache_only mode
             - CandidateError ENGINE_MISMATCH or ENGINE_NOT_LOADED from the engine check
             - CandidateError CANDIDATE_SEARCH_FAILED for any failure of the call, naming the server's error
         """
         if not ranking_text.strip(): raise CandidateError( EMPTY_NEED, "the need holds no word once the redacted spans are removed" )
         check    = self._refresher is not None and index_manifest is not None and not cache_only
-        fresh    = self.freshen( index_manifest ) if check else { "state": "unchecked" }
-        manifest = self.manifest()
-        vectors  = self._vectors( ranking_text, manifest, cache_only )
+        fresh    = ( self.freshen( index_manifest ) if refresh else { "state": "fresh" } ) if check else { "state": "unchecked" }
         wiki     = ( wiki_list.wiki_ranked_ids( ranking_text, pages ) if wiki_ids is None else list( wiki_ids ) ) if self.arm in WIKI_ARMS else []
         purposes = cs_search.read_purposes( self.purposes_path ) if self.purposes_path is not None and pathlib.Path( self.purposes_path ).is_file() else {}
         key      = self._stage_key( index_sha, entries, purposes )
         K        = self.K if K is None else K
         asked    = K + ( 1 if exclude_id is not None else 0 )
-        body     = { "stage_key": key, "need": ranking_text, "K": asked, "vectors_dir": self.vectors_dir, "query_vectors": vectors, "wiki": wiki,
-                     "expect_manifest_hash": manifest[ "manifest_hash" ] }
-        if expansion is None and self._expander is not None and not cache_only: expansion = self._expander( ranking_text )
-        if expansion is not None:
-            body[ "extra_queries" ] = [ { "need": text, "query_vectors": self._vectors( text, manifest, cache_only ) } for text in expansion_replay.queries_for( ranking_text, expansion )[ 1: ] ]
-            if protected_head is None: protected_head = 0 if cache_only else ( self._protected_head or 0 )
-            if protected_head: body[ "protect_head" ] = protected_head
-        if fresh[ "state" ] == "stale": body[ "skip_lost_ids" ] = True
-        status, answer = self._call( "POST", "/api/reuse-candidates/search", body )
-        if status == 409 and answer.get( "error" ) == STAGE_UNKNOWN and not cache_only:
-            upload = { "key": key, "entries": entries, "purposes": purposes or None, "fusion": self.fusion }
-            up_status, up_answer = self._call( "PUT", "/api/reuse-candidates/stage", upload )
-            if up_status != 200: raise CandidateError( CANDIDATE_SEARCH_FAILED, f"{up_answer.get( 'error' )}: {up_answer.get( 'detail' )}" )
+        attempt  = 0
+        while True:
+            attempt += 1
+            manifest = self.manifest() if cache_only else retry_call( self.manifest, MANIFEST_RETRY )
+            if check:
+                info = fr.read_build_info( self.vectors_dir )                                    # read after the manifest: a swap between the two fails the search's hash check
+                if info is not None and info[ "index_manifest" ] == index_manifest: fresh = { "state": "refreshed" if fresh[ "state" ] == "refreshed" else "fresh" }
+                elif fresh[ "state" ] != "stale": fresh = { "state": "stale", "error": f"{VECTOR_SET_REPLACED}: the set on disk was built from another index" }
+            vectors  = self._vectors( ranking_text, manifest, cache_only )
+            body     = { "stage_key": key, "need": ranking_text, "K": asked, "vectors_dir": self.vectors_dir, "query_vectors": vectors, "wiki": wiki,
+                         "expect_manifest_hash": manifest[ "manifest_hash" ] }
+            if attempt == 1 and expansion is None and self._expander is not None and not cache_only: expansion = self._expander( ranking_text )
+            if expansion is not None:
+                body[ "extra_queries" ] = [ { "need": text, "query_vectors": self._vectors( text, manifest, cache_only ) } for text in expansion_replay.queries_for( ranking_text, expansion )[ 1: ] ]
+                if protected_head is None: protected_head = 0 if cache_only else ( self._protected_head or 0 )
+                if protected_head: body[ "protect_head" ] = protected_head
+            if fresh[ "state" ] == "stale": body[ "skip_lost_ids" ] = True
             status, answer = self._call( "POST", "/api/reuse-candidates/search", body )
+            if status == 409 and answer.get( "error" ) == STAGE_UNKNOWN and not cache_only:
+                upload = { "key": key, "entries": entries, "purposes": purposes or None, "fusion": self.fusion }
+                up_status, up_answer = self._call( "PUT", "/api/reuse-candidates/stage", upload )
+                if up_status != 200: raise CandidateError( CANDIDATE_SEARCH_FAILED, f"{up_answer.get( 'error' )}: {up_answer.get( 'detail' )}" )
+                status, answer = self._call( "POST", "/api/reuse-candidates/search", body )
+            failure = answer.get( "error" ) if status != 200 else None
+            swapped = failure in SWAP_FAILURES
+            if cache_only or not swapped or attempt == SET_TRIES: break
+            time.sleep( SET_PAUSE_SECONDS )
         if status == 409 and answer.get( "error" ) == VECTOR_SET_REPLACED:
             raise CandidateError( VECTOR_SET_REPLACED, answer.get( "detail", "" ) )
         if status != 200: raise CandidateError( CANDIDATE_SEARCH_FAILED, f"{answer.get( 'error' )}: {answer.get( 'detail' )}" )

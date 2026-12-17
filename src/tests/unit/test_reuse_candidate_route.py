@@ -30,7 +30,7 @@ class FakeStage:
 
     def manifest( self ): return { "manifest_hash": self.manifest_hash }
 
-    def shortlist( self, ranking_text, entries, index_sha, pages, exclude_id=None, cache_only=False, wiki_ids=None, index_manifest=None ):
+    def shortlist( self, ranking_text, entries, index_sha, pages, exclude_id=None, cache_only=False, wiki_ids=None, index_manifest=None, K=None, refresh=True ):
         self.calls.append( { "ranking_text": ranking_text, "entries": len( entries ), "exclude_id": exclude_id, "cache_only": cache_only, "wiki_ids": wiki_ids,
                             "index_manifest": index_manifest } )
         if self.error is not None: raise CandidateError( self.error, "stand-in failure" )
@@ -109,6 +109,24 @@ def test_fetch_similar_with_a_failed_stage_names_the_stage_error_and_sends_nothi
     fake = PackedFake( "unused" )
     r    = rt.fetch_similar_impl( FEEDS_ID, ctx_with( env, fake, FakeStage( error="QUERY_VECTOR_MISSING" ) ), language="all" )
     assert r[ "uncertain" ] == "CALL_FAILED" and fake.bodies == [] and receipt_of( env, r )[ "candidate_stage" ][ "error" ][ "code" ] == "QUERY_VECTOR_MISSING"
+
+
+def test_a_failed_stage_is_named_in_the_answer_by_this_calls_error_and_never_stored( env ):
+    """A second failure reads the first one's receipt, so its error comes from the call."""
+    fake  = PackedFake( "unused" )
+    first = rt.fetch_similar_impl( FEEDS_ID, ctx_with( env, fake, FakeStage( error="VECTOR_SET_REPLACED" ) ), language="all" )
+    again = rt.fetch_similar_impl( FEEDS_ID, ctx_with( env, fake, FakeStage( error="QUERY_VECTOR_MISSING" ) ), language="all" )
+    assert first[ "receipt_id" ] == again[ "receipt_id" ]
+    assert first[ "notes" ] == [ { "note": rt.CANDIDATE_STAGE_FAILED, "detail": "VECTOR_SET_REPLACED: stand-in failure" } ]
+    assert again[ "notes" ] == [ { "note": rt.CANDIDATE_STAGE_FAILED, "detail": "QUERY_VECTOR_MISSING: stand-in failure" } ]
+    assert "notes" not in receipt_of( env, again )
+
+
+def test_a_lookup_that_works_after_a_failed_one_gets_its_own_receipt( env ):
+    fake  = PackedFake( "unused" )
+    bad   = rt.fetch_similar_impl( FEEDS_ID, ctx_with( env, fake, FakeStage( error="VECTOR_SET_REPLACED" ) ), language="all" )
+    good  = rt.fetch_similar_impl( FEEDS_ID, ctx_with( env, fake, FakeStage() ), language="all" )
+    assert good[ "receipt_id" ] != bad[ "receipt_id" ] and good[ "entries_asked" ] == 1 and good[ "notes" ] == [] and "error" not in receipt_of( env, good )[ "candidate_stage" ]
 
 
 def test_a_left_out_entry_goes_to_the_stage_so_it_is_dropped_from_the_shortlist_and_the_asked_set( env ):

@@ -317,6 +317,18 @@ def test_a_cache_file_of_another_manifest_hash_is_ignored_and_replaced( built, t
     assert stored[ "manifest_hash" ] == "another"
 
 
+def test_a_cache_file_a_build_deletes_before_it_is_read_is_embedded_again( built, tmp_path, monkeypatch ):
+    cache = tmp_path / "qc"
+    vs.query_vectors( "need", FakeClient(), cache, built[ "manifest" ] )
+    path, real = cache / f"{vs.query_key( 'need' )}.json", pathlib.Path.read_text
+    def read_text( self, *args, **kwargs ):
+        if self == path: path.unlink( missing_ok=True )
+        return real( self, *args, **kwargs )
+    monkeypatch.setattr( pathlib.Path, "read_text", read_text )
+    client = FakeClient()
+    assert vs.query_vectors( "need", client, cache, built[ "manifest" ] )[ "code" ] == vec( "code", "query", "need" ) and len( client.calls ) == 2
+
+
 def test_query_vectors_check_the_engines_before_embedding( built, tmp_path ):
     client = FakeClient( engines_block( revision="rev-new" ) )
     with pytest.raises( CandidateError ) as e:

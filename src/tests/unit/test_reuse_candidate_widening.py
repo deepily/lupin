@@ -36,9 +36,9 @@ class RankedStage:
 
     def manifest( self ): return { "manifest_hash": MANIFEST }
 
-    def shortlist( self, ranking_text, entries, index_sha, pages, exclude_id=None, cache_only=False, wiki_ids=None, K=None, index_manifest=None ):
+    def shortlist( self, ranking_text, entries, index_sha, pages, exclude_id=None, cache_only=False, wiki_ids=None, K=None, index_manifest=None, refresh=True ):
         K = self.K if K is None else K
-        self.calls.append( { "K": K, "cache_only": cache_only, "wiki_ids": wiki_ids, "exclude_id": exclude_id } )
+        self.calls.append( { "K": K, "cache_only": cache_only, "wiki_ids": wiki_ids, "exclude_id": exclude_id, "index_manifest": index_manifest, "refresh": refresh } )
         if self.fail_wide and K > self.K: raise CandidateError( "CANDIDATE_SEARCH_FAILED", "stand-in failure" )
         ids = [ i for i in self.ranking if i != exclude_id ][ :K ]
         return { "ids": sorted( ids ), "ranking": ids, "lists": { "code": { "size": len( ids ), "head": ids } }, "manifest_hash": MANIFEST,
@@ -71,6 +71,7 @@ def test_a_first_sweep_near_the_cutoff_asks_the_extra_entries_in_packs_of_their_
     r     = rt.check_exists_impl( need, ctx_with( env, fake, stage ), language="all" )
     rec   = receipt_of( env, r )
     assert [ c[ "K" ] for c in stage.calls ] == [ 1, 3 ] and stage.calls[ 1 ][ "wiki_ids" ] == [ "w1" ]       # the wide call holds the first call's wiki list
+    assert [ c[ "refresh" ] for c in stage.calls ] == [ True, False ] and stage.calls[ 0 ][ "index_manifest" ] == stage.calls[ 1 ][ "index_manifest" ] is not None
     assert ids_by_stage( rec ) == { "candidates": [ FEEDS_ID ], "widened": sorted( [ MATH_ID, SERVE_ID ] ) }
     cs = rec[ "candidate_stage" ]
     assert cs[ "widened" ] is True and cs[ "K" ] == 3 and cs[ "ids" ] == [ FEEDS_ID ] and cs[ "widened_ids" ] == sorted( [ MATH_ID, SERVE_ID ] )
