@@ -33,6 +33,6 @@ The test VM has a separate account for a run's seats, `lupin-seat`. This page co
 
 ## The key proxy
 `src/scripts/lib/reuse_key_proxy.py` stands between a run's container and the model server, so the container holds no key.
-- `forward` sends on only the calls in its route list and adds the key. Any other call answers 404. The caller's own headers are dropped.
+- `forward` sends on only the calls in its route list and adds the key. Any other call answers 404. The caller's own headers are dropped, except its content type.
 - `NoRedirect` follows no redirect, so the key never goes to another address. `handler_for` builds the handler.
 - `main` takes a listen address, a port, the model server and a key file. It never listens on every address.

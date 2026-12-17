@@ -26,6 +26,6 @@ The two modules behind [[demo-video-recording]].
 - `collect_recording` copies the one video and timeline to the row's folder. `ready_card` words the card that says so.
 ## The timeline
 `lupin_mcp.demo_video.timeline` times the browser actions.
-- `record_demo_timeline` is the E2E fixture. `recording_actions` watches the Playwright methods that `action_targets` lists, and puts them back on exit.
+- `record_demo_timeline` is the body of the E2E fixture `demo_action_timeline`. `recording_actions` watches the Playwright methods that `action_targets` lists, and puts them back on exit.
 - `ActionTimeline` holds the actions. `describe_target` names what each was aimed at and never repeats typed text.
 - `hold_before_click` keeps the picture still before a click, for the time `read_click_pause` returns.

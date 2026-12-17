@@ -22,7 +22,7 @@ Run it as `python -m lupin_mcp.demo_video.compose video.webm narration.txt io/wr
 ## What it does
 - `split_sentences` cuts the narration into sentences. A blank line always ends one.
 - `voice_sentences` voices each sentence on its own, so its caption shows for the measured length of its audio. `compose` uses `PodcastTTSClient` by default. `build_srt` lays the cues end to end, and `caption_text` strips markup the subtitle filter would read as commands.
-- The narration sets the length. A longer video is cut to it, and a shorter one holds its last frame (`build_ffmpeg_command`).
+- Without a timeline, the narration sets the length. A longer video is cut to it, and a shorter one holds its last frame (`build_ffmpeg_command`).
 - With a `cards.json`, `compose` adds a title card, a closing card and chapter captions ([[demo-video-cards]]).
 - A narration can be timed against the recording's actions ([[demo-video-timing]]).
 

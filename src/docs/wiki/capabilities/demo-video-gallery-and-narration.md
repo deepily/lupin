@@ -34,4 +34,4 @@ How a recorded demo video is listed and narrated on request. The folder's rules 
 - `pr_list` writes the "Demo videos" section of a PR to main, and `main` prints it. It leaves a `pr-listed` file in each folder it names.
 
 ## Don't
-- Don't put a link from the PR list in a page others read. It points at this host only.
+- Don't expect the PR list's links to work elsewhere. They point at this host until the videos are published.

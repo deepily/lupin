@@ -10,7 +10,7 @@ pins:
 
 The options of the run command that are off unless given. The command itself is on [[reuse-run-harness-start]].
 
-- `--hold-dir` keeps a hold file there while the run or dry run lasts (`hold.held`). `lupin-vm.sh` refuses to change or stop the VM while one is there. A killed run leaves its file, and a person removes it.
+- `--hold-dir` keeps a hold file there while the run or dry run lasts (`hold.held`). `lupin-vm.sh` refuses to change or stop the VM while a file is in `/mnt/lupin-data/reuse-experiment/HOLD.d`. A killed run leaves its file, and a person removes it.
 - `--workflow-stamp` names the file `push-repo` wrote beside the workflow documents. `workflow_sha` reads its commit, and the run's records hold it. A stamp with no commit is refused.
 - `--sheet-config` names the answer sheet settings both arms share. `sheet_config.load` checks them, and that the freeze point verifies. Anything else is refused with `BAD_SPEC`. `--sheet-freeze` replaces the freeze point the file names.
 - `--model-route` is `max` or `vertex`. `vertex` is refused today, because a run has no key of its own yet.

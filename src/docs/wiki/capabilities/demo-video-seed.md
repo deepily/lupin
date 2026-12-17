@@ -19,4 +19,4 @@ pins:
 
 ## Limits
 - A job the demo itself creates is not recorded, so it outlives the user until the reset between suites clears it.
-- A process killed while recording leaves the demo user behind. The next run is refused until that reset.
+- A process killed while recording leaves the demo user behind. A later run of the same `demo_id` is refused until that reset.

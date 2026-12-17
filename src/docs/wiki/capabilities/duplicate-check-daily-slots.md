@@ -27,7 +27,7 @@ The hourly mode of `lupin_mcp.duplicate_check_daily` (`--adaptive`), the alerts 
 ## Alerts and the summary
 - Every notice from `announce` names the folder's repo, and every link opens that repo's status page (`/app/duplicate-check?repo=<repo>`).
 - `announce` sends an urgent alert for a failed run (a branch-guard refusal sent its own). It sends one for a rate limit and one for 20 or more calls that judged nothing. It sends one more when the projected zero date moves later by more than a day. A run that did something or left a backlog gets one low-priority note.
-- A failure alert speaks only the stage or prerequisite and the error type. The whole error and the judge call errors go in its abstract, because the server drops a long spoken message whole.
+- A run that failed on an exception speaks only the stage or prerequisite and the error type. Any other failure speaks its failure line without the judge errors. The whole error and the judge call errors go in its abstract, because the server drops a long spoken message whole.
 - A hook that is missing sends nothing, and one that raises is ignored, so a broken notifier never changes what a run recorded.
 - `live_urgent` and `live_noter` send through `live_notifier` ([[duplicate-check-branch-guard]]) as an urgent alert and as a low-priority progress note.
 - `live_rows_by_mark( ..., project, prefix )` counts the store rows of that project whose key starts with that prefix, Lupin's by default. A row of another project is not counted even when its key matches. It returns `found`, held rows included, and `open`, those not done, dropped or wont_fix. It reads the held rows through `task_store_client.query_all_pages`. It returns None when the store cannot be read in full, never a short count.
