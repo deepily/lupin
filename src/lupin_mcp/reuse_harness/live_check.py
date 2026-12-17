@@ -16,6 +16,7 @@ import json
 import os
 
 from lupin_mcp.reuse_harness import arms
+from lupin_mcp.reuse_harness import boot_run
 from lupin_mcp.reuse_harness import driver
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import freeze
@@ -67,20 +68,10 @@ def boot_check( spec, ports ):
     Raises:
         - HarnessError from any port
     """
-    config = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
-    path   = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ], config[ "start" ] )
-    try:
-        handle = ports.server.start( spec[ "run_id" ], path )
-        try:
-            fresh   = ports.server.db_is_fresh( handle )
-            ports.server.seed( handle )
-            sample  = ports.server.sample( handle )
-            outcome = ports.boot_tests.run( handle, path, list( spec[ "test_ids" ] ) )
-        finally:
-            ports.server.stop( handle )
-    finally:
-        ports.worktree.remove( path )
-    return { "url" : handle[ "url" ], "fresh" : fresh, "sample" : sample, "passing_tests" : sum( outcome[ "results" ].values() ), "total_tests" : len( outcome[ "results" ] ),
+    ran     = boot_run.boot_and_test( spec, ports, check_server=ports.server.db_is_fresh, sample_seeded=ports.server.sample )
+    handle  = ran[ "handle" ]
+    results = ran[ "outcome" ][ "results" ]
+    return { "url" : handle[ "url" ], "fresh" : ran[ "checked" ], "sample" : ran[ "sampled" ], "passing_tests" : sum( results.values() ), "total_tests" : len( results ),
              "gone_after_stop" : ports.server.sample( handle ) is None }
 
 
