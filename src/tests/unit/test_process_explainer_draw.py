@@ -50,11 +50,12 @@ def chart( elements, scenes, arrows=None, columns=8, rows=4 ):
              "elements": elements, "arrows": listed, "scenes": scenes }
 
 
-def times_of( data, seconds=4 ):
-    """Times in which every line takes as many seconds."""
+def times_of( data, seconds=4, words=None ):
+    """Times in which a line takes as many seconds, or as long as at so many words a minute."""
     times, t = [], 0
     for entry in data[ "scenes" ]:
-        lines = [ { "start": t + number * seconds, "end": t + ( number + 1 ) * seconds } for number in range( len( entry[ "lines" ] ) ) ]
+        takes = [ len( line[ "text" ].split() ) * 60 / words if words else seconds for line in entry[ "lines" ] ]
+        lines = [ { "start": t + sum( takes[ :number ] ), "end": t + sum( takes[ :number + 1 ] ) } for number in range( len( takes ) ) ]
         t     = lines[ -1 ][ "end" ]
         times.append( { "start": lines[ 0 ][ "start" ], "end": t, "lines": lines } )
     return times
@@ -69,9 +70,9 @@ def edges( part ):
 def middle( box ): return ( box[ 0 ] + box[ 2 ] ) / 2, ( box[ 1 ] + box[ 3 ] ) / 2
 
 
-def look( data, t, seconds=4 ):
+def look( data, t, seconds=4, words=None ):
     """Read what one moment shows: elements, arrows, lights and the note."""
-    svg   = ElementTree.fromstring( draw( data, times_of( data, seconds ), t ) )
+    svg   = ElementTree.fromstring( draw( data, times_of( data, seconds, words ), t ) )
     seen  = { "elements": {}, "arrows": {}, "lit": {}, "note": NOTE in [ text.text for text in svg.findall( "{*}text" ) ] }
     for group in svg.findall( "{*}g" ):
         kind  = "elements" if group.get( "data-element" ) else "arrows"
@@ -139,11 +140,11 @@ def test_an_element_is_one_cell_wide_and_high_unless_it_says_otherwise():
     assert ( large[ 2 ] - large[ 0 ] + STYLE[ "spacing" ][ "gap" ], large[ 3 ] - large[ 1 ] + STYLE[ "spacing" ][ "gap" ] ) == ( 2 * grid[ "column" ], 3 * grid[ "row" ] )
 
 
-@pytest.mark.parametrize( "label", [ "Incomprehensibilities", "one two three four five six seven" ] )
-def test_a_label_too_long_for_its_box_is_refused_at_every_moment( label ):
+@pytest.mark.parametrize( "label, cause", [ ( "Incomprehensibilities", "a word of it is too wide" ), ( "one two three four five six seven", "its 6 lines are too high" ) ] )
+def test_a_label_too_long_for_its_box_is_refused_at_every_moment( label, cause ):
     data = chart( { "a": { "one": at( 1 ) }, "late": { "one": at( 2, label=label ) } }, [ scene( "still", "a" ), scene( "build", [ "a", "late" ] ) ] )
     for t in ( 0, 5 ):
-        with pytest.raises( ScriptError, match=re.escape( f"element 'late' in state 'one': the label '{label}' does not fit its box" ) ): draw( data, times_of( data ), t )
+        with pytest.raises( ScriptError, match=re.escape( f"element 'late' in state 'one': the label '{label}' does not fit its box: {cause}" ) ): draw( data, times_of( data ), t )
 
 
 def test_every_fault_of_a_chart_is_listed_once():
@@ -151,10 +152,46 @@ def test_every_fault_of_a_chart_is_listed_once():
                   [ scene( "still", "ab" ), scene( "still", "abcd" ), scene( "still", "cd" ) ], { "one": [ ( "c", "d", "far too long" ) ] } )
     with pytest.raises( ScriptError ) as error: lay_out( data, STYLE )
     assert str( error.value ).split( "\n" ) == [
-        "element 'a' in state 'one': the label 'Incomprehensibilities' does not fit its box",
+        "element 'a' in state 'one': the label 'Incomprehensibilities' does not fit its box: a word of it is too wide",
         "element 'b' in state 'one': '日' has '日', which the charts' font does not have",
         "scene 'still-one': there is no clear place for the label 'far too long' of the arrow 'c-d'",
     ]
+
+
+@pytest.mark.parametrize( "letter", [ "\x00", "\x01", "\x1c", "\ufffe", "\ud800" ] )
+def test_a_letter_no_svg_can_hold_is_refused_in_every_name_and_label( letter ):
+    bad  = f"b{letter}d"
+    data = chart( { "a": { "one": at( 1 ) }, bad: { "one": at( 5 ) }, "unshown": { "one": at( 1, 3, bad ) } }, [ scene( "still", [ "a", bad ] ) ], { "one": [ ( "a", bad, bad ) ] } )
+    with pytest.raises( ScriptError ) as error: draw( data, times_of( data ), 1 )
+    assert str( error.value ).split( "\n" ) == [ f"the {what} {text!r} holds {letter!r}, which no picture can show" for what, text in
+                                                 ( ( "element name", bad ), ( "label", bad ), ( "arrow name", f"a-{bad}" ) ) ]
+
+
+def test_a_label_keeps_its_distance_from_the_top_and_bottom_of_its_box():
+    data = chart( { "a": { "one": at( 1, label="I" ) } }, [ scene( "still", "a" ) ] )
+    box  = settled_box( data, 0, "a" )
+    for space, fits in ( ( 7, False ), ( 9, True ) ):
+        style = copy.deepcopy( STYLE )
+        style[ "kinds" ][ "cell" ][ "size" ] = ( box[ 3 ] - box[ 1 ] - 2 * space ) / style[ "font" ][ "line_height" ]
+        if fits: lay_out( data, style )
+        else:
+            with pytest.raises( ScriptError, match="the label 'I' does not fit its box: its 1 line is too high" ): lay_out( data, style )
+
+
+def test_a_persons_label_leaves_room_for_the_figure():
+    def lay( kind, space ):
+        """Lay out a label that leaves so much of its box free, the figure not counted."""
+        data  = chart( { "a": { "one": at( 1, label="Alexandra", kind=kind, width=2 ) } }, [ scene( "still", "a" ) ] )
+        box   = settled_box( data, 0, "a" )
+        style = copy.deepcopy( STYLE )
+        style[ "kinds" ][ kind ][ "size" ] = ( box[ 2 ] - box[ 0 ] - 2 * style[ "spacing" ][ "padding" ] - space ) / measure_text( "Alexandra", 1, FONT )
+        return lay_out( data, style )[ 0 ][ "elements" ][ "a" ], measure_text( "Alexandra", style[ "kinds" ][ kind ][ "size" ], FONT )
+
+    icon = STYLE[ "kinds" ][ "person" ][ "icon" ]
+    lay( "section", icon )
+    with pytest.raises( ScriptError, match="a word of it is too wide" ): lay( "person", icon )
+    element, width = lay( "person", 2 * icon )
+    assert element[ "label_box" ][ 2 ] - element[ "label_box" ][ 0 ] > width + icon
 
 
 def test_an_arrows_label_the_font_cannot_write_is_refused():
@@ -175,6 +212,13 @@ def test_groups_lie_at_the_back_the_largest_first():
     data = chart( { "a": { "one": at( 2, 3 ) }, "small": { "one": at( 2, 2, kind="group", width=2, height=2 ) }, "large": { "one": at( 1, kind="group", width=4, height=3 ) } },
                   [ scene( "still", [ "a", "small", "large" ] ) ] )
     assert list( look( data, 1 )[ "elements" ] ) == [ "large", "small", "a" ]
+
+
+def test_two_groups_one_below_the_other_stand_clearly_apart_and_the_margins_are_even():
+    plan, steps = ( settled_box( FIXTURE, 1, name ) for name in ( "plan", "steps" ) )
+    assert steps[ 1 ] - plan[ 3 ] >= 20
+    assert plan[ 1 ] == pytest.approx( WIDTH - plan[ 2 ], abs=6 ) and plan[ 1 ] >= 40
+    assert min( look[ "size" ] for look in ( *STYLE[ "kinds" ].values(), STYLE[ "arrow" ], STYLE[ "note" ] ) ) >= 30
 
 
 def test_a_label_breaks_only_at_spaces_into_the_fewest_and_most_even_lines():
@@ -220,6 +264,11 @@ def test_the_font_an_svg_carries_holds_its_letters_and_no_kerning():
     assert sorted( font.getBestCmap() ) == sorted( map( ord, " AVfi" ) )
     assert not { "GPOS", "GSUB", "kern" } & set( font.keys() )
     assert capital_height( 100, FONT ) == pytest.approx( 72.75, abs=0.1 )
+
+
+def test_the_font_an_svg_carries_keeps_the_date_of_the_font_file():
+    with TTFont( ROOT + FONT ) as whole, TTFont( io.BytesIO( base64.b64decode( embed_font( "A", FONT ).split( ",", 1 )[ 1 ] ) ) ) as cut:
+        assert cut[ "head" ].modified == whole[ "head" ].modified
 
 
 def test_the_font_and_its_licence_are_in_git():
@@ -358,6 +407,23 @@ def test_an_arrow_into_a_group_comes_in_straight():
     assert abs( points[ -1 ][ 0 ] - points[ -2 ][ 0 ] ) + abs( points[ -1 ][ 1 ] - points[ -2 ][ 1 ] ) > STYLE[ "arrow" ][ "head" ]
 
 
+def test_an_arrows_label_does_not_lie_across_the_border_of_a_group():
+    data  = chart( { "a": { "one": at( 2, 2 ) }, "b": { "one": at( 5, 2 ) }, "g": { "one": at( 1, 1, kind="group", height=3, width=3 ) } }, [ scene( "still", "abg" ) ], { "one": [ ( "a", "b", "go" ) ] } )
+    laid  = lay_out( data, STYLE )[ 0 ]
+    size  = STYLE[ "arrow" ][ "size" ]
+    place = layout._surround( laid[ "arrows" ][ 0 ][ "middle" ], measure_text( "go", size, FONT ), size )
+    edge  = laid[ "elements" ][ "g" ][ "box" ][ 2 ]
+    assert laid[ "arrows" ][ 0 ][ "points" ][ 0 ][ 0 ] < edge < laid[ "arrows" ][ 0 ][ "points" ][ -1 ][ 0 ]
+    assert place[ 2 ] < edge or place[ 0 ] > edge
+
+
+def test_an_arrow_with_a_short_last_stretch_gets_a_small_head_and_a_small_corner():
+    svg   = draw_module._draw_line( { "data": {}, "points": [ ( 0, 0 ), ( 100, 0 ), ( 100, 12 ) ], "middle": None }, STYLE[ "arrow" ], STYLE )
+    line, head = ( [ tuple( map( float, pair.split( "," ) ) ) for pair in re.findall( r"-?[\d.]+,-?[\d.]+", path ) ] for path in re.findall( r' d="([^"]+)"', svg ) )
+    assert head == [ ( 100, 12 ), ( 94.15, 3 ), ( 105.85, 3 ) ]
+    assert line == [ ( 0, 0 ), ( 97, 0 ), ( 100, 0 ), ( 100, 3 ), ( 100, 3 ) ]
+
+
 # ---------------------------------------------------------------- motion
 
 BUILD = chart( { "a": { "one": at( 1 ) }, "b": { "one": at( 2 ) }, "c": { "one": at( 3 ) }, "d": { "one": at( 4 ) }, "e": { "one": at( 5 ) } },
@@ -404,18 +470,34 @@ def test_a_line_that_takes_no_time_still_brings_its_element():
 SPLIT = { "whole": { "one": at( 1, 1, kind="group", width=4, height=2 ), "two": at( 5, 1, kind="group", width=4, height=2 ) }, "part": { "one": at( 4, 2, splits_from="whole" ), "two": at( 8, 4, splits_from="whole" ) } }
 
 
-@pytest.mark.parametrize( "scenes, start", [
-    ( [ scene( "build", [ "whole" ] ), scene( "build", [ "whole", "part" ], lines=( [ "part" ], ) ) ], 4 ),
-    ( [ scene( "build", [ "whole", "part" ], lines=( [ "whole" ], [ "part" ] ) ) ], 4 ),
-    ( [ scene( "build", [ "whole" ] ), scene( "morph", [ "whole", "part" ], "two", lines=( (), [ "part" ] ) ) ], 8 ),
+@pytest.mark.parametrize( "scenes, start, state", [
+    ( [ scene( "build", [ "whole" ] ), scene( "build", [ "whole", "part" ], lines=( [ "part" ], ) ) ], 4, "one" ),
+    ( [ scene( "build", [ "whole", "part" ], lines=( [ "whole" ], [ "part" ] ) ) ], 4, "one" ),
+    ( [ scene( "build", [ "whole" ] ), scene( "morph", [ "whole", "part" ], "two", lines=( (), [ "part" ] ) ) ], 8, "two" ),
+    ( [ scene( "build", [ "whole" ] ), scene( "morph", [ "part" ], "two", lines=( (), [ "part" ] ) ) ], 8, "one" ),
 ] )
-def test_a_split_starts_from_its_sources_place( scenes, start ):
+def test_a_split_starts_from_where_its_source_is_or_was_last( scenes, start, state ):
     data   = chart( SPLIT, scenes )
     places = [ middle( look( data, start + later )[ "elements" ][ "part" ][ 0 ][ "box" ] ) for later in ( 0.02, 0.8, 3.9 ) ]
-    source = middle( layout._place_box( SPLIT[ "whole" ][ "one" ], layout._measure_grid( data[ "grid" ], STYLE ), STYLE ) )
+    source = middle( layout._place_box( SPLIT[ "whole" ][ state ], layout._measure_grid( data[ "grid" ], STYLE ), STYLE ) )
     assert places[ 0 ] == pytest.approx( source, abs=2 )
     assert places[ 2 ] == middle( settled_box( data, len( scenes ) - 1, "part" ) )
     assert source[ 0 ] + 50 < places[ 1 ][ 0 ] < places[ 2 ][ 0 ] - 50
+
+
+@pytest.mark.parametrize( "motion, state, lines", [ ( "build", "one", ( (), [ "part" ] ) ), ( "build", "one", ( (), ) ), ( "morph", "two", ( (), [ "part" ] ) ) ] )
+def test_an_arrow_to_a_box_that_splits_off_shows_only_once_the_box_is_there( motion, state, lines ):
+    data  = chart( SPLIT, [ scene( "build", [ "whole" ] ), scene( motion, [ "whole", "part" ], state, lines=lines ) ], { "one": [ ( "whole", "part", None ) ], "two": [ ( "whole", "part", None ) ] } )
+    steps = [ look( data, 4 + step / 20 ) for step in range( 80 * len( lines ) ) ]
+    with_arrow = [ moment for moment in steps if moment[ "arrows" ] ]
+    assert all( moment[ "elements" ][ "part" ][ 0 ][ "box" ] == settled_box( data, 1, "part" ) for moment in with_arrow )
+    assert 0 < with_arrow[ 0 ][ "arrows" ][ "whole-part" ][ "opacity" ] < 1
+    assert with_arrow[ -1 ][ "arrows" ][ "whole-part" ][ "opacity" ] == pytest.approx( 1, abs=0.05 )
+
+
+def test_an_arrow_to_a_split_shows_by_the_end_of_a_line_that_is_hardly_long_enough():
+    data = chart( SPLIT, [ scene( "build", [ "whole" ] ), scene( "build", [ "whole", "part" ], lines=( [ "part" ], ) ) ], { "one": [ ( "whole", "part", None ) ] } )
+    assert look( data, 1.999, seconds=1 )[ "arrows" ][ "whole-part" ][ "opacity" ] > 0.99
 
 
 def test_what_arrives_passes_under_what_is_there():
@@ -449,6 +531,15 @@ def test_a_morph_moves_what_is_in_both_states_and_fades_what_is_in_one():
     assert "new" not in shown( MORPH, 7.9 ) and 0 < shown( MORPH, 8.2 )[ "new" ] < 1
 
 
+def test_a_fade_and_a_move_leave_time_in_a_short_first_line():
+    # Four lines of one second: the fade has a quarter of the first and the move half of it.
+    start, half, end = ( look( MORPH, t, seconds=1 ) for t in ( 1.1, 1.26, 1.76 ) )
+    assert 0 < start[ "elements" ][ "gone" ][ 0 ][ "opacity" ] < 1 and "gone" not in half[ "elements" ]
+    for name in ( "stays", "also" ):
+        assert half[ "elements" ][ name ][ 0 ][ "box" ] != settled_box( MORPH, 1, name )
+        assert end[ "elements" ][ name ][ 0 ][ "box" ] == settled_box( MORPH, 1, name )
+
+
 def test_an_arrow_in_both_states_moves_with_its_boxes_and_the_others_fade():
     for t in ( 4, 4.9, 5.3, 5.7, 7, 11 ):
         moment = look( MORPH, t )
@@ -468,11 +559,39 @@ def test_a_new_arrow_between_two_that_stay_arrives_after_the_move():
     assert look( data, 7.9 )[ "arrows" ][ "a-b" ][ "opacity" ] == 1
 
 
-def test_a_label_or_a_kind_that_changes_fades_out_and_in_around_the_move():
-    data = chart( { "a": { "one": at( 1, label="Old", width=2 ), "two": at( 4, label="New", kind="person", width=2 ) } }, [ scene( "build", "a" ), scene( "morph", "a", "two" ) ] )
-    texts = { t: [ part[ "text" ] for part in look( data, t )[ "elements" ][ "a" ] ] for t in ( 4, 5.3, 7.9 ) }
-    assert texts == { 4: [ [ "Old" ] ], 5.3: [ [], [] ], 7.9: [ [ "New" ] ] }
-    assert [ part[ "opacity" ] for part in look( data, 5.3 )[ "elements" ][ "a" ] ] == [ 1, 0.5 ]
+def change( old, new, shows="a", **more ):
+    """One element that a morph changes from one place to another."""
+    return chart( { "a": { "one": old, "two": new }, **more }, [ scene( "build", shows ), scene( "morph", shows, "two" ) ] )
+
+
+def test_a_label_that_changes_stays_until_its_box_has_moved():
+    data = change( at( 1, label="Old", width=2 ), at( 4, label="New", width=2 ) )
+    seen = { t: look( data, t )[ "elements" ][ "a" ] for t in ( 4, 4.8, 5.5, 5.7, 5.75, 6, 7.9 ) }
+    assert { t: [ part[ "text" ] for part in parts ] for t, parts in seen.items() } == { 4: [ [ "Old" ] ], 4.8: [ [ "Old" ] ], 5.5: [ [ "Old" ] ], 5.7: [ [ "Old" ] ], 5.75: [ [ "Old" ] ], 6: [ [ "New" ] ], 7.9: [ [ "New" ] ] }
+    assert all( part[ "opacity" ] == 1 for parts in seen.values() for part in parts )
+    assert seen[ 4 ][ 0 ][ "box" ] != seen[ 4.8 ][ 0 ][ "box" ] != seen[ 5.7 ][ 0 ][ "box" ]
+
+
+@pytest.mark.parametrize( "old, new", [ ( { "width": 3 }, {} ), ( { "height": 3 }, { "width": 2 } ) ] )
+def test_a_label_too_wide_or_too_high_for_the_new_box_goes_before_the_move( old, new ):
+    data = change( at( 1, label="A long old label", **old ), at( 4, label="New", **new ) )
+    assert [ [ part[ "text" ] for part in look( data, t )[ "elements" ][ "a" ] ] for t in ( 4, 5.3, 7.9 ) ] == [ [ lay_out( data, STYLE )[ 0 ][ "elements" ][ "a" ][ "lines" ] ], [ [] ], [ [ "New" ] ] ]
+
+
+def test_the_fixtures_steps_are_never_without_a_label_while_they_slide():
+    start = times_of( FIXTURE )[ 2 ][ "start" ]
+    texts = [ look( FIXTURE, start + step / 25 )[ "elements" ][ "steps" ][ 0 ][ "text" ] for step in range( 41 ) ]
+    assert texts == [ [ "12 steps, one after another" ] ] * 41
+    assert look( FIXTURE, start + 2.5 )[ "elements" ][ "steps" ][ 0 ][ "text" ] == [ "The same 12 steps, 6 steps long" ]
+
+
+def test_a_kind_that_changes_turns_smoothly_into_the_new_one():
+    data  = change( at( 1, label="Pull request", kind="person", width=2 ), at( 4, label="Merge", kind="reviewer", width=2 ) )
+    seen  = [ look( data, 4 + step / 25 )[ "elements" ][ "a" ] for step in range( 99 ) ]
+    assert len( seen[ 0 ] ) == len( seen[ -1 ] ) == 1 and max( map( len, seen ) ) == 2
+    for parts in seen: assert sum( part[ "opacity" ] for part in parts ) == pytest.approx( 1, abs=0.02 )
+    for one, other in itertools.pairwise( seen ): assert abs( one[ 0 ][ "opacity" ] - other[ 0 ][ "opacity" ] ) < 0.2 or len( one ) > len( other )
+    assert min( parts[ 0 ][ "opacity" ] for parts in seen if len( parts ) == 2 ) < 0.1
 
 
 def test_boxes_that_change_places_draw_at_every_moment():
@@ -526,6 +645,9 @@ def test_a_lit_arrow_lies_over_the_others():
     ( ( "", "abc", "" ), ( ( 0, 3 ), ( 3, 6 ), ( 6, 9 ) ), [ 3, 4, 5 ] ),
     ( ( "", "", "" ), ( ( 0, 2 ), ( 2, 3 ), ( 3, 3 ) ), [ 0, 1, 2 ] ),
     ( ( "", ), ( ( 5, 5 ), ), [ 5, 5, 5 ] ),
+    ( ( "", "c" ), ( ( 0, 1 ), ( 1, 10 ) ), [ 0, 0.5, 1 ] ),
+    ( ( "", "z" ), ( ( 0, 1 ), ( 1, 3 ) ), [ 0, 1, 2 ] ),
+    ( ( "ab", "a", "" ), ( ( 0, 1 ), ( 1, 8 ), ( 8, 9 ) ), [ 0, 0.5, 8 ] ),
 ] )
 def test_the_steps_of_a_route_follow_the_lines_that_name_them( named, spans, starts ):
     assert draw_module._time_route( ( "a", "b", "c" ), tuple( map( frozenset, named ) ), spans ) == starts
@@ -535,6 +657,11 @@ def test_the_fixtures_first_trace_finishes_section_a_before_the_next_line():
     number, line = 1, times_of( FIXTURE )[ 1 ][ "lines" ][ 0 ]
     lit = { name for step in range( 200 ) for name in look( FIXTURE, line[ "start" ] + step / 50 )[ "lit" ] }
     assert lit == { "a-reuse", "a-viability", "a-ownership" } == set( FIXTURE[ "scenes" ][ number ][ "lines" ][ 0 ][ "on" ] )
+
+
+def test_the_fixtures_problem_that_reaches_the_human_opens_on_the_problem():
+    line = times_of( FIXTURE, words=185 )[ 3 ][ "lines" ][ 2 ]
+    assert look( FIXTURE, line[ "start" ] + 0.2, words=185 )[ "lit" ] == { "restart": 1 }
 
 
 def test_a_still_is_the_same_at_its_start_middle_and_end():
@@ -551,6 +678,17 @@ def test_what_a_line_names_is_lit_while_it_is_spoken_and_nothing_is_lit_between_
     assert look( data, 10 )[ "lit" ][ "a" ] == 1 and shown( data, 10 ) == { "a": 1, "b": 1 }
     for t in ( 4, 6, 14, 16 ): assert "a" not in look( data, t )[ "lit" ]
     for t in ( 4, 16 ): assert look( data, t )[ "lit" ] == {}
+
+
+def test_a_light_goes_on_through_lines_that_follow_each_other_and_comes_back_after_a_pause():
+    data   = chart( { "a": { "one": at( 1 ) } }, [ scene( "still", "a", lines=( "a", "a", (), "a" ) ) ] )
+    levels = { t: look( data, t )[ "lit" ].get( "a", 0 ) for t in ( 0, 2, 3.95, 4, 4.05, 6, 8, 10, 12, 14, 16 ) }
+    assert levels == { 0: 0, 2: 1, 3.95: 1, 4: 1, 4.05: 1, 6: 1, 8: 0, 10: 0, 12: 0, 14: 1, 16: 0 }
+
+
+def test_the_card_the_human_chooses_does_not_blink_between_two_lines():
+    first, second = times_of( FIXTURE )[ 4 ][ "lines" ][ :2 ]
+    assert { look( FIXTURE, first[ "start" ] + 1 + step / 50 )[ "lit" ][ "store" ] for step in range( 300 ) if first[ "start" ] + 1 + step / 50 < second[ "end" ] - 0.2 } == { 1 }
 
 
 def test_an_element_is_not_lit_in_the_line_it_arrives_in_but_may_be_later():
@@ -573,7 +711,7 @@ def test_the_note_is_on_a_trace_and_on_a_scene_that_asks_for_it_and_on_no_other(
         data     = chart( elements, [ scene( "still", "a" ), scene( motion, "a", "two" if motion == "morph" else "one", **more ) ] )
         expected = motion == "trace" or setting.get( "scale_note", False )
         assert [ look( data, t )[ "note" ] for t in ( 2, 4, 6, 8 ) ] == [ False, expected, expected, expected ]
-    assert [ look( FIXTURE, time[ "start" ] )[ "note" ] for time in times_of( FIXTURE ) ] == [ False, True, False, True, False ]
+    assert [ look( FIXTURE, time[ "start" ] )[ "note" ] for time in times_of( FIXTURE ) ] == [ False, True, True, True, False ]
 
 
 # ---------------------------------------------------------------- the picture as a whole

@@ -145,6 +145,7 @@
       "name": "all-at-once",
       "motion": "morph",
       "state": "all-at-once",
+      "scale_note": true,
       "shows": [ "reuse-reviewer", "viability-reviewer", "ownership-reviewer", "steps", "a-reuse", "a-viability", "a-ownership", "b-reuse", "b-viability", "b-ownership", "c-reuse", "c-viability", "c-ownership", "d-reuse", "d-viability", "d-ownership" ],
       "quote": "the lenses work on different sections at the same time",
       "lines": [

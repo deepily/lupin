@@ -4,8 +4,8 @@ Draws one moment of a process explainer's chart as SVG.
 It reads no clock and no random number, so one moment always gives the same text.
 The layout module says where things stand when a scene has settled. This one says what is on show in between.
 
-In a scene that changes the chart, what is gone fades first. Then what stays moves to its new place. What is new
-arrives last, each element when its line of narration names it.
+In a scene that changes the chart, what is gone fades first. Then what stays moves to its new place, and only there
+takes on a new label or kind. What is new arrives last, each element when its line of narration names it.
 """
 
 import functools
@@ -52,7 +52,7 @@ def draw( scenes, times, t ):
     before  = now if not changes else laid[ number - 1 ] if number else nothing
     steps   = _time_steps( scene, before, now, time, style )
     parts   = _move_elements( before, now, steps, t )
-    lit     = _light_up( scene, time, t, { name: line for name, ( *_, line ) in steps[ "elements" ].items() }, style )
+    lit     = _light_up( scene, time, t, { name: arrival[ "line" ] for name, arrival in steps[ "elements" ].items() }, style )
 
     # Groups lie at the back, the largest first, then the arrows, a lit one on top. What is still arriving passes
     # under what was there before it, so it hides no label.
@@ -110,11 +110,13 @@ def _time_steps( scene, before, now, time, style ):
         - before and now are what lay_out gives for the chart as the scene starts and as it ends
 
     Ensures:
-        - returns { "gone", "moved", "settled": ( start, length ), "elements": { name: ( start, length, line ) } }
+        - returns { "gone", "moved", "settled": ( start, length ), "elements": { name: arrival } }
+        - an arrival has `arrives` and `landed`, each ( start, length ), and `line`, the number of its line, or None;
+          an arrow to a new element shows as it has landed, which for one that slides out of another is afterwards
         - what is gone takes at most a quarter of the scene's first line, and the move at most half of it, so there
           is always time left for what is new; a step with nothing to do takes no time
         - a new element arrives in the first line that names it, and the ones one line names share that line in
-          order; one that no line names arrives in the first line, with the number None
+          order; one that no line names arrives in the first line
     """
     seconds = style[ "seconds" ]
     start   = time[ "start" ]
@@ -122,7 +124,7 @@ def _time_steps( scene, before, now, time, style ):
     stays   = [ name for name in now[ "elements" ] if name in before[ "elements" ] ]
     pairs   = _pair_arrows( before, now )
     leaves  = ( len( stays ) < len( before[ "elements" ] ) or any( old not in [ pair[ 0 ] for pair in pairs ] for old in before[ "arrows" ] )
-                or any( _reads_differently( before[ "elements" ][ name ], now[ "elements" ][ name ] ) for name in stays ) )
+                or not all( _keeps_label( before[ "elements" ][ name ], now[ "elements" ][ name ] ) for name in stays ) )
     moves   = ( any( before[ "elements" ][ name ][ "box" ] != now[ "elements" ][ name ][ "box" ] for name in stays )
                 or any( old[ "points" ] != new[ "points" ] for old, new in pairs if old is not None ) )
     fade    = min( seconds[ "fade" ], ( first - start ) / 4 )
@@ -130,21 +132,34 @@ def _time_steps( scene, before, now, time, style ):
     moving  = start + ( fade if leaves else 0 )
     ready   = moving + move
 
+    def arrive( name, start, room, line ):
+        """Share the room an element has between its arrival and what waits for that."""
+        if now[ "elements" ][ name ][ "origin" ] is None:
+            step = ( start, min( seconds[ "fade" ], room ) )
+            return { "arrives": step, "landed": step, "line": line }
+        length = min( seconds[ "move" ], room * 3 / 4 )
+        return { "arrives": ( start, length ), "landed": ( start + length, min( seconds[ "fade" ], room - length ) ), "line": line }
+
     new, elements = [ name for name in now[ "elements" ] if name not in before[ "elements" ] ], {}
     for number, line in enumerate( scene[ "lines" ] ):
         named = [ name for name in dict.fromkeys( line.get( "on", [] ) ) if name in new and name not in elements ]
         begin = max( time[ "lines" ][ number ][ "start" ], ready )
         for place, name in enumerate( named ):
-            turn   = ( time[ "lines" ][ number ][ "end" ] - begin ) / len( named )
-            length = seconds[ "fade" if now[ "elements" ][ name ][ "origin" ] is None else "move" ]
-            elements[ name ] = ( begin + place * turn, min( length, turn ), number )
-    unnamed = { name: ( ready, min( seconds[ "fade" ], first - ready ), None ) for name in new if name not in elements }
+            turn = ( time[ "lines" ][ number ][ "end" ] - begin ) / len( named )
+            elements[ name ] = arrive( name, begin + place * turn, turn, number )
+    unnamed = { name: arrive( name, ready, first - ready, None ) for name in new if name not in elements }
     return { "gone": ( start, fade ), "moved": ( moving, move ), "settled": ( ready, fade ), "elements": elements | unnamed }
 
 
 def _reads_differently( one, other ):
     """Say whether an element's label is drawn in another way in another place."""
     return ( one[ "kind" ], one[ "lines" ] ) != ( other[ "kind" ], other[ "lines" ] )
+
+
+def _keeps_label( old, new ):
+    """Say whether an old label may stay until its box has moved: it must fit there too."""
+    left, top, right, bottom = old[ "label_box" ]
+    return not _reads_differently( old, new ) or ( right - left <= new[ "room" ][ 0 ] and bottom - top <= new[ "room" ][ 1 ] )
 
 
 def _pair_arrows( before, now ):
@@ -167,7 +182,9 @@ def _move_elements( before, now, steps, t ):
     Ensures:
         - returns ( name, element, box, opacity, shown ), where shown is the opacity of the label within the element;
           what is gone comes first
-        - an element whose label or kind changes is listed twice while it moves, as it was and as it will be
+        - an element whose label or kind changes moves as it was, and turns into what it will be in its new place: the
+          old label goes before the new one comes, and in between a new kind is listed over the old one
+        - an old label that does not fit the new place goes before the move
     """
     gone    = 1 - _progress( t, *steps[ "gone" ] )
     moved   = _progress( t, *steps[ "moved" ] )
@@ -176,15 +193,17 @@ def _move_elements( before, now, steps, t ):
     for name, element in now[ "elements" ].items():
         old = before[ "elements" ].get( name )
         if old is None:
-            here  = _progress( t, *steps[ "elements" ][ name ][ :2 ] )
+            here  = _progress( t, *steps[ "elements" ][ name ][ "arrives" ] )
             rest  = find_middle( element[ "box" ] )
             shift = [ ( 1 - here ) * ( start - end ) for start, end in zip( element[ "origin" ] or rest, rest, strict=True ) ]
             parts.append( ( name, element, tuple( edge + move for edge, move in zip( element[ "box" ], shift * 2, strict=True ) ), here, 1 ) )
             continue
         box = _between( old[ "box" ], element[ "box" ], moved )
         if _reads_differently( old, element ):
-            parts.append( ( name, old, box, float( moved < 1 ), gone ) )
-            parts.append( ( name, element, box, moved, settled ) )
+            # Two boxes of one kind look the same, so they change over at once, while neither label shows.
+            turned = settled if old[ "kind" ] != element[ "kind" ] else float( settled >= 0.5 )
+            parts.append( ( name, old, box, 1 - turned, max( 0, 1 - 2 * settled ) if _keeps_label( old, element ) else gone ) )
+            parts.append( ( name, element, box, turned, max( 0, 2 * settled - 1 ) ) )
         else:
             parts.append( ( name, element, box, 1, 1 ) )
     return parts
@@ -199,7 +218,7 @@ def _move_arrows( before, now, steps, t ):
 
     Ensures:
         - returns ( arrow, opacity ); an arrow in both charts moves with its boxes, one that is gone fades first, and
-          one that is new arrives with the later of its two ends
+          one that is new arrives when both its ends have landed
     """
     moved = _progress( t, *steps[ "moved" ] )
     pairs = _pair_arrows( before, now )
@@ -207,7 +226,7 @@ def _move_arrows( before, now, steps, t ):
     moves = [ ( old, 1 - _progress( t, *steps[ "gone" ] ) ) for old in before[ "arrows" ] if old not in kept ]
     for old, new in pairs:
         if old is None:
-            ends = [ steps[ "elements" ][ new[ "data" ][ end ] ][ :2 ] for end in ( "from", "to" ) if new[ "data" ][ end ] in steps[ "elements" ] ]
+            ends = [ steps[ "elements" ][ new[ "data" ][ end ] ][ "landed" ] for end in ( "from", "to" ) if new[ "data" ][ end ] in steps[ "elements" ] ]
             moves.append( ( new, min( _progress( t, *step ) for step in ( steps[ "settled" ], *ends ) ) ) )
             continue
         count  = max( len( old[ "points" ] ), len( new[ "points" ] ) )
@@ -227,7 +246,8 @@ def _light_up( scene, time, t, arriving, style ):
 
     Ensures:
         - returns { "elements": { name: level }, "arrow": ( ( from, to ), level ) }, levels from 0 to 1
-        - an element is lit while a line that names it is spoken, except the line it arrives in
+        - an element is lit while a line that names it is spoken, except the line it arrives in; lines that follow
+          each other share one light
         - in a trace, the elements of the route are lit by the route alone, one at a time, with the arrow that leads
           from the last one to this one
         - nothing is lit as a scene starts or ends, so no light jumps from one scene to the next
@@ -240,9 +260,15 @@ def _light_up( scene, time, t, arriving, style ):
     route = scene.get( "route", [] )
     spans = time[ "lines" ]
     lit   = {}
-    for number, ( line, span ) in enumerate( zip( scene[ "lines" ], spans, strict=True ) ):
-        for name in line.get( "on", [] ):
-            if name not in route and arriving.get( name, -1 ) != number: lit[ name ] = max( lit.get( name, 0 ), level( span[ "start" ], span[ "end" ] ) )
+    for name in scene[ "shows" ]:
+        if name in route: continue
+        levels, start = [ 0 ], None
+        for number, ( line, span ) in enumerate( zip( scene[ "lines" ], spans, strict=True ) ):
+            if name not in line.get( "on", [] ) or arriving.get( name ) == number: start = None
+            else:
+                start = span[ "start" ] if start is None else start
+                levels.append( level( start, span[ "end" ] ) )
+        lit[ name ] = max( levels )
     arrow = ( None, 0 )
     if route:
         starts = _time_route( tuple( route ), tuple( frozenset( line.get( "on", [] ) ) for line in scene[ "lines" ] ), tuple( ( span[ "start" ], span[ "end" ] ) for span in spans ) )
@@ -264,8 +290,9 @@ def _time_route( route, named, spans ):
 
     Ensures:
         - returns the start of every step, in order; the steps of one line share it equally
-        - as many elements as the order allows light up during a line that names them, and where that leaves a
-          choice, each line gets steps in proportion to its length
+        - as many elements as the order allows light up during a line that names them
+        - where that leaves a choice, a line that names elements of the route opens on one of them, and then each line
+          gets steps in proportion to its length
     """
     total = sum( end - start for start, end in spans ) or 1
 
@@ -275,16 +302,18 @@ def _time_route( route, named, spans ):
         Share the steps from first on over the lines from line on.
 
         Ensures:
-            - returns ( elements named by their line, evenness, steps per line ) for the best way to share them
+            - returns ( elements named by their line, lines with a wrong start, evenness, steps per line ) for the best
+              way to share them, the last but two and the last but one as numbers below zero
         """
         fair    = len( route ) * ( spans[ line ][ 1 ] - spans[ line ][ 0 ] ) / total
         choices = []
         for last in range( first, len( route ) + 1 ) if line + 1 < len( spans ) else [ len( route ) ]:
-            matches, evenness, counts = share( line + 1, last ) if line + 1 < len( spans ) else ( 0, 0, () )
-            choices.append( ( matches + len( named[ line ] & set( route[ first:last ] ) ), evenness - ( last - first - fair ) ** 2, ( last - first, *counts ) ) )
+            matches, starts, evenness, counts = share( line + 1, last ) if line + 1 < len( spans ) else ( 0, 0, 0, () )
+            is_off = last > first and route[ first ] not in named[ line ] and not named[ line ].isdisjoint( route )
+            choices.append( ( matches + len( named[ line ] & set( route[ first:last ] ) ), starts - is_off, evenness - ( last - first - fair ) ** 2, ( last - first, *counts ) ) )
         return max( choices )
 
-    return [ start + place * ( end - start ) / count for ( start, end ), count in zip( spans, share( 0, 0 )[ 2 ], strict=True ) for place in range( count ) ]
+    return [ start + place * ( end - start ) / count for ( start, end ), count in zip( spans, share( 0, 0 )[ 3 ], strict=True ) for place in range( count ) ]
 
 
 def _number( value ):

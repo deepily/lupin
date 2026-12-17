@@ -1,7 +1,7 @@
 {
   "font"       : { "family": "Inter", "file": "/src/conf/fonts/Inter-SemiBold.ttf", "line_height": 1.18 },
   "background" : "#FBFAF7",
-  "spacing"    : { "margin": 48, "top": 22, "gap": 32, "group_gap": 8, "padding": 14, "max_column": 360, "max_row": 200 },
+  "spacing"    : { "margin": 40, "top": 44, "gap": 44, "group_gap": 20, "padding": 10, "max_column": 360, "max_row": 200 },
   "seconds"    : { "fade": 0.5, "move": 1.6, "light": 0.15 },
   "kinds": {
     "section"  : { "fill": "#FFFFFF", "stroke": "#475569", "stroke_width": 3, "radius": 14, "text": "#1F2328", "size": 36 },

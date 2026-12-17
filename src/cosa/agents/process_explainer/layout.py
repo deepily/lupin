@@ -8,15 +8,18 @@ An arrow runs along those lines and the middles of the boxes.
 
 import heapq
 import itertools
+import re
 
 from cosa.agents.process_explainer.style import measure_text, wrap_label
 from lupin_mcp.demo_video.demo_script import ScriptError
 
+NOT_IN_XML     = re.compile( "[^\t\n\r -\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]" )
 WIDTH, HEIGHT  = 1920, 1080
 CAPTION_HEIGHT = 216                                             # kept clear: compose() draws the captions there
 SIDES          = ( ( 1, 0 ), ( -1, 0 ), ( 0, 1 ), ( 0, -1 ) )
 ARRIVED        = ( 0, 0 )                                        # the heading of a way that has reached its door
 LABEL_MARGIN   = 8                                               # between a label and the top and bottom of its box
+LABEL_EDGE     = 16                                              # between the label of an arrow and the edge of the picture
 ICON_ROOM      = 1.3                                             # a person's figure and the space after it, for a figure one wide
 TURN_COST      = 200                                             # one bend is worth this many pixels of detour
 CROSS_COST     = 150                                             # for meeting an arrow with other ends at a point
@@ -35,7 +38,9 @@ def lay_out( scenes, style ):
     Ensures:
         - returns one { "elements": { name: element }, "arrows": [ arrow ] } per scene, for the scene's own shows
         - an element has its `kind`, `box` ( left, top, right, bottom ), the `lines` of its label, the label's own
-          `label_box`, and `origin`, the middle of the place it splits from, or None; elements are in drawing order
+          `label_box`, `room`, the width and height a label may take, and `origin`; elements are in drawing order
+        - `origin` is the middle of the place an element splits from, or None; that is where its source stands in the
+          scene, or stood in the scene before when it is no longer on show
         - an arrow has its `data` from the file, the `points` it runs through, and `middle`, its label's middle, or None
         - no arrow runs through a box it does not join, unless that box is a group, and nothing reaches the bottom
           CAPTION_HEIGHT pixels
@@ -43,7 +48,9 @@ def lay_out( scenes, style ):
     Raises:
         - ScriptError listing every label that does not fit its box or is under another box, every character the
           font does not have, and every arrow's label with no clear place
+        - ScriptError listing only the names and labels with a character no SVG can hold, when there are any
     """
+    _refuse_letters( scenes )
     grid     = _measure_grid( scenes[ "grid" ], style )
     problems = []
     laid     = []
@@ -54,7 +61,8 @@ def lay_out( scenes, style ):
         faults   = len( problems )
         for name in dict.fromkeys( scene[ "shows" ] ):
             place  = scenes[ "elements" ][ name ][ state ]
-            source = scenes[ "elements" ].get( place.get( "splits_from" ), {} ).get( left )
+            parent = place.get( "splits_from" )
+            source = scenes[ "elements" ].get( parent, {} ).get( state if parent in scene[ "shows" ] else left )
             try:
                 elements[ name ] = { **_place_element( place, grid, style ), "origin": source and find_middle( _place_box( source, grid, style ) ) }
             except ScriptError as error:
@@ -69,6 +77,21 @@ def lay_out( scenes, style ):
         laid.append( { "elements": elements, "arrows": arrows } )
     if problems: raise ScriptError( "\n".join( dict.fromkeys( problems ) ) )
     return laid
+
+
+def _refuse_letters( scenes ):
+    """
+    Refuse a name or label with a character no SVG can hold, such as a control character.
+
+    Raises:
+        - ScriptError listing every such name and label, whether or not a scene shows it
+    """
+    arrows = [ arrow for listed in scenes[ "arrows" ].values() for arrow in listed ]
+    texts  = [ ( "element name", name ) for name in scenes[ "elements" ] ]
+    texts += [ ( "label", place[ "label" ] ) for places in scenes[ "elements" ].values() for place in places.values() ]
+    texts += [ ( "arrow name", arrow[ "name" ] ) for arrow in arrows ] + [ ( "label", arrow.get( "label", "" ) ) for arrow in arrows ]
+    found  = [ ( what, text, NOT_IN_XML.search( text ) ) for what, text in dict.fromkeys( texts ) ]
+    if any( bad for _, _, bad in found ): raise ScriptError( "\n".join( f"the {what} {text!r} holds {bad[ 0 ]!r}, which no picture can show" for what, text, bad in found if bad ) )
 
 
 def _measure_grid( grid, style ):
@@ -116,12 +139,12 @@ def _place_element( place, grid, style ):
         - place is the element's entry for one state in the scene file
 
     Ensures:
-        - returns its kind, box, lines and label_box, as lay_out describes them
+        - returns its kind, box, lines, label_box and room, as lay_out describes them
         - a group's label is in the group's first row of cells, and any other is in the middle of its box
         - a person's label leaves room for the figure, and label_box covers both
 
     Raises:
-        - ScriptError when the label does not fit, or has a character the font does not have
+        - ScriptError when the label is too wide or too high, or has a character the font does not have
     """
     look   = style[ "kinds" ][ place[ "kind" ] ]
     font   = style[ "font" ]
@@ -129,13 +152,15 @@ def _place_element( place, grid, style ):
     figure = look.get( "icon", 0 ) * ICON_ROOM
     left, top, right, bottom = box
     if place[ "kind" ] == "group": bottom = min( bottom, top + grid[ "row" ] - style[ "spacing" ][ "group_gap" ] )
-    lines  = wrap_label( place[ "label" ], look[ "size" ], right - left - 2 * style[ "spacing" ][ "padding" ] - figure, font[ "file" ] )
-    height = len( lines or () ) * look[ "size" ] * font[ "line_height" ]
-    if lines is None or height > bottom - top - 2 * LABEL_MARGIN: raise ScriptError( f"the label '{place[ 'label' ]}' does not fit its box" )
+    room   = ( right - left - 2 * style[ "spacing" ][ "padding" ], bottom - top - 2 * LABEL_MARGIN )
+    lines  = wrap_label( place[ "label" ], look[ "size" ], room[ 0 ] - figure, font[ "file" ] )
+    if lines is None: raise ScriptError( f"the label '{place[ 'label' ]}' does not fit its box: a word of it is too wide" )
+    height = len( lines ) * look[ "size" ] * font[ "line_height" ]
+    if height > room[ 1 ]: raise ScriptError( f"the label '{place[ 'label' ]}' does not fit its box: its {len( lines )} {'line is' if len( lines ) == 1 else 'lines are'} too high" )
     width  = max( measure_text( line, look[ "size" ], font[ "file" ] ) for line in lines ) + figure
     height = max( height, look.get( "icon", 0 ) )
     middle = find_middle( ( left, top, right, bottom ) )
-    return { "kind": place[ "kind" ], "box": box, "lines": lines, "label_box": _surround( middle, width, height ) }
+    return { "kind": place[ "kind" ], "box": box, "lines": lines, "label_box": _surround( middle, width, height ), "room": room }
 
 
 def find_middle( box ):
@@ -171,6 +196,7 @@ def _draw_arrows( arrows, elements, grid, style, where, problems ):
         - returns the arrows as lay_out describes them
         - two arrows run together when they leave one element or reach one element; any others do so only where each
           way round is very much longer
+        - a label touches no box, arrow or other label, and does not lie across the border of a group
         - adds a message to problems for a label with no clear place, or with a character the font does not have
     """
     gap     = style[ "spacing" ][ "gap" ] / 2
@@ -191,7 +217,9 @@ def _draw_arrows( arrows, elements, grid, style, where, problems ):
         drawn.append( { "data": arrow, "points": _drop_midpoints( points ), "middle": None } )
 
     floor   = note_middle( style ) - style[ "note" ][ "size" ] / 2
-    blocked = solid + labels + [ _span( *step ) for arrow in drawn for step in itertools.pairwise( arrow[ "points" ] ) ]
+    frames  = [ element[ "box" ] for element in elements.values() if element[ "kind" ] == "group" ]
+    borders = [ side for left, top, right, bottom in frames for side in ( ( left, top, right, top ), ( left, bottom, right, bottom ), ( left, top, left, bottom ), ( right, top, right, bottom ) ) ]
+    blocked = solid + labels + borders + [ _span( *step ) for arrow in drawn for step in itertools.pairwise( arrow[ "points" ] ) ]
     look    = style[ "arrow" ]
     for arrow in drawn:
         if "label" not in arrow[ "data" ]: continue
@@ -288,7 +316,7 @@ def _find_label_place( points, width, size, floor, blocked ):
           label may not touch
 
     Ensures:
-        - returns the label's box, or None when no stretch has room
+        - returns the label's box, or None when no stretch has room; it keeps LABEL_EDGE from the picture's edge
         - tries the longest stretch first, and its middle before its quarters: above and below a level one, right and
           left of an upright one
     """
@@ -298,5 +326,5 @@ def _find_label_place( points, width, size, floor, blocked ):
             x, y = ( start + ( end - start ) * part for start, end in zip( one, other, strict=True ) )
             spot = ( x, y + side * away ) if one[ 1 ] == other[ 1 ] else ( x - side * ( away + width / 2 ), y )
             box  = _surround( spot, width, size )
-            if box[ 0 ] >= 0 and box[ 1 ] >= 0 and box[ 2 ] <= WIDTH and box[ 3 ] <= floor and not any( _meet( box, other_box, 4 ) for other_box in blocked ): return box
+            if min( box[ 0 ], box[ 1 ], WIDTH - box[ 2 ] ) >= LABEL_EDGE and box[ 3 ] <= floor and not any( _meet( box, other_box, 4 ) for other_box in blocked ): return box
     return None
