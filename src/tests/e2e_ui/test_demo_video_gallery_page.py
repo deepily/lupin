@@ -182,6 +182,7 @@ def test_demo_video_gallery_yes_pressed_twice_sends_one_request( page, press ):
     held = []
     page.route( "**/api/demo-videos/*/narrate", lambda route: held.append( route ) )
     _open_popup( page )
+    expect( page.get_by_test_id( "narrate-yes" ) ).to_be_enabled()
     with page.expect_request( "**/api/demo-videos/*/narrate" ):
         if press == "double-click":
             page.get_by_test_id( "narrate-yes" ).dblclick( delay=60 )
@@ -212,6 +213,64 @@ def test_demo_video_gallery_microphone_pressed_twice_only_opens_the_popup( page,
     assert asked == []
 
 
+@pytest.mark.browser_context_args( viewport={ "width": 390, "height": 844 }, has_touch=True, is_mobile=True )
+@pytest.mark.parametrize( "gap_ms", ( 60, 400 ) )
+def test_demo_video_gallery_double_tap_on_a_microphone_under_yes_sends_nothing( page, gap_ms ):
+    """
+    On a phone Yes can open under the finger; one tap half a second later still counts.
+
+    The page's clock is paused and moved by hand, so a slow machine cannot stretch the gap past the half second.
+    The browser counts taps by real time, so the test waits that out as well.
+    """
+    asked = _stub_narrate( page )
+    page.clock.install()
+    _open_stubbed_gallery( page, [ _stub_entry( f"e2ede{n}", "Cards keep their place", f"row=e2ede{n}-0000-4000-8000-000000000001" ) for n in range( 200, 230 ) ] )
+    mic, yes = page.get_by_test_id( "gallery-narrate" ).nth( 14 ), page.get_by_test_id( "narrate-yes" )
+    page.clock.pause_at( page.evaluate( "Date.now() + 1000" ) )
+    mic.tap()
+    spot = yes.bounding_box()
+    page.get_by_test_id( "narrate-no" ).tap()
+    mic.evaluate( "( el, y ) => { const box = el.getBoundingClientRect(); window.scrollBy( 0, box.y + box.height / 2 - y ); }", spot[ "y" ] + spot[ "height" ] / 2 )
+    box  = mic.bounding_box()
+    x, y = box[ "x" ] + box[ "width" ] / 2, box[ "y" ] + box[ "height" ] / 2
+    assert spot[ "x" ] < x < spot[ "x" ] + spot[ "width" ] and spot[ "y" ] < y < spot[ "y" ] + spot[ "height" ], "the microphone must lie where Yes opens"
+    page.wait_for_timeout( 700 )                    # so the taps below are not counted with the ones above
+    page.clock.run_for( 450 )                       # the cancelled opening's half second ends during the gap below
+
+    page.touchscreen.tap( x, y )
+    page.wait_for_timeout( gap_ms )
+    page.clock.run_for( gap_ms )
+    page.touchscreen.tap( x, y )
+    page.wait_for_timeout( 300 )                    # time for a wrongly sent request to arrive
+    assert asked == [], "the double tap bought speech"
+    expect( yes ).to_be_disabled()
+    page.clock.run_for( 500 - gap_ms )
+    expect( yes ).to_be_enabled()
+    yes.dispatch_event( "click", { "detail": 2 } )  # a slow double click's second click, after Yes has come on
+    expect( page.get_by_test_id( "narrate-dialog" ) ).to_be_visible()
+    assert asked == []
+
+    page.wait_for_timeout( 700 )                    # a new tap, not a third of the same burst
+    page.touchscreen.tap( x, y )
+    expect( page.get_by_test_id( "narrate-dialog" ) ).to_be_hidden( timeout=TIMEOUT_MS )
+    assert asked == [ ( "POST", "e2ede214-0000-4000-8000-000000000001" ) ]
+
+
+def test_demo_video_gallery_yes_after_a_cancel_narrates_the_second_video_asked_about( page ):
+    asked = _stub_narrate( page )
+    _open_stubbed_gallery( page, [ _stub_entry( ROW[ :8 ], "First", f"row={ROW}" ), _stub_entry( SILENT_ROW[ :8 ], "Second", f"row={SILENT_ROW}" ) ] )
+    first, second = page.get_by_test_id( "gallery-row" ).nth( 0 ), page.get_by_test_id( "gallery-row" ).nth( 1 )
+    first.get_by_test_id( "gallery-narrate" ).click()
+    page.get_by_test_id( "narrate-no" ).click()
+    second.get_by_test_id( "gallery-narrate" ).click()
+    expect( page.get_by_test_id( "narrate-question" ) ).to_contain_text( "Second" )
+    page.get_by_test_id( "narrate-yes" ).click()
+
+    expect( second.get_by_test_id( "gallery-sound" ) ).to_have_attribute( "aria-label", "Being narrated", timeout=TIMEOUT_MS )
+    expect( first.get_by_test_id( "gallery-sound" ) ).to_have_attribute( "aria-label", "Silent" )
+    assert asked == [ ( "POST", SILENT_ROW ) ]
+
+
 def test_demo_video_gallery_popup_shows_why_the_server_refused_until_no_closes_it( page ):
     _stub_narrate( page, REFUSAL )
     _open_popup( page )
@@ -240,6 +299,7 @@ def test_demo_video_gallery_popup_stays_until_a_sent_request_is_answered( page )
     page.route( "**/api/demo-videos/*/narrate", lambda route: held.append( route ) )
     _open_popup( page )
     page.get_by_test_id( "narrate-yes" ).click()
+    expect( page.get_by_test_id( "narrate-yes" ) ).to_be_disabled()
     expect( page.get_by_test_id( "narrate-no" ) ).to_be_disabled()
     page.keyboard.press( "Escape" )
     page.mouse.click( 10, 400 )

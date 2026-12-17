@@ -48,6 +48,8 @@
             const refusalEl = document.getElementById( "narrate-refusal" );
             const yesButton = document.getElementById( "narrate-yes" );
             const noButton  = document.getElementById( "narrate-no" );
+            const YES_DELAY = 500;      // ms after opening before Yes works: a double tap on the microphone can land on it
+            let yesTimer    = null;
             let asked       = null;     // the entry the pop-up is about: { videoId, sound, mic }
             let sending     = false;
 
@@ -133,7 +135,9 @@
                 asked = entry;
                 document.getElementById( "narrate-title" ).textContent = title;
                 refusalEl.hidden   = true;
-                yesButton.disabled = false;
+                yesButton.disabled = true;
+                clearTimeout( yesTimer );
+                yesTimer = setTimeout( () => { yesButton.disabled = false; }, YES_DELAY );
                 dialog.showModal();
             }
 
@@ -153,8 +157,8 @@
             }
 
             // Yes stays off until the pop-up is opened again, so one opening sends one request at most.
-            async function narrate() {
-                if ( yesButton.disabled ) return;
+            async function narrate( event ) {
+                if ( yesButton.disabled || event.detail > 1 ) return;       // the later click of a double click is not an answer
                 sending = yesButton.disabled = noButton.disabled = true;
                 const refusal = await refusalOf( asked.videoId );
                 sending = noButton.disabled = false;
