@@ -1,10 +1,9 @@
 """The demo builder's bounded Claude Code client, with read-only tools."""
 
 import logging
-from dataclasses import dataclass
-from typing import Any, Optional
 
 from cosa.agents.io_models.utils.json_object_recovery import recover_json_object
+from cosa.agents.presentation_generator.api_client import APIResponse
 from cosa.agents.shared.bounded_cc_client import BoundedCCClientBase, BoundedCCCostEstimate
 
 try:
@@ -23,19 +22,6 @@ DEMO_BUILDER_PERMISSION = "default"
 def _no_steer( temperature ):
     """No creativity steer: facet lists are judgments, not prose."""
     return ""
-
-
-@dataclass
-class APIResponse:
-    """One reply: its text, usage, stop reason and the SDK's cost telemetry."""
-
-    content       : str
-    model         : str
-    input_tokens  : int
-    output_tokens : int
-    stop_reason   : Optional[ str ]
-    sdk_cost_usd  : float = 0.0
-    raw_response  : Any   = None
 
 
 class DemoBuilderClient( BoundedCCClientBase ):
