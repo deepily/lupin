@@ -265,7 +265,7 @@ def query_vectors( redacted_need, client, cache_dir, manifest ):
 
     Ensures:
         - a cache file made under this manifest hash is returned without any call
-        - a file made under another hash is ignored
+        - a file made under another hash is ignored, and so is one a build deletes before it is read
         - a file that cannot be read is a named error, and is never silently recomputed
         - on a miss the engines are checked against the manifest first, then each distinct
           ( content type, role ) pair is embedded once with the roles the manifest records
@@ -278,13 +278,14 @@ def query_vectors( redacted_need, client, cache_dir, manifest ):
     """
     cache = pathlib.Path( cache_dir )
     path  = cache / f"{query_key( redacted_need )}.json"
-    if path.is_file():
-        try:
-            stored = json.loads( path.read_text( encoding="utf-8" ) )
-            made_under = stored[ "manifest_hash" ]
-        except ( ValueError, KeyError ) as e:
-            raise CandidateError( QUERY_CACHE_CORRUPT, f"{path.name} cannot be read: {e!r}" )
-        if made_under == manifest[ "manifest_hash" ]: return stored[ "vectors" ]
+    try:
+        stored     = json.loads( path.read_text( encoding="utf-8" ) )
+        made_under = stored[ "manifest_hash" ]
+    except FileNotFoundError:
+        made_under = None                                                                           # never cached, or cleared by a build that ended just now
+    except ( ValueError, KeyError ) as e:
+        raise CandidateError( QUERY_CACHE_CORRUPT, f"{path.name} cannot be read: {e!r}" )
+    if made_under == manifest[ "manifest_hash" ]: return stored[ "vectors" ]
     check_engines( manifest, client.info() )
     by_pair, vectors = {}, {}
     for name in MATRICES:
