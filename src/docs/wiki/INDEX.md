@@ -362,7 +362,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[persona-slug-sweep]] — the dry-run sweep that renames non-canonical DM-topic files to the canonical persona slug. `scripts` (sweep_persona_slug_canonicalization)
 - [[falsify-mutation-harness]] — the mutation harness that proves where a falsifier bit, with hard refusals for a misplaced mutation. `scripts` (falsify)
 - [[swe-workload-runner]] — the software-team workload catalog and the runner that submits its tasks and records how each ended. `scripts` (swe_workload_runner, swe_workload_catalog)
-- [[delivery-collision-scan]] — the scan for files edited by several branches whose edits are not yet delivered. `scripts` (delivery-collision-scan)
+- [[delivery-collision-scan]] — the scan for files that several branches, detached worktrees or pins edited and have not delivered. `scripts` (delivery-collision-scan)
 - [[interchangeable-assertions-finder]] — the triage aid for assertions whose expected values repeat. `scripts` (find_interchangeable_assertions)
 - [[stale-process-scan]] — the two-stage scan for long-lived processes running code older than a merge. `scripts` (stale-process-scan)
 - [[orphaned-dm-buffers-report]] — the report of buffered peer DMs whose session ended before they were read. `scripts` (report-orphaned-dm-buffers)
