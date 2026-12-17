@@ -442,3 +442,90 @@ test( "a refused Accept says why beside its sentence", async () => {
   assert.equal( refusal.textContent, "Line 2 of scene 'a-tap' is not as it was shown, so show it again." );
   assert.equal( ( all( "explainer-accept" )[ 0 ] as HTMLButtonElement ).disabled, false );
 } );
+
+// ---- the review's findings
+
+test( "a look that fails while a run works is tried again, so the page does not freeze", async () => {
+  const working = runView( { stage: "checking", busy: true } );
+  const net = fakeApi( working, new Error( "socket hang up" ), runView() );
+  const { win, timers } = fakeWindow();
+  open( net.api, win );
+  await flush();
+  timers[ 0 ]!.callback();
+  await flush();
+  assert.equal( $( IDS.message ).textContent, "The server could not be reached: socket hang up" );
+  assert.deepEqual( timers.map( ( t ) => t.ms ), [ POLL_MS, POLL_MS ], "the failed look schedules the next one" );
+  timers[ 1 ]!.callback();
+  await flush();
+  assert.equal( $( IDS.stage ).textContent, "The preview is ready." );
+  assert.equal( timers.length, 2 );
+} );
+
+test( "a look that fails when no run was working schedules nothing", async () => {
+  const net = fakeApi( runView(), new Error( "down" ) );
+  const { win, timers } = fakeWindow();
+  const { page } = open( net.api, win );
+  await flush();
+  await page.load();
+  assert.equal( timers.length, 0 );
+} );
+
+test( "after a Redraw that saved the words but was not queued, the page reads the run again, so the next Redraw sends the new hash", async () => {
+  const saved = runView( { stage: "failed", stopped_because: "the redraw could not be queued", scenes_sha256: "b".repeat( 64 ) } );
+  saved.scenes[ 0 ]!.lines[ 0 ] = { ...saved.scenes[ 0 ]!.lines[ 0 ]!, text: "The phone asks." };
+  const net = fakeApi( runView(), answer( 502, `${REDRAW_URL}?id=${RUN}`, { code: "queue_failed", message: "Your words were saved, but the redraw could not be queued. Press Redraw again." } ),
+                       saved, { job_id: "px-2", status: "waiting" }, runView( { stage: "queued", busy: true } ) );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  ( all( "explainer-box" )[ 0 ] as HTMLTextAreaElement ).value = "The phone asks.";
+  await page.redraw();
+  assert.deepEqual( net.calls[ 2 ], { method: "GET", path: `${VIEW_URL}?id=${RUN}` } );
+  assert.equal( $( IDS.message ).textContent, "Your words were saved, but the redraw could not be queued. Press Redraw again." );
+  assert.equal( page.isDirty(), false, "the boxes hold the saved words" );
+  await page.redraw();
+  assert.equal( ( net.calls[ 3 ]!.body as { scenes_sha256: string } ).scenes_sha256, "b".repeat( 64 ) );
+} );
+
+test( "every refusal about the whole file is shown, not only the last", async () => {
+  const refusals = [ { scene: null, box: null, message: "First fault." }, { scene: null, box: null, message: "Second fault." } ];
+  const net = fakeApi( runView(), answer( 422, `${REDRAW_URL}?id=${RUN}`, { code: "words_refused", message: "Some words could not be saved.", refusals } ) );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  ( all( "explainer-box" )[ 0 ] as HTMLTextAreaElement ).value = "Changed.";
+  await page.redraw();
+  assert.equal( $( IDS.message ).textContent, "Some words could not be saved. First fault. Second fault." );
+} );
+
+test( "text from the scene file is shown as text, never as markup", async () => {
+  const html = "<img src=x onerror=alert(1)><b>bold</b>";
+  const net  = fakeApi( runView( {
+    title  : html,
+    checks : { result: "refused", cause: null, detail: null, quotes: [ { scene: html, quote: html, fault: html, nearest: html } ] },
+    scenes : [ { name: html, quote: html, lines: [ line( { text: html, result: "refused", fault: html, reason: html } ) ] } ],
+  } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( document.querySelectorAll( "img, b" ).length, 0, "no element was made from the scene file's text" );
+  assert.equal( $( IDS.title ).textContent, html );
+  assert.equal( ( all( "explainer-box" )[ 0 ] as HTMLTextAreaElement ).value, html );
+  assert.match( all( "explainer-verdict" )[ 0 ]!.textContent ?? "", /<b>bold<\/b>/ );
+  assert.match( all( "explainer-quote-fault" )[ 0 ]!.textContent ?? "", /<img/ );
+} );
+
+test( "an id with characters a query needs encoded is sent encoded", async () => {
+  const net = fakeApi( runView() );
+  open( net.api, fakeWindow( "?id=a%20b%26c%3Dd%2F..%23" ).win );
+  await flush();
+  assert.equal( net.calls[ 0 ]!.path, `${VIEW_URL}?id=a%20b%26c%3Dd%2F..%23` );
+} );
+
+test( "a Redraw that never reached the server says so and reads nothing again", async () => {
+  const net = fakeApi( runView(), new Error( "offline" ) );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  ( all( "explainer-box" )[ 0 ] as HTMLTextAreaElement ).value = "Changed.";
+  await page.redraw();
+  assert.equal( $( IDS.message ).textContent, "The server could not be reached: offline" );
+  assert.equal( net.calls.length, 2 );
+  assert.equal( page.isDirty(), true );
+} );

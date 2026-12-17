@@ -205,12 +205,13 @@ def _checked_owner( owner ):
     return owner
 
 
-def claim_narration( directory, owner ):
+def claim_narration( directory, owner, wait_seconds=0 ):
     """
     Claim the folder for one run, in the name of owner.
 
     Requires:
         - owner is the claiming job's id
+        - wait_seconds is 0, or how long a job claimed for while it is still queued may wait before it starts
 
     Ensures:
         - returns True and writes the marker, holding owner, when no claim is live
@@ -219,6 +220,8 @@ def claim_narration( directory, owner ):
         - of callers claiming at the same moment exactly one gets True, because the check and the write
           happen under one file lock
         - nothing outside the folder is written: a linked marker is replaced, never followed
+        - with wait_seconds, the marker's time is set that far ahead, so the claim stays live for the wait plus the
+          ordinary stale age; the owner's first renew_narration brings it back to the ordinary age
 
     Raises:
         - OSError when the lock file is a link
@@ -232,6 +235,9 @@ def claim_narration( directory, owner ):
             marker.unlink( missing_ok=True )
             with os.fdopen( os.open( marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o644 ), "w", encoding="utf-8" ) as handle:
                 handle.write( owner )
+            if wait_seconds:
+                ahead = time.time() + wait_seconds
+                os.utime( marker, ( ahead, ahead ), follow_symlinks=False )
     return won
 
 

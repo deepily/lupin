@@ -2,20 +2,34 @@
 """
 E2E test of the process explainer's preview viewer, /app/explainers/preview?id=<run id>.
 
-The page is the real server's and its bundle is the real one. Every door it calls is answered by the test: the view,
-Redraw, Accept and the video file. So no run folder is written, no job is queued, and no judge or speech is bought.
-What is checked is what Rick sees and what the page sends.
+The page is the real server's and its bundle is the real one. The first group of tests answers every door the page
+calls: the view, Redraw, Accept and the video file. So what is checked is what Rick sees and what the page sends.
 
-Venue: :8000, scheduled. It lives in half A, so the suite is `e2e_a`. Select it with `-k explainer_preview`.
+The second group uses the real doors on a real run folder. The folder is made from the committed cascaded-review
+scene file, under io/demo-videos/e2e-explainer-viewer/, and teardown removes it. Its explainer is in
+planning-is-prompting, which the test server serves. The run is a dry run. So the job a Redraw queues has a stand-in
+judge pass every line, and draws nothing: no AGY call and no speech. Each test removes the job it queued. These tests
+sign in as the e2e admin, because the explainer doors answer only an admin.
+
+The second Redraw is refused because the first Redraw's job holds the run. The job holds it while it waits in the
+queue. It waits for the whole test, because this suite holds the test server's queue in monopolize mode.
+
+Venue: :8000, scheduled. It writes under io/demo-videos and queues jobs. It lives in half A, so the suite is `e2e_a`.
+Select it with `-k explainer_preview`.
 """
 
 import json
 import os
 import re
+import shutil
+from pathlib import Path
 
 import pytest
 import requests
 from playwright.sync_api import expect
+
+import cosa.utils.util as cu
+from cosa.agents.process_explainer import run_folder as runs
 
 from .conftest import BASE_URL
 
@@ -174,3 +188,92 @@ def test_explainer_preview_accept_sends_what_the_page_shows( page, server ):
     expect( verdict ).to_contain_text( "Accepted by rick@example.com at " )
     assert server.accepts == [ { "scene": "a-tap", "line": 2, "rests_on": "r2", "fault": "adds", "reason": "The page says nothing of keeping." } ]
     expect( page.get_by_test_id( "explainer-accept" ) ).to_have_count( 0 )
+
+
+# ---- the real doors, on a real run folder
+
+REAL_RELEASE = "e2e-explainer-viewer"
+REAL_RUN     = "demo-20200101T000000Z-e2e2"
+REAL_URL     = f"{BASE_URL}/app/explainers/preview?id={REAL_RUN}"
+REAL_SOURCE  = "lupin/src/tests/unit/fixtures/process_explainer/cascaded-review.scenes.json"
+
+
+class RealRun:
+    """A dry run's folder on the test server's disk, and the jobs its tests queued."""
+
+    def __init__( self ):
+        root         = Path( cu.get_project_root() )
+        self.release = root / "io" / "demo-videos" / REAL_RELEASE
+        self.folder  = self.release / REAL_RUN
+        self.queued  = []
+        shutil.rmtree( self.release, ignore_errors=True )
+        self.folder.mkdir( parents=True )
+        content = ( root / REAL_SOURCE.partition( "/" )[ 2 ] ).read_bytes()
+        runs.start_run( self.folder, "px-e2e-seed", REAL_SOURCE, content, None, True )
+        runs.update_run( self.folder, stage=runs.DRY_RUN )
+
+    def lines( self, scene ):
+        """The lines of one scene in the run's scene copy, as the server saved them."""
+        data = json.loads( ( self.folder / runs.SCENES_NAME ).read_text( encoding="utf-8" ) )
+        return next( one for one in data[ "scenes" ] if one[ "name" ] == scene )[ "lines" ]
+
+    def files( self ):
+        """Every file of the folder but the lock, by name, with its bytes."""
+        return { path.name: path.read_bytes() for path in self.folder.iterdir() if path.is_file() and not path.name.endswith( ".lock" ) }
+
+
+@pytest.fixture
+def real_run( admin_page ):
+    run = RealRun()
+    yield run
+    token = admin_page.evaluate( "() => localStorage.getItem( 'lupin_access_token' )" )
+    for job_id in run.queued:
+        requests.delete( f"{BASE_URL}/api/queue/todo/{job_id}", headers={ "Authorization": f"Bearer {token}" }, timeout=10 )
+    shutil.rmtree( run.release, ignore_errors=True )
+
+
+def _open_real( page ):
+    page.goto( REAL_URL, wait_until="networkidle", timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "explainer-title" ) ).to_have_text( "How a cascaded plan review works", timeout=TIMEOUT_MS )
+
+
+def _redraw_from_the_page( page, run ):
+    """Press Redraw, wait for the real door's answer, and keep the job it queued for teardown."""
+    with page.expect_response( re.compile( r".*/api/explainers/redraw\\?.*" ), timeout=TIMEOUT_MS ) as answer:
+        page.get_by_test_id( "explainer-redraw" ).click()
+    body = answer.value.json()
+    if answer.value.status == 200: run.queued.append( body[ "job_id" ] )
+    return answer.value.status, body
+
+
+def test_explainer_preview_real_two_sentences_in_a_box_become_two_lines_and_a_second_redraw_names_the_busy_job( admin_page, real_run ):
+    page  = admin_page
+    other = page.context.new_page()           # opened before the first Redraw, so its own Redraw button is still on
+    for each in ( page, other ): _open_real( each )
+    before_lines = real_run.lines( "a-small-plan" )
+    _box( page, "a-small-plan/3" ).fill( "Each section stands alone. Each one can be judged by itself." )
+    status, body = _redraw_from_the_page( page, real_run )
+    assert status == 200, body
+    after_lines = real_run.lines( "a-small-plan" )
+    assert [ line[ "text" ] for line in after_lines[ 2:4 ] ] == [ "Each section stands alone.", "Each one can be judged by itself." ]
+    assert after_lines[ :2 ] == before_lines[ :2 ] and after_lines[ 4: ] == before_lines[ 3: ], "the other lines and their 'on' lists are kept"
+    expect( page.locator( "[data-testid='explainer-scene'][data-scene='a-small-plan'] [data-testid='explainer-line']" ) ).to_have_count( 7, timeout=TIMEOUT_MS )
+
+    before = real_run.files()
+    _box( other, "one-at-a-time/3" ).fill( "Every finding reaches the human." )
+    status, refused = _redraw_from_the_page( other, real_run )
+    holder = refused[ "detail" ][ "holder" ]
+    assert ( status, refused[ "detail" ][ "code" ] ) == ( 409, "busy" ) and holder and body[ "job_id" ].startswith( holder )
+    expect( other.get_by_test_id( "explainer-message" ) ).to_contain_text( f"Job {holder} is working on this run now" )
+    assert real_run.files() == before, "a refused Redraw changes no file"
+
+
+def test_explainer_preview_real_an_emptied_box_removes_its_line( admin_page, real_run ):
+    page = admin_page
+    _open_real( page )
+    before_lines = real_run.lines( "a-small-plan" )
+    _box( page, "a-small-plan/3" ).fill( "" )
+    status, body = _redraw_from_the_page( page, real_run )
+    assert status == 200, body
+    assert real_run.lines( "a-small-plan" ) == before_lines[ :2 ] + before_lines[ 3: ]
+    expect( page.locator( "[data-testid='explainer-scene'][data-scene='a-small-plan'] [data-testid='explainer-line']" ) ).to_have_count( 5, timeout=TIMEOUT_MS )

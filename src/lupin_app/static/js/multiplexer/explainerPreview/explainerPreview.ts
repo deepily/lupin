@@ -21,6 +21,8 @@ export const VIEW_URL   = "/api/explainers/preview";
 export const REDRAW_URL = "/api/explainers/redraw";
 /** The Accept door: records a person's acceptance of one judged line. */
 export const ACCEPT_URL = "/api/explainers/accept";
+/** The codes of a refused Redraw that saved the words, so the page reads the run again. */
+export const SAVED_ANYWAY = [ "queue_failed" ];
 /** How long the page waits between looks while a run works: three seconds. */
 export const POLL_MS    = 3000;
 
@@ -427,6 +429,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       current = await api.get<RunView>( `${VIEW_URL}${query}` );
     } catch ( error ) {
       say( refusalOf( error ).message );
+      // A failed look, such as during a server restart, must not end the following of a working run.
+      if ( current?.busy ) timer = win.setTimeout( () => { void load(); }, POLL_MS );
       return;
     }
     render( current );
@@ -448,16 +452,22 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       posting = false;
       enable();
       const refusal = refusalOf( error );
-      say( refusal.message );
-      const rows = Array.from( doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-line']" ) );
+      const rows  = Array.from( doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-line']" ) );
+      const whole = [ refusal.message ];
       for ( const one of refusal.refusals ) {
         const el = rows.find( ( row ) => row.dataset.key === `${one.scene}/${one.box}` )?.querySelector<HTMLElement>( "[data-testid='explainer-box-refusal']" );
         if ( !el ) {
-          say( `${refusal.message} ${one.message}` );
+          whole.push( one.message );
           continue;
         }
         el.textContent = one.message;
         el.hidden      = false;
+      }
+      say( whole.join( " " ) );
+      if ( SAVED_ANYWAY.includes( refusal.code ?? "" ) ) {
+        // The words were written before the refusal, so the run's hash moved: read it again, then keep the reason shown.
+        await load();
+        say( whole.join( " " ) );
       }
       return;
     }

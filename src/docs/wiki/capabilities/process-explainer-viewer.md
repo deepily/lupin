@@ -5,7 +5,7 @@ pins: [
   cosa.agents.demo_narration.video_folder.claim_holder@7df42671e2, cosa.agents.process_explainer.edits.EditsRefused@6cbc423163, cosa.agents.process_explainer.edits.apply_edits@839aa891b3,
   cosa.agents.process_explainer.run_folder.save_words@e803ea0d80, cosa.rest.routers.explainers.AcceptIn@6fef3cf271, cosa.rest.routers.explainers.RedrawIn@a24bb54d9f,
   cosa.rest.routers.explainers.SceneWords@577f50a91c, cosa.rest.routers.explainers.accept_explainer_line@187814ff8e, cosa.rest.routers.explainers.busy_refusal@bcecc46ca9,
-  cosa.rest.routers.explainers.redraw_explainer@5310500578, cosa.rest.routers.pages.page_explainer_preview@2e7905d0b8, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.bindExplainerPreview@e5bf1c5d48,
+  cosa.rest.routers.explainers.redraw_explainer@105b523ae4, cosa.rest.routers.pages.page_explainer_preview@2e7905d0b8, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.bindExplainerPreview@e51d253b3a,
   src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.canAccept@d94d586984, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.lineAt@89f5af7dc3, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.refusalOf@500f1c67b1,
   src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.stageText@7d6dde53de, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.verdictText@9821e0894c, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.videoLoader@dc587978ff,
 ]
@@ -20,8 +20,8 @@ The page where Rick reads a preview run ([[process-explainer-preview]]), edits i
   1. refuses with 409 `busy` while any job holds the folder (`claim_holder`, `busy_refusal`), naming that job;
   2. refuses with 409 `changed` when the copy's hash is not the one the page read;
   3. turns boxes into lines with `apply_edits`. A bad box gets a `{ scene, box, message }` in `EditsRefused`, answered as 422 `words_refused`. Two sentences in one box become two lines with the same `on` list. An emptied box removes its line, but a scene cannot lose its last one;
-  4. builds a `px` job with `redraw` and takes the claim in its `claim` name. Then `save_words` writes the copy and marks the run queued, with no times.
-  Every refusal above changes no file. When the queue does not take the job, the run says failed and the claim is released (502 `queue_failed`).
+  4. builds a `px` job with `redraw` and takes the claim in its `claim` name. The claim is set two hours ahead, so it outlives the wait in the queue. Then `save_words` writes the copy and marks the run queued, with no times.
+  Every refusal above changes no file. When the queue does not take the job, the run says failed and the claim is released (502 `queue_failed`). The page then reads the run again, so its next Redraw sends the new hash.
 - The queued redraw job checks that the claim is still in its `owner` name (`_redraw_folder`), then checks and draws as a new run does. When the claim is gone, it notes `claim_lost` and draws nothing. When it is cancelled first, or its copy cannot be read, it gives the run back (`_give_back`).
 - `POST /api/explainers/accept?id=` (`accept_explainer_line`, admin only) passes `{ scene, line, rests_on, fault, reason }` to `accept_line`, with the login's email as the person. A refusal is 409 `not_accepted`; a false quote can never be accepted.
 - Narrate and the chart notes have hidden places in the page (`explainer-narrate`, `explainer-notes`) and no behaviour yet.

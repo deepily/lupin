@@ -6,6 +6,8 @@ Redraw saves the boxes and queues a new preview; Accept records a person's accep
 
 import functools
 import json
+import os
+import time
 
 import pytest
 from fastapi import FastAPI
@@ -250,7 +252,7 @@ def test_redraw_saves_the_words_takes_the_run_and_queues_a_preview( door ):
 
 
 def test_redraw_that_loses_the_race_for_the_claim_writes_nothing( door, monkeypatch ):
-    monkeypatch.setattr( folders, "claim_narration", lambda directory, owner: False )
+    monkeypatch.setattr( folders, "claim_narration", lambda directory, owner, wait_seconds=0: False )
     before = snapshot( door.root_of_videos )
     answer = redraw( door )
     assert ( answer.status_code, answer.json()[ "detail" ][ "holder" ] ) == ( 409, "" )
@@ -413,3 +415,47 @@ def test_the_page_is_served( site ):
     answer = TestClient( app ).get( "/app/explainers/preview", params={ "id": RUN_ID } )
     assert answer.status_code == 200
     assert 'src="/static/dist/explainer-preview/explainer-preview.js"' in answer.text and 'data-testid="explainer-redraw"' in answer.text
+
+
+# ---- the review's findings
+
+def test_redraw_refuses_a_field_it_does_not_know_and_changes_no_file( door ):
+    before = snapshot( door.root_of_videos )
+    body   = { "scenes_sha256": file_sha256( door.run / runs.SCENES_NAME ), "scenes": boxes(), "claim": "px-smuggled" }
+    answer = door.client.post( "/api/explainers/redraw", params={ "id": RUN_ID }, json=body )
+    assert answer.status_code == 422 and answer.json()[ "detail" ][ 0 ][ "type" ] == "extra_forbidden"
+    assert snapshot( door.root_of_videos ) == before and door.flow.given == []
+
+
+def test_a_queued_run_whose_claim_went_stale_reads_as_interrupted( site ):
+    runs.save_words( site.run, copy_of( site ), "px-queued" )
+    folders.claim_narration( site.run, "px-queued" )
+    os.utime( site.run / folders.MARKER_NAME, ( 1, 1 ) )
+    body = client().get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()
+    assert ( body[ "stage" ], body[ "busy" ] ) == ( runs.INTERRUPTED, False )
+
+
+def test_an_acceptance_that_is_kept_but_does_not_count_shows_as_not_accepted( site ):
+    shown = judged( site )
+    checks.accept_line( site.run / runs.SCENES_NAME, site.repos, site.run, "a-tap", 2, rests_on=shown[ "rests_on" ], fault="adds", reason=shown[ "reason" ], person="rick" )
+    saved = json.loads( ( site.run / "checks.json" ).read_text() )
+    second = next( line for line in saved[ "lines" ] if ( line[ "scene" ], line[ "line" ] ) == ( "a-tap", 2 ) )
+    second[ "fault" ] = "misleads"           # the judge now gives another fault, so the acceptance waits
+    ( site.run / "checks.json" ).write_text( json.dumps( saved ) )
+    line = client().get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()[ "scenes" ][ 0 ][ "lines" ][ 1 ]
+    assert ( line[ "acceptance" ][ "by" ], line[ "accepted" ] ) == ( "rick", False )
+
+
+def test_a_redraws_claim_stays_live_while_its_job_waits_in_the_queue( door ):
+    assert redraw( door ).status_code == 200
+    job    = door.flow.given[ 0 ][ "job" ]
+    waited = time.time() + folders.MARKER_STALE_SECONDS + 60
+    assert folders.is_narrating( door.run, now=waited ), "a claim taken for a queued job outlives the ordinary stale age"
+    assert not folders.is_narrating( door.run, now=time.time() + explainers.QUEUE_WAIT_SECONDS + folders.MARKER_STALE_SECONDS + 1 )
+    assert folders.renew_narration( door.run, job.claim )      # once the job runs, it renews to the ordinary age
+    assert not folders.is_narrating( door.run, now=waited )
+
+
+def test_a_claim_with_no_wait_is_an_ordinary_claim( tmp_path ):
+    assert folders.claim_narration( tmp_path, "dn-1" )
+    assert not folders.is_narrating( tmp_path, now=time.time() + folders.MARKER_STALE_SECONDS + 1 )

@@ -24,6 +24,11 @@ from lupin_mcp.demo_video.demo_script import ScriptError
 router  = APIRouter( prefix="/api/explainers", tags=[ "explainers" ] )
 COMMAND = "agent router go to process explainer"
 
+# How long a redraw's claim stays live while its job waits in the queue, on top of the ordinary stale age. A job that
+# runs renews it at once. A job removed from the queue before it ran leaves the run held until this runs out; the
+# refusal names that job meanwhile.
+QUEUE_WAIT_SECONDS = 2 * 60 * 60
+
 
 class SceneWords( BaseModel ):
     """One scene's boxes as the page holds them: its name, and one text per line shown."""
@@ -145,7 +150,8 @@ def redraw_explainer(
           the one the page read, or the boxes do not match its lines; 422 words_refused with refusals, a list of
           { scene, box, message }, when a box cannot be saved; 403 refused when the job cannot be built for this login
         - every refusal above changes no file
-        - the claim is taken in the job's name before the words are written, so a second Redraw is refused from then on
+        - the claim is taken in the job's name before the words are written, so a second Redraw is refused from then on;
+          it stays live for QUEUE_WAIT_SECONDS while the job waits in the queue
         - 502 queue_failed when the queue does not take the job: the words stay saved, the run says it failed, and the
           claim is released, so Redraw can be pressed again
     """
@@ -165,7 +171,7 @@ def redraw_explainer(
         job = factory.create_agentic_job( COMMAND, { "redraw": run[ "run_id" ] }, user[ "uid" ], user[ "email" ], session_id )
     except factory.SubmitRefused as refusal:
         raise _refuse( 403, "refused", str( refusal ) )
-    if not folders.claim_narration( directory, job.claim ): raise busy_refusal( folders.claim_holder( directory ) or "" )
+    if not folders.claim_narration( directory, job.claim, wait_seconds=QUEUE_WAIT_SECONDS ): raise busy_refusal( folders.claim_holder( directory ) or "" )
     try:
         runs.save_words( directory, edited, job.claim )
     except BaseException:

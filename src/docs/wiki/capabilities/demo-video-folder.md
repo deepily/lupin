@@ -2,7 +2,7 @@
 capability: demo-video-folder
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.demo_narration.video_folder.claim_narration@02ec65c52b
+  - cosa.agents.demo_narration.video_folder.claim_narration@6d71e7614e
   - cosa.agents.demo_narration.video_folder.demo_root@e34365c1f1
   - cosa.agents.demo_narration.video_folder.describe_video@d1be58f131
   - cosa.agents.demo_narration.video_folder.find_video_folder@7f552def2c
@@ -29,7 +29,7 @@ The rules every reader of a demo video folder shares, and the sweep that deletes
 - A video's id is a full row id, or a feature demo's own id, such as `demo-20261217T170000Z-a1b2`. `is_feature_demo` tells them apart and `folder_name_of` names the folder.
 - `find_video_folder` finds an id's recording across releases, and takes the newest. `describe_video` says what it holds. Both refuse any other id.
 - `is_narrated` is true only when `narrated.mp4` is no older than the video, narration, timeline and cards file. So a changed file allows a new narration.
-- `claim_narration( directory, owner )` writes a marker holding the owner's job id, under a file lock, so one of several callers wins. `is_narrating` reads it. A marker older than 15 minutes no longer counts.
+- `claim_narration( directory, owner, wait_seconds=0 )` writes a marker holding the owner's job id, under a file lock, so one of several callers wins. `is_narrating` reads it. A marker older than 15 minutes no longer counts. A claim taken for a queued job sets the marker `wait_seconds` ahead, and the owner's first renewal brings it back.
 - `renew_narration( directory, owner )` freshens the marker and `release_narration( directory, owner )` removes it, each only for the job that holds it. An empty marker counts as another run's.
 - `read_title` takes `title.txt`, then the row's title from the store, then the folder name. `write_title` saves the short form that `short_title` cuts. `view_link` and `narrate_link` build the links.
 ## Clean-up
