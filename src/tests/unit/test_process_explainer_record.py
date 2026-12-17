@@ -52,8 +52,8 @@ def times_of( *ends ):
 TIMES = times_of( 0.8, 1.6, 2.4 )
 
 
-def record( folder, data=CHART, times=TIMES, on_progress=lambda *_: None, should_stop=lambda: False ):
-    return mod.record_video( data, times, folder / mod.DRAWN_NAME, on_progress, should_stop )
+def record( folder, data=None, times=TIMES, on_progress=lambda *_: None, should_stop=lambda: False ):
+    return mod.record_video( CHART if data is None else data, times, folder / mod.DRAWN_NAME, on_progress, should_stop )
 
 
 def offspring():
@@ -466,3 +466,40 @@ def test_the_browser_check_opens_the_page_under_a_deadline( monkeypatch ):
     seen = []
     monkeypatch.setattr( mod, "_open_page", lambda deadline: seen.append( deadline ) or contextlib.nullcontext() )
     assert mod.check_browser() is None and seen[ 0 ].due > time.monotonic() and seen[ 0 ].reason is None
+
+
+# ---- the two process helpers, on real processes ----
+
+def test_a_running_process_is_alive_and_a_reaped_or_unknown_one_is_not():
+    child = subprocess.Popen( [ "sleep", "30" ] )
+    try:
+        assert mod.process_alive( child.pid ) is True
+    finally:
+        child.kill()
+        child.wait()
+    assert mod.process_alive( child.pid ) is False
+
+
+def test_a_child_that_ended_unreaped_is_not_alive():
+    child = subprocess.Popen( [ "true" ] )
+    deadline = time.monotonic() + 10
+    while mod.psutil.Process( child.pid ).status() != mod.psutil.STATUS_ZOMBIE and time.monotonic() < deadline: time.sleep( 0.05 )
+    try:
+        assert mod.process_alive( child.pid ) is False
+    finally:
+        child.wait()
+
+
+def test_the_descendants_are_found_at_every_depth_and_none_for_a_gone_process():
+    shell = subprocess.Popen( [ "sh", "-c", "sleep 30 & wait" ] )
+    try:
+        deadline = time.monotonic() + 10
+        while not mod.descendants_of( shell.pid ) and time.monotonic() < deadline: time.sleep( 0.05 )
+        under = mod.descendants_of( shell.pid )
+        assert len( under ) == 1 and mod.psutil.Process( under[ 0 ] ).name() == "sleep"
+        assert under[ 0 ] in mod.descendants_of( os.getpid() ) and shell.pid in mod.descendants_of( os.getpid() )
+    finally:
+        for number in mod.descendants_of( shell.pid ): os.kill( number, signal.SIGKILL )
+        shell.kill()
+        shell.wait()
+    assert mod.descendants_of( shell.pid ) == []

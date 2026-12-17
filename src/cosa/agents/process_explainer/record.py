@@ -16,6 +16,7 @@ import threading
 import time
 from pathlib import Path
 
+import psutil
 from playwright.sync_api import sync_playwright
 
 from cosa.agents.demo_narration.video_folder import NARRATED_NAME
@@ -23,8 +24,6 @@ from cosa.agents.process_explainer.draw import draw
 from cosa.agents.process_explainer.layout import HEIGHT, WIDTH
 from cosa.utils.command_runner import RUN_TIMEOUT
 from lupin_mcp.demo_video.compose import FRAME_RATE, ComposeError
-from lupin_mcp.reuse_harness.seat_fleet import process_alive
-from lupin_mcp.reuse_harness.seat_wrapper import descendants_of
 
 DRAWN_NAME = "drawn.mp4"     # the silent video's name in a run folder; the gallery and the narrate door do not look for it
 LOG_NAME   = "ffmpeg.log"
@@ -235,6 +234,38 @@ def _find_helper( playwright ):
         - returns the number; Playwright has no public way to say it, so its private fields are read
     """
     return playwright._impl_obj._connection._transport._proc.pid
+
+
+def process_alive( pid ):
+    """
+    Say whether a process still runs and has not ended as a zombie.
+
+    Requires:
+        - pid is a process number
+
+    Ensures:
+        - returns False for a process that is gone or has ended, True otherwise
+    """
+    try:
+        return psutil.Process( pid ).status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
+
+
+def descendants_of( pid ):
+    """
+    Give the numbers of every process under a process, at any depth.
+
+    Requires:
+        - pid is a process number
+
+    Ensures:
+        - returns a list of numbers, empty when the process is gone or has no children
+    """
+    try:
+        return [ child.pid for child in psutil.Process( pid ).children( recursive=True ) ]
+    except psutil.NoSuchProcess:
+        return []
 
 
 class _Deadline:
