@@ -30,8 +30,11 @@ class SavedVoice:
     So a changed word, voice or setting buys again. Another speaker name or place in the script does not.
 
     unconfirmed is the set of indexes, from 0, whose last speech the service never called complete. Such a speech
-    may be cut off, so it is not saved on disk, and a new SavedVoice buys it again. This one keeps it in memory.
-    So the two passes of one video must use the same SavedVoice: the same sounds come back and none is bought twice.
+    may be cut off, so it is not saved on disk, and a new SavedVoice buys it again.
+
+    Every sound is also kept in memory for as long as the object lives. The two passes of one video must use the
+    same SavedVoice. Then the second gets the sounds the first was timed to, even if another run replaced or swept
+    the files between them. The sounds of one video are a few megabytes, so the memory has no limit.
     """
 
     def __init__( self, client, folder=None ):
@@ -45,7 +48,7 @@ class SavedVoice:
         self.client      = client
         self.folder      = Path( folder or os.path.join( cu.get_project_root(), CLIPS_DIR ) )
         self.unconfirmed = set()
-        self._kept       = {}   # the results of unconfirmed speeches, by the clip they would have been
+        self._kept       = {}   # the results with sound, by the clip each has or would have on disk
 
     async def generate_segment_audio( self, segment, index, language="en" ):
         """
@@ -55,12 +58,13 @@ class SavedVoice:
             - segment, index and language are as PodcastTTSClient.generate_segment_audio takes them
 
         Ensures:
-            - with a saved clip nothing is bought: the result has this call's index and speaker, the saved sound
-              and a character count of 0, and the clip counts as used now
-            - without one, or with an empty one, the client's own result is returned and its sound is saved
+            - a sound this object has returned before comes back the same, whatever happened to the files
+            - otherwise a saved clip is read, and counts as used now
+            - either way nothing is bought: the result has this call's index and speaker and a character count of 0
+            - without either, or with an empty clip, the client's own result is returned and its sound is saved
             - a failed or empty speech saves nothing, and neither does one the service never called complete
             - unconfirmed holds this index in that last case, and does not hold it otherwise
-            - such a speech is bought once for the life of this object, and comes back with a character count of 0
+            - a result without sound is not kept in memory either, so the same object can buy the sentence again
             - a clip is written under another name and then renamed, so no reader meets half a clip
 
         Raises:
@@ -70,31 +74,32 @@ class SavedVoice:
         request = json.dumps( self.client.describe_request( segment, language ), sort_keys=True )
         clip    = self.folder / f"{hashlib.sha256( request.encode() ).hexdigest()}.pcm"
         self.unconfirmed.discard( index )
-        if clip in self._kept:   # before the disk, where another run may have saved a clip of another length
-            self.unconfirmed.add( index )
-            return dataclasses.replace( self._kept[ clip ], segment_index=index, speaker=segment.speaker, role=segment.role, character_count=0 )
-        try:
-            os.utime( clip )   # first, so the sweep does not delete a clip that is about to be read
-            saved = clip.read_bytes()
-        except FileNotFoundError:
-            saved = b""
-        if saved: return TTSSegmentResult( segment_index=index, speaker=segment.speaker, role=segment.role, pcm_audio=saved, success=True, final_seen=True )
+        kept = self._kept.get( clip )   # before the disk, where another run may have replaced or swept the clip
+        if kept is None:
+            try:
+                os.utime( clip )   # first, so the sweep does not delete a clip that is about to be read
+                saved = clip.read_bytes()
+            except FileNotFoundError:
+                saved = b""
+            if saved: kept = TTSSegmentResult( segment_index=index, speaker=segment.speaker, role=segment.role, pcm_audio=saved, success=True, final_seen=True )
 
-        self.folder.mkdir( parents=True, exist_ok=True )
-        partial = clip.with_suffix( f".{uuid.uuid4().hex}.part" )
-        try:
-            with open( partial, "wb" ) as sound:   # before buying, so a folder that cannot be written costs nothing
-                result = await self.client.generate_segment_audio( segment, index, language )
-                sound.write( result.pcm_audio )
-                sound.flush()
-                os.fsync( sound.fileno() )   # a power cut after the rename must not leave an empty clip
-            if result.success and not result.final_seen:
-                self.unconfirmed.add( index )
-                self._kept[ clip ] = result
-            elif result.success and result.pcm_audio:
-                partial.replace( clip )
-        finally:
-            partial.unlink( missing_ok=True )
+        if kept is not None:
+            result = dataclasses.replace( kept, segment_index=index, speaker=segment.speaker, role=segment.role, character_count=0 )
+        else:
+            self.folder.mkdir( parents=True, exist_ok=True )
+            partial = clip.with_suffix( f".{uuid.uuid4().hex}.part" )
+            try:
+                with open( partial, "wb" ) as sound:   # before buying, so a folder that cannot be written costs nothing
+                    result = await self.client.generate_segment_audio( segment, index, language )
+                    sound.write( result.pcm_audio )
+                    sound.flush()
+                    os.fsync( sound.fileno() )   # a power cut after the rename must not leave an empty clip
+                if result.success and result.final_seen and result.pcm_audio: partial.replace( clip )
+            finally:
+                partial.unlink( missing_ok=True )
+
+        if result.success and not result.final_seen: self.unconfirmed.add( index )
+        if result.success and result.pcm_audio:      self._kept[ clip ] = result
         return result
 
 

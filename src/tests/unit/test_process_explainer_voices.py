@@ -266,15 +266,51 @@ def test_two_passes_over_one_voice_buy_an_unconfirmed_sentence_once( tmp_path ):
     assert voice.unconfirmed == { 0, 1, 2 } and list( tmp_path.iterdir() ) == []
 
 
-def test_the_second_pass_keeps_its_sound_when_another_run_saves_a_clip_between( tmp_path, monkeypatch ):
-    voice = voices.SavedVoice( CountingClient( cut_off=SENTENCES ), tmp_path )
-    first = voice_all( voice )
+def save_other_clips( folder, monkeypatch ):
+    """Replace every clip with a longer one, as a second run at the same time can."""
+    for clip in folder.iterdir(): clip.unlink()
     other = CountingClient()
     async def longer( text, voice_config ): return b"\1" * 400, True
     monkeypatch.setattr( other, "_generate_via_websocket", longer )
-    voice_all( voices.SavedVoice( other, tmp_path ) )
-    assert len( list( tmp_path.iterdir() ) ) == 3
-    assert [ result.pcm_audio for result in voice_all( voice ) ] == [ result.pcm_audio for result in first ]
+    voice_all( voices.SavedVoice( other, folder ) )
+    assert [ len( clip.read_bytes() ) for clip in folder.iterdir() ] == [ 400 ] * 3
+
+
+def sweep_the_clips( folder, monkeypatch ):
+    for clip in folder.iterdir(): os.utime( clip, ( 0, 0 ) )
+    retention.sweep_clips( folder, True, time.time() )
+    assert list( folder.iterdir() ) == []
+
+
+@pytest.mark.parametrize( "happens", [ save_other_clips, sweep_the_clips ] )
+@pytest.mark.parametrize( "cut_off, saved_before", [ ( (), False ), ( (), True ), ( SENTENCES, False ) ] )
+def test_the_second_pass_gets_the_sounds_of_the_first_whatever_happens_to_the_files( tmp_path, monkeypatch, happens, cut_off, saved_before ):
+    if saved_before: speak( CountingClient(), tmp_path )
+    client = CountingClient( cut_off=cut_off )
+    voice  = voices.SavedVoice( client, tmp_path )
+    first  = voice_all( voice )
+    assert client.bought == ( [] if saved_before else SENTENCES )
+    happens( tmp_path, monkeypatch )
+    client.bought = []
+    second = voice_all( voice )
+    assert client.bought == []
+    assert [ result.pcm_audio for result in second ] == [ result.pcm_audio for result in first ]
+    assert [ result.character_count for result in second ] == [ 0, 0, 0 ]
+    assert voice.unconfirmed == ( { 0, 1, 2 } if cut_off else set() )
+
+
+@pytest.mark.parametrize( "final_seen", [ True, False ] )
+def test_a_result_without_sound_is_not_kept_so_the_same_voice_can_try_again( tmp_path, monkeypatch, final_seen ):
+    client = CountingClient()
+    voice  = voices.SavedVoice( client, tmp_path )
+    with monkeypatch.context() as patch:
+        async def silent( text, voice_config ): return b"", final_seen
+        patch.setattr( client, "_generate_via_websocket", silent )
+        assert say( voice, "One." ).pcm_audio == b""
+    assert voice.unconfirmed == ( set() if final_seen else { 0 } )
+    assert list( tmp_path.iterdir() ) == []
+    assert say( voice, "One." ).pcm_audio.startswith( b"One." )
+    assert client.bought == [ "One." ] and voice.unconfirmed == set()
 
 
 def test_a_new_run_buys_only_the_unconfirmed_sentence( tmp_path ):

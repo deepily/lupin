@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.podcast_generator.tts_client.PodcastTTSClient.describe_request@5a2be47aad
   - cosa.agents.process_explainer.voices.PacingVoice@9110895322
-  - cosa.agents.process_explainer.voices.SavedVoice@ca2a06de29
+  - cosa.agents.process_explainer.voices.SavedVoice@370c453275
   - lupin_mcp.demo_video.retention.sweep_clips@06c3673181
 ---
 # Process explainer voices
@@ -14,8 +14,9 @@ The two voices of a process explainer video ([[process-explainer]]). `PacingVoic
 - `SavedVoice( client, folder=None )` wraps a `PodcastTTSClient` that the caller makes, so nothing here buys speech by default. `await generate_segment_audio( segment, index, language="en" )` returns the saved clip, or buys the sentence and saves it.
 - A clip is found by the hash of what `client.describe_request( segment, language )` returns, which is the whole address and every message. So a changed word, voice or client setting buys again. Another speaker name with the same voice, or another place in the script, does not.
 - A result from a saved clip has the sentence's present number and a `character_count` of 0, because nothing was sent. So the sum of the counts is what a run bought.
+- One `SavedVoice` keeps every sound in memory and looks there first. So the second pass of a video gets the sounds of the first, even if another run replaced or swept the files. A result without sound is not kept, so a retry buys it.
 - Clips are raw sound in `io/process-explainer/clips`, `CLIPS_DIR` of the package, and every video shares them. A failed or empty speech saves nothing, and an empty clip file counts as missing.
-- The service can close normally without saying the speech is complete. The result then has `success` True and `final_seen` False, and `SavedVoice` keeps it in memory but not on disk. Its set `unconfirmed` holds the index of each such sentence, from 0. They may be cut off. Narrating again, with a new `SavedVoice`, buys only those.
+- The service can close normally without saying the speech is complete. The result then has `success` True and `final_seen` False, and `SavedVoice` does not save it on disk. Its set `unconfirmed` holds the index of each such sentence, from 0. They may be cut off. Narrating again, with a new `SavedVoice`, buys only those.
 - `PacingVoice( config_mgr=None )` returns silence as long as `explore.spoken_seconds` says at `words_per_minute`. It reads that from the INI key `process explainer words per minute`, a number above 0 such as 185.3. A line with no word in it fails, so a preview finds it before any speech is bought.
 - `retention.sweep_clips` deletes a `.pcm` or `.part` file no video has used for 90 days. It runs in the demo video sweep ([[demo-video-folder]]). Reading a clip sets its modification time, which is the age the sweep reads.
 
@@ -23,4 +24,4 @@ The two voices of a process explainer video ([[process-explainer]]). `PacingVoic
 - Don't build the client for the two passes of one video from different settings. The second pass would buy everything again. `PodcastTTSClient()` with no `config_mgr` uses settings written in the code, and with one it uses the `podcast voice` keys.
 - Don't change what the client sends without need: every saved clip is bought again after it.
 - Don't expect an `OSError` to be a `ComposeError`. A clips folder that cannot be written stops the run with the first, before anything is bought.
-- Don't make a second `SavedVoice` for the second pass of one video. Both passes must use the same object, or an unconfirmed sentence is bought twice and its length can differ.
+- Don't make a second `SavedVoice` for the second pass of one video. Both passes must use the same object, or the picture can be timed to another sound than the one that plays.
