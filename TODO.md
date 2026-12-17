@@ -36,6 +36,9 @@ Demo builder agent, row `06fe81cf` (P0). Rick ruled seven decisions by card, 18:
 - 2026-12-16 — **Venue** → **a per-demo setting** (Rick's own option). The default is the dev server as Rick. The test server with seeded data serves when he is busy or the setup needs it.
 - 2026-12-16 — **Where it lands** → **all four**: the gallery as a feature demo, a done card and the feature's row. A shareable page follows once publishing (row `c707a5a0`) is built.
 - 2026-12-16 — **Shape** → **title card, scenes, closing card**, with card and pause durations as INI settings. Rick also ordered the same cards for bug-fix videos (row `8535be51`, P1).
+- 2026-12-16 — **Demo login on the dev server** → **like the podcast generator** (Rick, by card, about 22:20). The job acts as its submitter with a short-lived login passed only to the recorder, never written to a file, video or git (row `a96646b5`).
+- 2026-12-16 — **Hiding private panels** → **no default hiding** (about 22:20). Each demo's script opens or closes panels as its story needs.
+- 2026-12-16 — **Answer-sheet guard judge** → **at most 2 in 56 everyday asks wrongly held, plus a fresh unseen set** (by card). It qualified at 0 of 132 risky passed and 0 of 25 unseen (row `ffeddf7b`).
 
 ## 📚 Decisions log 2026-12-14 (Mr. Radio 🦉 `e3ff66f6`, build manager; times Eastern)
 

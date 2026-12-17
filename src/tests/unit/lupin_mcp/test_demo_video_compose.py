@@ -41,12 +41,14 @@ class FakeStitcher:
 @pytest.fixture
 def ffmpeg( monkeypatch ):
     """Fake ffmpeg: write the output file and keep the command and captions."""
-    seen = { "returncode": 0, "probe": ( 0, "30.000000\n", "" ) }
+    seen = { "returncode": 0, "probe": ( 0, "30.000000\n", "" ), "size": ( 0, "1281x721\n", "" ) }
 
     def fake_run( command, split, cwd=None ):
-        if command[ 0 ] == "ffprobe": return seen[ "probe" ]
+        if command[ 0 ] == "ffprobe": return seen[ "size" ] if "stream=width,height" in command else seen[ "probe" ]
         seen[ "command" ]  = command
         seen[ "captions" ] = ( Path( cwd ) / "captions.srt" ).read_text( encoding="utf-8" )
+        for name in ( "chapters", "cards" ):
+            seen[ name ] = ( Path( cwd ) / f"{name}.srt" ).read_text( encoding="utf-8" ) if ( Path( cwd ) / f"{name}.srt" ).is_file() else None
         ( Path( cwd ) / command[ -1 ] ).write_bytes( b"mp4" )
         return seen[ "returncode" ], "", "bad filter\n"
 
@@ -204,7 +206,7 @@ def test_main_prints_the_path( monkeypatch, capsys ):
     seen = []
     monkeypatch.setattr( mod, "compose", lambda *args, **kwargs: seen.append( ( args, kwargs ) ) or "/x/out.mp4" )
     assert mod.main( [ "v.webm", "n.txt", "o.mp4", "--speaker", "Mr. Radio" ] ) == 0
-    assert seen == [ ( ( "v.webm", "n.txt", "o.mp4" ), { "speaker": "Mr. Radio", "timeline_path": None } ) ]
+    assert seen == [ ( ( "v.webm", "n.txt", "o.mp4" ), { "speaker": "Mr. Radio", "timeline_path": None, "cards_path": None, "title_seconds": 0.0, "closing_seconds": 0.0 } ) ]
     assert capsys.readouterr().out == "/x/out.mp4\n"
 
 
@@ -441,3 +443,153 @@ def test_compose_refuses_an_unusable_anchor_before_any_speech( inputs, ffmpeg, t
     with pytest.raises( mod.ComposeError, match=message ):
         run_compose( inputs, tts, timeline_path=path )
     assert tts.calls == []
+
+
+# --- title card, closing card and chapter captions -------------------------------------------------------------
+
+CARDS = {
+    "title"    : { "heading": "Fix: the link stays", "lines": [ "P1", "It vanished after a reload." ] },
+    "closing"  : { "heading": "What changed", "lines": [ "Open the done card." ] },
+    "chapters" : [ { "at": "start", "caption": "Open it" }, { "at": "btn", "caption": "Click {it}" } ],
+}
+
+
+def write_cards( root, cards=None ):
+    path = root / "cards.json"
+    path.write_text( json.dumps( CARDS if cards is None else cards ), encoding="utf-8" )
+    return path
+
+
+def full_cards_run( inputs, ffmpeg, cards=None, **kwargs ):
+    ( inputs / "script.txt" ).write_text( "[at title] Welcome.\n\n[at start] Open it.\n\n[at btn] Click.\n\n[at closing] Done.", encoding="utf-8" )
+    tts = FakeTTS()
+    options = dict( timeline_path=write_actions( inputs, [ ( 0.0, "start" ), ( 2.0, "btn" ) ] ), cards_path=write_cards( inputs, cards ),
+                    title_seconds=2.0, closing_seconds=1.5 )
+    run_compose( inputs, tts, **{ **options, **kwargs } )
+    return tts
+
+
+def test_the_title_and_closing_cards_wrap_the_picture_and_move_the_voice( inputs, ffmpeg ):
+    tts = full_cards_run( inputs, ffmpeg )
+    assert [ text for _, _, text in tts.calls ] == [ "Welcome.", "Open it.", "Click.", "Done." ]
+    # Welcome lasts 1 s and the title card 2 s; the picture lasts 8.5 s; the closing voice lasts 4 s, longer than 1.5 s.
+    assert ffmpeg[ "captions" ] == mod.build_srt( [ "Welcome.", "Open it.", "Click.", "Done." ], [ 1.0, 2.0, 3.0, 4.0 ], [ 0.0, 2.0, 4.0, 10.5 ] )
+    command = ffmpeg[ "command" ]
+    graph   = command[ command.index( "-filter_complex" ) + 1 ]
+    assert "color=c=0x0f172a:s=1280x720:r=25:d=2.000" in graph and "d=4.000,format" in graph
+    assert "[t][m][c]concat=n=3:v=1:a=0[cat]" in graph
+    assert "tpad=stop_mode=clone:stop_duration=8.500,trim=duration=8.500" in graph
+    assert command[ command.index( "-map" ) + 1 ] == "[v]" and command[ command.index( "-t" ) + 1 ] == "14.500"
+    assert "subtitles=cards.srt:force_style=" in graph and "subtitles=chapters.srt:force_style=" in graph
+    assert ffmpeg[ "cards" ] == ( "1\n00:00:00,000 --> 00:00:02,000\nFix: the link stays\nP1\nIt vanished after a reload.\n\n"
+                                 "2\n00:00:10,500 --> 00:00:14,500\nWhat changed\nOpen the done card.\n" )
+
+
+def test_a_chapter_caption_runs_from_its_action_to_the_next_and_the_last_to_the_end_of_the_picture( inputs, ffmpeg ):
+    full_cards_run( inputs, ffmpeg )
+    assert ffmpeg[ "chapters" ] == "1\n00:00:02,000 --> 00:00:04,000\nOpen it\n\n2\n00:00:04,000 --> 00:00:10,500\nClick (it)\n"
+
+
+def test_a_chapter_moves_with_the_frames_held_before_it( inputs, ffmpeg ):
+    ( inputs / "script.txt" ).write_text( "First we open the page.\n\n[at btn] Then we click.", encoding="utf-8" )
+    run_compose( inputs, FakeTTS(), timeline_path=write_actions( inputs, [ ( 0.0, "start" ), ( 0.4, "btn" ) ] ),
+                 cards_path=write_cards( inputs, { "chapters": CARDS[ "chapters" ] } ) )
+    # The voice before the click lasts 1 s, so the picture is held 0.6 s and the click moves from 0.4 s to 1.0 s.
+    assert ffmpeg[ "chapters" ] == "1\n00:00:00,000 --> 00:00:01,000\nOpen it\n\n2\n00:00:01,000 --> 00:00:09,100\nClick (it)\n"
+
+
+def test_chapters_alone_add_a_second_caption_layer_and_no_card( inputs, ffmpeg ):
+    run_compose( inputs, FakeTTS(), timeline_path=write_actions( inputs, [ ( 0.0, "start" ), ( 2.0, "btn" ) ] ),
+                 cards_path=write_cards( inputs, { "chapters": CARDS[ "chapters" ] } ), title_seconds=3.0 )
+    command = ffmpeg[ "command" ]
+    assert "-filter_complex" not in command and ffmpeg[ "cards" ] is None
+    assert command[ command.index( "-vf" ) + 1 ].endswith( f"subtitles=chapters.srt:force_style='{mod.card_kit.CHAPTER_STYLE}'" )
+
+
+def test_a_title_only_run_leaves_the_closing_card_out( inputs, ffmpeg ):
+    run_compose( inputs, FakeTTS(), cards_path=write_cards( inputs, { "title": CARDS[ "title" ], "closing": CARDS[ "closing" ] } ),
+                 title_seconds=2.0, closing_seconds=0 )
+    graph = ffmpeg[ "command" ][ ffmpeg[ "command" ].index( "-filter_complex" ) + 1 ]
+    assert "[t][m]concat=n=2" in graph and "[c]" not in graph
+
+
+def test_two_chapters_at_one_moment_show_only_the_later_one( inputs, ffmpeg ):
+    run_compose( inputs, FakeTTS(), timeline_path=write_actions( inputs, [ ( 1.0, "a" ), ( 1.0, "b" ) ] ),
+                 cards_path=write_cards( inputs, { "chapters": [ { "at": "a", "caption": "First" }, { "at": "b", "caption": "Second" } ] } ) )
+    assert "First" not in ffmpeg[ "chapters" ] and "Second" in ffmpeg[ "chapters" ]
+
+
+def test_a_narration_that_is_only_cards_takes_the_whole_video_between_them( inputs, ffmpeg ):
+    ( inputs / "script.txt" ).write_text( "[at title] Welcome.", encoding="utf-8" )
+    run_compose( inputs, FakeTTS(), cards_path=write_cards( inputs, { "title": CARDS[ "title" ] } ), title_seconds=2.0 )
+    command = ffmpeg[ "command" ]
+    assert "stop_duration=30.000" in command[ command.index( "-filter_complex" ) + 1 ]
+    assert command[ command.index( "-t" ) + 1 ] == "32.000"
+
+
+@pytest.mark.parametrize( "script, kwargs, message", [
+    ( "[at title] Hi.", { "title_seconds": 0 }, "no title card to voice it" ),
+    ( "[at title] Hi.", { "cards": { "closing": CARDS[ "closing" ] } }, "no title card to voice it" ),
+    ( "Hi.\n\n[at closing] Bye.", { "closing_seconds": 0 }, "no closing card to voice it" ),
+    ( "Hi.\n\n[at title] Late.", { }, "must be the first paragraph" ),
+    ( "[at closing] Bye.\n\n[at btn] More.", { }, "must be the last mark" ),
+] )
+def test_a_title_or_closing_mark_with_no_card_is_refused_before_any_speech( inputs, ffmpeg, script, kwargs, message ):
+    ( inputs / "script.txt" ).write_text( script, encoding="utf-8" )
+    options = { "title_seconds": 2.0, "closing_seconds": 2.0, "timeline_path": write_actions( inputs, [ ( 0.5, "btn" ) ] ) }
+    cards   = kwargs.pop( "cards", CARDS )
+    tts     = FakeTTS()
+    with pytest.raises( mod.ComposeError, match=message ):
+        run_compose( inputs, tts, cards_path=write_cards( inputs, cards ), **{ **options, **kwargs } )
+    assert tts.calls == []
+
+
+@pytest.mark.parametrize( "options, message", [
+    ( { "title_seconds": -1 }, "title card length" ),
+    ( { "closing_seconds": float( "nan" ) }, "closing card length" ),
+    ( { "cards_path": "missing.json" }, "Cards file unusable" ),
+] )
+def test_a_bad_card_length_or_cards_file_is_refused_before_any_speech( inputs, ffmpeg, options, message ):
+    tts = FakeTTS()
+    if "cards_path" in options: options = { "cards_path": inputs / "missing.json" }
+    with pytest.raises( mod.ComposeError, match=message ):
+        run_compose( inputs, tts, **{ "cards_path": write_cards( inputs, { } ), **options } )
+    assert tts.calls == []
+
+
+def test_chapters_with_no_timeline_are_refused( inputs, ffmpeg ):
+    with pytest.raises( mod.ComposeError, match="no timeline.json" ):
+        run_compose( inputs, FakeTTS(), cards_path=write_cards( inputs ) )
+
+
+def test_a_chapter_after_the_picture_ends_is_refused( inputs, ffmpeg ):
+    with pytest.raises( mod.ComposeError, match="after the picture ends" ):
+        run_compose( inputs, FakeTTS(), timeline_path=write_actions( inputs, [ ( 0.0, "start" ), ( 9.0, "btn" ) ] ), cards_path=write_cards( inputs ) )
+
+
+@pytest.mark.parametrize( "size", [ ( 1, "", "no stream" ), ( 0, "N/A", "" ), ( 0, "0x0", "" ) ] )
+def test_a_card_needs_the_video_size_and_it_is_checked_before_any_speech( inputs, ffmpeg, size ):
+    ffmpeg[ "size" ] = size
+    tts = FakeTTS()
+    with pytest.raises( mod.ComposeError, match="Video size unreadable" ):
+        run_compose( inputs, tts, cards_path=write_cards( inputs ), title_seconds=2.0, timeline_path=write_actions( inputs, [ ( 0.0, "start" ), ( 2.0, "btn" ) ] ) )
+    assert tts.calls == []
+
+
+def test_read_video_size_rounds_down_to_even_numbers( ffmpeg ):
+    assert mod.read_video_size( "v.webm" ) == ( 1280, 720 )
+
+
+def test_build_cue_srt_keeps_rows_and_drops_a_cue_with_nothing_to_show():
+    assert mod.build_cue_srt( [ ( 0, 1, [ "A {b}", "", "C" ] ), ( 1, 2, [ " " ] ) ] ) == "1\n00:00:00,000 --> 00:00:01,000\nA (b)\nC\n"
+
+
+def test_chain_starts_puts_each_sentence_where_the_one_before_ends():
+    assert mod.chain_starts( [ 1.0, 2.0, 3.0 ], 10.0 ) == [ 10.0, 11.0, 13.0 ] and mod.chain_starts( [], 5.0 ) == []
+
+
+def test_main_passes_the_card_options_through( monkeypatch, capsys ):
+    seen = []
+    monkeypatch.setattr( mod, "compose", lambda *args, **kwargs: seen.append( kwargs ) or "/x/out.mp4" )
+    assert mod.main( [ "v", "n", "o", "--cards", "c.json", "--title-seconds", "3", "--closing-seconds", "2.5" ] ) == 0
+    assert ( seen[ 0 ][ "cards_path" ], seen[ 0 ][ "title_seconds" ], seen[ 0 ][ "closing_seconds" ] ) == ( "c.json", 3.0, 2.5 )

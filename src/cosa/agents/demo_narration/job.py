@@ -7,13 +7,12 @@ It calls no language model. Speech is the one paid step, so only an admin's clic
 """
 
 import asyncio
-from datetime import datetime, timezone
 from pathlib import Path
 
 from cosa.agents.agentic_job_base import AgenticJobBase
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.utils.agent_notification_dispatcher import set_dispatch_context
-from cosa.agents.shared.config_loader import required_positive_int
+from cosa.agents.shared.config_loader import required_non_negative_float, required_positive_int
 from cosa.rest.v2.source_document import resolve_within_root
 from lupin_mcp.demo_video.compose import compose
 
@@ -30,15 +29,13 @@ def amend_row( row_id, note ):
     Raises:
         - ValueError when no row has that id
     """
-    import uuid
-    from cosa.rest.db.database import get_db
-    from cosa.rest.db.repositories.task_repository import TaskRepository
-    with get_db() as session:
-        repo = TaskRepository( session )
-        item = repo.get_by_id_for_update( uuid.UUID( row_id ) )
-        if item is None:
-            raise ValueError( f"no task row {row_id}" )
-        repo.apply_amendment( item=item, note=note, actor=ROW_ACTOR, authority="standing", now=datetime.now( timezone.utc ) )
+    from cosa.rest.db.repositories.task_repository import amend_in_own_session
+    if not amend_in_own_session( row_id, note, ROW_ACTOR ):
+        raise ValueError( f"no task row {row_id}" )
+
+
+TITLE_KEY   = "demo video title card seconds"
+CLOSING_KEY = "demo video closing card seconds"
 
 
 class DemoNarrationJob( AgenticJobBase ):
@@ -121,11 +118,11 @@ class DemoNarrationJob( AgenticJobBase ):
             - ComposeError when a speech, stitch or ffmpeg step fails, after a high-priority card
         """
         directory = folders.resolve_folder( self.folder )
-        names     = ( folders.VIDEO_NAME, folders.NARRATION, folders.TIMELINE, folders.NARRATED_NAME )
+        names     = ( folders.VIDEO_NAME, folders.NARRATION, folders.TIMELINE, folders.NARRATED_NAME, folders.CARDS )
         found     = [ resolve_within_root( str( directory ), name ) for name in names ]
         for _, error in found:
             if error is not None: raise ValueError( f"{self.folder}: {error}" )
-        video, narration, timeline, narrated = [ Path( path ) for path, _ in found ]
+        video, narration, timeline, narrated, cards = [ Path( path ) for path, _ in found ]
         for needed in ( video, narration ):
             if not needed.is_file():
                 raise ValueError( f"{self.folder} has no {needed.name}" )
@@ -144,6 +141,9 @@ class DemoNarrationJob( AgenticJobBase ):
                 return f"{self.folder} is already narrated; no speech was bought."
             await self._notify( "Narrating the demo video.", "low" )
             options  = { "timeline_path": timeline } if timeline.is_file() else { }
+            if cards.is_file():
+                # Read now, so an INI edit needs no restart. A video already narrated is not built again for it.
+                options.update( cards_path=cards, title_seconds=required_non_negative_float( TITLE_KEY ), closing_seconds=required_non_negative_float( CLOSING_KEY ) )
             try:
                 # compose runs its own event loop, so it needs a thread of its own.
                 await asyncio.to_thread( self.compose_fn or compose, video, narration, narrated, **options )

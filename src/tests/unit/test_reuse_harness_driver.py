@@ -126,6 +126,18 @@ class StubClock:
         return self.moment
 
 
+class ScoredAsBuilt:
+    """A test port with no final run: it adds the build verdict the scorer reads."""
+
+    def __init__( self, inner ):
+        """Wrap the harness's own acceptance port."""
+        self.inner = inner
+
+    def run( self, handle, path, test_ids ):
+        """Run the wrapped port and say the client built."""
+        return { **self.inner.run( handle, path, test_ids ), "client_builds" : True }
+
+
 def wire( repo, spec, session_stub, tmp_path ):
     """Wire the real ports over simulators; the junit report follows the stub client's progress."""
     docker    = Docker()
@@ -135,7 +147,7 @@ def wire( repo, spec, session_stub, tmp_path ):
     os.makedirs( os.path.join( run_dir, "reports" ) )
 
     def runner( argv, env=None, cwd=None, timeout=None ):
-        """Write a report with as many passing tests as the stub client has gained; answer the build."""
+        """Write a report with as many passing tests as the stub client has gained."""
         if "pytest" in argv:
             cases = "".join( f'<testcase classname="{TEST_FILE[ :-len( ".py" ) ].replace( "/", "." )}" name="{name}">{"" if index < session_stub.progress else "<failure/>"}</testcase>' for index, name in enumerate( [ "test_a", "test_b" ] ) )
             open( [ word for word in argv if word.startswith( "--junitxml=" ) ][ 0 ].split( "=", 1 )[ 1 ], "w" ).write( f"<testsuites><testsuite>{cases}</testsuite></testsuites>" )
@@ -147,11 +159,12 @@ def wire( repo, spec, session_stub, tmp_path ):
         server   = server.Servers( databases, "lupin:img", "ck_live_key", runner=docker, environ={ "JWT_SECRET_KEY" : "s" }, login=lambda: ( "u", "p" ), port_free=lambda port: True,
                                    health=lambda url: True, sleep=clock.sleep, clock=clock ),
         session  = session_stub,
-        tests    = acceptance.Acceptance( repo[ "commit" ], "ck_live_key", os.path.join( run_dir, "reports" ), runner=runner, environ={},
-                                          removed=arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )[ "remove_paths" ] ),
+        boot_tests = acceptance.Acceptance( repo[ "commit" ], "ck_live_key", os.path.join( run_dir, "reports" ), runner=runner, environ={},
+                                            removed=arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )[ "remove_paths" ] ),
         meter    = StubMeter(),
         clock    = StubClock(),
         log      = log.RunLog( run_dir ) )
+    ports.tests = ScoredAsBuilt( ports.boot_tests )
     if isinstance( session_stub, StubSession ): session_stub.clock = ports.clock
     return ports, docker, databases, run_dir
 
@@ -603,3 +616,15 @@ def test_a_run_starts_when_the_probe_fails( repo, tmp_path ):
 def test_a_dry_run_reports_an_open_metadata_server_and_is_not_refused( repo, tmp_path, capsys ):
     code, seen = probed( repo, tmp_path, True, "--require-metadata-blocked", "--dry-run" )
     assert code == driver.EXIT_DONE and json.loads( capsys.readouterr().out )[ "metadata_server_reachable" ] is True
+
+
+def test_the_real_ports_test_the_seats_commits_through_the_seat_client_and_keep_the_harness_port_for_the_boot_checks( tmp_path, monkeypatch ):
+    from lupin_mcp.reuse_harness import seat_acceptance, seat_client
+    assert driver.TEST_ROOT == "/mnt/lupin-data/reuse-experiment/test-trees"
+    spec  = { "run_id" : "r1", "arm" : arms.ARM_WITH, "model_id" : "m", "server_commit" : "a" * 40 }
+    monkeypatch.setattr( driver.databases, "maintenance_url", lambda: "postgresql://x" )
+    monkeypatch.setattr( driver.databases, "Databases", lambda url: None )
+    ports = driver.build_ports( spec, str( tmp_path ), str( tmp_path / "data" ), "img", environ={ "JWT_SECRET_KEY" : "s" }, zone="America/New_York" )
+    assert isinstance( ports.tests, seat_acceptance.SeatAcceptance ) and isinstance( ports.tests.seat, seat_client.SeatClient )
+    assert type( ports.boot_tests ) is acceptance.Acceptance and ports.tests.test_root == type( ports.tests.test_root )( driver.TEST_ROOT )
+    assert ports.tests.removed == ports.boot_tests.removed and ports.tests.notify_api_key == ports.boot_tests.notify_api_key

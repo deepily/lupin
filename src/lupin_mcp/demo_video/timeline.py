@@ -7,12 +7,15 @@ resulting timeline.json, and the composer trims the video just after its last ac
 
 import contextlib
 import json
+import math
 import os
 import time
 import functools
 
 # Set by the test-suite job for a recording run; nothing else turns the timeline on.
 TIMELINE_ENV  = "LUPIN_TEST_DEMO_TIMELINE"
+# Set by the test-suite job from `demo video click pause seconds`; the pause before each click, in seconds.
+CLICK_PAUSE_ENV = "LUPIN_TEST_DEMO_CLICK_PAUSE"
 TIMELINE_NAME = "timeline.json"
 
 # Calls that act on the page or wait for it. Values typed into a page are never noted.
@@ -128,6 +131,31 @@ def action_targets( api=None ):
     return pairs
 
 
+def read_click_pause( environ ):
+    """
+    Read the pause before each click.
+
+    Requires:
+        - environ maps names to strings
+
+    Ensures:
+        - returns CLICK_PAUSE_SECONDS when CLICK_PAUSE_ENV is not set
+        - otherwise returns that value as a float, 0 meaning no pause
+
+    Raises:
+        - ValueError when the value is not a finite number of at least 0, so a bad setting is never ignored
+    """
+    raw = environ.get( CLICK_PAUSE_ENV )
+    if raw is None: return CLICK_PAUSE_SECONDS
+    try:
+        seconds = float( raw )
+    except ValueError:
+        seconds = math.nan
+    if not math.isfinite( seconds ) or seconds < 0:
+        raise ValueError( f"{CLICK_PAUSE_ENV} must be a number of seconds of at least 0, got {raw!r}" )
+    return seconds
+
+
 def hold_before_click( class_name, instance, seconds ):
     """
     Keep the picture still before a click.
@@ -146,24 +174,24 @@ def hold_before_click( class_name, instance, seconds ):
     page.wait_for_timeout( seconds * 1000 )
 
 
-def _watched( timeline, class_name, name, original, hold ):
+def _watched( timeline, class_name, name, original, hold, pause ):
     """
     Wrap one method so that each call is noted.
 
     Ensures:
         - the call's arguments, result and exception pass through unchanged
         - the action is noted whether the call returns or raises
-        - a click is held for CLICK_PAUSE_SECONDS first, and its start time is read after the hold
+        - a click is held for pause seconds first, and its start time is read after the hold; a pause of 0 holds nothing
         - calls the hold itself makes are passed through and not noted
     """
     @functools.wraps( original )
     def wrapper( self, *args, **kwargs ):
         if timeline.holding:
             return original( self, *args, **kwargs )
-        if name in CLICK_METHODS:
+        if name in CLICK_METHODS and pause > 0:
             timeline.holding = True
             try:
-                hold( class_name, self, CLICK_PAUSE_SECONDS )
+                hold( class_name, self, pause )
             finally:
                 timeline.holding = False
         began = timeline.clock()
@@ -175,12 +203,13 @@ def _watched( timeline, class_name, name, original, hold ):
 
 
 @contextlib.contextmanager
-def recording_actions( timeline, targets=None, hold=hold_before_click ):
+def recording_actions( timeline, targets=None, hold=hold_before_click, pause=CLICK_PAUSE_SECONDS ):
     """
     Watch the Playwright methods for the length of a with block.
 
     Requires:
         - targets is a list of ( class, method name ) pairs, or None for action_targets()
+        - pause is the seconds each click is held first, at least 0
 
     Ensures:
         - every listed method notes its calls on timeline
@@ -195,7 +224,7 @@ def recording_actions( timeline, targets=None, hold=hold_before_click ):
         for cls, name in ( action_targets() if targets is None else targets ):
             original = getattr( cls, name )
             replaced.append( ( cls, name, original ) )
-            setattr( cls, name, _watched( timeline, cls.__name__, name, original, hold ) )
+            setattr( cls, name, _watched( timeline, cls.__name__, name, original, hold, pause ) )
         yield timeline
     finally:
         for cls, name, original in reversed( replaced ):
@@ -212,15 +241,17 @@ def record_demo_timeline( request, environ=os.environ ):
 
     Ensures:
         - does nothing unless TIMELINE_ENV is "1" and the test uses a page
+        - each click is held for read_click_pause( environ ) seconds
         - otherwise writes timeline.json into the test's output folder, beside its video
     """
     if environ.get( TIMELINE_ENV ) != "1" or "page" not in request.fixturenames:
         yield
         return
+    pause    = read_click_pause( environ )
     request.getfixturevalue( "page" )
     folder   = request.getfixturevalue( "output_path" )
     timeline = ActionTimeline()
-    with recording_actions( timeline ):
+    with recording_actions( timeline, pause=pause ):
         yield
     os.makedirs( folder, exist_ok=True )
     with open( os.path.join( folder, TIMELINE_NAME ), "w", encoding="utf-8" ) as handle:

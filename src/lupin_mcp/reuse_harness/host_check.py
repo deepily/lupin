@@ -83,7 +83,7 @@ def check( spec, ports ):
         try:
             harness.check_own_database( spec, handle, ports.server )
             ports.server.seed( handle )
-            outcome = ports.tests.run( handle, path, list( spec[ "test_ids" ] ) )
+            outcome = ports.boot_tests.run( handle, path, list( spec[ "test_ids" ] ) )
         finally:
             ports.server.stop( handle )
     finally:

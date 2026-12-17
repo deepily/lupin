@@ -24,7 +24,8 @@ NUMBER         = re.compile( r"[0-9]{1,5}" )
 BRANCH         = "run"
 TEST_ROOT      = Path( "/mnt/lupin-data/reuse-experiment/test-trees" )
 TEST_DIR       = "src/tests/experiment_acceptance"
-PYTHON         = "/mnt/lupin-data/reuse-experiment/venv/bin/python"
+PYTHON         = "/mnt/lupin-data/reuse-experiment/lupin/.venv/bin/python"
+BROWSERS       = "/mnt/lupin-data/reuse-experiment/browsers"
 TEST_SECONDS   = 1800
 CLIENT_ROOT    = "src/lupin_app/static"
 BUILD_SECONDS  = 600
@@ -230,7 +231,7 @@ def test( home, run_id, number, port, source, sink, run=subprocess.run, root=TES
     with tempfile.TemporaryDirectory( prefix="reuse-test-" ) as scratch:
         tree, env = copy_into( source_tree, Path( scratch ) )
         report    = Path( scratch ) / "junit.xml"
-        env.update( { "EXPERIMENT_SERVER_URL" : url, "EXPERIMENT_NOTIFY_API_KEY" : key } )
+        env.update( { "EXPERIMENT_SERVER_URL" : url, "EXPERIMENT_NOTIFY_API_KEY" : key, "PLAYWRIGHT_BROWSERS_PATH" : BROWSERS } )
         done = run( [ PYTHON, "-m", "pytest", TEST_DIR, f"--junitxml={report}", "-q", "-p", "no:cacheprovider" ],
                     cwd=str( tree ), env=env, capture_output=True, timeout=TEST_SECONDS )
         if done.returncode not in ( 0, 1 ) or not report.is_file():

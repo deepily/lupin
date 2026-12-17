@@ -10,6 +10,7 @@ import pytest
 from cosa.agents.demo_narration import cosa_interface
 from cosa.agents.demo_narration import job as mod
 from cosa.agents.demo_narration import video_folder as folders
+from cosa.agents.shared.config_loader import required_non_negative_float
 from cosa.rest.job_state import JobState
 
 ROW = "9cb4f3d7-b075-4cf5-a9c5-5cc2dd657fd6"
@@ -80,6 +81,44 @@ def test_a_timeline_is_passed_to_the_composer( folder, cards ):
     calls = [ ]
     _job( compose_fn=_compose( calls ) ).do_all()
     assert calls[ 0 ][ 3 ] == { "timeline_path": folder.resolve() / "timeline.json" }
+
+
+def test_a_cards_file_sends_the_card_lengths_from_the_ini_to_the_composer( folder, cards ):
+    ( folder / "cards.json" ).write_text( "{}" )
+    calls = [ ]
+    _job( compose_fn=_compose( calls ) ).do_all()
+    assert calls[ 0 ][ 3 ] == { "cards_path": folder.resolve() / "cards.json", "title_seconds": 4.0, "closing_seconds": 4.0 }
+
+
+def test_the_card_lengths_are_ini_keys_with_a_line_in_the_splainer():
+    from cosa.config.configuration_manager import ConfigurationManager
+    manager = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    for key in ( mod.TITLE_KEY, mod.CLOSING_KEY, "demo video click pause seconds" ):
+        assert required_non_negative_float( key, manager ) >= 0
+    assert required_non_negative_float( "demo video click pause seconds", manager ) == 1.0
+
+
+class FakeConfig:
+    def __init__( self, value ): self.value = value
+
+    def get_required( self, key, return_type=None ):
+        assert return_type == "float"
+        return self.value
+
+
+@pytest.mark.parametrize( "value, ok", [ ( 0.0, True ), ( 2.5, True ), ( -1.0, False ), ( float( "inf" ) , False ), ( float( "nan" ), False ) ] )
+def test_a_card_length_must_be_a_finite_number_of_at_least_zero( value, ok ):
+    if ok:
+        assert required_non_negative_float( "k", FakeConfig( value ) ) == value
+    else:
+        with pytest.raises( ValueError, match="'k' must be a number of seconds" ):
+            required_non_negative_float( "k", FakeConfig( value ) )
+
+
+def test_the_card_length_reader_builds_its_own_manager_when_given_none( monkeypatch ):
+    import cosa.config.configuration_manager as cm
+    monkeypatch.setattr( cm, "ConfigurationManager", lambda env_var_name: FakeConfig( 3.0 ) )
+    assert required_non_negative_float( "k" ) == 3.0
 
 
 def test_the_composer_is_the_demo_video_composer_by_default( folder, cards, monkeypatch ):
