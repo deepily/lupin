@@ -379,6 +379,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[process-explainer]] — the scene file of a process explainer video and the reader that checks it. `cosa.agents.process_explainer` (scenes)
 - [[process-explainer-voices]] — speech that is bought once and kept, and the silent voice of a preview. `cosa.agents.process_explainer` (voices), `lupin_mcp.demo_video` (retention)
 - [[process-explainer-charts]] — draws one moment of a process explainer's chart as SVG: boxes, arrows, labels, motion, the font and the style file. `cosa.agents.process_explainer` (draw, layout, style)
+- [[process-explainer-recording]] — records a process explainer's charts as a silent mp4, and writes them as Mermaid text. `cosa.agents.process_explainer` (record, mermaid)
 - [[demo-video-replay]] — replays a JSON demo script of named steps into a silent video and a step-named timeline, with venue, login and an action deny-list. `lupin_mcp` (demo_video)
 - [[demo-seeded-recording]] — records a demo that writes, as an account made for it on the test server and removed afterwards. `cosa` (demo_seed)
 - [[embedding-cost-and-training-distribution]] — the query-embedding cost measurement and the training-data distribution analysis. `scripts` (v2_embedding_cost, analyze-training-distribution)
