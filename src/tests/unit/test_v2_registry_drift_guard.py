@@ -223,6 +223,14 @@ INITIAL_DETECTION_EXEMPTIONS = {
             "/api/demo-videos/{row_id}/narrate, which submits the command by name. There is no "
             "utterance to route and no confirmation card. Hence it waives 'prompt', 'training' and 'card'.",
     },
+    "agent router go to demo builder": {
+        "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
+        "reason":
+            "Never reached by initial router detection; it reads a feature on bounded Claude Code and "
+            "sends a clarification card, so only an admin person's submit by name builds it (row "
+            "e33d7c42, slice 3 of the demo builder plan). A spoken brief is a later slice. There is no "
+            "utterance to route and no confirmation card. Hence it waives 'prompt', 'training' and 'card'.",
+    },
     "agent router go to principle extractor": {
         "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
         "reason":

@@ -59,7 +59,7 @@ def test_steer_is_folded_into_the_system_prompt_and_the_reply_is_wrapped( capsys
     client = _Client( _Cfg(), True, False, True )
     out = _run( client, lambda t: "BE CREATIVE" if t > 0.8 else "", seen )
     prompt, options = seen[ 0 ]
-    assert prompt == "user" and options.kw == { "model": "m", "system_prompt": "SYS\n\nBE CREATIVE", "tools": [], "permission_mode": "default", "max_turns": 7 }
+    assert prompt == "user" and options.kw == { "model": "m", "system_prompt": "SYS\n\nBE CREATIVE", "tools": [], "permission_mode": "default", "max_turns": 7, "cwd": None }
     assert out == _Response( "hi", "m", 3, 4, "end_turn", 0.5, None ) and client.cost_estimate.total_api_calls == 1
     printed = capsys.readouterr().out
     assert "[TestClient] sdk_query m for kind (max_turns=7)" in printed and "Response: 3 in, 4 out, sdk_cost_usd=$0.5000" in printed
