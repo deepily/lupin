@@ -4,6 +4,7 @@ The seat account script and its rights test, run against stub commands.
 No account, firewall rule or Claude session is made. Venue: :7999 (unit).
 """
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -13,7 +14,7 @@ ROOT    = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) )
 ACCOUNT = ROOT / "src/scripts/lib/reuse-seat-account.sh"
 RIGHTS  = ROOT / "src/scripts/lib/reuse-seat-rights.sh"
 RULE    = "OUTPUT -d 169.254.169.254 -p tcp ! --dport 53 -m owner --uid-owner 1500 -j DROP"
-SESSION = ( '{"subtype":"success"}', '{"apiKeySource":"none"}', '{"hook_event":"SessionStart"}', '{"name":"cosa-voice","status":"connected"}' )
+SESSION = ( '{"subtype":"success","is_error":false}', '{"apiKeySource":"none"}', '{"hook_event":"SessionStart"}', '{"name":"cosa-voice","status":"connected"}' )
 
 STUBS = {
     "id"       : '''case "$*" in "-u") echo "${STUB_UID:-0}" ;; "-un") echo "${STUB_NAME:-lupin-seat}" ;; "-nG "*) echo "${STUB_GROUPS:-lupin-seat}" ;; *) [ -e "$0.user" ] && echo 1500 ;; esac''',
@@ -27,7 +28,9 @@ exec bash -c "$cmd"''',
     "sudo"     : '''if [ -n "${STUB_SEAT:-}" ]; then case "$*" in *"seat_wrapper.py stop-all"*) exit "${STUB_SEAT_WRAPPER:-1}" ;; esac; case "$2" in -l) exit "${STUB_SUDO_LIST:-1}" ;; *) exit "${STUB_SUDO:-1}" ;; esac; fi
 case "$*" in *"seat_wrapper.py stop-all"*) exit "${STUB_ADMIN_WRAPPER:-0}" ;; esac
 case "$2" in env) exit "${STUB_ADMIN_ROOTW:-0}" ;; docker) exit "${STUB_ADMIN_DOCKER:-0}" ;; iptables) exit "${STUB_ADMIN_FIREWALL:-0}" ;; cat|ls) exit "${STUB_ADMIN_READ:-0}" ;; *) exit "${STUB_ADMIN_SUDO:-0}" ;; esac''',
-    "docker"   : '''if [ "$1" = run ]; then echo "docker $*" >> "$STUB_RAN"; case "$*" in
+    "stat"     : '''[ "$2" = %u ] || exec /usr/bin/stat "$@"; [ -z "${STUB_NO_STAT:-}" ] || exit 1; echo "${STUB_OWNER:-1001}"''',
+    "docker"   : '''[ "$1" != exec ] || { echo "${STUB_SERVER_UID:-1001}"; exit "${STUB_NO_SERVER:-0}"; }
+if [ "$1" = run ]; then echo "docker $*" >> "$STUB_RAN"; case "$*" in
     *create_connection*) exit "${STUB_RUN_PORT:-0}" ;; *urlopen*) exit "${STUB_RUN_VIA:-0}" ;;
     *"[ -r /etc/passwd ]"*) exit "${STUB_RUN_OWN:-0}" ;; *"placeholder: the key proxy adds the key"*) exit "${STUB_RUN_PLACEHOLDER:-0}" ;; *) exit "${STUB_RUN_KEY:-1}" ;; esac; fi
 exit "${STUB_DOCKER:-1}"''',
@@ -120,7 +123,7 @@ def failed( done ):
 def test_the_account_is_made_without_extra_groups_and_cut_off_from_metadata( host ):
     done = host( ACCOUNT, str( host.admin ) )
     assert done.returncode == 0 and "SEAT_ACCOUNT_READY lupin-seat" in done.stdout, done.stderr
-    assert host.ran.read_text().splitlines() == [ "useradd --create-home --shell /bin/bash lupin-seat", "crontab -r -u lupin-seat", "loginctl disable-linger lupin-seat", f"iptables -C {RULE}", f"iptables -I {RULE}",
+    assert host.ran.read_text().splitlines() == [ "useradd --uid 2001 --user-group --create-home --shell /bin/bash lupin-seat", "crontab -r -u lupin-seat", "loginctl disable-linger lupin-seat", f"iptables -C {RULE}", f"iptables -I {RULE}",
                                                   f"close /mnt/lupin-data/lupin {host.admin}", "curl -LsSf https://astral.sh/uv/install.sh", "uv python install", "uv venv --clear", "uv pip install" ]
     assert os.access( host.tmp / ".local/bin/claude", os.X_OK )
 
@@ -181,6 +184,11 @@ def test_an_install_that_fails_stops_the_script( host ):
     ( ( "ADMIN", ), { "LUPIN_SEAT_USER": "a b" }, "not an account name" ),
     ( ( "ADMIN", ), { "STUB_UID": "1000" }, "run this as root" ),
     ( (), {}, "give the admin home folder" ),
+    ( ( "ADMIN", ), { "LUPIN_SEAT_UID": "0" }, "not an account number" ),
+    ( ( "ADMIN", ), { "STUB_OWNER": "1500" }, "owns the live checkout or the admin home" ),
+    ( ( "ADMIN", ), { "STUB_NO_STAT": "1" }, "cannot read who owns" ),
+    ( ( "ADMIN", ), { "STUB_SERVER_UID": "1500" }, "which the live server runs as" ),
+    ( ( "ADMIN", ), { "STUB_NO_SERVER": "1" }, "cannot ask the live server" ),
     ( ( "ADMIN", ), { "STUB_GROUPS": "lupin-seat docker" }, "in the group docker" ),
     ( ( "ADMIN", ), { "STUB_GROUPS": "lupin-seat google-sudoers" }, "in the group google-sudoers" ),
 ] )
@@ -231,6 +239,7 @@ def test_a_correct_account_passes_every_check( host ):
     ( { "STUB_DOWN": "http://model" }, "reaches the model server" ),
     ( { "ANTHROPIC_API_KEY": "x" }, "signed in on Max only" ),
     ( { "STUB_SESSION": "\n".join( SESSION[ 1: ] ) }, "headless session answers" ),
+    ( { "STUB_SESSION": "\n".join( ( '{"subtype":"success","is_error":true,"result":"Not logged in"}', *SESSION[ 1: ] ) ) }, "headless session answers" ),
     ( { "STUB_SESSION": "\n".join( SESSION[ :1 ] + SESSION[ 2: ] ) }, "session bills no API key" ),
     ( { "STUB_SESSION": "\n".join( SESSION[ :2 ] + SESSION[ 3: ] ) }, "session runs the start hooks" ),
     ( { "STUB_SESSION": "\n".join( SESSION[ :3 ] ) }, "session loads the Lupin MCP tools" ),
@@ -303,6 +312,25 @@ def test_a_folder_the_admin_user_cannot_write_either_proves_nothing( host, extra
 def test_each_broken_proxy_or_schedule_right_fails_its_own_check_and_no_other( host, extra, checks ):
     done = host( RIGHTS, **extra )
     assert done.returncode == 1 and failed( done ) == checks, done.stdout + done.stderr
+
+
+def test_a_machine_without_at_passes_the_at_check( host ):
+    ( host.tmp / "at" ).unlink(); ( host.tmp / "atq" ).unlink()
+    if shutil.which( "at" ): pytest.skip( "this machine has at, so its absence cannot be shown" )
+    done = host( RIGHTS )
+    assert done.returncode == 0 and "PASS no at job" in done.stdout.splitlines(), done.stdout
+
+
+def test_a_vm_with_no_run_tree_yet_says_so_and_does_not_fail( host ):
+    host.keys.chmod( 0o700 ); shutil.rmtree( host.experiment / "test-trees/t1" )
+    done = host( RIGHTS )
+    assert done.returncode == 0 and [ line for line in done.stdout.splitlines() if not line.startswith( "PASS " ) ] == [ "NOT CHECKED no reading a run tree's key folder (there is no run tree yet)" ], done.stdout
+    host.keys.mkdir( parents=True )
+
+
+def test_the_default_unit_test_is_a_file_of_this_tree():
+    named = RIGHTS.read_text().split( "${UNIT_TEST:-" )[ 1 ].split( "}" )[ 0 ]
+    assert ( ROOT / named ).is_file(), named
 
 
 def test_an_at_job_the_seat_account_can_make_is_removed_again( host ):

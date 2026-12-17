@@ -13,11 +13,21 @@ die() { echo "$*" >&2; exit 3; }
 SEAT_USER="${LUPIN_SEAT_USER:-lupin-seat}"
 ADMIN_HOME="${1:-}"
 VM_ROOT="${LUPIN_VM_ROOT:-/mnt/lupin-data/lupin}"
+# The account's number, named here. Left to useradd it was 1001 on the test VM, which owns the live checkout and its
+# secret files and runs the servers' containers, so the account would have owned what it must not read.
+SEAT_UID="${LUPIN_SEAT_UID:-2001}"
 [[ "$SEAT_USER" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || die "LUPIN_SEAT_USER is not an account name: '$SEAT_USER'"
 [ "$( id -u )" = 0 ] || die "run this as root"
 [ -d "$ADMIN_HOME" ] || die "give the admin home folder, which the account must not read"
+[[ "$SEAT_UID" =~ ^[1-9][0-9]{3,4}$ ]] || die "LUPIN_SEAT_UID is not an account number: '$SEAT_UID'"
 
-id -u "$SEAT_USER" >/dev/null 2>&1 || useradd --create-home --shell /bin/bash "$SEAT_USER"
+id -u "$SEAT_USER" >/dev/null 2>&1 || useradd --uid "$SEAT_UID" --user-group --create-home --shell /bin/bash "$SEAT_USER"
+# An account made earlier is checked too: the number must own no part of the live checkout and run none of its servers.
+seat_uid="$( id -u "$SEAT_USER" )"
+owners=" $( stat -c %u "$VM_ROOT" "$VM_ROOT/src" "$VM_ROOT/src/conf/keys" "$ADMIN_HOME" | tr '\n' ' ' )" || die "cannot read who owns $VM_ROOT"
+case "$owners" in *" $seat_uid "*) die "$SEAT_USER has the number $seat_uid, which owns the live checkout or the admin home: give it another with usermod --uid" ;; esac
+server_uid="$( docker exec "${LUPIN_VM_REST_CONTAINER:-lupin-rest-cloud-gpu}" id -u )" || die "cannot ask the live server for its uid"
+[ "$server_uid" != "$seat_uid" ] || die "$SEAT_USER has the number $seat_uid, which the live server runs as: give it another with usermod --uid"
 groups=" $( id -nG "$SEAT_USER" ) "
 for group in sudo google-sudoers docker adm; do
     case "$groups" in *" $group "*) die "$SEAT_USER is in the group $group: take it out first" ;; esac
