@@ -17,7 +17,7 @@ pins:
 - The output folder must exist. The video is made in a folder `.record-…` beside it, then moved into place in one step. An older video stays until then. Chromium, ffmpeg and that folder are gone on every path.
 - A faulty scene file raises `ScriptError` before anything starts. Every later fault raises `ComposeError`, which names the second it stopped at and gives ffmpeg's own words. What a callback raises passes through unchanged.
 - It refuses the name `narrated.mp4`, because the gallery would list the video as narrated ([[demo-video-folder]]).
-- On 17 December 2026 a 90-second video took 67 s in the server's image, with 2 processors and 4 GB. 454 of its 2250 frames were drawn.
+- On 17 December 2026 a 90-second video took 73 s in the server's image, with 2 processors and 4 GB. 454 of its 2250 frames were drawn.
 - A light takes 0.15 s to come up or go out. Take a still at least 0.2 s before a scene ends.
 
 ## The Mermaid text
