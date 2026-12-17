@@ -1,0 +1,22 @@
+---
+capability: reuse-run-harness-seat-fleet-client
+pin_algorithm: py3.13.xd4331a/ts5.9.3
+pins:
+  - lupin_mcp.reuse_harness.seat_fleet_client.SeatFleet@1a6c80f1de
+  - lupin_mcp.reuse_harness.seat_fleet_client.SeatProbes@90cfcbf06f
+  - lupin_mcp.reuse_harness.driver.seat_sessions@33967fd622
+  - lupin_mcp.reuse_harness.driver.local_sessions@7c1acf3b58
+  - lupin_mcp.reuse_harness.driver.make_password@faa34f8b23
+---
+# Reuse run harness: the harness side of the seat verbs
+
+`SeatFleet` and `SeatProbes` drive the verbs of [[reuse-run-harness-seat-fleet]] through [[reuse-run-harness-seat-wrapper]].
+
+## What the harness keeps
+- `SeatFleet` keeps its own record of what `start` printed. `wake` and `dismiss` take ids from that record only. What `seats` returns is the seat's claim, so it never replaces the rights test.
+- Transcripts come back as `seat:<session id>` tokens, which only the transcript verb turns into text. The harness never opens a path a seat chose.
+- `SeatProbes` runs the probes through the `probe` verb and reads the stream it returns.
+
+## The driver
+- `seat_sessions` builds the session port for this path, and `make_password` makes the run's password.
+- `local_sessions` keeps the older same-account path. The command line flag `--local-seats` chooses it, for a machine with no seat account.

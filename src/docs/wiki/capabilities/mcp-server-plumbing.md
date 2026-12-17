@@ -3,7 +3,7 @@ capability: mcp-server-plumbing
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.jsonrpc_stdout.reserve_stdout_for_jsonrpc@1aa1d7aa5b
-  - lupin_mcp.outbound_api_key.load_outbound_api_key@7d660725f7
+  - lupin_mcp.outbound_api_key.load_outbound_api_key@2f5dbbfb43
   - lupin_mcp.outbound_api_key.outbound_key_failure_detail@dc982aba74
   - lupin_mcp.validation_alert_throttle.is_suppressed@eebe2de026
   - lupin_mcp.validation_alert_throttle.record_sent@15ad247d62

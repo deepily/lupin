@@ -26,3 +26,5 @@ The helpers behind the verbs of [[reuse-run-harness-seat-wrapper]].
 - `copy_into` copies a tree and builds an environment that holds nothing of the caller's. `stamps_of` notes the size and time of each file, so a build's changes can be found.
 - `run_git` runs git with no hook and no settings but the tree's own. `run_step` runs one build step with no stream of this program.
 - `descendants_of`, `end_descendants` and `reap` stop what a build left running. `processes_of` lists a user's processes.
+
+- The fleet verbs check their arguments with the same whole-match rule. What each seat verb checks on its own side is on [[reuse-run-harness-seat-fleet]].

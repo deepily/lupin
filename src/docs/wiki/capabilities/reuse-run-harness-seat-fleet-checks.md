@@ -1,0 +1,28 @@
+---
+capability: reuse-run-harness-seat-fleet-checks
+pin_algorithm: py3.13.xd4331a/ts5.9.3
+pins:
+  - lupin_mcp.reuse_harness.seat_fleet.check_fixed_file@bbb18207ef
+  - lupin_mcp.reuse_harness.seat_fleet.check_claude@d7b9347968
+  - lupin_mcp.reuse_harness.seat_fleet.read_profile@6a811a1d78
+  - lupin_mcp.reuse_harness.seat_fleet.seat_records@07d3d38ec8
+  - lupin_mcp.reuse_harness.seat_fleet.seat_of@45db66afae
+  - lupin_mcp.reuse_harness.seat_fleet.claude_processes@8e5f885999
+  - lupin_mcp.reuse_harness.seat_fleet.process_alive@9defff8483
+  - lupin_mcp.reuse_harness.seat_fleet.clean_text@758cf647e8
+---
+# Reuse run harness: what the seat verbs trust
+
+These are the checks behind [[reuse-run-harness-seat-fleet]]. The seat account can write its own home, so anything there is a claim.
+
+## Files
+- `check_fixed_file` accepts a file only when its owner is the expected one and no part of its path is a link.
+- It also refuses any folder above the file that the seat owns or that is open to writing.
+- `check_claude` runs a root-owned copy of claude only while its hash matches the recorded one.
+- `read_profile` reads the run's profile from the folder the seat can read and not write.
+
+## Seats
+- `seat_records` counts a record only when its bridge file names a living process of the seat's account. `process_alive` decides that from the process table.
+- `claude_processes` counts claude by the process table, and the harness refuses when it finds more processes than records.
+- `seat_of` finds one live seat by its session id, and refuses an unknown one.
+- `clean_text` turns a record's text into printable ASCII of bounded length, before it is shown.

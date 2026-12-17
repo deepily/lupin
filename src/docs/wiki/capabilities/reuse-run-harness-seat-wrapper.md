@@ -2,7 +2,7 @@
 capability: reuse-run-harness-seat-wrapper
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_harness.seat_wrapper.main@033abedbd2
+  - lupin_mcp.reuse_harness.seat_wrapper.main@1350d93e36
   - lupin_mcp.reuse_harness.seat_wrapper.Refused@b8d2a43698
   - lupin_mcp.reuse_harness.seat_wrapper.NotBuilt@43e0ce11a7
   - lupin_mcp.reuse_harness.seat_wrapper.put_start@9f379cb51a
@@ -11,6 +11,9 @@ pins:
   - lupin_mcp.reuse_harness.seat_wrapper.build@dc24a1b48f
   - lupin_mcp.reuse_harness.seat_wrapper.test@b84e99bea5
   - lupin_mcp.reuse_harness.seat_wrapper.stop_all@444935d36b
+  - lupin_mcp.reuse_harness.seat_wrapper.run_fleet@57a419a04a
+  - lupin_mcp.reuse_harness.seat_wrapper.fleet_verb@dc8b01e83e
+  - lupin_mcp.reuse_harness.seat_wrapper.check_seat_caller@632e55d816
 ---
 # Reuse run harness: the seat wrapper
 
@@ -25,3 +28,7 @@ pins:
 - `build` builds the client from its lockfile on a copy. It returns a tar of what changed, found by size and time.
 - `test` runs the acceptance tests on a fresh copy, with an empty home folder and a cleared environment.
 - `stop_all` removes the account's crontab and queued jobs, then stops its processes. It answers only after a look finds none of them.
+
+## The fleet verbs
+- `start`, `seats`, `wake`, `dismiss` and `probe` start and drive a run's seats. Each is made by `fleet_verb`: every argument must whole-match its pattern, then `run_fleet` runs `seat_fleet` from the admin-owned checkout with a built environment. The logic is on [[reuse-run-harness-seat-fleet]].
+- `check_seat_caller` refuses to run as root or as any account other than `lupin-seat`. The wrapper runs as the seat account, so nothing it does needs root.
