@@ -3,8 +3,8 @@ capability: reuse-run-harness-server
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.utils.local_port.port_is_free@e9c6a30a23
-  - lupin_mcp.reuse_harness.server.Servers@9d820b0fcf
-  - lupin_mcp.reuse_harness.server.Servers.start@33d8132258
+  - lupin_mcp.reuse_harness.server.Servers@2b823dcd05
+  - lupin_mcp.reuse_harness.server.Servers.start@fb5192ad7a
   - lupin_mcp.reuse_harness.server.Servers.seed@2ffeb04bf3
   - lupin_mcp.reuse_harness.server.Servers.db_is_fresh@ede7a8e084
   - lupin_mcp.reuse_harness.server.Servers.sample@8230d31dca
@@ -22,10 +22,11 @@ This page covers the container and database each run owns. See [[reuse-run-harne
 
 ## The container
 - `start` creates the run's database, starts one container on `127.0.0.1` in ports 18000 to 18999, and waits for `/health`.
-- The container joins `lupin-dev-network` and reaches Postgres as `lupin-postgres`, as the test server does. Host Postgres listens on the host's loopback only, so `host.docker.internal` is refused.
+- By default the container joins `lupin-dev-network` and reaches Postgres as `lupin-postgres`, as the test server does. `LUPIN_REUSE_RUN_NETWORK` and `LUPIN_REUSE_RUN_DB_HOST` name others. Host Postgres listens on the host's loopback only, so `host.docker.internal` is refused.
 - The container reads the run's tree, an empty `.env`, and `DB_NAME` for the run's database. Secrets go in by name, so no value is in an argument.
 - A failed start removes the container and the database. Any leftover is noted on the failure.
 - `sample` reads the container's memory and CPU once through `docker stats`. It answers `None` when docker fails or the line cannot be read, so a gap is never logged as zero.
+- `hit_memory_limit` says whether the container has reached its memory limit at any time, and None when that cannot be read. `reaches_metadata` runs one throwaway container on the run's network and says whether it can open the VM's metadata server. None means no answer, which is not proof either way. A variable `LUPIN_REUSE_RUN_ENV_<NAME>` enters the container as `<NAME>`. `LUPIN_REUSE_RUN_VERTEX_<NAME>` does the same, only on the `vertex` route.
 - `stop` removes the container, then the database. It tries the second whatever the first does.
 
 ## The database

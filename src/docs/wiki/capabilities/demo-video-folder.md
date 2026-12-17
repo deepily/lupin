@@ -1,0 +1,34 @@
+---
+capability: demo-video-folder
+pin_algorithm: py3.13.xd4331a/ts5.9.3
+pins:
+  - cosa.agents.demo_narration.video_folder.claim_narration@b326a09945
+  - cosa.agents.demo_narration.video_folder.demo_root@e34365c1f1
+  - cosa.agents.demo_narration.video_folder.describe_row@c970b1faa3
+  - cosa.agents.demo_narration.video_folder.find_row_folder@29983f9533
+  - cosa.agents.demo_narration.video_folder.is_narrated@1c902e2896
+  - cosa.agents.demo_narration.video_folder.is_narrating@4abd9e3370
+  - cosa.agents.demo_narration.video_folder.narrate_link@0f55286e47
+  - cosa.agents.demo_narration.video_folder.read_title@4070da4f3b
+  - cosa.agents.demo_narration.video_folder.relative_name@d4e609242a
+  - cosa.agents.demo_narration.video_folder.release_narration@fc743af71e
+  - cosa.agents.demo_narration.video_folder.resolve_folder@75fbd82b7a
+  - cosa.agents.demo_narration.video_folder.short_title@11adedb1dc
+  - cosa.agents.demo_narration.video_folder.view_link@dbebf46436
+  - cosa.agents.demo_narration.video_folder.write_title@aa9b037bf8
+  - lupin_mcp.demo_video.retention.main@67e62f22f6
+  - lupin_mcp.demo_video.retention.sweep@c977a6cedd
+  - lupin_mcp.demo_video.retention.tier_of@9df84fe1c2
+  - lupin_mcp.demo_video.retention.video_folders@a6fbc57396
+---
+# Demo video folder
+The rules every reader of a demo video folder shares, and the sweep that deletes old ones. The gallery is [[demo-video-gallery-and-narration]].
+## The folder
+- `demo_root` is `io/demo-videos` in the project root. `resolve_folder` turns a caller's text into a folder confined there. `relative_name` is the reverse.
+- `find_row_folder` finds a row's recording across releases, and takes the newest. `describe_row` says what it holds. Both refuse an id that is not a full row id.
+- `is_narrated` is true only when `narrated.mp4` is no older than the video, narration, timeline and cards file. So a changed file allows a new narration.
+- `claim_narration` writes a marker under a file lock, so one of several callers wins. `is_narrating` reads it and `release_narration` removes it. A marker older than 15 minutes no longer counts.
+- `read_title` takes `title.txt`, then the row's title from the store, then the folder name. `write_title` saves the short form that `short_title` cuts. `view_link` and `narrate_link` build the links.
+## Clean-up
+- `sweep` deletes a silent video folder once nothing in it changed for `demo video silent retention days`. A narrated or PR-listed folder is always kept. `tier_of` decides, and `video_folders` finds the folders and skips links.
+- `main` of `lupin_mcp.demo_video.retention` is a dry run unless `--apply` is given. It deletes nothing when the key is missing or below 1.
