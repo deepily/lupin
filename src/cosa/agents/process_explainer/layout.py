@@ -8,12 +8,10 @@ An arrow runs along those lines and the middles of the boxes.
 
 import heapq
 import itertools
-import re
 
 from cosa.agents.process_explainer.style import measure_text, wrap_label
 from lupin_mcp.demo_video.demo_script import ScriptError
 
-NOT_IN_XML     = re.compile( "[^\t\n\r -\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]" )
 WIDTH, HEIGHT  = 1920, 1080
 CAPTION_HEIGHT = 216                                             # kept clear: compose() draws the captions there
 SIDES          = ( ( 1, 0 ), ( -1, 0 ), ( 0, 1 ), ( 0, -1 ) )
@@ -48,9 +46,7 @@ def lay_out( scenes, style ):
     Raises:
         - ScriptError listing every label that does not fit its box or is under another box, every character the
           font does not have, and every arrow's label with no clear place
-        - ScriptError listing only the names and labels with a character no SVG can hold, when there are any
     """
-    _refuse_letters( scenes )
     grid     = _measure_grid( scenes[ "grid" ], style )
     problems = []
     laid     = []
@@ -77,21 +73,6 @@ def lay_out( scenes, style ):
         laid.append( { "elements": elements, "arrows": arrows } )
     if problems: raise ScriptError( "\n".join( dict.fromkeys( problems ) ) )
     return laid
-
-
-def _refuse_letters( scenes ):
-    """
-    Refuse a name or label with a character no SVG can hold, such as a control character.
-
-    Raises:
-        - ScriptError listing every such name and label, whether or not a scene shows it
-    """
-    arrows = [ arrow for listed in scenes[ "arrows" ].values() for arrow in listed ]
-    texts  = [ ( "element name", name ) for name in scenes[ "elements" ] ]
-    texts += [ ( "label", place[ "label" ] ) for places in scenes[ "elements" ].values() for place in places.values() ]
-    texts += [ ( "arrow name", arrow[ "name" ] ) for arrow in arrows ] + [ ( "label", arrow.get( "label", "" ) ) for arrow in arrows ]
-    found  = [ ( what, text, NOT_IN_XML.search( text ) ) for what, text in dict.fromkeys( texts ) ]
-    if any( bad for _, _, bad in found ): raise ScriptError( "\n".join( f"the {what} {text!r} holds {bad[ 0 ]!r}, which no picture can show" for what, text, bad in found if bad ) )
 
 
 def _measure_grid( grid, style ):

@@ -2,14 +2,14 @@
 capability: process-explainer
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.process_explainer.scenes.check_scenes@e74324ca2e
+  - cosa.agents.process_explainer.scenes.check_scenes@4c93f1c753
   - cosa.agents.process_explainer.scenes.find_explainer@0655f05521
   - cosa.agents.process_explainer.scenes.load_scenes@a10394dfb1
 ---
 # Process explainer
 A scene file, `<name>.scenes.json`, says what a narrated flow chart video shows and says. It sits beside its explainer, in any repo Lupin serves. `cosa.agents.process_explainer.scenes` reads it, and [[process-explainer-charts]] draws it. No times are in it.
 
-- `load_scenes( path, repos )` reads and checks a file, and `check_scenes( data, repos )` checks data already read. Both return the data unchanged, or raise `ScriptError` with every problem, one per line. `find_explainer( explainer, repos )` gives the explainer's path. It takes a `.md` file inside its repo, judged by where a link lands. It refuses a file the doc viewer would not serve, by its secrets list or the repo's folder list, and anything inside a `.git` folder.
+- `load_scenes( path, repos )` reads and checks a file, and `check_scenes( data, repos )` checks data already read. Both return the data unchanged, or raise `ScriptError` with every problem, one per line. No text or name may hold a control character or half an emoji, but a tab or a line break is fine. `find_explainer( explainer, repos )` gives the explainer's path. It takes a `.md` file inside its repo, judged by where a link lands. It refuses a file the doc viewer would not serve, by its secrets list or the repo's folder list, and anything inside a `.git` folder.
 - `repos` maps a repo's name to its `ScopeConfig`. The server passes what `build_scope_registry` returns. That is empty on the host, so a host caller passes the one repo the scene file is in, with the manifest `load_manifest_for_scope` reads. Without a manifest every folder is served ([[doc-viewer]]).
 
 | Field | What it holds |
@@ -21,7 +21,7 @@ A scene file, `<name>.scenes.json`, says what a narrated flow chart video shows 
 | `misreadings`, `states` | a list of what the video must not imply; the names of one or two arrangements of the chart |
 | `elements` | by name, then by each state it appears in: `column` and `row` from 1, `label`, `kind`. Optional: `width` and `height` in cells, 1 when left out, and `splits_from`, another element whose place it starts from |
 | `arrows` | by state, a list, which may be empty: `name`, `from`, `to`, optional `label`. The two ends differ |
-| `scenes` | in order: `name`, `motion`, `state` (the one it ends in), `shows` (what is on show when it ends, at least one element), one `quote` from the explainer, `lines`. A trace also has a `route`, elements in order. `scale_note`, optional, is true or false |
+| `scenes` | in order: `name` (only letters, digits, spaces, dashes and underscores, because files are named after it), `motion`, `state` (the one it ends in), `shows` (what is on show when it ends, at least one element), one `quote` from the explainer, `lines`. A trace also has a `route`, elements in order. `scale_note`, optional, is true or false |
 | `lines` | `text`, one sentence of at most 140 characters with no `[at ...]` mark, and optional `on`, the elements that arrive or light up with it |
 
 - A `kind` is `section`, `reviewer`, `cell`, `finding`, `card`, `person` or `group`. Only a `group` may overlap another element in a scene.
