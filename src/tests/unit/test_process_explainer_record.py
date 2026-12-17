@@ -9,7 +9,10 @@ import re
 import signal
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image, ImageChops, ImageStat
@@ -65,12 +68,12 @@ def offspring():
     return { number: parents[ number ][ 0 ] for number in found - { os.getpid() } }
 
 
-def kill( name ):
-    """Kill this test's own processes whose name starts so."""
+def kill( name, how=signal.SIGKILL ):
+    """Kill this test's own processes whose name starts so, or freeze them with SIGSTOP."""
     victims = [ number for number, found in offspring().items() if found.startswith( name ) ]
     assert victims, f"no {name} among {offspring()}"
     for number in victims:
-        with contextlib.suppress( ProcessLookupError ): os.kill( number, signal.SIGKILL )
+        with contextlib.suppress( ProcessLookupError ): os.kill( number, how )
 
 
 @pytest.fixture
@@ -110,7 +113,7 @@ class FakePage:
 @pytest.fixture
 def fake_page( monkeypatch ):
     page = FakePage()
-    monkeypatch.setattr( mod, "_open_page", lambda: contextlib.nullcontext( page ) )
+    monkeypatch.setattr( mod, "_open_page", lambda deadline: contextlib.nullcontext( page ) )
     return page
 
 
@@ -157,7 +160,7 @@ def test_the_video_is_what_the_composer_takes( recorded ):
 def test_each_frame_shows_the_chart_at_its_own_moment( recorded ):
     numbers = ( 2, 8, 30, 50 )
     frames  = [ frame_of( recorded[ "video" ], number ) for number in numbers ]
-    with mod._open_page() as page:
+    with mod._watch( None ) as deadline, mod._open_page( deadline ) as page:
         pictures = []
         for number in numbers:
             page.evaluate( mod.SHOW_SVG, draw( CHART, TIMES, number / compose.FRAME_RATE ) )
@@ -173,8 +176,8 @@ def test_a_frame_that_repeats_the_last_one_is_not_drawn_again( monkeypatch, tmp_
     shots, opened = [], mod._open_page
 
     @contextlib.contextmanager
-    def count():
-        with opened() as page:
+    def count( deadline ):
+        with opened( deadline ) as page:
             take = page.screenshot
             monkeypatch.setattr( page, "screenshot", lambda: shots.append( 1 ) or take() )
             yield page
@@ -313,8 +316,8 @@ def test_a_picture_ffmpeg_cannot_read_is_an_error_and_not_a_missing_frame( clean
     opened = mod._open_page
 
     @contextlib.contextmanager
-    def spoil():
-        with opened() as page:
+    def spoil( deadline ):
+        with opened( deadline ) as page:
             take = page.screenshot
             monkeypatch.setattr( page, "screenshot", lambda: take()[ :-3000 ] + bytes( 3000 ) )
             yield page
@@ -358,12 +361,14 @@ def test_a_stop_is_seen_at_every_frame_and_at_the_end( asks, clean, fake_page ):
     assert record( clean, should_stop=lambda: asked.append( 1 ) or len( asked ) == asks ) is None
 
 
-def test_the_browser_is_closed_whatever_happens_to_the_page( monkeypatch ):
+@pytest.mark.parametrize( "alive", [ True, False ] )
+def test_the_browser_is_closed_whatever_happens_to_the_page_unless_its_helper_is_dead( alive, monkeypatch ):
     done = []
 
     class Browser:
         def new_page( self, viewport ): return done.append( viewport ) or self
         def set_content( self, html ): done.append( html )
+        def evaluate( self, script ): done.append( script )
         def close( self ): done.append( "closed" )
 
     class Playwright:
@@ -376,5 +381,88 @@ def test_the_browser_is_closed_whatever_happens_to_the_page( monkeypatch ):
         finally: done.append( "ended" )
 
     monkeypatch.setattr( mod, "sync_playwright", start )
-    with pytest.raises( KeyError ), mod._open_page(): raise KeyError
-    assert done == [ { "width": 1920, "height": 1080 }, "<body style='margin:0'></body>", "closed", "ended" ]
+    monkeypatch.setattr( mod, "_find_helper", lambda playwright: 12345 )
+    monkeypatch.setattr( mod, "process_alive", lambda number: done.append( number ) or alive )
+    deadline = SimpleNamespace( guard=done.append, reason=None )
+    with pytest.raises( KeyError ), mod._open_page( deadline ): raise KeyError
+    assert done == [ 12345, { "width": 1920, "height": 1080 }, "<body style='margin:0'></body>", mod.FIRST_PAINT, 12345, *( [ "closed" ] if alive else [] ), "ended" ]
+
+
+
+
+# ---------------------------------------------------------------- a program that dies or freezes
+
+def test_a_dead_browser_helper_ends_the_recording_without_hanging( clean, monkeypatch ):
+    helpers, real = [], mod._find_helper
+    monkeypatch.setattr( mod, "_find_helper", lambda playwright: helpers.append( real( playwright ) ) or helpers[ -1 ] )
+    started = time.monotonic()
+    with pytest.raises( compose.ComposeError, match=r"^The drawing stopped at 1\.0\d s: .*Connection closed" ):
+        record( clean, on_progress=lambda scene, scenes, frame, frames: os.kill( helpers[ 0 ], signal.SIGKILL ) if frame == 26 else None )
+    assert time.monotonic() - started < 30
+
+
+@pytest.mark.parametrize( "name", [ "chrome", "ffmpeg" ] )
+def test_a_frozen_program_is_killed_when_a_frame_is_late( name, clean, monkeypatch ):
+    monkeypatch.setattr( mod, "FRAME_SECONDS", 2 )
+    started = time.monotonic()
+    with pytest.raises( compose.ComposeError, match=r"^The drawing stopped at \d\.\d\d s: one frame took more than 2 s, so Chromium and ffmpeg were stopped$" ):
+        record( clean, on_progress=lambda scene, scenes, frame, frames: kill( name, signal.SIGSTOP ) if frame == 26 else None )
+    assert time.monotonic() - started < 30
+
+
+def test_a_frozen_ffmpeg_is_killed_before_the_browser_starts_too( clean, fake_ffmpeg, monkeypatch, fake_page ):
+    fake_ffmpeg( "time.sleep( 600 )" )
+    monkeypatch.setattr( mod, "FRAME_SECONDS", 1 )
+    with pytest.raises( compose.ComposeError, match=r"^The drawing stopped at 0\.\d\d s: one frame took more than 1 s" ): record( clean )
+
+
+def test_a_deadline_shorter_than_the_video_is_kept_by_each_frame( tmp_path, monkeypatch, fake_page ):
+    monkeypatch.setattr( mod, "FRAME_SECONDS", 1 )
+    assert record( tmp_path )[ "frames" ] == 60
+
+
+def test_the_helper_is_read_from_playwright_itself():
+    playwright = SimpleNamespace( _impl_obj=SimpleNamespace( _connection=SimpleNamespace( _transport=SimpleNamespace( _proc=SimpleNamespace( pid=77 ) ) ) ) )
+    assert mod._find_helper( playwright ) == 77
+
+
+# ---------------------------------------------------------------- folders that killed runs left
+
+def test_a_folder_a_killed_run_left_is_removed_by_the_next_run( tmp_path ):
+    old = time.time() - mod.LEFT_SECONDS - 5
+    for name in ( ".record-killed", ".record-held", ".record-young", ".record-file", "keep" ):
+        ( tmp_path / name ).mkdir() if name != ".record-file" else ( tmp_path / name ).write_text( "x" )
+        ( tmp_path / name / "part.mp4" ).write_text( "x" ) if name != ".record-file" else None
+    for name in ( ".record-killed", ".record-held", ".record-file", "keep" ): os.utime( tmp_path / name, ( old, old ) )
+    with mod._hold( tmp_path / ".record-held" ): record( tmp_path )
+    assert sorted( path.name for path in tmp_path.iterdir() ) == [ ".record-file", ".record-held", ".record-young", mod.DRAWN_NAME, "keep" ]
+
+
+# ---------------------------------------------------------------- the check that a browser starts
+
+def test_the_browser_check_opens_and_closes_a_page_and_leaves_nothing( clean ):
+    assert mod.check_browser() is None
+
+
+def test_the_browser_check_says_when_chromium_cannot_start( clean, monkeypatch ):
+    monkeypatch.setenv( "PLAYWRIGHT_BROWSERS_PATH", str( clean / "none" ) )
+    with pytest.raises( compose.ComposeError, match="^Chromium did not start: .*Executable doesn't exist" ): mod.check_browser()
+
+
+def test_a_browser_that_does_not_answer_the_check_is_killed( clean, monkeypatch ):
+    monkeypatch.setattr( mod, "FRAME_SECONDS", 2 )
+    real = mod._find_helper
+
+    def freeze_on_launch( playwright ):
+        number = real( playwright )
+        threading.Timer( 0.05, os.kill, ( number, signal.SIGSTOP ) ).start()
+        return number
+
+    monkeypatch.setattr( mod, "_find_helper", freeze_on_launch )
+    with pytest.raises( compose.ComposeError, match="^Chromium did not start: one frame took more than 2 s, so Chromium and ffmpeg were stopped$" ): mod.check_browser()
+
+
+def test_the_browser_check_opens_the_page_under_a_deadline( monkeypatch ):
+    seen = []
+    monkeypatch.setattr( mod, "_open_page", lambda deadline: seen.append( deadline ) or contextlib.nullcontext() )
+    assert mod.check_browser() is None and seen[ 0 ].due > time.monotonic() and seen[ 0 ].reason is None
