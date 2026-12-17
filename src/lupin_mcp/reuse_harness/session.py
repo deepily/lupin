@@ -463,15 +463,51 @@ class FleetSessions:
         self.wakes         = 0
         self.nudges        = 0
         self.url           = None
+        self.path          = None
+        self.profile_made  = False
 
     def bind( self, path, handle ):
         """Tie the probes to the run's tree and server, and keep its address; nothing starts."""
-        self.url = handle[ "url" ]
+        self.url  = handle[ "url" ]
+        self.path = path
         self.probes.bind( path, handle )
 
     def probe( self, config, surface ):
-        """Probe the surface with a short `claude -p` under the arm's configuration."""
+        """Probe the surface under the arm's configuration, after the run profile is written."""
+        self.write_profile( config, self.path )
         return self.probes.probe( config, surface )
+
+    def write_profile( self, config, path ):
+        """
+        Write the run profile the seats and the seat account's probes read, once per run.
+
+        Requires:
+            - path is the run's tree
+
+        Ensures:
+            - the profile is written from config for the run's tree, by the first probe or the first slice, whichever comes first; a later call writes nothing
+            - an answer_sheet given to the port goes into it with start_commit, the tree's head before any seat starts
+
+        Raises:
+            - HarnessError BAD_SPEC if the run profile cannot be written as one a seat would honour
+        """
+        if self.profile_made: return
+        sheet = None if self.answer_sheet is None else dict( self.answer_sheet, start_commit=self.head( path )[ 0 ] )
+        try:
+            run_profile.write_run_profile( self.profile_path, self.run_id, path if self.run_tree is None else self.run_tree, config[ "model" ], config[ "deny_rules" ], config[ "may_spawn" ],
+                                           answer_sheet=sheet, model_route=self.model_route, seat=None if self.seat is None else dict( self.seat, server_url=self.url ) )
+        except ( OSError, run_profile.RunProfileError ) as error:
+            raise err.HarnessError( err.BAD_SPEC, f"run {self.run_id}: the run profile cannot be written: {error}" ) from error
+        self.profile_made = True
+
+    def discard_profile( self ):
+        """Remove the run profile this port wrote, if any; a second call removes nothing."""
+        if not self.profile_made: return
+        self.profile_made = False
+        try:
+            os.remove( self.profile_path )
+        except FileNotFoundError:
+            pass
 
     def work( self, config, path, handle, remaining_hours ):
         """
@@ -483,7 +519,7 @@ class FleetSessions:
             - bind has been called for this path; remaining_hours is positive; config is the arm's configuration
 
         Ensures:
-            - the first slice writes the run profile from config, for the run's tree, then starts the first seat in path with the arm's
+            - the first slice writes the run profile from config, for the run's tree, unless a probe already did, then starts the first seat in path with the arm's
               brief; an answer_sheet given to the port goes into the profile with start_commit, the tree's head before that seat starts; a slice after a ready commit first wakes it once. Both prompts name the run server's address
             - the crew is sampled every poll: seat_hours are the seat-hours since the last sample of the previous slice, and seats the most seats seen
             - a new commit at the head of path whose message holds READY_WORD ends the slice; the same commit never ends a second one
@@ -506,12 +542,7 @@ class FleetSessions:
         before   = self.meter.seat_hours
         peak     = 0
         if self.manager is None:
-            sheet = None if self.answer_sheet is None else dict( self.answer_sheet, start_commit=self.head( path )[ 0 ] )
-            try:
-                run_profile.write_run_profile( self.profile_path, self.run_id, path if self.run_tree is None else self.run_tree, config[ "model" ], config[ "deny_rules" ], config[ "may_spawn" ],
-                                               answer_sheet=sheet, model_route=self.model_route, seat=None if self.seat is None else dict( self.seat, server_url=self.url ) )
-            except ( OSError, run_profile.RunProfileError ) as error:
-                raise err.HarnessError( err.BAD_SPEC, f"run {self.run_id}: the run profile cannot be written: {error}" ) from error
+            self.write_profile( config, path )
             self.manager    = self.fleet.start( self.run_id, path, self._named( self.brief ), self.profile_path )
             self.started_at = start
         elif self.wake_pending:

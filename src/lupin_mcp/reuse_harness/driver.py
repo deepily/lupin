@@ -40,6 +40,9 @@ from lupin_mcp.reuse_harness import start_reds
 from lupin_mcp.reuse_harness import worktree
 
 COMPOSE_FILE   = "docker-compose.yml"
+# A scored run needs its commit on main. Nothing is frozen yet (ruled 7 Dec), so an unscored run needs it on the clone's own HEAD.
+SCORED_REF     = "main"
+UNSCORED_REF   = "HEAD"
 SERVER_SERVICE = "lupin-rest-test"
 RESULT_FILE    = "result.json"
 PROFILE_FILE   = "run-profile.json"
@@ -181,7 +184,8 @@ def dry_run( spec, ports ):
 
     Ensures:
         - no server and no database are started
-        - the worktree is removed whether or not the proof holds
+        - with seats of the seat account, its tree is made before the probes, and its processes are stopped and its leftovers moved aside at the end
+        - the run profile the probes needed and the worktree are removed whether or not the proof holds
         - returns { surface : answered } as verify_arm does
 
     Raises:
@@ -190,11 +194,21 @@ def dry_run( spec, ports ):
     harness.check_spec( spec )
     config = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
     path   = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ], config[ "start" ] )
+    given  = False
     try:
+        if hasattr( ports.tests, "prepare" ):    # the seat test port: the probes run in the seat account's own tree, as in a real run
+            given = True
+            ports.tests.prepare( path )
         ports.session.bind( path, { "url" : "http://127.0.0.1:0", "container" : harness.container_name( spec[ "run_id" ] ), "db_name" : harness.db_name( spec[ "run_id" ] ) } )
         return arms.verify_arm( spec[ "arm" ], config, ports.session )
     finally:
-        ports.worktree.remove( path )
+        try:
+            if given: ports.tests.stop_seats()
+        finally:
+            try:
+                if hasattr( ports.session, "discard_profile" ): ports.session.discard_profile()
+            finally:
+                ports.worktree.remove( path )
 
 
 def parse( argv ):
@@ -233,6 +247,7 @@ def main( argv, factory=build_ports, environ=None ):
     Ensures:
         - returns 0 for a run that reached a stop or a dry run that proved the arm, and 2 for a refusal, printing its code
         - a dry run prints the answers per surface and whether a container on the run's network reaches the VM's metadata server; a run prints its result
+        - a scored run needs its commit on main; a pilot or a dry run needs it on the clone's own HEAD, and a clone with no main is refused with NOT_FROZEN
         - the run's profile, records and result name the model route; vertex is refused with exit 2 before anything is made
         - with --require-metadata-blocked a run starts only when a probe container on its network cannot reach the metadata server
         - without --mcp-config the sessions get the file mcp_config.write_config puts in the data root, whichever the arm
@@ -246,7 +261,8 @@ def main( argv, factory=build_ports, environ=None ):
     args = parse( argv )
     try:
         git     = gitrepo.GitRepo( args.repo_root )
-        spec    = freeze.build_spec( git, args.run_id, args.arm, args.model_id, args.frozen_sha, None if args.pilot else args.cap_working_days )
+        spec    = freeze.build_spec( git, args.run_id, args.arm, args.model_id, args.frozen_sha, None if args.pilot else args.cap_working_days,
+                                  main_ref=UNSCORED_REF if args.pilot or args.dry_run else SCORED_REF )
         with open( os.path.join( args.repo_root, COMPOSE_FILE ), encoding="utf-8" ) as f: image = image_of( f.read() )
         if not args.dry_run:
             if not args.start_reds: raise err.HarnessError( err.NO_START_REDS, "a run needs --start-reds, the list start_reds measured at the frozen sha" )

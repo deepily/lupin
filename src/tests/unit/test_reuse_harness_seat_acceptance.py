@@ -78,9 +78,9 @@ class FakeSeat:
         self.calls.append( ( "put_start", run_id ) )
         self.start_bundle = bundle
 
-    def stop_all( self ):
-        """Record the stop."""
-        self.calls.append( ( "stop_all", ) )
+    def stop_all( self, run_id ):
+        """Record the stop and the run it was for."""
+        self.calls.append( ( "stop_all", run_id ) )
 
 
 @pytest.fixture
@@ -153,7 +153,7 @@ def test_the_final_run_keeps_its_tree_and_names_its_report_final_and_stop_seats_
     each = port( world, seat )
     each.stop_seats()
     each.finish( HANDLE, str( world[ "harness" ] ), IDS )
-    assert seat.calls[ 0 ] == ( "stop_all", ) and ( world[ "reports" ] / "junit-final.xml" ).is_file()
+    assert seat.calls[ 0 ] == ( "stop_all", "run1" ) and ( world[ "reports" ] / "junit-final.xml" ).is_file()
     assert os.listdir( world[ "trees" ] ) == [ "run1-1" ] and ( world[ "trees" ] / "run1-1" / "src/lupin_app/static/app.js" ).read_text() == "built by hand"
 
 
