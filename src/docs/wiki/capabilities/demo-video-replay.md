@@ -2,11 +2,11 @@
 capability: demo-video-replay
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.demo_video.demo_replay.guard_writes@e28883c676
+  - lupin_mcp.demo_video.demo_replay.guard_writes@477e29d575
   - lupin_mcp.demo_video.demo_replay.main@5a0d60ea9b
   - lupin_mcp.demo_video.demo_replay.make_login@483316b317
   - lupin_mcp.demo_video.demo_replay.record@b7390c828a
-  - lupin_mcp.demo_video.demo_replay.record_in@6d7227963c
+  - lupin_mcp.demo_video.demo_replay.record_in@3e31d0cbd8
   - lupin_mcp.demo_video.demo_replay.sign_in@71e64ae30d
   - lupin_mcp.demo_video.demo_script.denied_steps@3ef4593210
   - lupin_mcp.demo_video.demo_script.step_denial@374c5240a8
@@ -30,7 +30,7 @@ The flag wins, then the script, then the INI key `demo script default venue`. Ad
 ## Safety
 - `step_denial` refuses a click or fill whose selector holds a denied word, and a `goto` that resolves into `/api/`. It does so before any browser opens. Long words such as approve or delete match anywhere. Short ones such as run or play match only on their own.
 - `run_step` holds the picture, finds the element and moves the mouse onto it without pressing. It reads the element, the control around it and what lies under its centre, then clicks that same element. A denied word stops the replay, which keeps what it recorded. A page cannot read inside a closed shadow root or another site's frame, so a control there is not checked. With `--seeded`, a demo on the test server may write: see [[demo-seeded-recording]].
-- `guard_writes` aborts every request that is not a read, to any address, and the two reads in `ACTING_READS`, which change the server. Pages cannot start workers. Only the page's own `/ws/queue/` and `/ws/audio/` sockets reach the server, so no speech is bought. `report.json` lists what was turned away.
+- `guard_writes` aborts every request that is not a read, to any address, and the two reads in `ACTING_READS`, which change the server. It also stops the browser from opening a page of any other server. Pages cannot start workers. Only the page's own `/ws/queue/` and `/ws/audio/` sockets reach the server, so no speech is bought. `report.json` lists what was turned away.
 - The login's variables leave the environment before the browser starts. While a replay runs, its user counts as online. Service workers are blocked, because the guard cannot see their requests.
 
 ## The folder

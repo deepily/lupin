@@ -51,6 +51,14 @@ def test_only_a_plain_yes_records( said, record ):
     assert [ line[ "say" ] for line in LINES ] == [ "Here it is.", "" ]
 
 
+@pytest.mark.parametrize( "said, record, problem", [
+    ( "yes [comment: cut scene two first]", None, 'You wrote "cut scene two first". This card can only change words. Say yes alone to record it as it is, or no to stop.' ),
+    ( "no [comment: wrong feature]", False, "You wrote: wrong feature" ) ] )
+def test_a_comment_beside_the_answer_is_never_lost( said, record, problem ):
+    got, _, why = mod.read_script_answers( { "title": "Hello.", "1.2 press": "-", "Record": said }, LINES, 5000 )
+    assert ( got, why ) == ( record, problem )
+
+
 def test_the_limit_is_the_length_of_the_file_narrate_would_read():
     answers = { "title": "Hello.", "1.2 press": "-", "Record": "yes" }
     length  = len( "[at title] Hello.\n" )
@@ -79,9 +87,9 @@ def _replay( report, seen ):
         async def replay( script ):
             folder = Path( scratch ) / "replay-1"
             folder.mkdir()
-            for name in ( "video.webm", "timeline.json", "still-1.png" ): ( folder / name ).write_text( name )
+            for name in ( "video.webm", "still-1.png" ): ( folder / name ).write_text( name )
             seen.append( ( user_id, timeout, script[ "title" ], folder ) )
-            return { "report": report, "folder": folder }
+            return { "report": report, "folder": folder, "timeline": { "demo_id": "replay-1", "tail_seconds": 0.5 } }
         return replay
     return make
 
@@ -92,8 +100,16 @@ def test_a_recording_puts_the_video_timeline_and_title_in_the_folder( demo, monk
     asyncio.run( mod.record_demo( demo, "u1", 30 ) )
     assert sorted( path.name for path in demo.iterdir() ) == [ "script.json", "timeline.json", "title.txt", "video.webm" ]
     assert ( demo / "video.webm" ).read_text() == "video.webm" and ( demo / "title.txt" ).read_text() == "Logging out\n"
+    assert json.loads( ( demo / "timeline.json" ).read_text() ) == { "demo_id": "demo-1", "tail_seconds": 0.5 }
     ( ( user_id, timeout, title, folder ), ) = seen
     assert ( user_id, timeout, title, folder.exists() ) == ( "u1", 30, "Logging out", False )
+
+
+def test_a_title_that_cannot_be_written_leaves_no_video( demo, tmp_path, monkeypatch ):
+    def refuse( directory, title ): raise OSError( "disk full" )
+    monkeypatch.setattr( folders, "write_title", refuse )
+    with pytest.raises( OSError, match="disk full" ): asyncio.run( mod.record_demo( demo, "u1", 30, _replay( { "status": "recorded" }, [ ] )( "u1", tmp_path, 30 ) ) )
+    assert not ( demo / "video.webm" ).exists()
 
 
 @pytest.mark.parametrize( "report,why", [

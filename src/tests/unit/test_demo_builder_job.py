@@ -549,9 +549,10 @@ def test_a_ticket_that_cannot_be_written_is_named_and_the_job_still_ends_well( r
 
 def test_a_demo_that_was_not_recorded_is_not_linked_on_the_ticket( root, desk, amended ):
     desk.answers.append( _answers() )
-    desk.edits.append( { "Record": "no" } )
-    _job( FakeClient( _reply( "Open menu" ) ), brief=f"Show {ROW}" ).do_all()
-    assert amended == [ ]
+    desk.edits.append( { "Record": "no [comment: wrong feature]" } )
+    job = _job( FakeClient( _reply( "Open menu" ) ), brief=f"Show {ROW}" )
+    job.do_all()
+    assert amended == [ ] and job.artifacts[ "abstract" ].endswith( "\n\nYou wrote: wrong feature" )
 
 
 def test_an_id_that_is_no_ticket_does_not_keep_the_link_from_the_real_one( root, desk, monkeypatch ):

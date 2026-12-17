@@ -206,6 +206,7 @@ class DemoBuilderJob( AgenticJobBase ):
 
         Ensures:
             - returns True for a yes and False for a no; both save the lines as he left them
+            - a comment he wrote beside a no is repeated on the done card
             - returns False when cancelled, saving nothing
             - an answer that is neither, or a talk track too long to narrate, sends the card again with his edits and the reason
 
@@ -221,6 +222,7 @@ class DemoBuilderJob( AgenticJobBase ):
             _check_answered_by_operator( take_last_ask_answer_source() )
             approved, lines, problem = script_card.read_script_answers( response[ "answers" ], lines, limit )
         script_card.save_lines( directory, lines )
+        if problem: self.artifacts[ "abstract" ] += f"\n\n{problem}"
         return approved
 
     async def _ask_until_answered( self, questions, abstract, config ):

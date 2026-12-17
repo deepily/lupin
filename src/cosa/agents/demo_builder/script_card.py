@@ -9,6 +9,7 @@ from pathlib import Path
 from cosa.agents.demo_builder import explore
 from cosa.agents.demo_builder.card import length_label
 from cosa.agents.demo_narration import video_folder as folders
+from cosa.utils.atomic_json import write_json_atomic
 from cosa.utils.notification_utils import extract_qualifier_comment
 
 RECORD = "Record"
@@ -57,7 +58,9 @@ def read_script_answers( answers, lines, limit ):
 
     Ensures:
         - returns ( record, lines, problem ): lines with his words in them, cleaned as the model's are
-        - record is True only for a plain yes, and False for a plain no, whatever else he wrote
+        - record is True only for a yes with no comment, and False for a no
+        - a comment beside a yes sends the card again, because the job cannot act on it; problem says so
+        - a comment beside a no is returned as problem, so the job can repeat it
         - record is None, and problem says why in plain words, when the answer is neither or the talk track is too long
 
     Raises:
@@ -66,8 +69,9 @@ def read_script_answers( answers, lines, limit ):
     missing = [ header for header in [ *( line[ "at" ] for line in lines ), RECORD ] if header not in answers ]
     if missing: raise RuntimeError( f"the script card's answers could not be read; missing: {', '.join( missing )}" )
     edited = [ { **line, "say": explore.spoken_line( answers[ line[ "at" ] ] ) } for line in lines ]
-    stance = extract_qualifier_comment( str( answers[ RECORD ] ).strip().rstrip( ".!" ) )[ 0 ]
-    if stance == "no": return False, edited, ""
+    stance, comment = extract_qualifier_comment( str( answers[ RECORD ] ).strip().rstrip( ".!" ) )
+    if stance == "no": return False, edited, f"You wrote: {comment}" if comment else ""
+    if stance == "yes" and comment: return None, edited, f"You wrote \"{comment}\". This card can only change words. Say yes alone to record it as it is, or no to stop."
     if stance != "yes": return None, edited, f"The last box needs yes or no; it said \"{answers[ RECORD ]}\"."
     length = len( explore.narration_text( edited ) )
     if length > limit: return None, edited, f"The words come to {length} characters and the limit is {limit}. Please shorten them."
@@ -88,8 +92,8 @@ async def record_demo( directory, user_id, timeout, replay=None ):
         - replay is a stand-in for make_replay's function, or None
 
     Ensures:
-        - writes timeline.json, then video.webm in one move, so the gallery never lists a half-written video
-        - title.txt holds the demo's title
+        - writes title.txt and timeline.json under the demo's own title and id, then video.webm in one move
+        - so the gallery never lists a half-written or nameless video
         - the replay's own files are removed, also when it fails
 
     Raises:
@@ -102,8 +106,8 @@ async def record_demo( directory, user_id, timeout, replay=None ):
         trouble = explore.trouble_in( result )
         if trouble is not None:
             raise explore.ExploreError( f"the recording stopped at {trouble[ 0 ] or 'the start'}: {trouble[ 1 ]}" )
-        shutil.copyfile( result[ "folder" ] / folders.TIMELINE, directory / folders.TIMELINE )
+        folders.write_title( directory, script[ "title" ] )
+        write_json_atomic( directory / folders.TIMELINE, { **result[ "timeline" ], "demo_id": directory.name }, indent=2 )
         partial = directory / f".{folders.VIDEO_NAME}.partial"
         shutil.copyfile( result[ "folder" ] / folders.VIDEO_NAME, partial )
         os.replace( partial, directory / folders.VIDEO_NAME )
-        folders.write_title( directory, script[ "title" ] )
