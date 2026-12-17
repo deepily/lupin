@@ -95,3 +95,4 @@ src/tests/e2e_ui/test_fleet_map_message_a_blocked_manager.py
 src/tests/e2e_ui/test_sent_messages_survive_a_reload_in_both_clients.py
 src/tests/e2e_ui/test_multiplexer_expired_ask_stays_on_the_sender_card.py
 src/tests/e2e_ui/test_multiplexer_answered_ask_shows_on_the_sender_card.py
+src/tests/e2e_ui/test_ws_session_ownership_in_real_browsers.py
