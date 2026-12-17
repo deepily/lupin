@@ -64,7 +64,7 @@ Suppose you're adding a hypothetical `IntegrationFixExpediter` that auto-fixes
 integration test failures. Here's the checklist:
 
 1. **Create the agent package** under `src/cosa/agents/integration_fix_expediter/`
-   following the [agentic-voice-workflow skill](../../../workflow/agentic-voice-workflow.md).
+   following the agentic-voice-workflow skill (`.claude/skills/agentic-voice-workflow/SKILL.md`).
 
 2. **Define your input context** (`state.py`) — pydantic model with whatever fields
    your prompts need to reason about. No need to match BFE or TFE shape.
@@ -179,5 +179,5 @@ All green at the end of the extraction session named in part 1: **3119 passed, 1
 - **[Bug Fix Expediter Guide](../bug-fix-expediter-guide.md)** — BFE architecture, phases, INI keys, operator playbook
 - **[Test Fix Expediter Guide](../test-fix-expediter-guide.md)** — TFE architecture, phases, watchdog, operator playbook
 - **[Test-Suite Scheduling Guide](../test-suite-scheduling-guide.md)** — TestSuiteJob + `/schedule-tests` skill workflow
-- **[Agentic Voice Workflow Skill](../../../workflow/agentic-voice-workflow.md)** — canonical reference for building any new agentic job (not just expediters)
+- **Agentic Voice Workflow Skill (`.claude/skills/agentic-voice-workflow/SKILL.md`)** — canonical reference for building any new agentic job (not just expediters)
 - **R&D planning docs** (historical): [TFE plan index](../../../rnd/v0.1.6/2026.04.10-test-fix-expediter/00-index.md), [BFE plan index](../../../rnd/v0.1.6/2026.03.27-bug-fix-expediter/00-index.md)

@@ -8,7 +8,7 @@
 - Run FastAPI server: `src/scripts/run-fastapi-lupin.sh` (port 7999)
 - Regenerate API docs: `src/scripts/generate-api-docs.sh` (server on port 7999; `--offline` for saved JSON)
 - Install cosa-voice MCP (global): `src/scripts/install-cosa-voice.sh` (user scope, all repos)
-- New agentic service with voice I/O: `/lupin-new-claude-agent-sdk-voice-workflow`; canonical doc `src/workflow/agentic-voice-workflow.md`; reference agents `src/cosa/agents/deep_research/`, `podcast_generator/`
+- New agentic service with voice I/O: `/lupin-new-claude-agent-sdk-voice-workflow`; the skill `.claude/skills/agentic-voice-workflow/SKILL.md`; reference agents `src/cosa/agents/demo_narration/`, `demo_builder/`
 - Baseline and remediation: `/smoke-test-baseline`, `/smoke-test-remediation`; each command file holds its arguments
 
 ### CJ Flow
@@ -486,7 +486,7 @@ One row per topic; every path below exists (checked by `src/tests/unit/test_clau
 | Notification API | `src/docs/notification-api.md` | emitting or routing a notification |
 | Interactive proxy testing (auto-answer) | `src/docs/automated-interactive-testing.md` | running the interactive proxy suite |
 | Voice and MCP onboarding | `src/docs/cosa-voice-onboarding.md` | a seat has no voice or MCP tools |
-| Agentic voice workflow | `src/workflow/agentic-voice-workflow.md` | building a new voice-I/O job |
+| Agentic voice workflow | `.claude/skills/agentic-voice-workflow/SKILL.md` | building a new voice-I/O job |
 | Session spawn, reap and re-spin | `src/docs/wiki/capabilities/mcp-session-spawn-and-reap.md` | spawning, dismissing or re-spinning a seat |
 | Heartbeat, holds and the arbiter | `src/docs/fleet-liveness-and-task-store-architecture.md`, `src/docs/wiki/capabilities/cc-hooks-heartbeat.md` | before touching the liveness path or declaring a hold |
 | Worktrees | `src/docs/wiki/capabilities/worktree-lifecycle.md`, `src/docs/doctrine/worktree-tiers.md` | creating, linking or reaping a worktree |

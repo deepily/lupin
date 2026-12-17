@@ -162,7 +162,8 @@ systemctl start "user@$SEAT_UID.service"
 must "a seat program runs under the limited slice" "[[ \"\$( XDG_RUNTIME_DIR=/run/user/$SEAT_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$SEAT_UID/bus systemd-run --user --scope --quiet cat /proc/self/cgroup )\" == */user-$SEAT_UID.slice/* ]]"
 limits="$( systemctl show "user-$SEAT_UID.slice" -p TasksMax -p MemoryMax 2>&1 )"
 systemctl stop "user@$SEAT_UID.service"
-case "$limits" in *=infinity*|"") fail "the seat slice has a task and a memory limit" ;; *TasksMax=*MemoryMax=*) pass "the seat slice has a task and a memory limit" ;; *) fail "the seat slice has a task and a memory limit" ;; esac
+# systemctl show prints the properties in its own order, so each value is read by name; a missing, empty or infinite one fails.
+if [[ "$limits" =~ TasksMax=([0-9]+) && "$limits" =~ MemoryMax=([0-9]+) ]]; then pass "the seat slice has a task and a memory limit"; else fail "the seat slice has a task and a memory limit"; fi
 said() { case "$session" in *"$2"*) pass "$1" ;; *) fail "$1" ;; esac; }
 # The result line must hold both: a session that is not signed in says success with is_error true, and a run that stopped early may say is_error false.
 finished=$( grep -F '"subtype":"success"' <<< "$session" ) || true

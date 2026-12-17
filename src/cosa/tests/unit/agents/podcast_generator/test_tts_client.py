@@ -23,7 +23,7 @@ from cosa.agents.podcast_generator.tts_client import (
     VoiceConfig,
     PodcastTTSClient,
 )
-from cosa.agents.podcast_generator.state import ScriptSegment, PodcastScript
+from cosa.agents.podcast_generator.state import VOICE_TYPE_BY_SPEAKER, ScriptSegment, PodcastScript
 
 
 def _run( coro ):
@@ -169,6 +169,21 @@ class TestVoiceConfigResolution:
         cfg = _client().get_voice_config_for_speaker( "Zaphod" )
         assert cfg.name == "Maria"                          # female default
 
+    @pytest.mark.parametrize( "speaker,voice", [
+        ( "maria", "Maria" ), ( "Nora", "Maria" ), ( "ALEX", "Maria" ), ( "curious", "Maria" ),
+        ( "mr radio", "Mr. Radio" ), ( "Mr. Radio", "Mr. Radio" ), ( "quentin", "Mr. Radio" ), ( "Jordan", "Mr. Radio" ), ( "expert", "Mr. Radio" ),
+        ( " Maria", "Maria" ), ( "Jordan ", "Maria" ), ( "", "Maria" ),
+    ] )
+    def test_each_name_keeps_its_voice( self, speaker, voice ):
+        assert _client().get_voice_config_for_speaker( speaker ).name == voice
+
+    def test_the_public_names_are_the_ones_that_are_not_unknown( self, caplog ):
+        c = _client()
+        for speaker in VOICE_TYPE_BY_SPEAKER: c.get_voice_config_for_speaker( speaker )
+        assert len( VOICE_TYPE_BY_SPEAKER ) == 9 and caplog.records == []
+        c.get_voice_config_for_speaker( "Zaphod" )
+        assert [ record.getMessage() for record in caplog.records ] == [ "Unknown speaker 'Zaphod', defaulting to female voice" ]
+
     def test_config_mgr_english_success( self ):
         cm = MagicMock()
         cm.get.side_effect = lambda key, return_type=None: {
@@ -277,7 +292,7 @@ class TestGenerateViaWebsocket:
         vc = VoiceConfig( voice_id="v", name="n", language_code="en" )
         with self._patch_connect( ws ):
             out = _run( c._generate_via_websocket( "hello", vc ) )
-        assert out == b"\x01\x02\x03\x04"
+        assert out == ( b"\x01\x02\x03\x04", True )
         # en -> no language_code in config message
         config_sent = json.loads( ws.sent[ 0 ] )
         assert "language_code" not in config_sent
@@ -320,7 +335,7 @@ class TestGenerateViaWebsocket:
         vc = VoiceConfig( voice_id="v", name="n" )
         with self._patch_connect( ws ):
             out = _run( c._generate_via_websocket( "x", vc ) )
-        assert out == b"\x07\x08"
+        assert out == ( b"\x07\x08", False )
 
     def test_non_json_message_skipped( self ):
         ws = _FakeWS( [ "<<not json>>", _audio_msg( b"\xaa\xbb" ), json.dumps( { "isFinal": True } ) ] )
@@ -328,7 +343,60 @@ class TestGenerateViaWebsocket:
         vc = VoiceConfig( voice_id="v", name="n" )
         with self._patch_connect( ws ):
             out = _run( c._generate_via_websocket( "x", vc ) )
-        assert out == b"\xaa\xbb"
+        assert out == ( b"\xaa\xbb", True )
+
+
+# ----------------------------------------------------------------------------
+# describe_request
+# ----------------------------------------------------------------------------
+class TestDescribeRequest:
+    """describe_request says what generate_segment_audio sends, and sends nothing itself."""
+
+    SEGMENT = ScriptSegment( speaker="Quentin", role="expert", text="So *[excited]*  hear   this." )
+
+    ADDRESS = (
+        "wss://api.elevenlabs.io/v1/text-to-speech/Aa6nEBJJMKJwJkCx8VU2/stream-input"
+        "?model_id=eleven_turbo_v2_5&output_format=pcm_24000&enable_ssml_parsing=true" )
+    WIRE = [
+        '{"text": " ", "voice_settings": {"stability": 0.55, "similarity_boost": 0.8, "style": 0.5, "use_speaker_boost": true},'
+        ' "generation_config": {"chunk_length_schedule": [120, 160, 250, 290]}}',
+        '{"text": "So hear this.", "try_trigger_generation": true}',
+        '{"text": ""}',
+    ]
+
+    def _send( self, c, language="en" ):
+        """Return the address, the headers and the raw messages of one request."""
+        ws      = _FakeWS( [ _audio_msg(), json.dumps( { "isFinal": True } ) ] )
+        connect = MagicMock( return_value=_FakeConnect( ws ) )
+        with patch.object( tc.websockets, "connect", connect ):
+            assert _run( c.generate_segment_audio( self.SEGMENT, 0, language ) ).success
+        ( address, ), more = connect.call_args
+        return address, more, ws.sent
+
+    def test_holds_every_value_of_the_request( self ):
+        """A setting added to the client is added here too, and buys every saved clip again."""
+        assert _client().describe_request( self.SEGMENT ) == { "address": self.ADDRESS, "messages": [ json.loads( message ) for message in self.WIRE ] }
+
+    def test_the_bytes_sent_are_the_ones_podcasts_have_always_sent( self ):
+        assert self._send( _client( api_key="K" ) ) == ( self.ADDRESS, { "additional_headers": { "xi-api-key": "K" } }, self.WIRE )
+
+    @pytest.mark.parametrize( "language", [ "en", "es-MX" ] )
+    def test_equals_the_whole_of_what_goes_over_the_wire( self, language ):
+        settings = { "id": "MV1", "name": "Quentin", "stability": 0.51, "similarity boost": 0.62, "style": 0.73 }
+        cm = MagicMock()
+        cm.get.side_effect = lambda key, return_type=None: settings[ key.removeprefix( "podcast voice male " ) ]
+        c  = _client( config_mgr=cm )
+        address, more, sent = self._send( c, language )
+        assert "/MV1/" in address and len( sent ) == 3
+        assert list( more ) == [ "additional_headers" ]
+        assert c.describe_request( self.SEGMENT, language ) == { "address": address, "messages": [ json.loads( message ) for message in sent ] }
+
+    def test_needs_no_key_and_opens_no_connection( self ):
+        c = _client()
+        c._api_key = None
+        with patch.object( tc.websockets, "connect", MagicMock( side_effect=AssertionError( "connected" ) ) ) as connect:
+            assert c.describe_request( self.SEGMENT )[ "address" ] == self.ADDRESS
+        connect.assert_not_called()
 
 
 # ----------------------------------------------------------------------------
@@ -361,9 +429,10 @@ class TestGenerateSegmentAudio:
 
     def test_success_first_attempt( self ):
         c = _client()
-        c._generate_via_websocket = AsyncMock( return_value=b"\x00" * 100 )
+        c._generate_via_websocket = AsyncMock( return_value=( b"\x00" * 100, True ) )
         out = _run( c.generate_segment_audio( self._seg(), 2 ) )
         assert out.success is True
+        assert out.final_seen is True
         assert out.segment_index   == 2
         assert out.retry_count     == 0
         assert out.character_count == len( "Hello there" )
@@ -373,10 +442,11 @@ class TestGenerateSegmentAudio:
         async def retry_cb( idx, attempt, max_a, speaker ):
             seen.append( ( idx, attempt, max_a, speaker ) )
         c = _client( retry_callback=retry_cb, max_retries=3 )
-        c._generate_via_websocket = AsyncMock( side_effect=[ RuntimeError( "blip" ), b"\x00" * 10 ] )
+        c._generate_via_websocket = AsyncMock( side_effect=[ RuntimeError( "blip" ), ( b"\x00" * 10, False ) ] )
         with patch( "asyncio.sleep", AsyncMock() ) as slp:
             out = _run( c.generate_segment_audio( self._seg(), 0 ) )
         assert out.success is True
+        assert out.final_seen is False
         assert out.retry_count == 1
         assert seen == [ ( 0, 2, 3, "Nora" ) ]              # attempt+2, max
         slp.assert_awaited_once()
@@ -385,7 +455,7 @@ class TestGenerateSegmentAudio:
         async def bad_cb( *a ):
             raise RuntimeError( "cb down" )
         c = _client( retry_callback=bad_cb, max_retries=2 )
-        c._generate_via_websocket = AsyncMock( side_effect=[ RuntimeError( "blip" ), b"\x00" ] )
+        c._generate_via_websocket = AsyncMock( side_effect=[ RuntimeError( "blip" ), ( b"\x00", True ) ] )
         with patch( "asyncio.sleep", AsyncMock() ):
             out = _run( c.generate_segment_audio( self._seg(), 0 ) )
         assert out.success is True                          # callback failure didn't abort

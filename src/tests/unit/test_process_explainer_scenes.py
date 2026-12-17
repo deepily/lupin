@@ -8,6 +8,8 @@ import subprocess
 import pytest
 
 import cosa.utils.util as cu
+from cosa.agents.podcast_generator import tts_client
+from cosa.agents.podcast_generator.state import VOICE_TYPE_BY_SPEAKER
 from cosa.agents.process_explainer import scenes
 from cosa.rest.routers._scope_registry import ScopeConfig, build_scope_registry
 from lupin_mcp.demo_video import compose
@@ -148,7 +150,7 @@ def test_the_wiki_pages_own_example_loads( tmp_path ):
 
 
 def test_only_what_a_later_phase_imports_is_public():
-    borrowed = vars( compose )
+    borrowed = { **vars( compose ), "VOICE_TYPE_BY_SPEAKER": None }
     assert { name for name in vars( scenes ) if name.isupper() and not name.startswith( "_" ) and name not in borrowed } == { "KINDS", "MOTIONS", "MAX_LINE_LENGTH" }
 
 
@@ -188,6 +190,18 @@ def test_each_optional_field_may_be_left_out( repos, path, value ):
     for other, other_value in OPTIONAL: put( data, other, copy.deepcopy( other_value ) )
     put( data, path, DROP )
     assert scenes.check_scenes( data, repos ) is data
+
+
+def test_a_speaker_is_a_podcast_voice_and_asking_touches_nothing_that_buys( repos, monkeypatch ):
+    def touched( *args, **kwargs ): raise AssertionError( "the paid client was touched" )
+    monkeypatch.setattr( tts_client.PodcastTTSClient, "__init__", touched )
+    monkeypatch.setattr( cu, "get_api_key", touched )
+    for speaker in ( *VOICE_TYPE_BY_SPEAKER, "Maria", "Mr. Radio" ):
+        data = small( speaker=speaker )
+        assert scenes.check_scenes( data, repos ) is data
+    for speaker in ( "Mariah", "Maria ", "", 7, [ "Maria" ] ):
+        assert problems_of( small( speaker=speaker ), repos ) == [
+            "the scene file: 'speaker' must be a podcast voice, one of maria, nora, alex, curious, mr radio, mr. radio, quentin, jordan, expert" ]
 
 
 def test_the_optional_fields_tested_are_all_of_them():
