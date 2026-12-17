@@ -10,6 +10,7 @@ import pytest
 import cosa.utils.util as cu
 from cosa.agents.process_explainer import scenes
 from cosa.rest.routers._scope_registry import ScopeConfig, build_scope_registry
+from lupin_mcp.demo_video import compose
 from lupin_mcp.demo_video.cards import read_card
 from lupin_mcp.demo_video.demo_script import ScriptError
 from lupin_mcp.memento_repo_root import repo_root_owning
@@ -146,9 +147,14 @@ def test_the_wiki_pages_own_example_loads( tmp_path ):
     assert scenes.check_scenes( example, { "my-repo": ScopeConfig( name="my-repo", root=str( tmp_path ), allowed_prefixes=() ) } ) is example
 
 
+def test_only_what_a_later_phase_imports_is_public():
+    borrowed = vars( compose )
+    assert { name for name in vars( scenes ) if name.isupper() and not name.startswith( "_" ) and name not in borrowed } == { "KINDS", "MOTIONS", "MAX_LINE_LENGTH" }
+
+
 def test_the_wiki_page_names_every_field_kind_and_motion():
     page   = open( WIKI_PAGE, encoding="utf-8" ).read().split( "```json" )[ 0 ]
-    tables = ( scenes.FILE_FIELDS, scenes.GRID_FIELDS, scenes.CARD_FIELDS, scenes.PLACE_FIELDS, scenes.ARROW_FIELDS, scenes.SCENE_FIELDS, scenes.LINE_FIELDS )
+    tables = ( scenes._FILE_FIELDS, scenes._GRID_FIELDS, scenes._CARD_FIELDS, scenes._PLACE_FIELDS, scenes._ARROW_FIELDS, scenes._SCENE_FIELDS, scenes._LINE_FIELDS )
     names  = { name for required, optional in tables for name in ( *required, *optional ) }
     assert len( names ) > 25
     assert [ name for name in sorted( names | set( scenes.KINDS ) | set( scenes.MOTIONS ) ) if f"`{name}`" not in page ] == []
@@ -186,7 +192,7 @@ def test_each_optional_field_may_be_left_out( repos, path, value ):
 
 def test_the_optional_fields_tested_are_all_of_them():
     """The route has tests of its own, because a trace must have one and no other scene may."""
-    tables = ( scenes.FILE_FIELDS, scenes.CARD_FIELDS, scenes.PLACE_FIELDS, scenes.ARROW_FIELDS, scenes.SCENE_FIELDS, scenes.LINE_FIELDS )
+    tables = ( scenes._FILE_FIELDS, scenes._CARD_FIELDS, scenes._PLACE_FIELDS, scenes._ARROW_FIELDS, scenes._SCENE_FIELDS, scenes._LINE_FIELDS )
     tested = { path[ -1 ] for path, _ in OPTIONAL } | { "lines", "route" }
     assert { name for _, optional in tables for name in optional } == tested
 
@@ -240,9 +246,11 @@ REFUSED = {
     "no states"             : ( ( "states", ), [], "states must hold one name, or two different names" ),
     "missing states"        : ( ( "states", ), DROP, "the scene file is missing the field 'states'" ),
     "element without place" : ( ( "elements", "spare" ), {}, "element 'spare' must be an object with a place in at least one state" ),
+    "element, blank name"   : ( ( "elements", " " ), { "before": { "column": 1, "row": 2, "label": "Spare", "kind": "card" } }, "an element has a blank name" ),
     "element state"         : ( ( "elements", "late", "never" ), { }, "element 'late' has a place in 'never', which is not in states" ),
     "place field"           : ( ( "elements", "a", "before", "label" ), DROP, f"{PLACE} is missing the field 'label'" ),
     "place with more"       : ( ( "elements", "a", "before", "colour" ), "red", f"{PLACE} has an unknown field 'colour'" ),
+    "true as a column"      : ( ( "elements", "a", "before", "column" ), True, f"{PLACE}: 'column' must be a whole number, 1 or more" ),
     "place without a column": ( ( "elements", "a", "before", "column" ), 0, f"{PLACE}: 'column' must be a whole number, 1 or more" ),
     "kind"                  : ( ( "elements", "a", "before", "kind" ), "queue",
                                 f"{PLACE}: 'kind' must be one of section, reviewer, cell, finding, card, person, group" ),
@@ -254,6 +262,7 @@ REFUSED = {
     "arrows of no state"    : ( ( "arrows", "never" ), [], "arrows has an unknown field 'never'" ),
     "arrow from nothing"    : ( ( "arrows", "before", 0, "from" ), "ghost", "arrow 1 in state 'before' goes from 'ghost', which is not an element of that state" ),
     "arrow to another state": ( ( "arrows", "before", 0, "to" ), "late", "arrow 1 in state 'before' goes to 'late', which is not an element of that state" ),
+    "arrow to itself"       : ( ( "arrows", "before", 0, "to" ), "a", "arrow 1 in state 'before' goes from 'a' to itself" ),
     "arrow without a name"  : ( ( "arrows", "before", 0, "name" ), DROP, "arrow 1 in state 'before' is missing the field 'name'" ),
     "arrow name twice"      : ( ( "arrows", "after" ), [ { "name": "x", "from": "a", "to": "b" }, { "name": "x", "from": "b", "to": "a" } ],
                                 "arrow 2 in state 'after' repeats the name 'x'" ),
@@ -264,6 +273,7 @@ REFUSED = {
     "motion"                : ( ( "scenes", 0, "motion" ), "spin", "scene 'first': 'motion' must be one of build, trace, morph, still" ),
     "scale note"            : ( ( "scenes", 0, "scale_note" ), "yes", "scene 'first': 'scale_note' must be true or false" ),
     "scene state"           : ( ( "scenes", 1, "state" ), "never", "scene 'second' is in the state 'never', which is not in states" ),
+    "shows nothing"         : ( ( "scenes", 0, "shows" ), [], "scene 'first': 'shows' must be a list of text with at least one entry" ),
     "shows nothing real"    : ( ( "scenes", 0, "shows" ), [ "a", "ghost" ], "scene 'first' shows 'ghost', which is not an element of the state 'before'" ),
     "shows a later element" : ( ( "scenes", 0, "shows" ), [ "a", "late" ], "scene 'first' shows 'late', which is not an element of the state 'before'" ),
     "no quote"              : ( ( "scenes", 0, "quote" ), DROP, "scene 'first' is missing the field 'quote'" ),
@@ -274,6 +284,8 @@ REFUSED = {
     "line with a time"      : ( ( "scenes", 0, "lines", 0, "start" ), 1, "scene 'first', line 1 has an unknown field 'start'" ),
     "line too long"         : ( ( "scenes", 0, "lines", 0, "text" ), "x" * 141, "scene 'first', line 1 is 141 characters long, and the most is 140" ),
     "two sentences"         : ( ( "scenes", 0, "lines", 0, "text" ), "One. Two.", "scene 'first', line 1 holds more than one sentence" ),
+    "line with a mark"      : ( ( "scenes", 0, "lines", 0, "text" ), "[at Snooze] It waits.", "scene 'first', line 1 holds a mark such as [at ...], which would be read aloud" ),
+    "a mark, misspelled"    : ( ( "scenes", 0, "lines", 0, "text" ), "It waits [AT snooze.", "scene 'first', line 1 holds a mark such as [at ...], which would be read aloud" ),
     "on outside shows"      : ( ( "scenes", 0, "lines", 0, "on" ), [ "late" ], "scene 'first', line 1 has 'late' in its on list but not in the scene's shows" ),
     "route outside shows"   : ( ( "scenes", 1, "route" ), [ "a", "late" ], "scene 'second' has 'late' in its route but not in its shows" ),
     "route on a build"      : ( ( "scenes", 0, "route" ), [ "a" ], "scene 'first' has a route, which only a trace may have" ),
@@ -283,7 +295,9 @@ REFUSED = {
     "morph, same state"     : ( ( "scenes", 2, "state" ), "before", "scene 'third' is a morph, so the scene before it must be in the other state" ),
     "unserved repo"         : ( ( "explainer", ), "elsewhere/docs/a.md", "explainer 'elsewhere/docs/a.md' is in the repo 'elsewhere', which Lupin does not serve here" ),
     "explainer not there"   : ( ( "explainer", ), f"{REPO}/docs/none.md", f"explainer '{REPO}/docs/none.md' does not exist" ),
-    "explainer is a folder" : ( ( "explainer", ), f"{REPO}/docs", f"explainer '{REPO}/docs' does not exist" ),
+    "explainer not markdown": ( ( "explainer", ), f"{REPO}/docs", f"explainer '{REPO}/docs' is not a .md file" ),
+    "explainer is a secret" : ( ( "explainer", ), f"{REPO}/.env", f"explainer '{REPO}/.env' is a file the doc viewer refuses to show" ),
+    "explainer in git's own": ( ( "explainer", ), f"{REPO}/.git/config", f"explainer '{REPO}/.git/config' is not a .md file" ),
     "explainer climbs out"  : ( ( "explainer", ), f"{REPO}/../secret.md", f"explainer '{REPO}/../secret.md' has a path that leaves the repo '{REPO}'" ),
 }
 
@@ -312,6 +326,118 @@ def test_a_second_morph_into_the_same_state_is_refused( repos ):
     data = small()
     data[ "scenes" ].append( { **data[ "scenes" ][ 2 ], "name": "fourth" } )
     assert problems_of( data, repos ) == [ "scene 'fourth' is a morph, so the scene before it must be in the other state" ]
+
+
+def test_a_build_in_another_state_than_the_scene_before_it_is_refused( repos ):
+    data = small()
+    data[ "scenes" ][ 1 ] = { **data[ "scenes" ][ 0 ], "name": "second", "state": "after" }
+    data[ "scenes" ].pop()
+    assert problems_of( data, repos ) == [ "scene 'second' is a build, so it must be in the same state as the scene before it" ]
+
+
+@pytest.mark.parametrize( "motion", [ "trace", "still" ] )
+def test_a_trace_or_a_still_may_be_in_another_state( repos, motion ):
+    data = small()
+    data[ "scenes" ][ 2 ][ "motion" ] = motion
+    if motion == "trace": data[ "scenes" ][ 2 ][ "route" ] = [ "a" ]
+    assert scenes.check_scenes( data, repos ) is data
+
+
+def test_a_first_build_may_be_in_either_state( repos ):
+    data = small()
+    data[ "scenes" ] = [ { **data[ "scenes" ][ 0 ], "state": "after" } ]
+    assert scenes.check_scenes( data, repos ) is data
+
+
+@pytest.mark.parametrize( "state, fault", [
+    ( DROP, "scene 'second' is missing the field 'state'" ),
+    ( 7, "scene 'second': 'state' must be text, and not blank" ),
+    ( "never", "scene 'second' is in the state 'never', which is not in states" ),
+], ids=[ "missing", "wrong sort", "unknown" ] )
+@pytest.mark.parametrize( "motion", [ "morph", "build" ] )
+def test_a_scene_after_one_with_no_usable_state_is_not_blamed_for_it( repos, motion, state, fault ):
+    data = small()
+    put( data, ( "scenes", 1, "state" ), state )
+    data[ "scenes" ][ 2 ][ "motion" ] = motion
+    assert problems_of( data, repos ) == [ fault ]
+
+
+def test_a_build_with_no_usable_state_gets_one_message( repos ):
+    data = small()
+    data[ "scenes" ][ 1 ] = { **data[ "scenes" ][ 0 ], "name": "second", "state": "never" }
+    assert problems_of( data, repos ) == [ "scene 'second' is in the state 'never', which is not in states" ]
+
+
+def test_a_morph_is_not_said_to_have_one_state_when_the_file_names_none( repos ):
+    data = small( states=[], elements={} )
+    assert [ problem for problem in problems_of( data, repos ) if "the file has one" in problem ] == []
+
+
+def split( data, name, state, source ): data[ "elements" ][ name ][ state ][ "splits_from" ] = source
+
+
+def test_a_build_splits_from_a_place_in_its_own_state( repos ):
+    data = small()
+    split( data, "b", "before", "late" )
+    assert problems_of( data, repos ) == [ "scene 'first' brings in 'b', which splits from 'late', and 'late' has no place in the state 'before'" ]
+
+
+def test_a_morph_splits_from_a_place_in_the_state_it_leaves( repos ):
+    data = small()
+    data[ "scenes" ][ 2 ][ "shows" ] = [ "a", "late" ]
+    split( data, "late", "after", "b" )
+    del data[ "elements" ][ "b" ][ "after" ]
+    assert scenes.check_scenes( data, repos ) is data
+    data[ "elements" ][ "new" ] = { "after": { "column": 4, "row": 2, "label": "New", "kind": "cell" } }
+    split( data, "late", "after", "new" )
+    assert problems_of( data, repos ) == [ "scene 'third' brings in 'late', which splits from 'new', and 'new' has no place in the state 'before'" ]
+
+
+def test_only_what_a_scene_brings_in_needs_a_place_to_split_from( repos ):
+    """The element is on show already, so a morph moves it and nothing splits."""
+    data = small()
+    data[ "scenes" ][ 2 ][ "shows" ] = [ "a", "b", "late" ]
+    split( data, "b", "after", "late" )
+    assert scenes.check_scenes( data, repos ) is data
+
+
+@pytest.mark.parametrize( "motion", [ "trace", "still" ] )
+def test_a_scene_that_moves_nothing_needs_no_place_to_split_from( repos, motion ):
+    data = small()
+    data[ "scenes" ] = data[ "scenes" ][ 1:2 ]
+    if motion == "still":
+        data[ "scenes" ][ 0 ][ "motion" ] = motion
+        del data[ "scenes" ][ 0 ][ "route" ]
+    split( data, "b", "before", "late" )
+    assert scenes.check_scenes( data, repos ) is data
+
+
+def test_a_split_is_not_judged_when_what_came_before_is_not_known( repos ):
+    """No usable shows before it, or a morph that stays in one state, is one fault."""
+    data = small()
+    data[ "scenes" ][ 2 ][ "shows" ] = [ "a", "late" ]
+    data[ "elements" ][ "new" ] = { "after": { "column": 4, "row": 2, "label": "New", "kind": "cell" } }
+    split( data, "late", "after", "new" )
+    data[ "scenes" ][ 1 ] = { **data[ "scenes" ][ 0 ], "name": "second", "shows": [] }
+    assert problems_of( data, repos ) == [ "scene 'second': 'shows' must be a list of text with at least one entry" ]
+    data[ "scenes" ][ 1 ].update( motion="still", shows=[ "a" ], state="after" )
+    data[ "elements" ][ "late" ][ "after" ][ "splits_from" ] = "only-before"
+    data[ "elements" ][ "only-before" ] = { "before": { "column": 4, "row": 2, "label": "Old", "kind": "cell" } }
+    assert problems_of( data, repos ) == [ "scene 'third' is a morph, so the scene before it must be in the other state" ]
+
+
+def test_a_split_after_a_scene_with_no_usable_state_is_not_judged( repos ):
+    data = small()
+    data[ "scenes" ][ 2 ][ "shows" ] = [ "a", "late" ]
+    split( data, "late", "after", "b" )
+    put( data, ( "scenes", 1, "state" ), DROP )
+    assert problems_of( data, repos ) == [ "scene 'second' is missing the field 'state'" ]
+
+
+def test_two_states_may_each_have_an_arrow_of_one_name( repos ):
+    data = small()
+    data[ "arrows" ][ "after" ] = copy.deepcopy( data[ "arrows" ][ "before" ] )
+    assert scenes.check_scenes( data, repos ) is data
 
 
 @pytest.mark.parametrize( "kind", [ kind for kind in scenes.KINDS if kind != "group" ] )
@@ -397,11 +523,33 @@ def test_a_link_that_leaves_the_repo_is_refused( repo, repos, tmp_path ):
     with pytest.raises( ScriptError, match="has a path that leaves the repo" ): scenes.find_explainer( f"{REPO}/link.md", repos )
 
 
+@pytest.mark.parametrize( "target, words", [
+    ( ".env", "is a file the doc viewer refuses to show" ),
+    ( ".git/config", "is not a .md file" ),
+    ( "notes.txt", "is not a .md file" ),
+] )
+def test_a_link_named_md_is_judged_by_where_it_lands( repo, repos, target, words ):
+    if not ( repo / target ).exists(): ( repo / target ).write_text( "KEY=1", encoding="utf-8" )
+    ( repo / "x.md" ).symlink_to( repo / target )
+    with pytest.raises( ScriptError, match=re.escape( f"explainer '{REPO}/x.md' {words}" ) ): scenes.find_explainer( f"{REPO}/x.md", repos )
+
+
+def test_a_repos_own_list_of_private_files_is_kept( repo ):
+    ( repo / "draft-plan.md" ).write_text( "a draft", encoding="utf-8" )
+    private = ScopeConfig( name=REPO, root=str( repo ), allowed_prefixes=(), extra_blocklist_patterns=( re.compile( "^draft-" ), ) )
+    with pytest.raises( ScriptError, match="is a file the doc viewer refuses to show" ): scenes.find_explainer( f"{REPO}/draft-plan.md", { REPO: private } )
+
+
+def test_a_folder_named_md_is_not_an_explainer( repo, repos ):
+    ( repo / "folder.md" ).mkdir()
+    with pytest.raises( ScriptError, match="does not exist" ): scenes.find_explainer( f"{REPO}/folder.md", repos )
+
+
 def test_find_explainer_gives_the_files_real_path( repo, repos ):
     assert scenes.find_explainer( f"{REPO}/{EXPLAINER}", repos ) == str( ( repo / EXPLAINER ).resolve() )
 
 
-@pytest.mark.parametrize( "content", [ None, b"{not json", b"\xff\xfe" ] )
+@pytest.mark.parametrize( "content", [ None, b"{not json", b"\xff\xfe", b"[" * 20_000 + b"]" * 20_000 ], ids=[ "no file", "not json", "not text", "too deep" ] )
 def test_a_file_that_cannot_be_read_is_named( tmp_path, repos, content ):
     path = tmp_path / "broken.scenes.json"
     if content is not None: path.write_bytes( content )
