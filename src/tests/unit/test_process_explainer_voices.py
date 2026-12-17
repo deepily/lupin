@@ -66,8 +66,8 @@ def no_service( monkeypatch ):
     monkeypatch.setattr( tts_client.websockets, "connect", touched )
 
 
-def speak( client, folder, sentences=SENTENCES, speaker="Maria" ):
-    return asyncio.run( compose.voice_sentences( sentences, speaker, voices.SavedVoice( client, folder ) ) )
+def speak( client, folder, sentences=None, speaker="Maria" ):
+    return asyncio.run( compose.voice_sentences( SENTENCES if sentences is None else sentences, speaker, voices.SavedVoice( client, folder ) ) )
 
 
 def say( voice, text, index=0, speaker="Maria", **more ):
@@ -249,7 +249,7 @@ def test_a_speech_is_saved_only_when_the_service_called_it_complete( tmp_path, m
     assert voice.unconfirmed == ( set() if saved else { 3 } )
 
 
-def voice_all( voice, sentences=SENTENCES ): return asyncio.run( compose.voice_sentences( sentences, "Maria", voice ) )
+def voice_all( voice, sentences=None ): return asyncio.run( compose.voice_sentences( SENTENCES if sentences is None else sentences, "Maria", voice ) )
 
 
 def test_two_passes_over_one_voice_buy_an_unconfirmed_sentence_once( tmp_path ):
