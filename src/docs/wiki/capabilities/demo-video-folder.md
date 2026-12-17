@@ -16,7 +16,7 @@ pins:
   - cosa.agents.demo_narration.video_folder.short_title@11adedb1dc
   - cosa.agents.demo_narration.video_folder.view_link@dbebf46436
   - cosa.agents.demo_narration.video_folder.write_title@aa9b037bf8
-  - lupin_mcp.demo_video.retention.main@7ff4dd2625
+  - lupin_mcp.demo_video.retention.main@61f12fe562
   - lupin_mcp.demo_video.retention.sweep@c977a6cedd
   - lupin_mcp.demo_video.retention.tier_of@9df84fe1c2
   - lupin_mcp.demo_video.retention.video_folders@a6fbc57396

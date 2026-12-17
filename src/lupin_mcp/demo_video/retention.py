@@ -22,7 +22,7 @@ is given. The sweep refuses to run when the key is missing, not a whole number o
 when io/demo-videos is a symbolic link or resolves outside the project root.
 
 The same run clears the saved speech of the process explainer, io/process-explainer/clips. A clip goes once
-no video has used it for CLIP_DAYS days. That folder is refused on its own when it is a link or leads outside.
+no video has used it for CLIP_DAYS days. That folder is refused on its own when a link leads it elsewhere.
 
 Usage:
     python -m lupin_mcp.demo_video.retention [--apply]
@@ -45,6 +45,7 @@ from cosa.config.configuration_manager import ConfigurationManager, MissingConfi
 AGE_KEY        = "demo video silent retention days"
 SECONDS_A_DAY  = 86400
 CLIP_DAYS      = 90
+CLIP_SUFFIXES  = ( ".pcm", ".part" )   # a clip, and one a killed run left half written
 TIERS          = ( "narrated", "listed", "recent", "expired" )
 
 
@@ -131,11 +132,11 @@ def sweep_clips( folder, apply, now ):
         - a clip's modification time is its last use, because the voice that reads it sets it
         - half-written files left by a killed run go at the same age
         - with apply False nothing is deleted, and removed names what would be
-        - returns ( 0, [], [] ) when folder does not exist; folders and links inside it are never touched
+        - returns ( 0, [], [] ) when folder does not exist; other files, folders and links in it are never touched
     """
     kept, removed, failed = 0, [], []
     if not folder.is_dir(): return kept, removed, failed
-    for path in sorted( path for path in folder.iterdir() if path.is_file() and not path.is_symlink() ):
+    for path in sorted( path for path in folder.iterdir() if path.suffix in CLIP_SUFFIXES and path.is_file() and not path.is_symlink() ):
         try:
             if now - path.stat().st_mtime <= CLIP_DAYS * SECONDS_A_DAY:
                 kept += 1
@@ -160,7 +161,7 @@ def main( argv=None, config=None, root=None, now=None ):
         - prints one line per expired folder, one per failure, then the tier counts, then one line for the saved clips
         - deletes only with --apply
         - returns 0, or 1 when any folder or clip could not be swept
-        - returns 1 and leaves the clips alone when their folder is a symbolic link or resolves outside the project root
+        - returns 1 and leaves the clips alone when their folder resolves to anything but its own place in the project
         - returns 1 with one refusal line, deleting nothing, when the age key is missing or not a
           whole number of at least 1, or io/demo-videos is a symbolic link or resolves outside the project root
     """
@@ -191,8 +192,8 @@ def main( argv=None, config=None, root=None, now=None ):
     print( f"demo video sweep ({'apply' if args.apply else 'dry run'}, {days} days): {tally}; {verb} {len( removed )}, failed {len( failed )}" )
 
     clips = project / CLIPS_DIR
-    if clips.is_symlink() or not clips.resolve().is_relative_to( project.resolve() ):
-        print( f"speech clip sweep refused: {clips} is a symbolic link or leads outside {project}", file=sys.stderr )
+    if clips.resolve() != project.resolve() / CLIPS_DIR:
+        print( f"speech clip sweep refused: {clips} leads to {clips.resolve()}", file=sys.stderr )
         return 1
     kept, old, stuck = sweep_clips( clips, args.apply, time.time() if now is None else now )
     for name, reason in stuck: print( f"failed {CLIPS_DIR}/{name}: {reason}", file=sys.stderr )

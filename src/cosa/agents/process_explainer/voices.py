@@ -15,7 +15,7 @@ from cosa.agents.demo_builder.explore import spoken_seconds
 from cosa.agents.podcast_generator.state import strip_prosody_markers
 from cosa.agents.podcast_generator.tts_client import TTSSegmentResult
 from cosa.agents.process_explainer import CLIPS_DIR
-from cosa.agents.shared.config_loader import required_positive_int
+from cosa.agents.shared.config_loader import required_non_negative_float
 from lupin_mcp.demo_video.compose import SAMPLE_RATE
 
 RATE_KEY = "process explainer words per minute"
@@ -27,6 +27,9 @@ class SavedVoice:
 
     Every video shares the saved clips. A clip is found again by what the client's describe_request returns.
     So a changed word, voice or setting buys again. Another speaker name or place in the script does not.
+
+    unconfirmed is the set of indexes, from 0, whose last speech the service never called complete. Such a speech
+    may be cut off, so it is returned and not saved. The next run buys it again and nothing else.
     """
 
     def __init__( self, client, folder=None ):
@@ -37,8 +40,9 @@ class SavedVoice:
             - client has PodcastTTSClient's describe_request and generate_segment_audio
             - folder is where the clips are, or None for CLIPS_DIR in the project root
         """
-        self.client = client
-        self.folder = Path( folder or os.path.join( cu.get_project_root(), CLIPS_DIR ) )
+        self.client      = client
+        self.folder      = Path( folder or os.path.join( cu.get_project_root(), CLIPS_DIR ) )
+        self.unconfirmed = set()
 
     async def generate_segment_audio( self, segment, index, language="en" ):
         """
@@ -50,34 +54,37 @@ class SavedVoice:
         Ensures:
             - with a saved clip nothing is bought: the result has this call's index and speaker, the saved sound
               and a character count of 0, and the clip counts as used now
-            - without one the client's own result is returned, and its sound is saved if the speech succeeded
-            - a failed or empty speech saves nothing
+            - without one, or with an empty one, the client's own result is returned and its sound is saved
+            - a failed or empty speech saves nothing, and neither does one the service never called complete
+            - unconfirmed holds this index in that last case, and does not hold it otherwise
             - a clip is written under another name and then renamed, so no reader meets half a clip
 
         Raises:
-            - OSError when a bought clip cannot be saved
+            - OSError before anything is bought, when the folder cannot be written
+            - OSError after it, when the disk fails or fills up while the clip is saved
         """
         request = json.dumps( self.client.describe_request( segment, language ), sort_keys=True )
         clip    = self.folder / f"{hashlib.sha256( request.encode() ).hexdigest()}.pcm"
+        self.unconfirmed.discard( index )
         try:
             os.utime( clip )   # first, so the sweep does not delete a clip that is about to be read
             saved = clip.read_bytes()
         except FileNotFoundError:
-            saved = None
-        if saved is not None: return TTSSegmentResult( segment_index=index, speaker=segment.speaker, role=segment.role, pcm_audio=saved, success=True )
+            saved = b""
+        if saved: return TTSSegmentResult( segment_index=index, speaker=segment.speaker, role=segment.role, pcm_audio=saved, success=True, final_seen=True )
 
-        result = await self.client.generate_segment_audio( segment, index, language )
-        if result.success and result.pcm_audio:
-            self.folder.mkdir( parents=True, exist_ok=True )
-            partial = clip.with_suffix( f".{uuid.uuid4().hex}.part" )
-            try:
-                with open( partial, "wb" ) as sound:
-                    sound.write( result.pcm_audio )
-                    sound.flush()
-                    os.fsync( sound.fileno() )   # a power cut after the rename must not leave an empty clip
-                partial.replace( clip )
-            finally:
-                partial.unlink( missing_ok=True )
+        self.folder.mkdir( parents=True, exist_ok=True )
+        partial = clip.with_suffix( f".{uuid.uuid4().hex}.part" )
+        try:
+            with open( partial, "wb" ) as sound:   # before buying, so a folder that cannot be written costs nothing
+                result = await self.client.generate_segment_audio( segment, index, language )
+                sound.write( result.pcm_audio )
+                sound.flush()
+                os.fsync( sound.fileno() )   # a power cut after the rename must not leave an empty clip
+            if result.success and not result.final_seen: self.unconfirmed.add( index )
+            elif result.success and result.pcm_audio:    partial.replace( clip )
+        finally:
+            partial.unlink( missing_ok=True )
         return result
 
 
@@ -96,9 +103,13 @@ class PacingVoice:
 
         Raises:
             - MissingConfigKeyError when the key is absent or blank
-            - ValueError when the rate is not a whole number of at least 1
+            - ValueError when the rate is not a number above 0
         """
-        self.words_per_minute = required_positive_int( RATE_KEY, config_mgr )
+        try:
+            self.words_per_minute = required_non_negative_float( RATE_KEY, config_mgr )
+        except ValueError:
+            self.words_per_minute = 0   # that reader's own message speaks of seconds
+        if self.words_per_minute == 0: raise ValueError( f"'{RATE_KEY}' must be a number above 0" )
 
     async def generate_segment_audio( self, segment, index, language="en" ):
         """

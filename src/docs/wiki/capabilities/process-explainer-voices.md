@@ -3,22 +3,24 @@ capability: process-explainer-voices
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.podcast_generator.tts_client.PodcastTTSClient.describe_request@5a2be47aad
-  - cosa.agents.process_explainer.voices.PacingVoice@4bf5ffd82d
-  - cosa.agents.process_explainer.voices.SavedVoice@a5347ca1ba
-  - lupin_mcp.demo_video.retention.sweep_clips@e6b3a97a06
+  - cosa.agents.process_explainer.voices.PacingVoice@9110895322
+  - cosa.agents.process_explainer.voices.SavedVoice@d7c53eb931
+  - lupin_mcp.demo_video.retention.sweep_clips@06c3673181
 ---
 # Process explainer voices
 The two voices of a process explainer video ([[process-explainer]]). `PacingVoice` is for the preview and buys nothing. `SavedVoice` buys each sentence once. Either one goes to `compose.voice_sentences` or to `compose` as its `tts_client` ([[demo-video]]).
 
 ## What it does
 - `SavedVoice( client, folder=None )` wraps a `PodcastTTSClient` that the caller makes, so nothing here buys speech by default. `await generate_segment_audio( segment, index, language="en" )` returns the saved clip, or buys the sentence and saves it.
-- A clip is found by the hash of what `client.describe_request( segment, language )` returns. That is the cleaned text, model, sound format, voice id, language, stability, similarity and style. Any change to one of them buys again. Another speaker name with the same voice, or another place in the script, does not.
+- A clip is found by the hash of what `client.describe_request( segment, language )` returns, which is the whole address and every message. So a changed word, voice or client setting buys again. Another speaker name with the same voice, or another place in the script, does not.
 - A result from a saved clip has the sentence's present number and a `character_count` of 0, because nothing was sent. So the sum of the counts is what a run bought.
-- Clips are raw sound in `io/process-explainer/clips`, `CLIPS_DIR` of the package, and every video shares them. A failed or empty speech saves nothing.
-- `PacingVoice( config_mgr=None )` returns silence as long as `explore.spoken_seconds` says at `words_per_minute`. It reads that from the INI key `process explainer words per minute`. A line with no word in it fails, so a preview finds it before any speech is bought.
-- `retention.sweep_clips` deletes a clip no video has used for 90 days. It runs in the demo video sweep ([[demo-video-folder]]). Reading a clip sets its modification time, which is the age the sweep reads.
+- Clips are raw sound in `io/process-explainer/clips`, `CLIPS_DIR` of the package, and every video shares them. A failed or empty speech saves nothing, and an empty clip file counts as missing.
+- The service can close normally without saying the speech is complete. The result then has `success` True and `final_seen` False, and `SavedVoice` returns it without saving it. Its set `unconfirmed` holds the index of each such sentence, from 0. They may be cut off. Narrating again buys only those.
+- `PacingVoice( config_mgr=None )` returns silence as long as `explore.spoken_seconds` says at `words_per_minute`. It reads that from the INI key `process explainer words per minute`, a number above 0 such as 185.3. A line with no word in it fails, so a preview finds it before any speech is bought.
+- `retention.sweep_clips` deletes a `.pcm` or `.part` file no video has used for 90 days. It runs in the demo video sweep ([[demo-video-folder]]). Reading a clip sets its modification time, which is the age the sweep reads.
 
 ## Don't
 - Don't build the client for the two passes of one video from different settings. The second pass would buy everything again. `PodcastTTSClient()` with no `config_mgr` uses settings written in the code, and with one it uses the `podcast voice` keys.
-- Don't change the client's fixed settings (speaker boost, chunk schedule, pause parsing) and expect new speech. They are not in `describe_request`, so clear the clips folder too.
-- Don't expect an `OSError` to be a `ComposeError`: a clip that was bought and could not be saved stops the run with the first.
+- Don't change what the client sends without need: every saved clip is bought again after it.
+- Don't expect an `OSError` to be a `ComposeError`. A clips folder that cannot be written stops the run with the first, before anything is bought.
+- Don't voice one video twice in a run. A sentence in `unconfirmed` is bought again each time, and its length can differ.

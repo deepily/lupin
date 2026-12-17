@@ -90,6 +90,13 @@ def test_a_folder_and_a_link_among_the_clips_are_left_alone( tmp_path ):
     assert target.is_file() and ( clips / "folder" ).is_dir() and ( clips / "link.pcm" ).is_symlink()
 
 
+def test_a_file_that_is_neither_a_clip_nor_a_half_clip_is_left_alone( tmp_path ):
+    note, other = plant( tmp_path, "readme.txt", 400 ), plant( tmp_path, "pcm", 400 )
+    old         = plant( tmp_path, "a.pcm", 400 )
+    assert retention.sweep_clips( old.parent, True, NOW ) == ( 0, [ "a.pcm" ], [] )
+    assert note.is_file() and other.is_file()
+
+
 def test_no_clip_folder_is_nothing_to_do( tmp_path ):
     assert retention.sweep_clips( tmp_path / "none", True, NOW ) == ( 0, [], [] )
 
@@ -108,7 +115,8 @@ def test_a_clip_that_cannot_be_deleted_is_reported_and_the_rest_are_swept( tmp_p
     assert "kept 0, removed 1, failed 1" in captured.out
 
 
-@pytest.mark.parametrize( "link, target", [ ( "io/process-explainer/clips", "inside" ), ( "io/process-explainer", "../outside" ) ] )
+@pytest.mark.parametrize( "link, target", [
+    ( "io/process-explainer/clips", "inside" ), ( "io/process-explainer", "../outside" ), ( "io/process-explainer", "inside" ) ] )
 def test_a_clip_folder_that_leads_elsewhere_is_refused_after_the_videos_are_swept( tmp_path, capsys, link, target ):
     project = tmp_path / "project"
     video   = make( project, "v1/aaaaaaaa", 90 )
