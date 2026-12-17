@@ -14,6 +14,7 @@ from cosa.agents.demo_builder import scenes
 from cosa.agents.demo_builder.brief import carry_kept, understand
 from cosa.agents.demo_builder.config import load_config
 from cosa.agents.demo_narration import video_folder as folders
+from cosa.agents.test_fix_expediter.state import VoiceGateTimeoutError
 from cosa.agents.utils.agent_notification_dispatcher import take_last_ask_answer_source
 
 CANCELLED = "Demo builder cancelled; nothing was saved."
@@ -111,22 +112,26 @@ class DemoBuilderJob( AgenticJobBase ):
         client = self._make_client( config )
         await cosa_interface.notify_progress( "Reading the feature for the demo.", priority="low", job_id=self.id_hash )
 
-        previous, kept, added = None, [ ], ""
+        previous, kept, added, length = None, [ ], "", None
         round_number = 0
         while True:
             round_number += 1
             understanding = await understand( client, brief, config, previous, kept, added )
             if self._cancel_requested: return CANCELLED
             if previous is not None: understanding = carry_kept( understanding, previous, kept )
-            questions, abstract = cards.build_card( understanding, config, round_number, kept, added )
-            response = await cosa_interface.present_choices(
-                questions, timeout=config.card_timeout_seconds, abstract=abstract, job_id=self.id_hash, priority="high"
-            )
+            questions, abstract = cards.build_card( understanding, config, round_number, kept, added, length )
+            try:
+                response = await cosa_interface.present_choices(
+                    questions, timeout=config.card_timeout_seconds, abstract=abstract, job_id=self.id_hash, priority="high"
+                )
+            except VoiceGateTimeoutError:
+                if self._cancel_requested: return CANCELLED
+                raise
             source = take_last_ask_answer_source()
             if self._cancel_requested: return CANCELLED
             if source in ( "default", "not_operator" ): raise PermissionError( f"the card was not answered by the operator ({source})" )
             answers = cards.read_answers( response[ "answers" ], understanding, config )
-            previous, kept, added = understanding, answers.kept_facets + answers.kept_extras, answers.added
+            previous, kept, added, length = understanding, answers.kept_facets + answers.kept_extras, answers.added, answers.length_secs
             if not answers.added_something or round_number >= config.max_card_rounds: break
         if not kept: raise ValueError( "nothing was kept, so there is no scene to build" )
 

@@ -158,6 +158,12 @@ def test_kept_items_come_back_first_and_only_when_missing():
     assert [ i.name for i in got.extras ] == [ "SHORTCUT" ]
 
 
+def test_kept_extras_push_out_new_ones_past_what_a_question_can_hold():
+    new = brief_mod.Understanding( "new", [ brief_mod.Item( "N", "" ) ], [ brief_mod.Item( f"E{n}", "" ) for n in range( 19 ) ] )
+    got = brief_mod.carry_kept( new, _understanding(), [ "Shortcut" ] )
+    assert [ i.name for i in got.extras ] == [ "Shortcut" ] + [ f"E{n}" for n in range( 18 ) ]
+
+
 def test_understand_asks_the_client_once():
     calls = []
     class Client:
@@ -177,6 +183,7 @@ def test_length_labels( seconds, label ):
 
 @pytest.mark.parametrize( "text, seconds", [
     ( "1 minute", 60 ), ( "90 seconds", 90 ), ( "1.5 min", 90 ), ( "1 minute 30 seconds", 90 ), ( "1m30s", 90 ), ( "1:30", 90 ), ( "About 2 Minutes", 120 ),
+    ( "60 minutes", 3600 ), ( "61 minutes", None ), ( "1 minute 30", None ), ( "1,5 min", None ), ( "1 hour 5 minutes", None ),
     ( "90", None ), ( "0 seconds", None ), ( "0:00", None ), ( "3 months", None ), ( "", None ), ( None, None ),
 ] )
 def test_a_written_length_is_read_when_it_names_a_unit( text, seconds ):
@@ -249,6 +256,24 @@ def test_everything_written_in_is_joined():
 
 def test_a_length_he_wrote_in_is_used():
     assert card_mod.read_answers( _answers( Length="7 minutes" ), _understanding(), _config() ).length_secs == 420
+
+
+@pytest.mark.parametrize( "text, seconds, added", [
+    ( "2 minutes but skip the intro", 120, "length: 2 minutes but skip the intro" ), ( "1 minute 30", 60, "length: 1 minute 30" ),
+    ( "About 2 Minutes.", 120, "" ), ( "1 minute and 30 seconds", 90, "" ), ( "1m30s", 90, "" ), ( " 1:30 ", 90, "" ),
+] )
+def test_words_written_beside_a_length_are_kept_as_something_added( text, seconds, added ):
+    got = card_mod.read_answers( _answers( Length=text ), _understanding(), _config() )
+    assert ( got.length_secs, got.added ) == ( seconds, added )
+
+
+def test_a_length_he_wrote_last_round_is_offered_first_and_only_once():
+    def offered( length, **over ):
+        questions, _ = card_mod.build_card( _understanding(), _config( **over ), 2, length=length )
+        return [ o[ "label" ] for q in questions if q[ "header" ] == "Length" for o in q[ "options" ] ]
+    usual = offered( None )
+    assert offered( 95 ) == [ "95 seconds" ] + usual and offered( 60 ) == usual and "1 minute" in usual
+    assert len( offered( 5, length_targets_seconds=",".join( str( 10 * n ) for n in range( 1, 21 ) ) ) ) == 20
 
 
 def test_answers_that_are_not_this_cards_are_refused():

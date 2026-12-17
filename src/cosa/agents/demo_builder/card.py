@@ -13,6 +13,9 @@ LENGTH         = "Length"
 ADD            = "Add"
 CLOCK_RE       = re.compile( r"(\d+):([0-5]\d)" )
 DURATION_RE    = re.compile( r"(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m)(?![a-z])" )
+ONLY_LENGTH_RE = re.compile( rf"(?:(?:about|around|roughly)\s+)?(?:{CLOCK_RE.pattern}|{DURATION_RE.pattern}(?:[\s,]*(?:and\s+)?{DURATION_RE.pattern})*)\.?" )
+LONGEST        = 3600
+MAX_LENGTHS    = 20
 
 
 @dataclass
@@ -49,12 +52,15 @@ def length_seconds( text ):
 
     Ensures:
         - returns whole seconds for text such as "90 seconds", "1.5 min", "1 minute 30 seconds" or "1:30"
-        - returns None when the text names no length above zero, such as a number with no unit
+        - returns None when the text names no length above zero, or one over an hour
+        - returns None when a number in it has no unit, such as "1 minute 30", rather than guess
     """
     lowered = str( text or "" ).strip().lower()
     clock   = CLOCK_RE.fullmatch( lowered )
-    if clock: return int( clock[ 1 ] ) * 60 + int( clock[ 2 ] ) or None
-    return int( sum( float( number ) * ( 60 if unit.startswith( "m" ) else 1 ) for number, unit in DURATION_RE.findall( lowered ) ) ) or None
+    if clock: seconds = int( clock[ 1 ] ) * 60 + int( clock[ 2 ] )
+    elif re.search( r"\d", DURATION_RE.sub( "", lowered ) ): return None
+    else: seconds = int( sum( float( number ) * ( 60 if unit.startswith( "m" ) else 1 ) for number, unit in DURATION_RE.findall( lowered ) ) )
+    return seconds if 0 < seconds <= LONGEST else None
 
 
 def _tick_question( header, question, items ):
@@ -64,19 +70,20 @@ def _tick_question( header, question, items ):
     return { "header": header, "question": question, "multiSelect": True, "options": options }
 
 
-def build_card( understanding, config, round_number, kept=(), added="" ):
+def build_card( understanding, config, round_number, kept=(), added="", length=None ):
     """
     Build the one clarification card.
 
     Requires:
         - understanding has at least one facet
         - round_number counts from 1
-        - kept and added are what the last round's card gave, empty for the first
+        - kept, added and length are what the last round's card gave, empty or None for the first
 
     Ensures:
         - returns ( questions, abstract ) for present_choices
         - the questions are, in order: facets to keep, extras (only when there are some), audience, length, free text
         - the free text question is left out of the last round, which has no round after it to act on the answer
+        - a length he wrote in last round is offered first
         - every question has at least two options, because the notification model refuses fewer
         - the abstract says which round this is, what was understood, and what the last round kept and added
 
@@ -92,11 +99,13 @@ def build_card( understanding, config, round_number, kept=(), added="" ):
         "multiSelect" : False,
         "options"     : [ { "label": name, "description": f"Written for {name}." } for name in config.audience_list() ],
     } )
+    lengths = config.length_list()
+    if length and length not in lengths: lengths = [ length, *lengths ][ :MAX_LENGTHS ]
     questions.append( {
         "header"      : LENGTH,
         "question"    : "How long should it run?",
         "multiSelect" : False,
-        "options"     : [ { "label": length_label( secs ), "description": f"About {secs} seconds of video." } for secs in config.length_list() ],
+        "options"     : [ { "label": length_label( secs ), "description": f"About {secs} seconds of video." } for secs in lengths ],
     } )
     if round_number < config.max_card_rounds:
         questions.append( {
@@ -143,7 +152,8 @@ def read_answers( answers, understanding, config ):
         - audience is the pick, or whatever was written in
         - length_secs is the length picked or written in
         - a length that cannot be read becomes the first one offered, and added says what was written
-        - added joins everything written in under any question, or is "" for nothing to add
+        - words written beside a length are kept in added too
+        - added joins everything else written in, under any question but the audience, or is "" for nothing to add
 
     Raises:
         - RuntimeError when the answers do not hold the facets question, so they are not this card's
@@ -153,7 +163,7 @@ def read_answers( answers, understanding, config ):
     kept_extras, extras_written = _picked( answers, EXTRAS, understanding.extras )
     added    = facets_written + extras_written
     length   = length_seconds( answers.get( LENGTH ) )
-    if length is None: added.append( f"length: {answers.get( LENGTH )}" )
+    if length is None or not ONLY_LENGTH_RE.fullmatch( str( answers[ LENGTH ] ).strip().lower() ): added.append( f"length: {answers.get( LENGTH )}" )
     audience = str( answers.get( AUDIENCE ) or "" ).strip() or config.audience_list()[ 0 ]
     more     = str( answers.get( ADD ) or "" ).strip()
     if more == SUGGEST_OTHERS: added.append( "suggest different facets and extras" )

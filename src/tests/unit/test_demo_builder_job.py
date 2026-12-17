@@ -190,6 +190,26 @@ def test_a_cancel_while_the_card_waits_saves_nothing( root, desk, monkeypatch ):
     assert job.do_all() == "Demo builder cancelled; nothing was saved." and list( root.glob( "**/*" ) ) == [ ]
 
 
+@pytest.mark.parametrize( "cancel", [ True, False ] )
+def test_a_card_nobody_answers_is_a_cancel_only_when_he_cancelled( root, desk, monkeypatch, cancel ):
+    job = _job( FakeClient( _reply( "Open menu" ) ) )
+    async def present( questions, **kwargs ):
+        if cancel: job.request_cancel()
+        raise VoiceGateTimeoutError( "nobody answered" )
+    monkeypatch.setattr( cosa_interface, "present_choices", present )
+    if cancel: assert job.do_all() == "Demo builder cancelled; nothing was saved."
+    else:
+        with pytest.raises( VoiceGateTimeoutError ): job.do_all()
+    assert list( root.glob( "**/*" ) ) == [ ]
+
+
+def test_a_length_written_in_the_first_round_is_offered_in_the_second( root, desk ):
+    desk.answers += [ _answers( Length="95 seconds", Add="more" ), _answers() ]
+    _job( FakeClient( _reply( "Open menu" ), _reply( "Open menu" ) ) ).do_all()
+    ( lengths, ) = [ q[ "options" ] for q in desk.asked[ 1 ][ 0 ] if q[ "header" ] == "Length" ]
+    assert lengths[ 0 ][ "label" ] == "95 seconds"
+
+
 # ---- the real card door, with only the send replaced ---------------------------------------------------------
 
 @pytest.fixture

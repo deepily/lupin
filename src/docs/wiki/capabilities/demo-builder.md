@@ -14,7 +14,7 @@ A plain-language brief becomes one clarification card, and the answers become a 
 | second round | only when something was written in, or other ideas were asked for. `demo builder max card rounds` is the limit. What was kept is offered again even if the model drops it (`carry_kept`) |
 | result | `scenes.json` in a new `io/demo-videos/<release>/<demo id>/`, the replay runner's folder (`release` defaults to `demo video release`): kept facets then kept extras, numbered from 1 |
 
-A card nobody answers, or that anyone but the operator answers, fails the job. So does nothing kept with no round left. A length may be written in, such as "90 seconds". One that cannot be read goes to the next round. In the last round it becomes the first length offered, and the notes name it. A cancel is seen after every model call and card. None of these leaves a folder.
+A card nobody answers, or that anyone but the operator answers, fails the job. So does nothing kept with no round left. A length may be written in, such as "90 seconds". One that cannot be read, or that has other words beside it, goes to the next round. In the last round it becomes the first length offered, and the notes name it. A cancel is seen after every model call and card. None of these leaves a folder.
 
 ## `scenes.json`
 
