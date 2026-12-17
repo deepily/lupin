@@ -45,3 +45,16 @@ def test_the_settings_block_is_the_named_variable_and_development_when_it_is_emp
     env  = json.loads( open( path ).read() )[ "mcpServers" ][ "cosa-voice" ][ "env" ]
     assert env[ "LUPIN_CONFIG_MGR_CLI_ARGS" ].endswith( f" config_block_id={block}" )
     assert "LUPIN_MCP_CONFIG_BLOCK" not in env
+
+
+def test_the_command_line_writes_the_file_and_prints_its_path_and_refuses_what_it_cannot_write( tmp_path ):
+    import io
+    environ = { name : "5" for name in mcp_config.REQUIRED }
+    out, errors = io.StringIO(), io.StringIO()
+    assert mcp_config.main( [ str( tmp_path / "repo" ), str( tmp_path / "out" ) ], environ, out, errors ) == 0
+    assert out.getvalue().strip() == str( tmp_path / "out" / "mcp.json" ) and ( tmp_path / "out" / "mcp.json" ).is_file() and errors.getvalue() == ""
+    out, errors = io.StringIO(), io.StringIO()
+    assert mcp_config.main( [ str( tmp_path / "repo" ), str( tmp_path / "other" ) ], {}, out, errors ) == 2
+    assert "LUPIN_REUSE_JEV_PACK_SIZE" in errors.getvalue() and out.getvalue() == "" and not ( tmp_path / "other" ).exists()
+    errors = io.StringIO()
+    assert mcp_config.main( [ "one" ], environ, io.StringIO(), errors ) == 2 and "usage:" in errors.getvalue()

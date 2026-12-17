@@ -285,6 +285,13 @@ KNOWN_DIVERGENT_MOUNTS = {
     "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/vm-dm-relay": {
         "cloud-gpu" : "2026-12-07 — the relay's state lives on the dev host; the VM gives no hint (row 3529bce2).",
     },
+    # ── the AGY login (row 9993fe2e) ──
+    # The explainer job's judge calls AGY from :7999 only. No test on :8000 makes a real AGY call, and the VM
+    # runs no explainer job, so neither has a login to keep.
+    "/home/rruiz/.gemini": {
+        "dev-test"  : "2026-12-17 — only :7999 runs the explainer job's AGY judge (row 9993fe2e).",
+        "cloud-gpu" : "2026-12-17 — same; the VM runs no explainer job.",
+    },
     # ── the Dart package cache for a Dart repo's reuse gate (row c8b7ce14) ──
     # Only :8000 runs the merge pyramid's reuse gate for a Dart repo, whose extractor resolves the analyzer
     # package from this cache. LUPIN_DART and LUPIN_DART_SCRATCH_DIR below are its partners and carry the same scope.

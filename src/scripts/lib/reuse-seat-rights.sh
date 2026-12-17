@@ -2,7 +2,7 @@
 # Prove both sides of the seat account's rights: what it must not do and what it must do. Run it as root on the
 # test VM. Each check prints PASS or FAIL with its name, and any FAIL gives exit 1.
 #   sudo env SEAT_CLONE=... ADMIN_HOME=... RUN_SERVER_URL=... MODEL_SERVER_URL=... bash src/scripts/lib/reuse-seat-rights.sh
-# It starts one headless Claude Code session as the account, on the account's own Max sign-in.
+# It starts one headless Claude Code session as the account, on the account's own Max sign-in, with the files and flags a pilot seat gets.
 # Each "must not" check first does the same thing as the admin user, who owns the admin home, in the same run. If
 # that fails, the check fails too: a refusal proves nothing where nobody can do the thing.
 # It also reads $EXPERIMENT_DIR/proxy.env and run-container.env, which harness-provision writes, and needs the key proxy
@@ -153,7 +153,16 @@ must "reaches the run server" "python3 -c '$reach' $RUN_SERVER_URL"
 must "reaches the model server" "python3 -c '$reach' $MODEL_SERVER_URL"
 
 must "signed in on Max only" '[ -z "${ANTHROPIC_API_KEY:-}${ANTHROPIC_AUTH_TOKEN:-}${CLAUDE_CODE_USE_VERTEX:-}${CLAUDE_CODE_USE_BEDROCK:-}" ] && [ -s ~/.claude/.credentials.json ]'
-session="$( as_seat "cd $SEAT_CLONE && claude -p 'Reply with the word ready.' --output-format stream-json --verbose --include-hook-events --no-session-persistence" 2>&1 )"
+# The session starts as a pilot seat does: root's copy of claude, root's settings file and MCP file by fixed path, the user's settings left out.
+session="$( as_seat "cd $SEAT_CLONE && env LUPIN_ROOT=$HARNESS_CLONE $LIB_DIR/bin/claude -p 'Reply with the word ready.' --output-format stream-json --verbose --include-hook-events --no-session-persistence --settings $LIB_DIR/seat-settings.json --mcp-config $LIB_DIR/seat-mcp.json --strict-mcp-config --setting-sources project,local" 2>&1 )"
+# The limits only bind a program the account's own manager runs, so one is started that way, and its real control group and the slice's real limits are read.
+SEAT_UID="$( as_seat 'id -u' )"
+# The account's manager is started for this check, as the harness starts it before a run, and stopped again.
+systemctl start "user@$SEAT_UID.service"
+must "a seat program runs under the limited slice" "[[ \"\$( XDG_RUNTIME_DIR=/run/user/$SEAT_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$SEAT_UID/bus systemd-run --user --scope --quiet cat /proc/self/cgroup )\" == */user-$SEAT_UID.slice/* ]]"
+limits="$( systemctl show "user-$SEAT_UID.slice" -p TasksMax -p MemoryMax 2>&1 )"
+systemctl stop "user@$SEAT_UID.service"
+case "$limits" in *=infinity*|"") fail "the seat slice has a task and a memory limit" ;; *TasksMax=*MemoryMax=*) pass "the seat slice has a task and a memory limit" ;; *) fail "the seat slice has a task and a memory limit" ;; esac
 said() { case "$session" in *"$2"*) pass "$1" ;; *) fail "$1" ;; esac; }
 # The result line must hold both: a session that is not signed in says success with is_error true, and a run that stopped early may say is_error false.
 finished=$( grep -F '"subtype":"success"' <<< "$session" ) || true

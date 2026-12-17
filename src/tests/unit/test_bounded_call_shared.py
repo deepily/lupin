@@ -109,3 +109,26 @@ def test_the_presentation_wrapper_passes_its_own_tools_permission_mode_and_conte
     client.config.content_max_turns = 9
     options = _options_of( ac, client )
     assert options.tools == ac.PRESENTATION_CONTENT_TOOLS and options.permission_mode == ac.PRESENTATION_PERMISSION_MODE and options.max_turns == 9
+
+
+def test_extra_options_reach_the_options_and_none_adds_nothing():
+    seen = []
+    client = _Client( _Cfg(), False, False, True )
+    async def sdk_query( prompt, options ):
+        seen.append( options )
+        yield _Result()
+    sdk = ( _Options, sdk_query, _Assistant, _Text, _Result )
+    asyncio.run( client._call_bounded( "m", "S", "u", "k", 0.1, lambda t: "", sdk, [], "plan", 1, _Response, extra_options={ "max_thinking_tokens": 5000 } ) )
+    asyncio.run( client._call_bounded( "m", "S", "u", "k", 0.1, lambda t: "", sdk, [], "plan", 1, _Response ) )
+    assert seen[ 0 ].kw[ "max_thinking_tokens" ] == 5000 and seen[ 0 ].kw[ "model" ] == "m" and "max_thinking_tokens" not in seen[ 1 ].kw
+
+
+class _TrackedElsewhere( _Client ):
+    COST_ESTIMATE_CLASS = None
+
+
+def test_a_client_that_tracks_cost_elsewhere_reads_a_reply_without_a_cost_estimate():
+    seen = []
+    client = _TrackedElsewhere( _Cfg(), False, False, True )
+    out = _run( client, lambda t: "", seen )
+    assert client.cost_estimate is None and out.content == "hi" and out.input_tokens == 3 and out.sdk_cost_usd == 0.5

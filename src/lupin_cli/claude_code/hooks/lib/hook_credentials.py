@@ -37,6 +37,7 @@ Usage:
 """
 
 import configparser
+import os
 from pathlib import Path
 from typing import Tuple, Optional
 
@@ -46,6 +47,18 @@ from lupin_cli.claude_code.hooks.lib.session_bridge import resolve_project_name
 # ── Constants ─────────────────────────────────────────────────────────────────
 
 CREDENTIALS_FILE = Path.home() / ".lupin" / "config"
+
+
+def credentials_file():
+    """
+    Return the credentials file: the one LUPIN_CONFIG_FILE names, else CREDENTIALS_FILE.
+
+    Ensures:
+        - an unset or empty variable gives CREDENTIALS_FILE, so a seat that has none behaves as it always did
+        - read at call time, so a seat started with the variable reads its own run's file
+    """
+    override = os.environ.get( "LUPIN_CONFIG_FILE" )
+    return Path( override ) if override else CREDENTIALS_FILE
 
 
 # ── Worktree collapse — CREDENTIALS ONLY ──────────────────────────────────────
@@ -189,14 +202,15 @@ def get_hook_credentials( project: Optional[str] = None ) -> Tuple[str, str]:
     if project is None:
         project = resolve_project_name()
 
-    if not CREDENTIALS_FILE.exists():
+    file = credentials_file()
+    if not file.exists():
         raise FileNotFoundError(
             f"~/.lupin/config not found.\n"
             f"Create it with: lupin-config init\n"
             f"Or migrate from legacy files: lupin-config migrate"
         )
 
-    result = _read_credentials_from_file( CREDENTIALS_FILE, project )
+    result = _read_credentials_from_file( file, project )
     if result is not None:
         return result
 
@@ -212,13 +226,13 @@ def get_hook_credentials( project: Optional[str] = None ) -> Tuple[str, str]:
     for start in _credential_search_roots():
         collapsed = _main_checkout_name( start )
         if collapsed and collapsed != project:
-            result = _read_credentials_from_file( CREDENTIALS_FILE, collapsed )
+            result = _read_credentials_from_file( file, collapsed )
             if result is not None:
                 return result
 
     # File exists but project section not found
     raise ValueError(
-        f"No [{project}] section found in {CREDENTIALS_FILE}\n"
+        f"No [{project}] section found in {file}\n"
         f"Add a [{project}] section with 'email' and 'password' keys."
     )
 
@@ -251,19 +265,20 @@ def get_owner_credentials() -> Tuple[str, str]:
         - The [owner] section holds `email` and `password` keys.
         - See: src/rnd/v0.1.7/2026.05.17-owner-user-id-stamper-writer-side/01-design.md
     """
-    if not CREDENTIALS_FILE.exists():
+    file = credentials_file()
+    if not file.exists():
         raise FileNotFoundError(
             f"~/.lupin/config not found.\n"
             f"Create it with: lupin-config init\n"
             f"Or migrate from legacy files: lupin-config migrate"
         )
 
-    result = _read_credentials_from_file( CREDENTIALS_FILE, "owner" )
+    result = _read_credentials_from_file( file, "owner" )
     if result is not None:
         return result
 
     raise ValueError(
-        f"No [owner] section found in {CREDENTIALS_FILE}\n"
+        f"No [owner] section found in {file}\n"
         f"Add an [owner] section with 'email' and 'password' keys for the human owner.\n"
         f"This is distinct from the per-project service-account credentials."
     )

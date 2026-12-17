@@ -70,6 +70,11 @@
 | `"Token must be a string"` | Ensure token value is a string, not number/null |
 | `"Token cannot be empty"` | Token must be non-empty and not just whitespace |
 | `"Token expired"` | Refresh the JWT token and reconnect |
+| `"User not found"` | The user is gone, or the database did not answer. `/auth/refresh` tells them apart: 503 is the database |
+
+**What the notifications page does**: it refreshes the token once for each refused socket. The first fresh token is tried at once, and later ones wait for the normal reconnect backoff. It goes to the login page only when the refresh token is missing or the refresh answers 401.
+
+Each socket gives up after 20 failed tries. When one socket signs in, the page brings the other back if it had given up. A socket closed with 4002 or 4003 stays closed.
 
 ### Correct Auth Request Format
 
@@ -100,7 +105,7 @@
 
 2. **Use wildcard for debugging**: Subscribe to `["*"]` to receive all events, then narrow down.
 
-3. **Check subscription stats** (admin endpoint):
+3. **Check subscription stats** (any signed-in user):
    ```
    GET /api/websocket-sessions/stats
    Authorization: Bearer <jwt_token>
@@ -154,12 +159,15 @@ If `single_session_per_user` is `True`, connecting a new session closes the prev
 
 1. **Verify audio WebSocket is connected**: Check `/ws/audio/{session_id}` in Network tab
 2. **Check which session id the audio socket is on** — it is not always the queue's.
-   The mobile app and the web multiplexer share one id across both sockets. The web app
-   (`notifications.js`) gives the audio socket its own id and names it in the TTS request.
+   The mobile app opens only the queue socket and names that id in the TTS request. The web
+   multiplexer and `notifications.js` give the audio socket its own id and name that one.
    Compare the id in the `/ws/audio/{session_id}` URL against the one the TTS POST sent —
    those two must match. The queue socket's id need not.
 3. **Audio subscriptions are fixed**: Audio WebSocket always subscribes to `audio_streaming_status`, `audio_streaming_complete`, `sys_ping` — this is not configurable
-4. **Check TTS request**: The TTS HTTP request triggers audio streaming. If no TTS request is sent, no audio events will arrive
+4. **A 404 from the TTS request**: The session is not connected or belongs to another user.
+   A connected session that has not signed in gets three seconds to do so, then the same 404.
+   Naming an id does not claim it
+5. **Check TTS request**: The TTS HTTP request triggers audio streaming. If no TTS request is sent, no audio events will arrive
 
 ### Problem: Audio Streaming Starts But Cuts Off
 
@@ -175,7 +183,7 @@ If `single_session_per_user` is `True`, connecting a new session closes the prev
 
 1. **Check heartbeat interval**: Default 30s. Lower for faster dead-connection detection, but increases traffic
 2. **Check connection count**: `GET /api/websocket-sessions/stats` → `total_connections`
-3. **Stale sessions accumulating**: Force cleanup via `POST /api/websocket-sessions/cleanup`
+3. **Stale sessions accumulating**: Force cleanup via `POST /api/websocket-sessions/cleanup`, as an admin. It disconnects sessions older than 24 hours, or than `?max_age_hours=`
 
 ### Problem: Memory Growth
 
@@ -206,9 +214,11 @@ This enables:
 ### Force Disconnect All Sessions
 
 ```
-POST /api/websocket-sessions/cleanup
-Authorization: Bearer <jwt_token>
+POST /api/websocket-sessions/cleanup?max_age_hours=0
+Authorization: Bearer <admin_jwt_token>
 ```
+
+The age of 0 is what makes this every session. Without it the route disconnects only sessions older than 24 hours. Admin only.
 
 ### Restart WebSocket Subsystem
 

@@ -696,6 +696,18 @@ def test_the_first_slice_puts_the_answer_sheet_in_the_profile_with_the_trees_sta
     assert "start_commit" not in sheet
 
 
+def test_a_run_of_the_seat_account_writes_its_seat_object_with_the_servers_address_and_the_seat_accounts_tree( make, tmp_path ):
+    other   = tmp_path / "seat-tree"
+    other.mkdir()
+    (tmp_path / "settings.json").write_text( "{}" )
+    seat  = { "settings_file" : str( tmp_path / "settings.json" ), "mcp_file" : str( tmp_path / "mcp.json" ), "setting_sources" : [ "project", "local" ] }
+    ports = make( seat=seat, run_tree=str( other ) )
+    ports.session.url = "http://127.0.0.1:8123"
+    drive( ports, 1.0 )
+    written = run_profile.read_run_profile( ports.profile )
+    assert written[ "run_tree" ] == str( other ) and written[ "seat" ] == dict( seat, server_url="http://127.0.0.1:8123" ) and "server_url" not in seat
+
+
 def test_a_run_without_an_answer_sheet_writes_a_profile_without_one( make ):
     ports = make()
     drive( ports, 1.0 )

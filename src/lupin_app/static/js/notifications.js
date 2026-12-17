@@ -716,7 +716,8 @@ class NotificationsUI {
         // each channel owns those.
         this.queueWsConnected = false;
         this.audioWsConnected = false;
-        this.authRefreshAttempted = false; // Track refresh attempts to prevent loops
+        this.authRefreshAttempted = false; // True while a refresh for a refused sign-in is running
+        this.signInRetried = false;        // True from a retry with a fresh token until a sign-in succeeds
         this.isInitialLoad = false;        // Track initial load vs runtime for card ordering
         
         // Job completion debugging
@@ -1334,13 +1335,13 @@ class NotificationsUI {
             this.log( "Access token expired - attempting refresh" );
             const refreshed = await this.refreshAccessToken();
 
-            if ( !refreshed ) {
-                this.log( "Token refresh failed - redirecting to login" );
+            if ( refreshed === false ) {
+                this.log( "Refresh token rejected - redirecting to login" );
                 this.handleAuthFailure();
                 return;
             }
 
-            // Get refreshed tokens
+            // The refreshed tokens. With no verdict, the old one: the sockets refresh it again with their backoff.
             const newTokens = this.getStoredTokens();
             this.authToken = newTokens.accessToken;
         } else {
@@ -1833,7 +1834,7 @@ class NotificationsUI {
     /**
      * Refreshes the access token when it is missing or expired, before an API call.
      *
-     * If the refresh fails it calls handleAuthFailure, which clears tokens and redirects to login, and throws an Error.
+     * If the refresh fails it throws an Error. A rejected refresh token also clears the tokens and redirects to login.
      * It also copies the in-memory token into localStorage when the stored one differs.
      */
     async ensureValidToken() {
@@ -1874,7 +1875,7 @@ class NotificationsUI {
             if ( !refreshed ) {
                 const error = "Token refresh failed - cannot proceed with API call";
                 this.error( error );
-                this.handleAuthFailure();
+                if ( refreshed === false ) this.handleAuthFailure();
                 throw new Error( error );
             }
 
@@ -1959,7 +1960,9 @@ class NotificationsUI {
          * Refresh access token using refresh token.
          *
          * Returns:
-         *     Boolean - true if refresh succeeded, false otherwise
+         *     true  - the new tokens are stored
+         *     false - the refresh token is missing or the server rejected it (401): the session is over
+         *     null  - no verdict (a 5xx, a timeout, no connection): keep the tokens and try again later
          */
         const tokens = this.getStoredTokens();
 
@@ -1978,7 +1981,8 @@ class NotificationsUI {
                 },
                 body: JSON.stringify({
                     refresh_token: tokens.refreshToken
-                })
+                }),
+                signal: AbortSignal.timeout( 30 * 1000 )  // a silent server must not hold the sockets for good
             });
 
             if ( response.ok ) {
@@ -1993,11 +1997,11 @@ class NotificationsUI {
                 return true;
             } else {
                 this.error( `Token refresh failed: ${response.status} ${response.statusText}` );
-                return false;
+                return response.status === 401 ? false : null;
             }
         } catch ( error ) {
             this.error( "Token refresh error:", error );
-            return false;
+            return null;
         }
     }
 
@@ -3285,7 +3289,7 @@ class NotificationsUI {
             // a regular script, not an ES module — dynamic import is the only
             // way to pull in `createChannel` here).
             if ( !this._createChannel ) {
-                const mod = await import( "/static/js/ws-channel.js?v=bbc8108536bb" );
+                const mod = await import( "/static/js/ws-channel.js?v=3e5c3d72df11" );
                 this._createChannel = mod.createChannel;
             }
 
@@ -3478,32 +3482,40 @@ class NotificationsUI {
     // cause. For `reason === "auth-permanent"` AND `code === 4001`, attempt
     // a token refresh BEFORE showing the banner — if refresh succeeds,
     // manualRetry on both channels and the user never sees a banner flash.
-    // If refresh fails (or reason is 4002/4003), banner copy reflects the
-    // auth-permanent semantics.
+    // If the refresh token is rejected (or reason is 4002/4003), banner copy
+    // reflects the auth-permanent semantics.
+    //
+    // The two `auth_error` handlers come here too, with `reason ===
+    // "sign-in-refused"`. A rejected refresh token then goes to the login page.
     /**
-     * Reacts to a WebSocket circuit-open event with a token refresh or a banner.
+     * Reacts to a refused sign-in or a circuit-open event with a token refresh or a banner.
      */
     _showCircuitBanner( detail ) {
         const reason = ( detail && detail.reason ) || "budget-exhausted";
         const code   = ( detail && detail.code !== undefined ) ? detail.code : null;
         this.error( `[ws-circuit-open] ${detail && detail.name || "?"} — attempts=${detail && detail.attempts || 0} reason=${reason}${code !== null ? " code=" + code : ""}` );
 
-        // Phase 5 — auth-permanent + code 4001 path: try token refresh FIRST.
-        // If refresh succeeds, manualRetry both channels and skip showing the
-        // banner. If refresh fails, fall through to the auth-permanent banner.
-        if ( reason === "auth-permanent" && code === 4001 && !this.authRefreshAttempted ) {
+        // The server refused the token (4001). Refresh it, then reconnect both channels. While a
+        // refresh is running, its outcome also serves the other socket and this socket's close.
+        if ( code === 4001 ) {
+            if ( this.authRefreshAttempted ) return;
             this.authRefreshAttempted = true;
-            this.log( "[ws-circuit-open] 4001 received — attempting token refresh before showing banner" );
-            this.refreshAccessToken().then( ( success ) => {
+            this.log( "[ws-circuit-open] 4001 — attempting token refresh before showing banner" );
+            this.refreshAccessToken().then( ( refreshed ) => {
                 this.authRefreshAttempted = false;
-                if ( success ) {
-                    this.log( "[ws-circuit-open] token refresh succeeded — manualRetry both channels (no banner shown)" );
-                    if ( this.queueChannel ) this.queueChannel.manualRetry();
-                    if ( this.audioChannel ) this.audioChannel.manualRetry();
-                } else {
-                    this.error( "[ws-circuit-open] token refresh failed — showing auth-permanent banner" );
-                    this._renderCircuitBanner( reason, code );
+                if ( refreshed === false ) {
+                    this.error( "[ws-circuit-open] the refresh token is rejected" );
+                    if ( reason === "sign-in-refused" ) this.handleAuthFailure();
+                    else this._renderCircuitBanner( reason, code );
+                    return;
                 }
+                // The first fresh token is tried at once. After that, or with no answer to the
+                // refresh, the channels keep their backoff, so the server is not asked without end.
+                const reconnect = refreshed && !this.signInRetried ? "manualRetry" : "retryLater";
+                if ( refreshed ) this.signInRetried = true;
+                this.log( `[ws-circuit-open] refresh ${refreshed ? "succeeded" : "got no answer"} — ${reconnect} both channels` );
+                if ( this.queueChannel ) this.queueChannel[ reconnect ]();
+                if ( this.audioChannel ) this.audioChannel[ reconnect ]();
             } );
             return;
         }
@@ -3692,6 +3704,9 @@ class NotificationsUI {
                     // Phase 3: hide the circuit-breaker banner on the FIRST successful
                     // auth (per Q10 — global banner, not per-channel).
                     this._hideCircuitBanner();
+                    this.signInRetried = false;
+                    // The audio socket may have given up during an outage, and the banner is now gone.
+                    if ( this.audioChannel ) this.audioChannel.revive();
 
                     // Store the server-provided user ID for notifications
                     this.notificationState.userId = envelope.user_id;
@@ -3709,30 +3724,7 @@ class NotificationsUI {
                     this.updateStatus( "queue-ws-status", "Auth Failed", "error" );
                     this.updateStatus( "auth-status", `Auth failed: ${envelope.message}`, "error" );
 
-                    // Attempt token refresh once
-                    if ( !this.authRefreshAttempted ) {
-                        this.authRefreshAttempted = true;
-                        this.log( "Attempting token refresh after auth error..." );
-
-                        this.refreshAccessToken().then( ( success ) => {
-                            if ( success ) {
-                                this.log( "Token refreshed - reconnecting WebSockets via manualRetry" );
-                                this.authRefreshAttempted = false;
-                                // Phase 2: bypass the channel's circuit breaker via
-                                // manualRetry() rather than calling connectWebSockets()
-                                // (which would no-op because the channels already exist).
-                                if ( this.queueChannel ) this.queueChannel.manualRetry();
-                                if ( this.audioChannel ) this.audioChannel.manualRetry();
-                            } else {
-                                this.error( "Token refresh failed - redirecting to login" );
-                                this.handleAuthFailure();
-                            }
-                        });
-                    } else {
-                        // Already tried refresh - give up and redirect to login
-                        this.error( "Auth error after refresh attempt - redirecting to login" );
-                        this.handleAuthFailure();
-                    }
+                    this._showCircuitBanner( { name: "queue", reason: "sign-in-refused", code: 4001 } );
                     break;
 
                 case "connect":
@@ -3845,6 +3837,9 @@ class NotificationsUI {
                     this.updateStatus( "audio-ws-status", "Connected", "good" );
                     // Phase 3: same global-banner-hide as the queue auth_success path.
                     this._hideCircuitBanner();
+                    this.signInRetried = false;
+                    // The queue socket may have given up during an outage, and the banner is now gone.
+                    if ( this.queueChannel ) this.queueChannel.revive();
                     break;
 
                 case "auth_error":
@@ -3852,25 +3847,8 @@ class NotificationsUI {
                     this.updateStatus( "audio-ws-status", "Auth Failed", "error" );
                     this.updateStatus( "auth-status", "Auth failed", "error" );
 
-                    // Audio WebSocket auth error - delegate to queue handler logic
-                    // (Both WebSockets use same auth token, so one refresh attempt handles both)
-                    if ( !this.authRefreshAttempted ) {
-                        this.authRefreshAttempted = true;
-                        this.log( "Attempting token refresh after audio auth error..." );
-
-                        this.refreshAccessToken().then( ( success ) => {
-                            if ( success ) {
-                                this.log( "Token refreshed - reconnecting WebSockets via manualRetry" );
-                                this.authRefreshAttempted = false;
-                                // Phase 2: same manualRetry pattern as the queue auth_error path.
-                                if ( this.queueChannel ) this.queueChannel.manualRetry();
-                                if ( this.audioChannel ) this.audioChannel.manualRetry();
-                            } else {
-                                this.error( "Token refresh failed - redirecting to login" );
-                                this.handleAuthFailure();
-                            }
-                        });
-                    }
+                    // Both sockets use the same token, so one refresh serves both.
+                    this._showCircuitBanner( { name: "audio", reason: "sign-in-refused", code: 4001 } );
                     break;
                     
                 case "connect":

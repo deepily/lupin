@@ -159,19 +159,32 @@ Authorization: Bearer <jwt_token>
 ### Toggle Single-Session Policy
 
 ```
-PUT /api/websocket-sessions/single-session-policy
-Authorization: Bearer <jwt_token>
-Body: {"enabled": true}
+PUT /api/websocket-sessions/single-session-policy?enabled=true
+Authorization: Bearer <admin_jwt_token>
 ```
+
+`enabled` is a query parameter; the route reads no body. Admin only.
 
 ### Force Cleanup
 
 ```
-POST /api/websocket-sessions/cleanup
+POST /api/websocket-sessions/cleanup?max_age_hours=12
+Authorization: Bearer <admin_jwt_token>
+```
+
+Disconnects every user's sessions older than `max_age_hours`, which is 24 when left out. An age of 0 disconnects all of them, and a negative age answers 422. Admin only.
+
+### View or Disconnect One Session
+
+```http
+GET    /api/websocket-sessions/{session_id}
+DELETE /api/websocket-sessions/{session_id}
 Authorization: Bearer <jwt_token>
 ```
 
-These endpoints are in the `websocket_admin.py` router and require admin authentication.
+A user reaches only their own sessions here, and an admin reaches any. Another user's session answers 404, the same as an unknown id.
+
+The session list and the statistics take any signed-in user, not only an admin. The list and the cleanup are in `system.py`; the rest are in `websocket_admin.py`.
 
 ---
 

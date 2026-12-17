@@ -8,8 +8,8 @@ from lupin_mcp.cron_switch_read import parse_switch
 REGISTRY = "/src/conf/job-registry.json"
 INI      = "/src/conf/lupin-app.ini"
 SPLAINER = "/src/conf/lupin-app-splainer.ini"
-# The old keys of renamed jobs. No commit may remove a switch line, so each stays, read by nothing, until Rick removes it by hand.
-RETIRED  = ( "cron job vector-refresh enabled", "cron job duplicate-check enabled", "cron job wiki-librarian enabled", "cron job shadow-audit enabled" )
+# The old keys of renamed jobs, and of a job taken out of the registry (judge-revalidation, 17 Dec 2026). No commit may remove a switch line, so each stays, read by nothing, until Rick removes it by hand.
+RETIRED  = ( "cron job vector-refresh enabled", "cron job duplicate-check enabled", "cron job wiki-librarian enabled", "cron job shadow-audit enabled", "cron job judge-revalidation enabled" )
 
 
 def read( path ):
@@ -35,9 +35,9 @@ def missing_switches( jobs, ini_text ):
     return [ j[ "job" ] for j in jobs if ( j.get( "cron_managed" ) or j.get( "switch_reader" ) ) and ( j.get( "enabled_key" ) != f"cron job {j[ 'job' ]} enabled" or have.get( j.get( "enabled_key" ) ) not in ( "true", "false" ) ) ]
 
 
-def test_the_registry_holds_thirty_six_cron_managed_jobs_and_each_has_a_switch_in_the_ini():
+def test_the_registry_holds_thirty_five_cron_managed_jobs_and_each_has_a_switch_in_the_ini():
     jobs = registry_jobs()
-    assert len( jobs ) == 49 and len( [ j for j in jobs if j.get( "cron_managed" ) ] ) == 36
+    assert len( jobs ) == 48 and len( [ j for j in jobs if j.get( "cron_managed" ) ] ) == 35
     assert missing_switches( jobs, read( INI ) ) == []
 
 

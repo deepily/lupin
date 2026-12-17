@@ -3,7 +3,7 @@ capability: reuse-run-harness-fleet
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_harness.session.FleetLauncher@baf32c6255
-  - lupin_mcp.reuse_harness.session.FleetSessions@48b47081a4
+  - lupin_mcp.reuse_harness.session.FleetSessions@c9bfa8cc61
   - lupin_mcp.reuse_harness.session.tree_head@953248c324
   - lupin_mcp.reuse_harness.session.transcript_stamp@979d10efb1
   - lupin_mcp.reuse_harness.measure.CrewMeter@4178c6c505
@@ -32,3 +32,5 @@ pins:
 ## Open
 - The briefs still hold a placeholder for who answers the review's decisions, waiting on Rick.
 - A fleet seat does not get the harness's environment variables, so how it sends the sender key is unsettled.
+
+With `--local-seats` the driver keeps the older path above, for a machine that has no seat account. Without it, the seats start as the seat account: see [[reuse-run-harness-seat-fleet]].
