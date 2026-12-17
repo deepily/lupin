@@ -288,7 +288,7 @@ def query_vectors( redacted_need, client, cache_dir, manifest, cache_only=False 
         held       = stored[ "vectors" ]
     except FileNotFoundError:
         made_under = None                                                                           # never cached, or cleared by a build that ended just now
-    except ( OSError, ValueError, KeyError ) as e:
+    except ( OSError, ValueError, KeyError, TypeError ) as e:                                       # TypeError: a file that holds JSON but not an object
         raise CandidateError( QUERY_CACHE_CORRUPT, f"{path.name} cannot be read: {e!r}" )
     if made_under == manifest[ "manifest_hash" ]: return held
     if cache_only: raise CandidateError( QUERY_VECTOR_MISSING, f"no cached query vector for {query_key( redacted_need )[ :12 ]} under this vector set" )

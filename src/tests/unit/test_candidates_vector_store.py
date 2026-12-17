@@ -338,7 +338,7 @@ def test_query_vectors_check_the_engines_before_embedding( built, tmp_path ):
     assert not ( tmp_path / "qc" ).exists()
 
 
-@pytest.mark.parametrize( "content", [ "{not json", "{}" ] )
+@pytest.mark.parametrize( "content", [ "{not json", "{}", "[1]" ] )
 def test_a_corrupt_cache_file_is_a_named_error_and_nothing_is_recomputed( built, tmp_path, content ):
     cache = tmp_path / "qc"
     cache.mkdir()
@@ -489,7 +489,7 @@ def test_cache_only_names_a_missing_file_and_another_sets_file_and_writes_nothin
     assert json.loads( ( cache / f"{vs.query_key( 'need' )}.json" ).read_text() )[ "manifest_hash" ] == built[ "manifest" ][ "manifest_hash" ]
 
 
-@pytest.mark.parametrize( "content", [ "{not json", "{}" ] )
+@pytest.mark.parametrize( "content", [ "{not json", "{}", "[1]" ] )
 def test_cache_only_answers_a_corrupt_file_as_corrupt_not_as_missing( built, tmp_path, content ):
     cache = tmp_path / "qc"
     cache.mkdir()
@@ -507,3 +507,11 @@ def test_a_file_made_under_this_set_without_its_vectors_is_corrupt_in_both_modes
     for only in ( False, True ):
         with pytest.raises( CandidateError ) as e: vs.query_vectors( "need", FakeClient(), cache, built[ "manifest" ], cache_only=only )
         assert e.value.code == vs.QUERY_CACHE_CORRUPT
+
+
+@pytest.mark.parametrize( "only", [ False, True ] )
+def test_a_cache_path_that_is_a_folder_is_corrupt_not_an_os_error( built, tmp_path, only ):
+    cache = tmp_path / "qc"
+    ( cache / f"{vs.query_key( 'need' )}.json" ).mkdir( parents=True )
+    with pytest.raises( CandidateError ) as e: vs.query_vectors( "need", FakeClient(), cache, built[ "manifest" ], cache_only=only )
+    assert e.value.code == vs.QUERY_CACHE_CORRUPT

@@ -23,7 +23,7 @@ from cosa.utils.http_json import send_json
 from lupin_mcp.reuse_needset import expansion_replay
 
 CANDIDATE_SEARCH_FAILED = "CANDIDATE_SEARCH_FAILED"
-QUERY_VECTOR_MISSING    = "QUERY_VECTOR_MISSING"
+QUERY_VECTOR_MISSING    = vs.QUERY_VECTOR_MISSING
 VECTOR_SET_REPLACED     = "VECTOR_SET_REPLACED"
 EMPTY_NEED              = "EMPTY_NEED"
 STAGE_UNKNOWN           = "STAGE_UNKNOWN"

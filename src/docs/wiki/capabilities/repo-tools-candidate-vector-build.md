@@ -10,7 +10,7 @@ pins:
   - cosa.repo.symindex.candidates.vector_build.saturated_message@ca28a70e59
   - cosa.repo.symindex.candidates.vector_store.check_engines@608e588f45
   - cosa.repo.symindex.candidates.vector_store.query_key@36f39c90b7
-  - cosa.repo.symindex.candidates.vector_store.query_vectors@a34f93790a
+  - cosa.repo.symindex.candidates.vector_store.query_vectors@d84dea1e07
   - cosa.repo.symindex.candidates.vector_store.clear_stale_queries@781f2043d4
 ---
 # Candidate vector build and query vectors
