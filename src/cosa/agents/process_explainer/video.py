@@ -15,7 +15,7 @@ import cosa.utils.util as cu
 from cosa.agents.demo_narration.job import CLOSING_KEY, TITLE_KEY
 from cosa.agents.demo_narration.video_folder import CARDS, NARRATION
 from cosa.agents.process_explainer.draw import draw
-from cosa.agents.process_explainer.record import DRAWN_NAME, _open_page, record_video
+from cosa.agents.process_explainer.record import DRAWN_NAME, check_browser, record_video
 from cosa.agents.process_explainer.timing import times_for
 from cosa.agents.shared.config_loader import required_non_negative_float
 from lupin_mcp.demo_video.compose import DEFAULT_SPEAKER, ComposeError, compose, resolve_output_path, voice_sentences
@@ -115,11 +115,11 @@ def _check_tools():
     Make sure the drawing and the joining can run, before any speech is bought.
 
     Raises:
-        - ComposeError naming ffmpeg or ffprobe when shutil.which cannot find it, or saying Chromium did not start
+        - ComposeError naming ffmpeg or ffprobe when shutil.which cannot find it, or as check_browser raises it
     """
     missing = [ tool for tool in ( "ffmpeg", "ffprobe" ) if shutil.which( tool ) is None ]
     if missing: raise ComposeError( f"Needed but not installed: {', '.join( missing )}" )
-    with _open_page(): pass
+    check_browser()
 
 
 def _watch( voice, count, on_voiced, should_stop ):

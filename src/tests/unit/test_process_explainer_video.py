@@ -1,6 +1,5 @@
 """A process explainer's video: one path for the preview and the narration."""
 
-import contextlib
 import json
 import os
 import shutil
@@ -108,7 +107,7 @@ def quick_recorder( monkeypatch ):
         subprocess.run( [ "ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=red:size=64x36:rate={compose.FRAME_RATE}:duration={times[ -1 ][ 'end' ]}", str( output_path ) ], check=True )
         return { "frames": 1, "drawn": 1 }
     monkeypatch.setattr( mod, "record_video", record )
-    monkeypatch.setattr( mod, "_open_page", contextlib.nullcontext )
+    monkeypatch.setattr( mod, "check_browser", lambda: None )
     return given
 
 
@@ -303,6 +302,14 @@ def test_nothing_is_bought_without_a_browser( folder, tmp_path, monkeypatch ):
     monkeypatch.setenv( "PLAYWRIGHT_BROWSERS_PATH", str( tmp_path / "no-browsers" ) )
     client = CountingClient()
     with pytest.raises( compose.ComposeError, match="Chromium did not start" ): make( folder, voices.SavedVoice( client, tmp_path / "clips" ) )
+    assert client.bought == [] and names( folder ) == []
+
+
+def test_nothing_is_bought_when_the_recorder_s_browser_check_refuses( folder, tmp_path, monkeypatch ):
+    def slow(): raise compose.ComposeError( "Chromium took longer than 60 s to open a page" )
+    monkeypatch.setattr( mod, "check_browser", slow )
+    client = CountingClient()
+    with pytest.raises( compose.ComposeError, match="took longer than 60 s" ): make( folder, voices.SavedVoice( client, tmp_path / "clips" ) )
     assert client.bought == [] and names( folder ) == []
 
 
