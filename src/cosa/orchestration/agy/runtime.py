@@ -14,8 +14,8 @@ Design:
       working directory set to a caller-supplied scratch directory. No flag that grants
       edits is passed. Point `workspace_dir` at a disposable directory, never at a
       repository.
-    - Every call passes `--settings` with LOCKDOWN_SETTINGS. agy reads it for that call
-      only and saves nothing. `"agentMode": ""` turns off Auto mode, which agy 1.5.25
+    - Every call without pictures passes `--settings` with LOCKDOWN_SETTINGS. agy reads it
+      for that call only and saves nothing. `"agentMode": ""` turns off Auto mode, which agy 1.5.25
       starts headless runs in and which approves edits and safe commands without asking.
       `"toolPermission": "strict"` overrides a user settings file, such as the test VM's,
       that says `always-proceed`. `parse_result` refuses a run whose `init` event reports
@@ -30,21 +30,24 @@ Design:
       at the start of a run as `pinned_fingerprint`. `run_agy` then refuses to call a
       binary that has changed, and refuses an answer when the binary changed during
       the call.
+    - `pictures` lets the model look at pictures, under `picture_settings`.
     - There is no retry here. A timeout, a non-zero exit, a missing or failed result, and
       an empty answer all raise `AgyCallError`; the caller owns the retry policy.
 
-The message shape and the result shape were read from agy 1.2.17. They were read again from
-agy 1.5.25, 1.5.26, 1.5.27, 1.5.29, 1.5.30 and 1.5.32 on the test VM and had not changed. The 503 text below was read from 1.2.17 only.
-
-Under LOCKDOWN_SETTINGS on 1.5.25, 1.5.26, 1.5.27, 1.5.29, 1.5.30 and 1.5.32, agy denied a `write_file` the model tried and listed it in
-`denied_actions`. Allow rules in the user's settings file still apply under `strict`.
+The message and result shapes were read from agy 1.2.17, and again, unchanged, from 1.5.25,
+1.5.26, 1.5.27, 1.5.29, 1.5.30, 1.5.32 and 1.6.0. On each of those seven, under
+LOCKDOWN_SETTINGS, agy denied a `write_file` and listed it in `denied_actions`. Allow rules
+in the user's settings file still apply under `strict`. The 503 text below was read from
+1.2.17 only, and the picture settings from 1.6.0 only.
 """
 
+import contextlib
 import hashlib
 import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 
 from dataclasses import dataclass
@@ -58,7 +61,7 @@ LOCKDOWN_SETTINGS = { "agentMode" : "", "toolPermission" : "strict" }
 # The agy versions a run may use. model_transport.configure_agy refuses any other before the first
 # call. 1.2.17 is left out: its only capture reports the permission mode "request-review", which
 # parse_result refuses, so it would fail at its first call instead.
-KNOWN_AGY_VERSIONS = ( "1.5.25", "1.5.26", "1.5.27", "1.5.29", "1.5.30", "1.5.32" )
+KNOWN_AGY_VERSIONS = ( "1.5.25", "1.5.26", "1.5.27", "1.5.29", "1.5.30", "1.5.32", "1.6.0" )
 DEFAULT_TIMEOUT_SECONDS = 300
 
 # The outer subprocess timeout exceeds agy's own --print-timeout by this many seconds, so
@@ -70,6 +73,29 @@ STDERR_TAIL_CHARS = 2000
 # What agy prints when the service refuses a call for now. agy 1.2.17 prints it as
 # "Eligibility check failed: UNAVAILABLE (code 503): The service is currently unavailable."
 UNAVAILABLE_MARK = "(code 503)"
+
+# Where the picture folders are made, and the temporary folder a picture call gives agy. agy reads its
+# temporary folder freely, so a deny rule closes it and the picture folders must stay out of it.
+PICTURE_PARENT   = "/var/tmp"
+OPEN_READ_FOLDER = "/tmp"
+
+# What a call with pictures may never do.
+PICTURE_DENY_RULES = ( "write_file(*)", "command(*)", "unsandboxed(*)", "read_url(*)", "execute_url(*)", "mcp(*)", f"read_file({OPEN_READ_FOLDER})" )
+
+# The agent a call with pictures runs as when the caller names none. `view_file` is the name an agent
+# definition uses for the tool the step events call `read_file`. On agy 1.6.0 a one-picture call cost about
+# 2,600 input tokens under this agent and about 12,800 under the default one.
+PICTURE_AGENT_NAME = "lupin-picture-reader"
+PICTURE_AGENT_PATH = os.path.join( ".agents", "agents", PICTURE_AGENT_NAME + ".md" )
+PICTURE_AGENT_TEXT = (
+    "---\n"
+    f"name: {PICTURE_AGENT_NAME}\n"
+    "description: Reads the pictures the prompt names, then answers. Has no other tools.\n"
+    "tools: [view_file]\n"
+    "excludeDefaultComponents: true\n"
+    "---\n"
+    "You read the picture files the prompt names with your file-reading tool, then answer. You have no other tools.\n"
+)
 
 
 class AgyCallError( Exception ):
@@ -224,7 +250,7 @@ def agy_models( agy_bin=DEFAULT_AGY_BIN, runner=None ):
     return names
 
 
-def build_argv( *, model, timeout_seconds, effort=None, agent=None, agy_bin=DEFAULT_AGY_BIN ):
+def build_argv( *, model, timeout_seconds, effort=None, agent=None, agy_bin=DEFAULT_AGY_BIN, settings=LOCKDOWN_SETTINGS ):
     """
     Build the agy print-mode command line for one call.
 
@@ -233,13 +259,14 @@ def build_argv( *, model, timeout_seconds, effort=None, agent=None, agy_bin=DEFA
         - timeout_seconds is a positive integer
         - effort is None or one of agy's reasoning effort names
         - agent is None or the name of an agent agy can find from its working directory
+        - settings is LOCKDOWN_SETTINGS, or what picture_settings returned
 
     Ensures:
         - the prompt flag is attached empty (`-p=`); the prompt itself goes on stdin
         - the time limit carries a unit ("300s"); agy rejects a bare integer
         - carries --new-project so calls share no conversation state
         - carries --disable-slash-commands so a prompt beginning with "/" is sent as text
-        - carries --settings with LOCKDOWN_SETTINGS as JSON, on every call
+        - carries --settings with settings as JSON, on every call
         - never carries --mode accept-edits, --sandbox or --dangerously-skip-permissions
         - carries --effort only when effort is given, and --agent only when agent is given
     """
@@ -252,7 +279,7 @@ def build_argv( *, model, timeout_seconds, effort=None, agent=None, agy_bin=DEFA
         "--disable-slash-commands",
         "--input-format", "stream-json",
         "--output-format", "stream-json",
-        "--settings", json.dumps( LOCKDOWN_SETTINGS )
+        "--settings", json.dumps( settings )
     ]
 
     if effort is not None: argv.extend( [ "--effort", effort ] )
@@ -286,19 +313,235 @@ def build_stdin( prompt ):
     return json.dumps( message, ensure_ascii=False ) + "\n"
 
 
-def parse_result( stdout ):
+def read_picture( path ):
     """
-    Find the final result event in agy's stream-json output; refuse a run not locked down.
+    Read a picture file and say which type its first bytes show.
+
+    Requires:
+        - path is a string or path object
+
+    Ensures:
+        - returns ( data, extension ), where extension is "png", "jpg" or "webp"
+        - the type comes from the content; the file's own name is not looked at
+        - a link is followed only when the file it leads to is in the link's own folder
+
+    Raises:
+        - ValueError if path is not a readable regular file, is a link that leads to another
+          folder, or holds no PNG, JPEG or WebP picture
+    """
+    real = os.path.realpath( path )
+    if os.path.dirname( real ) != os.path.realpath( os.path.dirname( os.path.abspath( path ) ) ):
+        raise ValueError( f"picture is a link that leads out of its folder: {path}" )
+
+    if not os.path.isfile( real ):
+        raise ValueError( f"picture is not a file: {path}" )
+
+    try:
+        with open( real, "rb" ) as f: data = f.read()
+    except OSError as error:
+        raise ValueError( f"picture cannot be read: {error}" )
+
+    if data.startswith( b"\x89PNG\r\n\x1a\n" ):                  return data, "png"
+    if data.startswith( b"\xff\xd8\xff" ):                       return data, "jpg"
+    if data[ :4 ] == b"RIFF" and data[ 8:12 ] == b"WEBP":        return data, "webp"
+
+    raise ValueError( f"picture is not a PNG, JPEG or WebP file: {path}" )
+
+
+@contextlib.contextmanager
+def copied_pictures( pictures ):
+    """
+    Copy pictures into a fresh folder that holds nothing else, for as long as the block runs.
+
+    An allow rule covers a whole folder, so the caller's own folder could show agy more than
+    the pictures. The copies must also stay out of agy's temporary folder, which it reads with
+    no rule at all. That folder is the one TMPDIR names, or /tmp.
+
+    Requires:
+        - pictures is a non-empty list or tuple of paths read_picture accepts
+
+    Ensures:
+        - yields the copies' real paths in the order given: picture-1.png, picture-2.jpg and so on
+        - every picture is read before the folder is made, so a refusal leaves nothing behind
+        - the folder is under PICTURE_PARENT and is removed when the block ends, however it ends
+
+    Raises:
+        - ValueError if pictures is not a non-empty list or tuple, or read_picture refuses one
+        - AgyCallError if the folder cannot be made, filled or removed
+        - AgyCallError if the folder's real path is under OPEN_READ_FOLDER
+    """
+    if not isinstance( pictures, ( list, tuple ) ) or not pictures:
+        raise ValueError( f"pictures is not a non-empty list of paths: {pictures!r}" )
+
+    read = [ read_picture( path ) for path in pictures ]
+
+    try:
+        with tempfile.TemporaryDirectory( prefix="lupin-agy-pictures-", dir=PICTURE_PARENT ) as made:
+            folder = os.path.realpath( made )
+            opened = os.path.realpath( OPEN_READ_FOLDER )
+            if os.path.commonpath( [ folder, opened ] ) == opened:
+                raise AgyCallError( f"the picture folder {folder} is under {opened}, where agy reads every file freely" )
+
+            copies = []
+            for number, ( data, extension ) in enumerate( read, start=1 ):
+                copy = os.path.join( folder, f"picture-{number}.{extension}" )
+                with open( copy, "wb" ) as f: f.write( data )
+                copies.append( copy )
+
+            yield copies
+    except OSError as error:
+        raise AgyCallError( f"the picture folder could not be made, filled or removed: {error}" )
+
+
+def picture_settings( folder ):
+    """
+    Build the settings of a call that may read one folder and do nothing else.
+
+    Strict mode refuses every file read, even one an allow rule names. In "request-review"
+    print mode cannot ask, so agy denies whatever no rule allows.
+
+    Requires:
+        - folder is the real path of a folder copied_pictures made
+
+    Ensures:
+        - Auto mode is off and the permission mode is "request-review"
+        - the one allow rule is reading folder; the deny rules are PICTURE_DENY_RULES
+    """
+    return {
+        "agentMode"      : "",
+        "toolPermission" : "request-review",
+        "permissions"    : { "allow" : [ f"read_file({folder})" ], "deny" : list( PICTURE_DENY_RULES ) }
+    }
+
+
+def picture_prompt( prompt, copies ):
+    """
+    Put the place of each picture in front of a prompt.
+
+    Requires:
+        - prompt is a non-empty string; copies is a non-empty list of absolute paths
+
+    Ensures:
+        - numbers the pictures from 1 in the order given, so the prompt can say "picture 2"
+        - the prompt itself follows unchanged
+    """
+    places = "\n".join( f"Picture {number}: {copy}" for number, copy in enumerate( copies, start=1 ) )
+
+    return f"Before you answer, open each of these pictures with your file-reading tool. Use no other tool.\n{places}\n\n{prompt}"
+
+
+def write_picture_agent( workspace_dir ):
+    """
+    Write the definition of the agent that can only read files, where agy looks for it.
+
+    Requires:
+        - workspace_dir is the existing directory agy will run in
+
+    Ensures:
+        - workspace_dir holds PICTURE_AGENT_TEXT at PICTURE_AGENT_PATH; it is left there
+        - returns the agent's name
+
+    Raises:
+        - AgyCallError if the definition cannot be written
+    """
+    target = os.path.join( workspace_dir, PICTURE_AGENT_PATH )
+
+    try:
+        os.makedirs( os.path.dirname( target ), exist_ok=True )
+        with open( target, "w", encoding="utf-8" ) as f: f.write( PICTURE_AGENT_TEXT )
+    except OSError as error:
+        raise AgyCallError( f"the picture agent could not be written: {error}" )
+
+    return PICTURE_AGENT_NAME
+
+
+def check_pictures_read( stdout, result, copies ):
+    """
+    Confirm from agy's own output that every picture was read and no action was refused.
+
+    The answer is not looked at: a model can describe a picture it never saw. An action no
+    rule allows is listed in `denied_actions`, and its step can still say `DONE`. A read that
+    fails, or an action a deny rule matches, ends its step in `ERROR` and is not listed.
+
+    Requires:
+        - stdout is the captured output; result is the object parse_result found in it
+        - copies is the list of paths picture_prompt named
+
+    Ensures:
+        - returns None when nothing was denied, no tool step failed, and the finished
+          `read_file` steps name every path in copies and no other
+
+    Raises:
+        - AgyCallError if `denied_actions` is not empty, or a tool step did not end in `DONE`
+        - AgyCallError naming a file read that is not one of the pictures, or the pictures
+          that were never read
+    """
+    steps = [ event[ "step_update" ] for event in stream_events( stdout ) if isinstance( event.get( "step_update" ), dict ) ]
+    ended = [ step for step in steps if step.get( "step_type" ) == "tool" and step.get( "state" ) != "ACTIVE" ]
+
+    denied = result.get( "denied_actions" )
+    if denied:
+        tried = str( [ step.get( "tool_info" ) for step in ended ] )[ :STDERR_TAIL_CHARS ]
+        raise AgyCallError( f"agy denied an action in a call with pictures: {denied!r}; its tool steps: {tried}" )
+
+    failed = [ step.get( "tool_info" ) for step in ended if step.get( "state" ) != "DONE" ]
+    if failed:
+        raise AgyCallError( f"agy had a tool step fail in a call with pictures: {str( failed )[ :STDERR_TAIL_CHARS ]}" )
+
+    read = []
+    for step in ended:
+        tool   = step.get( "tool_info" )
+        params = tool.get( "parameters" ) if isinstance( tool, dict ) else None
+        if step.get( "tool_name" ) == "read_file": read.append( params.get( "Path" ) if isinstance( params, dict ) else None )
+
+    others = [ path for path in read if path not in copies ]
+    if others:
+        raise AgyCallError( f"agy read a file that is not one of the pictures: {others}" )
+
+    unread = [ copy for copy in copies if copy not in read ]
+    if unread:
+        raise AgyCallError( f"agy never read {len( unread )} of {len( copies )} pictures: {unread}" )
+
+
+def stream_events( stdout ):
+    """
+    Read the JSON events out of agy's stream-json output.
 
     Requires:
         - stdout is the captured standard output of a print-mode call, or None
 
     Ensures:
-        - returns the `result` object of the last event whose `event` is "result"
-        - lines that are not JSON objects are skipped
+        - returns the lines that are JSON objects, in order; any other line is skipped
         - lines are split on the newline character only, so an answer holding another
           Unicode line separator stays on one line
-        - every `init` event must report the permission mode LOCKDOWN_SETTINGS asks for
+    """
+    events = []
+
+    for line in ( stdout or "" ).split( "\n" ):
+        # json.loads raises ValueError for bad JSON and for an over-long integer, and
+        # RecursionError for very deep nesting.
+        try:
+            event = json.loads( line )
+        except ( ValueError, RecursionError ):
+            continue
+
+        if isinstance( event, dict ): events.append( event )
+
+    return events
+
+
+def parse_result( stdout, permission_mode=LOCKDOWN_SETTINGS[ "toolPermission" ] ):
+    """
+    Find the final result event in agy's stream-json output; refuse a run not locked down.
+
+    Requires:
+        - stdout is the captured standard output of a print-mode call, or None
+        - permission_mode is the `toolPermission` of the settings the call was given
+
+    Ensures:
+        - returns the `result` object of the last event whose `event` is "result"
+        - stream_events decides what counts as an event
+        - every `init` event must report permission_mode
         - a `SUCCESS` result needs at least one `init` event. A result with another status
           and no `init` event is returned, so the caller can report agy's own error
 
@@ -312,16 +555,7 @@ def parse_result( stdout ):
     seen  = False
     modes = []
 
-    for line in ( stdout or "" ).split( "\n" ):
-        # json.loads raises ValueError for bad JSON and for an over-long integer, and
-        # RecursionError for very deep nesting.
-        try:
-            event = json.loads( line )
-        except ( ValueError, RecursionError ):
-            continue
-
-        if not isinstance( event, dict ): continue
-
+    for event in stream_events( stdout ):
         if event.get( "event" ) == "result":
             seen  = True
             found = event.get( "result" )
@@ -336,10 +570,9 @@ def parse_result( stdout ):
         raise AgyCallError( f"agy result event carries no result object: {found!r}" )
 
     # agy reads --settings for the call; if it ever stops honouring it, the run is refused here.
-    wanted = LOCKDOWN_SETTINGS[ "toolPermission" ]
     for mode in modes:
-        if mode != wanted:
-            raise AgyCallError( f"agy ran with permission mode {mode!r}, not {wanted!r}: the --settings lockdown did not take" )
+        if mode != permission_mode:
+            raise AgyCallError( f"agy ran with permission mode {mode!r}, not {permission_mode!r}: the --settings lockdown did not take" )
 
     if not modes and found.get( "status" ) == "SUCCESS":
         raise AgyCallError( "agy printed no init event, so the permission mode of a successful run is unknown" )
@@ -380,7 +613,7 @@ def check_success_fields( result ):
 
 
 def run_agy( prompt, *, model, workspace_dir, timeout_seconds=DEFAULT_TIMEOUT_SECONDS, effort=None, agent=None,
-             agy_bin=DEFAULT_AGY_BIN, pinned_fingerprint=None, runner=None ):
+             agy_bin=DEFAULT_AGY_BIN, pinned_fingerprint=None, runner=None, pictures=None ):
     """
     Send one prompt to a model through agy and return its raw answer.
 
@@ -393,8 +626,14 @@ def run_agy( prompt, *, model, workspace_dir, timeout_seconds=DEFAULT_TIMEOUT_SE
         - agent (optional) names a custom agent defined under workspace_dir
         - pinned_fingerprint (optional) is a `binary_fingerprint` taken earlier
         - runner (optional) is a subprocess.run-compatible callable, injected by tests
+        - pictures (optional) is a non-empty list of PNG, JPEG or WebP paths; the prompt can
+          call them picture 1, picture 2 and so on
 
     Ensures:
+        - without pictures the call runs under LOCKDOWN_SETTINGS
+        - with pictures it runs under picture_settings, over copies copied_pictures makes, and
+          check_pictures_read must pass. With no agent named, write_picture_agent adds one
+        - with pictures agy's TMPDIR is OPEN_READ_FOLDER, whatever this process has
         - refuses before calling when the binary differs from pinned_fingerprint
         - with a pin, refuses the answer when the binary changed while the call ran
         - starts the binary by the resolved path that was fingerprinted
@@ -403,7 +642,7 @@ def run_agy( prompt, *, model, workspace_dir, timeout_seconds=DEFAULT_TIMEOUT_SE
 
     Raises:
         - ValueError if prompt is not a non-empty string, workspace_dir is not a
-          directory, or timeout_seconds is not a positive integer
+          directory, timeout_seconds is not a positive integer, or a picture is refused
         - AgyBinaryChanged if the binary on disk differs from pinned_fingerprint, before
           or after the call
         - AgyUnavailable, an AgyCallError, on a non-zero exit whose error text carries
@@ -411,7 +650,7 @@ def run_agy( prompt, *, model, workspace_dir, timeout_seconds=DEFAULT_TIMEOUT_SE
           characters of standard error, not on the exit code: agy 1.2.17 exits 1 for it
         - AgyCallError on timeout, a binary that cannot be started, output that is not
           UTF-8, any other non-zero exit, a missing or malformed result, a status that is
-          not `SUCCESS`, or a blank answer
+          not `SUCCESS`, a picture not read, an action denied beside pictures, or a blank answer
     """
     if not isinstance( prompt, str ):
         raise ValueError( f"prompt is not a string: {prompt!r}" )
@@ -429,24 +668,34 @@ def run_agy( prompt, *, model, workspace_dir, timeout_seconds=DEFAULT_TIMEOUT_SE
     if pinned_fingerprint is not None and fingerprint != pinned_fingerprint:
         raise AgyBinaryChanged( f"agy binary changed since the run began: pinned {pinned_fingerprint}, now {fingerprint}" )
 
-    runner = runner if runner is not None else subprocess.run
-    # The resolved path, so the file that was fingerprinted is the file that runs. A
-    # relative agy_bin would otherwise be looked up again from workspace_dir.
-    argv   = build_argv( model=model, timeout_seconds=timeout_seconds, effort=effort, agent=agent, agy_bin=fingerprint[ "path" ] )
+    runner   = runner if runner is not None else subprocess.run
+    settings = LOCKDOWN_SETTINGS
+    extra    = {}
 
-    outer_timeout = timeout_seconds + OUTER_TIMEOUT_HEADROOM_SECONDS
-    started       = time.monotonic()
+    with contextlib.nullcontext( [] ) if pictures is None else copied_pictures( pictures ) as copies:
+        if copies:
+            settings   = picture_settings( os.path.dirname( copies[ 0 ] ) )
+            stdin_text = build_stdin( picture_prompt( prompt, copies ) )
+            extra      = { "env" : dict( os.environ, TMPDIR=OPEN_READ_FOLDER ) }
+            if agent is None: agent = write_picture_agent( workspace_dir )
 
-    try:
-        completed = runner( argv, input=stdin_text, capture_output=True, text=True, encoding="utf-8", timeout=outer_timeout, cwd=workspace_dir )
-    except subprocess.TimeoutExpired:
-        raise AgyCallError( f"agy timed out after {outer_timeout}s (model {model})" )
-    except OSError as error:
-        raise AgyCallError( f"agy could not be started (model {model}): {error}" )
-    except UnicodeError as error:
-        raise AgyCallError( f"agy input or output is not valid UTF-8 (model {model}): {error}" )
+        # The resolved path, so the file that was fingerprinted is the file that runs. A
+        # relative agy_bin would otherwise be looked up again from workspace_dir.
+        argv = build_argv( model=model, timeout_seconds=timeout_seconds, effort=effort, agent=agent, agy_bin=fingerprint[ "path" ], settings=settings )
 
-    wall_seconds = round( time.monotonic() - started, 3 )
+        outer_timeout = timeout_seconds + OUTER_TIMEOUT_HEADROOM_SECONDS
+        started       = time.monotonic()
+
+        try:
+            completed = runner( argv, input=stdin_text, capture_output=True, text=True, encoding="utf-8", timeout=outer_timeout, cwd=workspace_dir, **extra )
+        except subprocess.TimeoutExpired:
+            raise AgyCallError( f"agy timed out after {outer_timeout}s (model {model})" )
+        except OSError as error:
+            raise AgyCallError( f"agy could not be started (model {model}): {error}" )
+        except UnicodeError as error:
+            raise AgyCallError( f"agy input or output is not valid UTF-8 (model {model}): {error}" )
+
+        wall_seconds = round( time.monotonic() - started, 3 )
 
     if pinned_fingerprint is not None:
         try:
@@ -462,7 +711,7 @@ def run_agy( prompt, *, model, workspace_dir, timeout_seconds=DEFAULT_TIMEOUT_SE
         failure = AgyUnavailable if UNAVAILABLE_MARK in stderr_tail else AgyCallError
         raise failure( f"agy exited {completed.returncode} (model {model}); stderr: {stderr_tail}" )
 
-    result = parse_result( completed.stdout )
+    result = parse_result( completed.stdout, settings[ "toolPermission" ] )
 
     # A result with no status field reads as status None and fails here.
     status = result.get( "status" )
@@ -470,6 +719,9 @@ def run_agy( prompt, *, model, workspace_dir, timeout_seconds=DEFAULT_TIMEOUT_SE
         raise AgyCallError( f"agy result status {status} (model {model}): {result.get( 'error', '' )}" )
 
     check_success_fields( result )
+
+    # Before the blank-answer check: a denied read ends the turn with a blank answer.
+    if copies: check_pictures_read( completed.stdout, result, copies )
 
     response = result[ "response" ]
     if not response.strip():

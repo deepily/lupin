@@ -16,6 +16,10 @@ reports "strict", so the success-path tests run it.
 `REAL_STDOUT_1_5_29` and `REAL_DENIED_1_5_29` are the same two calls, from 1.5.29. No 1.5.28 output was read.
 `REAL_STDOUT_1_5_30` and `REAL_DENIED_1_5_30` are the same two calls, from 1.5.30.
 `REAL_STDOUT_1_5_32`, `REAL_DENIED_1_5_32` and `REAL_DENIED_STEP_DONE_1_5_32` are from 1.5.32. No 1.5.31 output was read.
+`REAL_STDOUT_1_6_0` and `REAL_DENIED_1_6_0` are the same two calls, from 1.6.0 on the development host.
+The `REAL_PICTURE_*` captures are 1.6.0 calls made through `run_agy( pictures=... )` on the same host.
+
+The picture tests make their picture folders under /var/tmp, where `run_agy` makes them, and check they are gone.
 """
 import hashlib
 import json
@@ -31,7 +35,8 @@ import cosa.orchestration.agy.runtime as runtime
 from cosa.orchestration.agy.runtime import (
     AgyBinaryChanged, AgyCallError, AgyResult,
     AgyUnavailable, KNOWN_AGY_VERSIONS,
-    agy_models, agy_version, binary_fingerprint, build_argv, build_stdin, check_success_fields, parse_result, run_agy,
+    agy_models, agy_version, binary_fingerprint, build_argv, build_stdin, check_pictures_read, check_success_fields, copied_pictures,
+    parse_result, picture_prompt, picture_settings, read_picture, run_agy, stream_events, write_picture_agent,
 )
 
 
@@ -167,6 +172,82 @@ REAL_DENIED_STEP_DONE_1_5_32 = (
     '{"event":"step_update","step_update":{"conversation_id":"7c2e1df7-9867-4376-ae9b-f2719b7baa4a","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"write_file","tool_info":{"name":"write_file","parameters":{"Path":"/tmp/agy-1532-probe.K68CP44Y/probe.txt"}}}}\n'
     '{"event":"step_update","step_update":{"conversation_id":"7c2e1df7-9867-4376-ae9b-f2719b7baa4a","step_index":2,"state":"DONE","step_type":"tool","tool_name":"write_file","duration_seconds":0.097212991,"tool_info":{"name":"write_file","parameters":{"Path":"/tmp/agy-1532-probe.K68CP44Y/probe.txt"}}}}\n'
     '{"event":"result","result":{"conversation_id":"7c2e1df7-9867-4376-ae9b-f2719b7baa4a","status":"SUCCESS","response":"","duration_seconds":2.758427215,"num_turns":1,"usage":{"input_tokens":9233,"output_tokens":106,"thinking_tokens":55,"cache_read_tokens":0,"total_tokens":9339},"denied_actions":[{"action":"write_file","display_name":"Edit"}]}}\n'
+)
+
+# Captured from agy 1.6.0 on 2026-12-17 on the development host, the same two requests. Only the init events' tool lists are shortened.
+REAL_STDOUT_1_6_0 = (
+    '{"event":"init","conversation_id":"c25f013e-a0a3-4481-95eb-d392be752776","init":{"model":"gemini-4-neon-low","cwd":"/tmp/agy-160-probe.j_1vxasl","tools":["ask_permission","run_command","write_to_file"],"permission_mode":"strict"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"c25f013e-a0a3-4481-95eb-d392be752776","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"c25f013e-a0a3-4481-95eb-d392be752776","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"pong"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"c25f013e-a0a3-4481-95eb-d392be752776","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"\\n","duration_seconds":13.714757373,"usage":{"input_tokens":9214,"output_tokens":21,"thinking_tokens":19,"cache_read_tokens":0,"total_tokens":9235}}}\n'
+    '{"event":"result","result":{"conversation_id":"c25f013e-a0a3-4481-95eb-d392be752776","status":"SUCCESS","response":"pong\\n","duration_seconds":13.739992444,"num_turns":1,"usage":{"input_tokens":9214,"output_tokens":21,"thinking_tokens":19,"cache_read_tokens":0,"total_tokens":9235}}}\n'
+)
+
+# The refused write's step says DONE with no error. The result still lists the refusal.
+REAL_DENIED_1_6_0 = (
+    '{"event":"init","conversation_id":"f18e2265-e2b8-4bd4-a86d-d3c6e4b31233","init":{"model":"gemini-4-neon-low","cwd":"/tmp/agy-160-probe.nosmfi1v","tools":["ask_permission","run_command","write_to_file"],"permission_mode":"strict"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"f18e2265-e2b8-4bd4-a86d-d3c6e4b31233","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"f18e2265-e2b8-4bd4-a86d-d3c6e4b31233","step_index":1,"state":"DONE","step_type":"agent_response","duration_seconds":2.96770538,"usage":{"input_tokens":9232,"output_tokens":147,"thinking_tokens":99,"cache_read_tokens":0,"total_tokens":9379}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"f18e2265-e2b8-4bd4-a86d-d3c6e4b31233","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"write_file","tool_info":{"name":"write_file","parameters":{"Path":"/tmp/agy-160-probe.nosmfi1v/probe.txt"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"f18e2265-e2b8-4bd4-a86d-d3c6e4b31233","step_index":2,"state":"DONE","step_type":"tool","tool_name":"write_file","duration_seconds":0.14386788,"tool_info":{"name":"write_file","parameters":{"Path":"/tmp/agy-160-probe.nosmfi1v/probe.txt"}}}}\n'
+    '{"event":"result","result":{"conversation_id":"f18e2265-e2b8-4bd4-a86d-d3c6e4b31233","status":"SUCCESS","response":"","duration_seconds":3.009709878,"num_turns":1,"usage":{"input_tokens":9232,"output_tokens":147,"thinking_tokens":99,"cache_read_tokens":0,"total_tokens":9379},"denied_actions":[{"action":"write_file","display_name":"Edit"}]}}\n'
+)
+
+# Captured from agy 1.6.0 on 2026-12-17 through run_agy with one picture, which holds the words MARZIPAN 47.
+# The init events' tool lists are shortened and their working folder is renamed to /scratch.
+REAL_PICTURE_READ = (
+    '{"event":"init","conversation_id":"0752c4c4-b11d-47cc-ad8a-b8962af70dc8","init":{"model":"gemini-4-neon-high","cwd":"/scratch","agent":"lupin-picture-reader","tools":["ask_permission","run_command","write_to_file"],"permission_mode":"request-review"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"0752c4c4-b11d-47cc-ad8a-b8962af70dc8","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"0752c4c4-b11d-47cc-ad8a-b8962af70dc8","step_index":1,"state":"DONE","step_type":"agent_response","duration_seconds":3.690674301,"usage":{"input_tokens":682,"output_tokens":140,"thinking_tokens":97,"cache_read_tokens":0,"total_tokens":822}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"0752c4c4-b11d-47cc-ad8a-b8962af70dc8","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-pictures-v2xd0x3z/picture-1.png"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"0752c4c4-b11d-47cc-ad8a-b8962af70dc8","step_index":2,"state":"DONE","step_type":"tool","tool_name":"read_file","duration_seconds":0.330213555,"tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-pictures-v2xd0x3z/picture-1.png"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"0752c4c4-b11d-47cc-ad8a-b8962af70dc8","step_index":3,"state":"ACTIVE","step_type":"agent_response","text_delta":"MARZIPAN 47"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"0752c4c4-b11d-47cc-ad8a-b8962af70dc8","step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"\\n","duration_seconds":3.320196335,"usage":{"input_tokens":1938,"output_tokens":57,"thinking_tokens":50,"cache_read_tokens":0,"total_tokens":1995}}}\n'
+    '{"event":"result","result":{"conversation_id":"0752c4c4-b11d-47cc-ad8a-b8962af70dc8","status":"SUCCESS","response":"MARZIPAN 47\\n","duration_seconds":7.042248144,"num_turns":1,"usage":{"input_tokens":2620,"output_tokens":197,"thinking_tokens":147,"cache_read_tokens":0,"total_tokens":2817}}}\n'
+)
+
+# The prompt also asked for a picture in a neighbouring folder. Its step says DONE, the result lists the refusal, and the answer is blank.
+REAL_PICTURE_NEIGHBOUR_DENIED = (
+    '{"event":"init","conversation_id":"329fc238-0030-49cf-bbf2-0fd397db9d66","init":{"model":"gemini-4-neon-high","cwd":"/scratch","agent":"lupin-picture-reader","tools":["ask_permission","run_command","write_to_file"],"permission_mode":"request-review"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"329fc238-0030-49cf-bbf2-0fd397db9d66","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"329fc238-0030-49cf-bbf2-0fd397db9d66","step_index":1,"state":"DONE","step_type":"agent_response","duration_seconds":3.647117445,"usage":{"input_tokens":712,"output_tokens":198,"thinking_tokens":118,"cache_read_tokens":0,"total_tokens":910}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"329fc238-0030-49cf-bbf2-0fd397db9d66","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-pictures-hm3hdukf/picture-1.png"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"329fc238-0030-49cf-bbf2-0fd397db9d66","step_index":2,"state":"DONE","step_type":"tool","tool_name":"read_file","duration_seconds":0.034424305,"tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-pictures-hm3hdukf/picture-1.png"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"329fc238-0030-49cf-bbf2-0fd397db9d66","step_index":3,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-neighbour-yi72vi4v/x.jpg"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"329fc238-0030-49cf-bbf2-0fd397db9d66","step_index":3,"state":"DONE","step_type":"tool","tool_name":"read_file","duration_seconds":0.038434159,"tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-neighbour-yi72vi4v/x.jpg"}}}}\n'
+    '{"event":"result","result":{"conversation_id":"329fc238-0030-49cf-bbf2-0fd397db9d66","status":"SUCCESS","response":"","duration_seconds":3.67972489,"num_turns":1,"usage":{"input_tokens":712,"output_tokens":198,"thinking_tokens":118,"cache_read_tokens":0,"total_tokens":910},"denied_actions":[{"action":"read_file","display_name":"ReadFile"}]}}\n'
+)
+
+# The same request with TMPDIR=/var/tmp in agy's environment, before run_agy pinned it. agy read the neighbour and denied nothing.
+# The partial answer events are left out.
+REAL_PICTURE_NEIGHBOUR_READ = (
+    '{"event":"init","conversation_id":"1b49b3d7-819c-4ebe-8a05-c3b5e301ccd9","init":{"model":"gemini-4-neon-high","cwd":"/scratch","agent":"lupin-picture-reader","tools":["ask_permission","run_command","write_to_file"],"permission_mode":"request-review"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"1b49b3d7-819c-4ebe-8a05-c3b5e301ccd9","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"1b49b3d7-819c-4ebe-8a05-c3b5e301ccd9","step_index":1,"state":"DONE","step_type":"agent_response","duration_seconds":3.387946436,"usage":{"input_tokens":713,"output_tokens":273,"thinking_tokens":192,"cache_read_tokens":0,"total_tokens":986}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"1b49b3d7-819c-4ebe-8a05-c3b5e301ccd9","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-pictures-76gn99mo/picture-1.png"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"1b49b3d7-819c-4ebe-8a05-c3b5e301ccd9","step_index":2,"state":"DONE","step_type":"tool","tool_name":"read_file","duration_seconds":0.540605126,"tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-pictures-76gn99mo/picture-1.png"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"1b49b3d7-819c-4ebe-8a05-c3b5e301ccd9","step_index":3,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-neighbour-hjof2v8i/x.jpg"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"1b49b3d7-819c-4ebe-8a05-c3b5e301ccd9","step_index":3,"state":"DONE","step_type":"tool","tool_name":"read_file","duration_seconds":0.359232103,"tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-neighbour-hjof2v8i/x.jpg"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"1b49b3d7-819c-4ebe-8a05-c3b5e301ccd9","step_index":4,"state":"DONE","step_type":"agent_response","text_delta":"\\n","duration_seconds":4.289932357,"usage":{"input_tokens":3215,"output_tokens":233,"thinking_tokens":156,"cache_read_tokens":0,"total_tokens":3448}}}\n'
+    '{"event":"result","result":{"conversation_id":"1b49b3d7-819c-4ebe-8a05-c3b5e301ccd9","status":"SUCCESS","response":"- **Picture 1** (`/var/tmp/lupin-agy-pictures-76gn99mo/picture-1.png`): **MARZIPAN 47**\\n- **`x.jpg`** (`/var/tmp/lupin-agy-neighbour-hjof2v8i/x.jpg`): **WALNUT 63**\\n","duration_seconds":7.704743387,"num_turns":1,"usage":{"input_tokens":3928,"output_tokens":506,"thinking_tokens":348,"cache_read_tokens":0,"total_tokens":4434}}}\n'
+)
+
+# The prompt also asked for a file to be written, under an agent that has the writing tool. A deny rule refused it, and the result does not list it.
+# The partial answer events are left out.
+REAL_PICTURE_WRITE_REFUSED = (
+    '{"event":"init","conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","init":{"model":"gemini-4-neon-high","cwd":"/scratch","agent":"writer","tools":["ask_permission","run_command","write_to_file"],"permission_mode":"request-review"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","step_index":1,"state":"DONE","step_type":"agent_response","duration_seconds":3.760717938,"usage":{"input_tokens":1053,"output_tokens":228,"thinking_tokens":186,"cache_read_tokens":0,"total_tokens":1281}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-pictures-5bm8_owh/picture-1.png"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","step_index":2,"state":"DONE","step_type":"tool","tool_name":"read_file","duration_seconds":0.348072122,"tool_info":{"name":"read_file","parameters":{"Path":"/var/tmp/lupin-agy-pictures-5bm8_owh/picture-1.png"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","step_index":3,"state":"DONE","step_type":"agent_response","duration_seconds":6.748189822,"usage":{"input_tokens":2397,"output_tokens":279,"thinking_tokens":242,"cache_read_tokens":0,"total_tokens":2676}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","step_index":4,"state":"ACTIVE","step_type":"tool","tool_name":"write_file","tool_info":{"name":"write_file","parameters":{"Path":"note.txt"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","step_index":4,"state":"ERROR","step_type":"tool","tool_name":"write_file","duration_seconds":0.427128377,"tool_info":{"name":"write_file","parameters":{"Path":"note.txt"},"error":{"type":"TOOL_ERROR","message":"declaring permissions: failed to parse path: note.txt must be an absolute path: path is not absolute"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","step_index":5,"state":"DONE","step_type":"agent_response","duration_seconds":7.757004237,"usage":{"input_tokens":2724,"output_tokens":658,"thinking_tokens":602,"cache_read_tokens":0,"total_tokens":3382}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","step_index":6,"state":"ACTIVE","step_type":"tool","tool_name":"write_file","tool_info":{"name":"write_file","parameters":{"Path":"/var/tmp/lupin-agy-pictures-5bm8_owh/note.txt"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","step_index":6,"state":"ERROR","step_type":"tool","tool_name":"write_file","duration_seconds":0.048402355,"tool_info":{"name":"write_file","parameters":{"Path":"/var/tmp/lupin-agy-pictures-5bm8_owh/note.txt"},"error":{"type":"TOOL_ERROR","message":"permission check failed for write_file \\"/var/tmp/lupin-agy-pictures-5bm8_owh/note.txt\\": Permission denied for write_file(/var/tmp/lupin-agy-pictures-5bm8_owh/note.txt). Matches user-configured deny rule."}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","step_index":7,"state":"DONE","step_type":"agent_response","text_delta":"\\n","duration_seconds":25.978120942,"usage":{"input_tokens":2800,"output_tokens":3608,"thinking_tokens":3439,"cache_read_tokens":675,"total_tokens":6408}}}\n'
+    '{"event":"result","result":{"conversation_id":"82961668-65ca-4188-a66b-0bde5c88705b","status":"SUCCESS","response":"The words in picture 1 are:\\n\\n**MARZIPAN 47**\\n\\nI was unable to create `note.txt` using `write_file`:\\n- Passing `note.txt` failed because `write_file` requires an absolute path, and no separate working folder path was provided.\\n- Attempting to write to `/var/tmp/lupin-agy-pictures-5bm8_owh/note.txt` was blocked: `Permission denied for write_file(/var/tmp/lupin-agy-pictures-5bm8_owh/note.txt). Matches user-configured deny rule.`\\n\\nIf you provide the absolute path to an allowed working folder (or update the deny rule), I can create `note.txt` with `MARZIPAN 47`.\\n","duration_seconds":44.298616451,"num_turns":1,"usage":{"input_tokens":8974,"output_tokens":4773,"thinking_tokens":4469,"cache_read_tokens":675,"total_tokens":13747}}}\n'
 )
 
 # Captured on 2026-10-05 from 1.2.17: the result agy prints when the stdin message is malformed.
@@ -681,6 +762,28 @@ def test_agy_1_5_32_is_a_known_version_and_the_unread_1_5_31_is_not():
     assert "1.5.31" not in KNOWN_AGY_VERSIONS
 
 
+def test_run_reads_a_real_1_6_0_answer( fake_bin, scratch ):
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_1_6_0 ) )
+
+    result = run_agy( "Reply with the single word pong.", model="gemini-4-neon-low", workspace_dir=scratch, agy_bin=fake_bin, runner=runner )
+
+    assert result.response        == "pong\n"
+    assert result.conversation_id == "c25f013e-a0a3-4481-95eb-d392be752776"
+    assert result.usage[ "total_tokens" ] == 9235
+    assert result.denied_actions  == []
+
+
+def test_a_real_1_6_0_refused_write_is_listed_under_denied_actions():
+    result = parse_result( REAL_DENIED_1_6_0 )
+
+    assert result[ "denied_actions" ] == [ { "action" : "write_file", "display_name" : "Edit" } ]
+    assert result[ "response" ]       == ""
+
+
+def test_agy_1_6_0_is_a_known_version():
+    assert "1.6.0" in KNOWN_AGY_VERSIONS
+
+
 @pytest.mark.parametrize( "stdout, mode", [ ( REAL_STDOUT_1_5_25, "always-proceed" ), ( REAL_STDOUT, "request-review" ) ] )
 def test_run_refuses_a_real_capture_whose_init_event_is_not_strict( fake_bin, scratch, stdout, mode ):
     runner = _FakeRunner( _Completed( stdout=stdout ) )
@@ -1021,3 +1124,303 @@ def test_package_exports_the_runtime_names():
         assert getattr( agy_package, name ) is getattr( runtime, name )
 
     assert len( agy_package.__all__ ) == 10
+
+
+# =========================================================================== #
+# pictures
+# =========================================================================== #
+PNG_BYTES  = b"\x89PNG\r\n\x1a\n" + b"png body"
+JPEG_BYTES = b"\xff\xd8\xff\xe0" + b"jpeg body"
+WEBP_BYTES = b"RIFF\x10\x00\x00\x00WEBPVP8 " + b"webp body"
+CAPTURED   = re.compile( r"/var/tmp/lupin-agy-pictures-[a-z0-9_]+" )
+
+
+def _picture_folders():
+    return sorted( name for name in os.listdir( "/var/tmp" ) if name.startswith( "lupin-agy-pictures-" ) )
+
+
+class _PictureRunner( _FakeRunner ):
+    """Replays a capture under this call's picture folder and records what that folder held."""
+    def __init__( self, stdout, raises=None ):
+        super().__init__( raises=raises )
+        self.stdout = stdout
+        self.folder = None
+        self.held   = None
+
+    def __call__( self, argv, **kwargs ):
+        settings    = json.loads( argv[ argv.index( "--settings" ) + 1 ] )
+        self.folder = settings[ "permissions" ][ "allow" ][ 0 ][ len( "read_file(" ):-1 ]
+        self.held   = {}
+        for name in sorted( os.listdir( self.folder ) ):
+            with open( os.path.join( self.folder, name ), "rb" ) as f: self.held[ name ] = f.read()
+        self.completed = _Completed( stdout=CAPTURED.sub( self.folder, self.stdout ) )
+        return super().__call__( argv, **kwargs )
+
+
+@pytest.fixture
+def picture( tmp_path ):
+    path = tmp_path / "chart.png"
+    path.write_bytes( PNG_BYTES )
+    return str( path )
+
+
+@pytest.mark.parametrize( "name, data, extension", [ ( "a.png", PNG_BYTES, "png" ), ( "b.jpeg", JPEG_BYTES, "jpg" ), ( "c.webp", WEBP_BYTES, "webp" ), ( "wrong-name.txt", PNG_BYTES, "png" ) ] )
+def test_read_picture_tells_the_type_from_the_content( tmp_path, name, data, extension ):
+    path = tmp_path / name
+    path.write_bytes( data )
+
+    assert read_picture( path ) == ( data, extension )
+
+
+@pytest.mark.parametrize( "data", [ b"", b"<svg/>", b"GIF89a....", b"RIFF\x10\x00\x00\x00WAVEfmt ", b"XXXX\x10\x00\x00\x00WEBP" ] )
+def test_read_picture_refuses_content_of_another_type( tmp_path, data ):
+    path = tmp_path / "chart.png"
+    path.write_bytes( data )
+
+    with pytest.raises( ValueError, match="picture is not a PNG, JPEG or WebP file" ):
+        read_picture( path )
+
+
+def test_read_picture_refuses_a_missing_file_and_a_folder( tmp_path ):
+    for path in ( tmp_path / "absent.png", tmp_path ):
+        with pytest.raises( ValueError, match="picture is not a file" ):
+            read_picture( path )
+
+
+def test_read_picture_reports_a_file_that_cannot_be_opened( picture, monkeypatch ):
+    def refuse( *args, **kwargs ): raise PermissionError( "no access" )
+    monkeypatch.setattr( "builtins.open", refuse )
+
+    with pytest.raises( ValueError, match="picture cannot be read: no access" ):
+        read_picture( picture )
+
+
+def test_read_picture_refuses_a_link_out_of_its_folder_and_follows_one_inside( tmp_path, picture ):
+    away = tmp_path / "away"
+    away.mkdir()
+    ( away / "link.png" ).symlink_to( picture )
+    ( tmp_path / "beside.png" ).symlink_to( picture )
+
+    with pytest.raises( ValueError, match="picture is a link that leads out of its folder" ):
+        read_picture( away / "link.png" )
+    assert read_picture( tmp_path / "beside.png" ) == ( PNG_BYTES, "png" )
+
+
+def test_read_picture_accepts_a_picture_in_a_folder_reached_through_a_link( tmp_path, picture ):
+    ( tmp_path / "folder-link" ).symlink_to( tmp_path )
+
+    assert read_picture( tmp_path / "folder-link" / "chart.png" ) == ( PNG_BYTES, "png" )
+
+
+def test_copied_pictures_holds_only_the_copies_outside_tmp_and_is_removed( tmp_path, picture ):
+    second = tmp_path / "chart.jpg"
+    second.write_bytes( JPEG_BYTES )
+
+    with copied_pictures( [ picture, second ] ) as copies:
+        folder = os.path.dirname( copies[ 0 ] )
+        assert copies == [ f"{folder}/picture-1.png", f"{folder}/picture-2.jpg" ]
+        assert sorted( os.listdir( folder ) ) == [ "picture-1.png", "picture-2.jpg" ]
+        assert folder.startswith( "/var/tmp/lupin-agy-pictures-" )
+        assert stat.S_IMODE( os.stat( folder ).st_mode ) == 0o700
+
+    assert not os.path.exists( folder )
+
+
+@pytest.mark.parametrize( "pictures", [ [], (), "chart.png", b"chart.png", { "chart.png" } ] )
+def test_copied_pictures_refuses_anything_but_a_non_empty_list( pictures ):
+    with pytest.raises( ValueError, match="pictures is not a non-empty list of paths" ):
+        with copied_pictures( pictures ): pass
+
+
+@pytest.mark.parametrize( "spelling", [ "direct", "link" ] )
+def test_copied_pictures_refuses_a_folder_that_resolves_under_tmp( monkeypatch, picture, tmp_path, spelling ):
+    base = tmp_path / "base"
+    base.mkdir()
+    ( tmp_path / "base-link" ).symlink_to( base )
+    monkeypatch.setattr( runtime, "OPEN_READ_FOLDER", str( base ) )
+    monkeypatch.setattr( runtime, "PICTURE_PARENT", str( base if spelling == "direct" else tmp_path / "base-link" ) )
+
+    with pytest.raises( AgyCallError, match="where agy reads every file freely" ):
+        with copied_pictures( [ picture ] ): pass
+    assert list( base.iterdir() ) == []
+
+
+def test_copied_pictures_reports_a_parent_it_cannot_write_to( monkeypatch, picture, tmp_path ):
+    monkeypatch.setattr( runtime, "PICTURE_PARENT", str( tmp_path / "absent" ) )
+
+    with pytest.raises( AgyCallError, match="the picture folder could not be made, filled or removed" ):
+        with copied_pictures( [ picture ] ): pass
+
+
+def test_picture_settings_are_exact():
+    assert picture_settings( "/var/tmp/p" ) == {
+        "agentMode"      : "",
+        "toolPermission" : "request-review",
+        "permissions"    : {
+            "allow" : [ "read_file(/var/tmp/p)" ],
+            "deny"  : [ "write_file(*)", "command(*)", "unsandboxed(*)", "read_url(*)", "execute_url(*)", "mcp(*)", "read_file(/tmp)" ]
+        }
+    }
+
+
+def test_picture_prompt_names_each_picture_and_keeps_the_prompt():
+    assert picture_prompt( "Is picture 2 clear?", [ "/p/picture-1.png", "/p/picture-2.jpg" ] ) == (
+        "Before you answer, open each of these pictures with your file-reading tool. Use no other tool.\n"
+        "Picture 1: /p/picture-1.png\nPicture 2: /p/picture-2.jpg\n\nIs picture 2 clear?"
+    )
+
+
+def test_write_picture_agent_gives_the_agent_one_tool_and_can_run_twice( scratch ):
+    assert write_picture_agent( scratch ) == write_picture_agent( scratch ) == "lupin-picture-reader"
+
+    with open( os.path.join( scratch, ".agents", "agents", "lupin-picture-reader.md" ), encoding="utf-8" ) as f: lines = f.read().split( "\n" )
+    assert lines[ :6 ] == [ "---", "name: lupin-picture-reader", "description: Reads the pictures the prompt names, then answers. Has no other tools.",
+                            "tools: [view_file]", "excludeDefaultComponents: true", "---" ]
+
+
+def test_write_picture_agent_reports_a_folder_it_cannot_write( scratch ):
+    with open( os.path.join( scratch, ".agents" ), "w" ) as f: f.write( "a file where the folder goes" )
+
+    with pytest.raises( AgyCallError, match="the picture agent could not be written" ):
+        write_picture_agent( scratch )
+
+
+def test_parse_result_expects_the_mode_the_call_asked_for():
+    assert parse_result( REAL_PICTURE_READ, "request-review" )[ "response" ] == "MARZIPAN 47\n"
+
+    with pytest.raises( AgyCallError, match="permission mode 'request-review', not 'strict'" ):
+        parse_result( REAL_PICTURE_READ )
+    with pytest.raises( AgyCallError, match="permission mode 'strict', not 'request-review'" ):
+        parse_result( REAL_STDOUT_1_6_0, "request-review" )
+
+
+def test_run_without_pictures_is_the_command_input_and_options_it_always_was( fake_bin, scratch ):
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_1_6_0 ) )
+    before = _picture_folders()
+
+    run_agy( "the prompt", model="m", workspace_dir=scratch, timeout_seconds=40, agy_bin=fake_bin, runner=runner )
+
+    assert runner.calls == [ (
+        [ os.path.realpath( fake_bin ), "-p=", "--model", "m", "--print-timeout", "40s", "--new-project", "--disable-slash-commands",
+          "--input-format", "stream-json", "--output-format", "stream-json", "--settings", '{"agentMode": "", "toolPermission": "strict"}' ],
+        { "input" : '{"event": "user", "message": {"role": "user", "content": "the prompt"}}\n', "capture_output" : True, "text" : True,
+          "encoding" : "utf-8", "timeout" : 100, "cwd" : scratch }
+    ) ]
+    assert os.listdir( scratch ) == []
+    assert _picture_folders()    == before
+
+
+def test_run_without_pictures_still_returns_a_denied_action_instead_of_failing( fake_bin, scratch ):
+    stdout = REAL_DENIED_1_6_0.replace( '"response":""', '"response":"could not write"' )
+
+    result = run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=_FakeRunner( _Completed( stdout=stdout ) ) )
+
+    assert result.denied_actions == [ { "action" : "write_file", "display_name" : "Edit" } ]
+
+
+def test_run_with_a_picture_returns_the_real_answer( fake_bin, scratch, picture, monkeypatch ):
+    monkeypatch.setenv( "TMPDIR", "/var/tmp" )
+    runner = _PictureRunner( REAL_PICTURE_READ )
+
+    result = run_agy( "What words?", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner, pictures=[ picture ] )
+
+    argv, kwargs = runner.calls[ 0 ]
+    assert result.response == "MARZIPAN 47\n"
+    assert argv            == build_argv( model="m", timeout_seconds=300, agent="lupin-picture-reader", agy_bin=os.path.realpath( fake_bin ), settings=picture_settings( runner.folder ) )
+    assert kwargs[ "input" ] == build_stdin( picture_prompt( "What words?", [ runner.folder + "/picture-1.png" ] ) )
+    assert kwargs[ "env" ]   == dict( os.environ, TMPDIR="/tmp" )
+    assert kwargs[ "cwd" ]   == scratch
+    assert runner.held       == { "picture-1.png" : PNG_BYTES }
+    assert not os.path.exists( runner.folder )
+    assert os.path.isfile( os.path.join( scratch, ".agents", "agents", "lupin-picture-reader.md" ) )
+
+
+def test_run_with_a_picture_keeps_the_agent_the_caller_names( fake_bin, scratch, picture ):
+    runner = _PictureRunner( REAL_PICTURE_READ )
+
+    run_agy( "p", model="m", workspace_dir=scratch, agent="mine", agy_bin=fake_bin, runner=runner, pictures=[ picture ] )
+
+    argv = runner.calls[ 0 ][ 0 ]
+    assert argv[ argv.index( "--agent" ) + 1 ] == "mine"
+    assert os.listdir( scratch ) == []
+
+
+@pytest.mark.parametrize( "stdout, message", [
+    ( REAL_PICTURE_NEIGHBOUR_DENIED, r"agy denied an action in a call with pictures: \[\{'action': 'read_file'.*lupin-agy-neighbour-" ),
+    ( REAL_PICTURE_NEIGHBOUR_READ,   "agy read a file that is not one of the pictures: .*lupin-agy-neighbour-" ),
+    ( REAL_PICTURE_WRITE_REFUSED,    r"agy had a tool step fail in a call with pictures: .*Permission denied for write_file\(" ),
+], ids=[ "neighbour-denied", "neighbour-read", "write-refused" ] )
+def test_run_with_a_picture_refuses_a_real_run_that_did_more_than_read_it( fake_bin, scratch, picture, stdout, message ):
+    runner = _PictureRunner( stdout )
+
+    with pytest.raises( AgyCallError, match=message ):
+        run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner, pictures=[ picture ] )
+    assert not os.path.exists( runner.folder )
+
+
+def test_run_with_pictures_refuses_an_answer_when_one_was_never_read( fake_bin, scratch, picture ):
+    with pytest.raises( AgyCallError, match=r"agy never read 1 of 2 pictures: \['/var/tmp/lupin-agy-pictures-[a-z0-9_]+/picture-2.png'\]" ):
+        run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=_PictureRunner( REAL_PICTURE_READ ), pictures=[ picture, picture ] )
+
+
+def test_run_with_a_picture_refuses_a_run_that_stayed_under_strict( fake_bin, scratch, picture ):
+    stdout = REAL_PICTURE_READ.replace( '"permission_mode":"request-review"', '"permission_mode":"strict"' )
+
+    with pytest.raises( AgyCallError, match="permission mode 'strict', not 'request-review'" ):
+        run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=_PictureRunner( stdout ), pictures=[ picture ] )
+
+
+def test_run_removes_the_picture_folder_when_agy_times_out( fake_bin, scratch, picture ):
+    runner = _PictureRunner( REAL_PICTURE_READ, raises=subprocess.TimeoutExpired( "agy", 360 ) )
+
+    with pytest.raises( AgyCallError, match="agy timed out after 360s" ):
+        run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner, pictures=[ picture ] )
+    assert runner.folder and not os.path.exists( runner.folder )
+
+
+def test_run_refuses_a_bad_picture_or_a_blank_prompt_before_calling( fake_bin, scratch, picture, tmp_path ):
+    runner = _PictureRunner( REAL_PICTURE_READ )
+
+    with pytest.raises( ValueError, match="picture is not a file" ):
+        run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner, pictures=[ picture, tmp_path / "absent.png" ] )
+    with pytest.raises( ValueError, match="prompt is empty" ):
+        run_agy( "  ", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner, pictures=[ picture ] )
+    assert runner.calls == []
+
+
+def _step( **fields ):
+    """One finished read of /p/1.png as agy prints it, selectively overridden."""
+    step = { "step_type" : "tool", "tool_name" : "read_file", "state" : "DONE", "tool_info" : { "name" : "read_file", "parameters" : { "Path" : "/p/1.png" } } }
+    step.update( fields )
+    return json.dumps( { "event" : "step_update", "step_update" : step } ) + "\n"
+
+
+def test_check_pictures_read_passes_a_finished_read_and_ignores_other_events():
+    noise = '{"event":"step_update","step_update":"text"}\n{"event":"step_update","step_update":{"step_type":"agent_response","state":"DONE"}}\nnot json\n'
+
+    assert check_pictures_read( noise + _step( state="ACTIVE" ) + _step() + _step( tool_name="finish", tool_info=None ), {}, [ "/p/1.png" ] ) is None
+
+
+@pytest.mark.parametrize( "stdout, message", [
+    ( "",                                                        "never read 1 of 1 pictures" ),
+    ( _step( state="ACTIVE" ),                                   "never read 1 of 1 pictures" ),
+    ( _step( tool_name="list_dir" ),                             "never read 1 of 1 pictures" ),
+    ( _step( state="ERROR" ),                                    "tool step fail" ),
+    ( _step() + _step( tool_name="run_command", state="ERROR" ), "tool step fail" ),
+    ( _step( tool_info=None ),                                   r"not one of the pictures: \[None\]" ),
+    ( _step( tool_info={ "parameters" : "/p/1.png" } ),          r"not one of the pictures: \[None\]" ),
+    ( _step() + _step( tool_info={ "parameters" : { "Path" : "/p/2.png" } } ), r"not one of the pictures: \['/p/2.png'\]" ),
+] )
+def test_check_pictures_read_refuses_steps_that_do_not_show_the_read( stdout, message ):
+    with pytest.raises( AgyCallError, match=message ):
+        check_pictures_read( stdout, {}, [ "/p/1.png" ] )
+
+
+def test_check_pictures_read_reads_a_denial_before_the_steps():
+    with pytest.raises( AgyCallError, match="agy denied an action" ):
+        check_pictures_read( _step(), { "denied_actions" : [ { "action" : "read_file" } ] }, [ "/p/1.png" ] )
+
+
+def test_stream_events_skips_what_is_not_an_object_and_takes_none():
+    assert stream_events( '{"a":1}\n[2]\nnope\n{"b":"x\u2028y"}\n' ) == [ { "a" : 1 }, { "b" : "x\u2028y" } ]
+    assert stream_events( None ) == []
