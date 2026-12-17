@@ -147,15 +147,41 @@ def save_words( directory, data, job_id ):
 
     Ensures:
         - the scene copy holds data as JSON, replaced whole
-        - run.json says job_id, stage queued, no reason to stop, and no times, title time or length, because the old
-          preview's times belong to the old words; every other field, the source's hash included, stays
+        - run.json says job_id, stage queued, no reason to stop, no lost claim, and no times, title time or length,
+          because the old preview's times belong to the old words; every other field, the source's hash included, stays
         - returns what run.json holds now
 
     Raises:
         - OSError when a file cannot be written; ValueError as update_run raises it
     """
     write_json_atomic( Path( directory ) / SCENES_NAME, data, indent=2, trailing_newline=True )
-    return update_run( directory, job_id=job_id, stage=QUEUED, stopped_because=None, times=None, title_seconds=None, seconds=None )
+    return update_run( directory, job_id=job_id, stage=QUEUED, stopped_because=None, claim_lost=None, times=None, title_seconds=None, seconds=None )
+
+
+def record_claim_lost( directory, job_id, because ):
+    """
+    Note in run.json that job_id lost the folder's claim, under the folder's lock.
+
+    Requires:
+        - job_id is the id of the job that started the run and has just found its claim gone
+
+    Ensures:
+        - while run.json still names job_id, it gains claim_lost: { job_id, at, because }; at is UTC
+        - the stage and every other field are left alone, since they belong to whoever holds the claim
+        - returns True when the note was written, False when run.json is missing or names another job
+
+    Raises:
+        - OSError when the lock or run.json cannot be written
+    """
+    path = Path( directory ) / RUN_NAME
+    with folders._folder_lock( directory ):
+        run  = load_json_dict( path, default=None )
+        ours = run is not None and run.get( "job_id" ) == job_id
+        if ours:
+            run[ "claim_lost" ] = { "job_id": job_id, "because": because,
+                                    "at": datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ) }
+            write_json_atomic( path, run, indent=2, trailing_newline=True )
+    return ours
 
 
 def _current_checks( directory, repos ):
@@ -198,7 +224,8 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
 
     Ensures:
         - returns { run_id, folder, title, explainer, source, dry_run, answers, stage, stopped_because, busy, checks,
-          may_narrate, why_not, target_seconds, seconds, video, scenes_sha256, scenes }
+          may_narrate, why_not, claim_lost, target_seconds, seconds, video, scenes_sha256, scenes }
+        - claim_lost is run.json's note { job_id, at, because } of a job that lost the folder's claim, or None
         - scenes_sha256 is the hash of the scene copy, which Redraw sends back so words saved since are not overwritten
         - stage is run.json's, except interrupted for a running stage whose claim is no longer live
         - checks is None when there is no current check; otherwise its result, cause, detail and quotes
@@ -246,6 +273,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         "target_seconds"  : scenes[ "target_seconds" ],
         "seconds"         : run.get( "seconds" ),
         "video"           : docs_file_address( directory, PREVIEW_NAME, project_root ) if ( directory / PREVIEW_NAME ).is_file() else None,
+        "claim_lost"      : run.get( "claim_lost" ),
         "scenes_sha256"   : file_sha256( directory / SCENES_NAME ),
         "scenes"          : shown,
     }

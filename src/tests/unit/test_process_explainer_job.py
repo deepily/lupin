@@ -167,8 +167,33 @@ def test_a_lost_claim_stops_the_run_and_leaves_the_other_runs_claim( site, cards
     directory = the_folder( site )
     assert job.state == JobState.FAILED
     assert ( directory / folders.MARKER_NAME ).read_text() == "px-other"
-    assert run_of( directory )[ "stage" ] == runs.DRAWING      # only the holder writes run.json
+    run = run_of( directory )
+    assert run[ "stage" ] == runs.DRAWING      # the stage is the holder's to write
+    assert ( run[ "claim_lost" ][ "job_id" ], run[ "claim_lost" ][ "because" ] ) == ( job.id_hash, "Another run took over the folder, so this run stopped where it was." )
     assert "failed" in job.artifacts[ "abstract" ]
+
+
+def test_a_claim_taken_during_the_checks_stops_the_run_before_any_drawing( site, cards ):
+    calls = []
+    def check_then_lose( copy, repos, folder, **kwargs ):
+        result = passing_judge( site )( copy, repos, folder, **kwargs )
+        ( site.videos.glob( "v1/*" ).__next__() / folders.MARKER_NAME ).write_text( "px-other" )
+        return result
+    job = make_job( site, check_fn=check_then_lose, video_fn=fake_video( calls ) )
+    with pytest.raises( mod.ClaimLost ):
+        job.do_all()
+    assert calls == [ ] and "claim_lost" in run_of( the_folder( site ) )
+
+
+def test_the_drawing_callback_renews_the_claim( site, cards ):
+    seen = []
+    def draw_only( scenes, voice, output, on_voiced, on_progress, should_stop ):
+        os.utime( output.parent / folders.MARKER_NAME, ( 1, 1 ) )
+        on_progress( 1, 2, 1, 75 )
+        seen.append( folders.is_narrating( output.parent ) )
+        return None
+    make_job( site, video_fn=draw_only ).do_all()
+    assert seen == [ True ]
 
 
 @pytest.mark.parametrize( "verdicts", [ ( "ok", "adds", "ok" ), None ], ids=[ "the judge refuses a line", "a quote is false" ] )

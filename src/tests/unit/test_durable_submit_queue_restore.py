@@ -575,8 +575,10 @@ class TestRestorePendingJobs:
             return _FakeJob()
         flow = _FakeFlow()
         rows = [ _restorable( "px-1", original_args={ "gone": True } ), _restorable( "ts-2" ) ]
-        assert restore_pending_jobs( rows, factory, flow ) == 1
+        with patch( "cosa.rest.job_persistence.persist_job_failed_from_metadata" ) as failed:
+            assert restore_pending_jobs( rows, factory, flow ) == 1
         assert [ job.id_hash for job in flow.submitted ] == [ "ts-2" ]
+        failed.assert_called_once_with( "px-1", { "error": "Not restored after a restart: the builder refused it: the file is gone" } )
 
 
 def test_a_waiting_explainer_preview_is_an_agentic_job_that_survives_a_restart():
