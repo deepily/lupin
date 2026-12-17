@@ -132,6 +132,11 @@ def test_one_card_and_its_answers_make_the_scene_list( root, desk ):
     assert kwargs == { "timeout": 600, "abstract": "**Round 1.** Summary of Open menu,Click logout", "job_id": job.id_hash, "priority": "high" }
 
 
+def _ready( demo_id ):
+    """The two links a recorded demo is announced with."""
+    return f"[Watch the silent video](/app/docs?path=lupin/io/demo-videos/v1/{demo_id}/video.webm), [Narrate ▶](/app/tasks/narrate?demo={demo_id})"
+
+
 def test_the_job_tells_the_owner_where_the_scene_list_is( root, desk ):
     desk.answers.append( _answers() )
     job = _job( FakeClient( _reply( "Open menu" ) ) )
@@ -142,11 +147,11 @@ def test_the_job_tells_the_owner_where_the_scene_list_is( root, desk ):
     note  = first + f"\n\nDemo {path.parent.name} has a script of 1 scenes, about 95 seconds long. {link( 'script.json' )}, {link( 'narration.txt' )}, {link( 'exploration.json' )}"
     folder = f"demo-videos/v1/{path.parent.name}"
     assert job.artifacts == { "scenes_path": f"{folder}/scenes.json", "script_path": f"{folder}/script.json", "video_path": f"{folder}/video.webm",
-                              "abstract": f"{link( 'video.webm' ).replace( '[video.webm]', '[Watch the silent video]' )}\n\n{note}" }
+                              "abstract": f"{_ready( path.parent.name )}\n\n1. Open menu\n\n{note}" }
     assert [ ( m, k[ "priority" ], k[ "job_id" ] ) for m, k, _, _ in desk.cards ] == [
         ( "Reading the feature for the demo.", "low", job.id_hash ), ( "The demo scene list is ready, 1 scenes. Trying them out now.", "low", job.id_hash ),
-        ( "Recording the demo now.", "low", job.id_hash ) ]
-    assert [ card[ 1 ].get( "abstract" ) for card in desk.cards ] == [ None, first, None ]
+        ( "Recording the demo now.", "low", job.id_hash ), ( "The silent demo video is ready to watch.", "low", job.id_hash ) ]
+    assert [ card[ 1 ].get( "abstract" ) for card in desk.cards ] == [ None, first, None, job.artifacts[ "abstract" ] ]
     assert desk.cards[ 0 ][ 2 ] == "rick@example.com" and desk.cards[ 0 ][ 3 ].endswith( f"#{job.base_id}" )
 
 
@@ -495,3 +500,40 @@ def test_only_the_operator_may_approve_the_script( root, desk, tried, monkeypatc
     monkeypatch.setattr( mod, "take_last_ask_answer_source", lambda: sources.pop( 0 ) )
     with pytest.raises( PermissionError, match=source ): _approve( desk ).do_all()
     assert tried.recorded == [ ]
+
+
+# ---- the ticket the brief names --------------------------------------------------------------------------------
+
+ROW = "9cb4f3d7-b075-4cf5-a9c5-5cc2dd657fd6"
+
+
+@pytest.fixture
+def amended( monkeypatch ):
+    """Keeps what the job writes on tickets."""
+    amended = [ ]
+    monkeypatch.setattr( mod, "amend_row", lambda row_id, note: amended.append( ( row_id, note ) ) )
+    return amended
+
+
+@pytest.mark.parametrize( "brief, rows", [ ( f"Show row {ROW.upper()}, the logout button", [ ROW ] ), ( "Show row 9cb4f3d7", [ ] ) ] )
+def test_the_video_is_linked_on_the_ticket_the_brief_names_in_full( root, desk, amended, brief, rows ):
+    desk.answers.append( _answers() )
+    _job( FakeClient( _reply( "Open menu" ) ), brief=brief ).do_all()
+    demo_id = _scene_list( root )[ 0 ].parent.name
+    assert amended == [ ( row, f"Demo video {demo_id}: {_ready( demo_id )}" ) for row in rows ]
+
+
+def test_a_ticket_that_cannot_be_written_is_named_and_the_job_still_ends_well( root, desk, monkeypatch ):
+    desk.answers.append( _answers() )
+    def refuse( row_id, note ): raise ValueError( f"no task row {row_id}" )
+    monkeypatch.setattr( mod, "amend_row", refuse )
+    job = _job( FakeClient( _reply( "Open menu" ) ), brief=f"Show {ROW}" )
+    assert job.do_all().endswith( "The silent video is in the gallery." )
+    assert f"\n\nThe link could not be written on row {ROW}: " in job.artifacts[ "abstract" ] and "no task row" in job.artifacts[ "abstract" ]
+
+
+def test_a_demo_that_was_not_recorded_is_not_linked_on_the_ticket( root, desk, amended ):
+    desk.answers.append( _answers() )
+    desk.edits.append( { "Record": "no" } )
+    _job( FakeClient( _reply( "Open menu" ) ), brief=f"Show {ROW}" ).do_all()
+    assert amended == [ ]

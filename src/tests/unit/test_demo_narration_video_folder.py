@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from cosa.agents.demo_narration import video_folder as folders
+from lupin_mcp.demo_video.demo_replay import make_demo_id
 
 ROW = "9cb4f3d7-b075-4cf5-a9c5-5cc2dd657fd6"
 
@@ -273,3 +274,22 @@ def test_a_saved_title_with_no_video_keeps_its_own_time( tmp_path ):
 def test_read_title_does_not_open_a_named_pipe( tmp_path ):
     os.mkfifo( tmp_path / "title.txt" )
     assert folders.read_title( tmp_path ) == tmp_path.name
+
+
+DEMO = "demo-20261217T170000Z-a1b2"
+
+
+def test_a_feature_demo_is_found_by_its_own_id( tmp_path ):
+    directory = _folder( tmp_path, f"v1/{DEMO}" )
+    assert folders.find_video_folder( DEMO, tmp_path ) == directory.resolve()
+    assert folders.describe_video( DEMO, tmp_path )[ "folder" ] == f"v1/{DEMO}"
+    assert folders.narrate_link( DEMO ) == f"[Narrate ▶](/app/tasks/narrate?demo={DEMO})"
+
+
+@pytest.mark.parametrize( "name", [ "demo-1", "demo-20261217T170000Z-A1B2", f"{DEMO}/..", f"x{DEMO}", ROW, "9cb4f3d7" ] )
+def test_only_an_id_the_runner_makes_is_a_feature_demo( name ):
+    assert folders.is_feature_demo( name ) is False
+
+
+def test_the_runners_own_ids_are_feature_demos():
+    assert folders.is_feature_demo( make_demo_id() )

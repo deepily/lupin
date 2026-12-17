@@ -2,7 +2,7 @@
 capability: demo-video-seed
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.test_suite.demo_seed.DemoSeed@7d367c5e55
+  - cosa.agents.test_suite.demo_seed.DemoSeed@351a81b3fe
   - cosa.agents.test_suite.demo_seed.DemoSeedRefused@c0ac37de45
   - cosa.agents.test_suite.demo_seed.check_test_database@a80e8fcf93
   - cosa.agents.test_suite.demo_seed.load_seed@d5414b6240

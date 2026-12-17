@@ -11,7 +11,7 @@ pins:
   - lupin_mcp.demo_video.cards.read_chapters@01190f8789
   - lupin_mcp.demo_video.compose.build_cue_srt@db3ca3f4ec
   - lupin_mcp.demo_video.compose.chain_starts@aac0d0c0a9
-  - lupin_mcp.demo_video.compose.find_anchor_times@635950df52
+  - lupin_mcp.demo_video.compose.find_anchor_times@97c9cd3753
   - lupin_mcp.demo_video.compose.pad_speech@5d7af8a90f
   - lupin_mcp.demo_video.compose.place_sentences@b525a63672
   - lupin_mcp.demo_video.compose.read_actions@51ba6fc967

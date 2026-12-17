@@ -1,6 +1,6 @@
 # Demo builder
 
-A plain-language brief becomes one clarification card, and the answers become a scene list. The job then tries the scenes out and writes a demo script ([[demo-builder-exploration]]). One more card shows the talk track, and a yes records the silent video. It buys no speech. The plan is `src/rnd/v0.2.6/2026.12.16-demo-builder-agent-plan.md`, slices 3 to 5.
+A plain-language brief becomes one clarification card, and the answers become a scene list. The job then tries the scenes out and writes a demo script ([[demo-builder-exploration]]). One more card shows the talk track, and a yes records the silent video. It buys no speech. The plan is `src/rnd/v0.2.6/2026.12.16-demo-builder-agent-plan.md`, slices 3 to 7.
 
 ## How it runs
 
@@ -20,7 +20,7 @@ A card nobody answers, or that anyone but the operator answers, fails the job. S
 
 `script_card.py` builds it and `edit_texts` sends it: one text box per spoken line, filled in, then a last box for yes or no. The abstract links each scene's stills and names what was left out or refused. A lone dash makes a line silent. Only a plain yes records. Any other answer, or a talk track over `demo narration max characters`, sends the card again with his edits and the reason.
 
-An unanswered card is sent again every `card timeout seconds`, `script card asks` times in all. After that the job fails and the script stays. A no saves his edits and records nothing. A yes replays `script.json` once more, and `record_demo` moves `video.webm`, `timeline.json` and `title.txt` into the folder, where the gallery lists it.
+An unanswered card is sent again every `card timeout seconds`, `script card asks` times in all. After that the job fails and the script stays. A no saves his edits and records nothing. A yes replays `script.json` once more. `record_demo` moves `video.webm`, `timeline.json` and `title.txt` into the folder. The gallery then lists it as a feature demo ([[demo-video-gallery-and-narration]]). The card that follows has the video, the Narrate link and the scene list. A ticket the brief names by its full id gets both links.
 
 ## `scenes.json`
 
@@ -32,4 +32,4 @@ Twelve INI keys start with `demo builder`. For the model calls: `model` and `max
 
 ## Not here yet
 
-The landing and Narrate by demo id are slice 7.
+The videos are not published outside this host yet.
