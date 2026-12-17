@@ -6,6 +6,7 @@ A hand-made vector set is used, so a status or a body the client misreads fails 
 """
 import io
 import json
+import os
 import urllib.error
 
 import pytest
@@ -384,3 +385,118 @@ def test_no_refresher_no_index_manifest_or_a_replay_read_is_unchecked( world ):
     lookup( make( refresher=refresher ), index_manifest=INDEX )                         # warms the query cache, refreshes once
     again = refresher.calls
     assert lookup( make( refresher=refresher ), index_manifest=INDEX, cache_only=True )[ "freshness" ] == { "state": "unchecked" } and refresher.calls == again
+
+
+# ── another lookup replaces the shared vector set while this one is running (row 0ed5cd20) ──
+
+OTHER_TREE = { "manifest": { "m.py": [ 7, 7 ] }, "symbols_sha": "other-tree" }
+
+
+class DiskLoader( Loader ):
+    """A loader of the set on disk, with one ghost id when the set is another tree's."""
+
+    def __call__( self, folder ):
+        loaded               = super().__call__( folder )
+        loaded.manifest_hash = fr.read_manifest( folder )[ "manifest_hash" ]
+        if fr.read_build_info( folder )[ "index_manifest" ] != INDEX: loaded.ids = [ "py:a", "py:b", "gone::g" ]
+        return loaded
+
+
+def swap_set( root, manifest, rows, header ):
+    """Replace the live set with one built from `header`; returns its new hash."""
+    newer = { k: v for k, v in dict( manifest, rows=rows ).items() if k != "manifest_hash" }
+    newer[ "manifest_hash" ] = vs.manifest_hash( newer )
+    path = root / "vectors" / "manifest.json"
+    path.write_text( json.dumps( newer ), encoding="utf-8" )
+    os.utime( path, ns=( rows, rows ) )                                                  # two writes in one clock tick share an mtime, and the server would keep the old set
+    stamp( root, header )
+    return newer[ "manifest_hash" ]
+
+
+class SwappingBridge:
+    """The bridge, with the set replaced before each of the first `times` searches."""
+
+    def __init__( self, bridge, root, manifest, times, header ): self.bridge, self.root, self.manifest, self.left, self.header, self.hashes = bridge, root, manifest, times, header, []
+
+    def __call__( self, request, timeout=None ):
+        if request.full_url.endswith( "/search" ) and self.left:
+            self.left -= 1
+            self.hashes.append( swap_set( self.root, self.manifest, 100 + self.left, self.header ) )
+        return self.bridge( request, timeout )
+
+
+def swapped_world( world, monkeypatch, times, header ):
+    """A world with its stage uploaded and its set replaced under `times` searches."""
+    make, bridge, _, root, manifest, _ = world
+    monkeypatch.setitem( router._held, "search", ResidentSearch( root, DiskLoader() ) )
+    stamp( root )
+    lookup( make() )                                                                     # uploads the stage, so each later try is one search
+    bridge.seen.clear()
+    return SwappingBridge( bridge, root, manifest, times, header )
+
+
+def searches( bridge ): return [ body for _, path, body, _ in bridge.seen if path.endswith( "search" ) ]
+
+
+def test_a_set_replaced_by_our_own_index_is_searched_again_and_answers_fresh( world, monkeypatch ):
+    make, bridge, *_ = world
+    swapping  = swapped_world( world, monkeypatch, 1, HEADER )
+    refresher = Refresher()
+    got = lookup( make( urlopen=swapping, refresher=refresher ), index_manifest=INDEX )
+    assert got[ "ids" ] and got[ "manifest_hash" ] == swapping.hashes[ 0 ] and got[ "freshness" ] == { "state": "fresh" }
+    assert [ b[ "expect_manifest_hash" ] == swapping.hashes[ 0 ] for b in searches( bridge ) ] == [ False, True ] and refresher.calls == 0
+
+
+def test_a_set_replaced_by_another_trees_is_answered_from_as_stale_with_no_second_refresh( world, monkeypatch ):
+    make, bridge, *_ = world
+    swapping  = swapped_world( world, monkeypatch, 1, OTHER_TREE )
+    refresher = Refresher()
+    got   = lookup( make( urlopen=swapping, refresher=refresher ), index_manifest=INDEX )
+    fresh = got[ "freshness" ]
+    assert got[ "ids" ] and "gone::g" not in got[ "ids" ] and got[ "manifest_hash" ] == swapping.hashes[ 0 ] and refresher.calls == 0
+    assert fresh[ "state" ] == "stale" and fresh[ "ids_lost" ] == 1 and fresh[ "error" ].startswith( "VECTOR_SET_REPLACED" )
+    assert [ b.get( "skip_lost_ids" ) for b in searches( bridge ) ] == [ None, True ]
+
+
+def test_a_set_swapped_before_our_manifest_read_is_recovered_the_same_way( world, monkeypatch ):
+    make, bridge, _, root, manifest, _ = world
+    swapped_world( world, monkeypatch, 0, HEADER )
+    stamp( root, { "manifest": { "m.py": [ 9, 9 ] }, "symbols_sha": "old" } )
+    refresher = Refresher( lambda: swap_set( root, manifest, 50, OTHER_TREE ) )            # our build ended, then another tree's replaced it
+    got = lookup( make( refresher=refresher ), index_manifest=INDEX )
+    assert got[ "freshness" ][ "state" ] == "stale" and got[ "freshness" ][ "error" ].startswith( "VECTOR_IDS_NOT_IN_INDEX" )
+    assert refresher.calls == 1 and len( searches( bridge ) ) == 2
+
+
+def test_a_set_replaced_on_every_try_is_named_after_the_last_one( world, monkeypatch ):
+    make, bridge, *_ = world
+    swapping = swapped_world( world, monkeypatch, rcand.SET_TRIES, HEADER )
+    with pytest.raises( CandidateError ) as e: lookup( make( urlopen=swapping, refresher=Refresher() ), index_manifest=INDEX )
+    assert e.value.code == rcand.VECTOR_SET_REPLACED and len( searches( bridge ) ) == rcand.SET_TRIES == 4
+
+
+def test_the_last_try_still_answers( world, monkeypatch ):
+    make, bridge, *_ = world
+    swapping = swapped_world( world, monkeypatch, rcand.SET_TRIES - 1, HEADER )
+    assert lookup( make( urlopen=swapping, refresher=Refresher() ), index_manifest=INDEX )[ "ids" ] and len( searches( bridge ) ) == rcand.SET_TRIES
+
+
+def test_without_a_refresher_a_replaced_set_is_searched_again_and_stays_unchecked( world, monkeypatch ):
+    make, bridge, *_ = world
+    got = lookup( make( urlopen=swapped_world( world, monkeypatch, 1, HEADER ) ) )
+    assert got[ "ids" ] and got[ "freshness" ] == { "state": "unchecked" } and len( searches( bridge ) ) == 2
+
+
+def test_a_replay_read_never_searches_a_replaced_set_again( world, monkeypatch ):
+    make, bridge, *_ = world
+    swapping = swapped_world( world, monkeypatch, 1, HEADER )
+    with pytest.raises( CandidateError ) as e: lookup( make( urlopen=swapping ), cache_only=True )
+    assert e.value.code == rcand.VECTOR_SET_REPLACED and len( searches( bridge ) ) == 1
+
+
+def test_the_expander_is_asked_once_however_often_the_set_is_replaced( world, monkeypatch ):
+    make, bridge, *_ = world
+    asked = []
+    def expander( text ): asked.append( text )                                             # answers None: no expansion
+    lookup( make( urlopen=swapped_world( world, monkeypatch, 2, HEADER ), expander=expander ) )
+    assert asked == [ "profile" ] and len( searches( bridge ) ) == 3

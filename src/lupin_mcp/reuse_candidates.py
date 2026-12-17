@@ -31,6 +31,7 @@ DEFAULT_ARM             = "B1"          # Rick ruled B1 (row fcbc72d3); the INI 
 ARMS                    = { "B1": ( "concat", ), "B2": ( "prose", "code" ), "B2w": ( "prose", "code" ) }     # the matrices each arm asks about
 WIKI_ARMS               = ( "B2w", )
 TIMEOUT_SECONDS         = 60
+SET_TRIES               = 4             # searches one lookup may make when other lookups keep replacing the shared vector set
 
 
 def canonical( obj ):
@@ -188,8 +189,12 @@ class CandidateStage:
             - cache_only never calls the expander: it uses the recorded expansion or none
             - an expander that answers None is a lookup without expansion
             - cache_only never embeds and never uploads: it is the replay's read
+            - every worktree of a repository shares one vector set, so another lookup may replace it between the manifest read and the search; the search
+              is then made again on the set now on disk, at most SET_TRIES times in all, with no second refresh
+            - a set that replaced ours and was built from another index is answered from as "stale", and freshness.error names the replacement
 
         Raises:
+            - CandidateError VECTOR_SET_REPLACED when the set was replaced on every try, or once in cache_only mode
             - CandidateError EMPTY_NEED when the ranking text holds no word
             - CandidateError VECTOR_SET_UNAVAILABLE or VECTOR_SET_CORRUPT from the manifest
             - CandidateError QUERY_VECTOR_MISSING in cache_only mode
@@ -199,27 +204,37 @@ class CandidateStage:
         if not ranking_text.strip(): raise CandidateError( EMPTY_NEED, "the need holds no word once the redacted spans are removed" )
         check    = self._refresher is not None and index_manifest is not None and not cache_only
         fresh    = self.freshen( index_manifest ) if check else { "state": "unchecked" }
-        manifest = self.manifest()
-        vectors  = self._vectors( ranking_text, manifest, cache_only )
         wiki     = ( wiki_list.wiki_ranked_ids( ranking_text, pages ) if wiki_ids is None else list( wiki_ids ) ) if self.arm in WIKI_ARMS else []
         purposes = cs_search.read_purposes( self.purposes_path ) if self.purposes_path is not None and pathlib.Path( self.purposes_path ).is_file() else {}
         key      = self._stage_key( index_sha, entries, purposes )
         K        = self.K if K is None else K
         asked    = K + ( 1 if exclude_id is not None else 0 )
-        body     = { "stage_key": key, "need": ranking_text, "K": asked, "vectors_dir": self.vectors_dir, "query_vectors": vectors, "wiki": wiki,
-                     "expect_manifest_hash": manifest[ "manifest_hash" ] }
-        if expansion is None and self._expander is not None and not cache_only: expansion = self._expander( ranking_text )
-        if expansion is not None:
-            body[ "extra_queries" ] = [ { "need": text, "query_vectors": self._vectors( text, manifest, cache_only ) } for text in expansion_replay.queries_for( ranking_text, expansion )[ 1: ] ]
-            if protected_head is None: protected_head = 0 if cache_only else ( self._protected_head or 0 )
-            if protected_head: body[ "protect_head" ] = protected_head
-        if fresh[ "state" ] == "stale": body[ "skip_lost_ids" ] = True
-        status, answer = self._call( "POST", "/api/reuse-candidates/search", body )
-        if status == 409 and answer.get( "error" ) == STAGE_UNKNOWN and not cache_only:
-            upload = { "key": key, "entries": entries, "purposes": purposes or None, "fusion": self.fusion }
-            up_status, up_answer = self._call( "PUT", "/api/reuse-candidates/stage", upload )
-            if up_status != 200: raise CandidateError( CANDIDATE_SEARCH_FAILED, f"{up_answer.get( 'error' )}: {up_answer.get( 'detail' )}" )
+        attempt  = 0
+        while True:
+            attempt += 1
+            manifest = self.manifest()
+            vectors  = self._vectors( ranking_text, manifest, cache_only )
+            body     = { "stage_key": key, "need": ranking_text, "K": asked, "vectors_dir": self.vectors_dir, "query_vectors": vectors, "wiki": wiki,
+                         "expect_manifest_hash": manifest[ "manifest_hash" ] }
+            if attempt == 1 and expansion is None and self._expander is not None and not cache_only: expansion = self._expander( ranking_text )
+            if expansion is not None:
+                body[ "extra_queries" ] = [ { "need": text, "query_vectors": self._vectors( text, manifest, cache_only ) } for text in expansion_replay.queries_for( ranking_text, expansion )[ 1: ] ]
+                if protected_head is None: protected_head = 0 if cache_only else ( self._protected_head or 0 )
+                if protected_head: body[ "protect_head" ] = protected_head
+            if fresh[ "state" ] == "stale": body[ "skip_lost_ids" ] = True
             status, answer = self._call( "POST", "/api/reuse-candidates/search", body )
+            if status == 409 and answer.get( "error" ) == STAGE_UNKNOWN and not cache_only:
+                upload = { "key": key, "entries": entries, "purposes": purposes or None, "fusion": self.fusion }
+                up_status, up_answer = self._call( "PUT", "/api/reuse-candidates/stage", upload )
+                if up_status != 200: raise CandidateError( CANDIDATE_SEARCH_FAILED, f"{up_answer.get( 'error' )}: {up_answer.get( 'detail' )}" )
+                status, answer = self._call( "POST", "/api/reuse-candidates/search", body )
+            failure = answer.get( "error" ) if status != 200 else None
+            swapped = failure == VECTOR_SET_REPLACED or ( check and failure == cs_search.VECTOR_IDS_NOT_INDEX )      # ids of another tree: the swap came before our manifest read
+            if cache_only or not swapped or attempt == SET_TRIES: break
+            if check:
+                info  = fr.read_build_info( self.vectors_dir )
+                ours  = info is not None and info[ "index_manifest" ] == index_manifest
+                fresh = { "state": "fresh" } if ours else { "state": "stale", "error": f"{failure}: the set was replaced by one built from another index" }
         if status == 409 and answer.get( "error" ) == VECTOR_SET_REPLACED:
             raise CandidateError( VECTOR_SET_REPLACED, answer.get( "detail", "" ) )
         if status != 200: raise CandidateError( CANDIDATE_SEARCH_FAILED, f"{answer.get( 'error' )}: {answer.get( 'detail' )}" )

@@ -76,6 +76,7 @@ EXCLUDED_SENSITIVE_CONTENT = "EXCLUDED_SENSITIVE_CONTENT"   # sendable() dropped
 EXCLUDED_PREFIX            = "EXCLUDED_PREFIX"              # sendable() dropped the entry: its id is under an excluded prefix
 INDEX_REFRESH_SLOW         = "INDEX_REFRESH_SLOW"           # note: from the call's start to the end of its lookup took longer than INDEX_REFRESH_BOUND_SECONDS
 INDEX_REFRESH_BOUND_SECONDS = 30                            # 30 s proposed by the plan; measured 25 Oct 2026 on dual-rtx-4090s: the index rebuild after one edited file takes 13.2 s (symbol layer only)
+CANDIDATE_STAGE_FAILED     = "CANDIDATE_STAGE_FAILED"       # note: the shortlist could not be made; the detail holds the stage's own error code
 JEV_PAYMENT_REQUIRED       = "JEV_PAYMENT_REQUIRED"         # note: Jev answered 402, so the account needs paying; the cause stays CALL_FAILED
 PAYMENT_NOTE               = { "note": JEV_PAYMENT_REQUIRED, "detail": "Jev answered 402 Payment Required during this call: the TypeSafe account needs paying, and every lookup fails until it is" }
 PURPOSE_LINE_TORN          = "PURPOSE_LINE_TORN"         # note: the purpose file ends in a line that is still being written, so it was skipped
@@ -1603,7 +1604,8 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
         - with write=False nothing is stored (used by replay at HEAD)
         - a check_exists or fetch_similar question on a context with a candidate stage asks the shortlist's entries only (route "candidates"), and the
           receipt's candidate_stage says how many entries were asked, how many were not and why
-        - a failed candidate stage answers UNCERTAIN_READ_SOURCE with cause CALL_FAILED and no sweep; the receipt's candidate_stage.error names it
+        - a failed candidate stage answers UNCERTAIN_READ_SOURCE with cause CALL_FAILED and no sweep; the receipt's candidate_stage.error names it,
+          and the returned notes end with a CANDIDATE_STAGE_FAILED note holding this call's error, which is never stored
         - question "provides" asks the Noul and Score pair on the packed path: one sweep of every entry, no candidate stage,
           the receipt names the question and carries its policy, template and shape
         - only entries of `language` are asked (`all` asks every language), and the receipt names the language and holds it in its id
@@ -1706,6 +1708,10 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
     # The payment note describes this call, not the receipt: it is never written, because a stored receipt is reused by a later
     # call with the same id, which may have been answered or have failed for another reason
     if unpaid: stored = dict( stored, notes=( stored[ "notes" ] if "notes" in stored else [] ) + [ PAYMENT_NOTE ] )
+    # A second failure of the same question reads the first one's receipt, so this call's own error is added to the answer and never written
+    if stage_error is not None:
+        failed_note = { "note": CANDIDATE_STAGE_FAILED, "detail": f"{stage_error[ 'code' ]}: {stage_error[ 'detail' ]}" }
+        stored      = dict( stored, notes=( stored[ "notes" ] if "notes" in stored else [] ) + [ failed_note ] )
     return stored
 
 
