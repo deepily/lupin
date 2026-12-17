@@ -138,6 +138,7 @@ def test_a_fixed_file_is_a_plain_file_in_a_chain_the_seat_cannot_write( tmp_path
     with pytest.raises( fleet.Refused, match="without links" ): fleet.check_fixed_file( link, None )
     with pytest.raises( fleet.Refused, match="can be changed by the seat" ): fleet.check_fixed_file( plain, None, own_uid=ME )
     os.chmod( plain, 0o644 )
+    with pytest.raises( fleet.Refused, match="can be changed by the seat" ): fleet.check_fixed_file( plain, None, own_uid=ME )
     with pytest.raises( fleet.Refused, match="not a regular file" ): fleet.check_fixed_file( folder, None )
 
 
@@ -158,7 +159,7 @@ def test_the_claude_program_must_match_the_recorded_hash( tmp_path, monkeypatch 
 
 # ---- the profile ----
 
-def test_the_profile_is_read_from_the_folder_the_seat_cannot_write( world ):
+def test_the_profile_is_read_from_the_folder_the_seat_cannot_write( world, monkeypatch ):
     profile = fleet.read_profile( "run-1", world.root )
     assert profile[ "run_id" ] == "run-1" and profile[ "seat" ][ "server_url" ] == "http://127.0.0.1:8123"
     ( world.root / "run-2.json" ).write_text( ( world.root / "run-1.json" ).read_text() )
@@ -168,6 +169,8 @@ def test_the_profile_is_read_from_the_folder_the_seat_cannot_write( world ):
     os.chmod( world.root / "run-3.json", 0o644 )
     with pytest.raises( fleet.Refused, match="cannot be honoured" ): fleet.read_profile( "run-3", world.root )
     with pytest.raises( OSError ): fleet.read_profile( "run-9", world.root )
+    monkeypatch.setattr( fleet, "ROOT_UID", ME + 7 )
+    with pytest.raises( fleet.Refused, match="not owned by uid" ): fleet.read_profile( "run-1", world.root )
 
 
 def test_a_profile_with_no_seat_object_is_refused( world ):

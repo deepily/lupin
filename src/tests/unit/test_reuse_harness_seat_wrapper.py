@@ -470,3 +470,15 @@ def test_a_second_run_can_start_after_the_first_has_stopped( tmp_path ):
     ( home / ".bashrc" ).write_text( "a second run's" )
     assert stopped( Host( [ [] ] ), tmp_path ) == ( 0, b"NO_PROCESS_LEFT\n" )
     assert len( list( ( home / "runs" / "run-1" / "left-behind" ).iterdir() ) ) == 2
+
+
+def test_a_folder_that_holds_a_kept_path_but_is_a_link_is_moved_whole_and_its_target_is_left_alone( tmp_path ):
+    home   = tmp_path / "lupin-seat"
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    ( target / ".credentials.json" ).write_text( "x" )
+    home.mkdir()
+    ( home / ".claude" ).symlink_to( target )
+    left = wrapper.leave_behind( home, "run-1", stamp="a" )
+    assert ( left / ".claude" ).is_symlink() and not os.path.lexists( home / ".claude" )
+    assert ( target / ".credentials.json" ).read_text() == "x"
