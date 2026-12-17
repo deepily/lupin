@@ -2,7 +2,7 @@
 capability: web-client-stores
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - src.lupin_app.static.js.multiplexer.stores.index.createStores@dd40f53d52
+  - src.lupin_app.static.js.multiplexer.stores.index.createStores@bbe9cedfc4
   - src.lupin_app.static.js.multiplexer.stores.NotificationStore.NotificationStoreImpl.setFilterMode@dd07fd1290
   - src.lupin_app.static.js.multiplexer.stores.TaskListStore.TaskListStoreImpl.startPolling@a4b94b8b00
   - src.lupin_app.static.js.multiplexer.stores.polling.createPushPoller@c727e62e74

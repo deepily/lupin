@@ -1,0 +1,28 @@
+---
+capability: reuse-run-harness-seat-wrapper-checks
+pin_algorithm: py3.13.xd4331a/ts5.9.3
+pins:
+  - lupin_mcp.reuse_harness.seat_wrapper.check_id@d6a41af8f5
+  - lupin_mcp.reuse_harness.seat_wrapper.check_seat_account@221cfcde5c
+  - lupin_mcp.reuse_harness.seat_wrapper.check_tree@37b230227e
+  - lupin_mcp.reuse_harness.seat_wrapper.copy_into@67abfd66ef
+  - lupin_mcp.reuse_harness.seat_wrapper.descendants_of@1ea1d505a0
+  - lupin_mcp.reuse_harness.seat_wrapper.end_descendants@a307a416bb
+  - lupin_mcp.reuse_harness.seat_wrapper.hide_from_own_account@d2b148731b
+  - lupin_mcp.reuse_harness.seat_wrapper.home_of_caller@721ac52e0e
+  - lupin_mcp.reuse_harness.seat_wrapper.name_of_caller@04f74086bb
+  - lupin_mcp.reuse_harness.seat_wrapper.processes_of@cda5c43d2d
+  - lupin_mcp.reuse_harness.seat_wrapper.reap@92858dacdb
+  - lupin_mcp.reuse_harness.seat_wrapper.run_git@d9e09451cd
+  - lupin_mcp.reuse_harness.seat_wrapper.run_step@9d580e0ae4
+  - lupin_mcp.reuse_harness.seat_wrapper.stamps_of@53c2a31db8
+  - lupin_mcp.reuse_harness.seat_wrapper.tree_of@13483cfb34
+---
+# Reuse run harness: the seat wrapper's checks
+The helpers behind the verbs of [[reuse-run-harness-seat-wrapper]].
+- `hide_from_own_account` runs before any verb. Other programs of the same account then cannot read this one's streams or trace it.
+- `check_id` matches the whole id. `check_tree` finds the harness's copy of a commit, and `tree_of` the run's tree in the account's home.
+- `check_seat_account` refuses to stop anything unless the account is `lupin-seat`. `home_of_caller` and `name_of_caller` read the password file.
+- `copy_into` copies a tree and builds an environment that holds nothing of the caller's. `stamps_of` notes the size and time of each file, so a build's changes can be found.
+- `run_git` runs git with no hook and no settings but the tree's own. `run_step` runs one build step with no stream of this program.
+- `descendants_of`, `end_descendants` and `reap` stop what a build left running. `processes_of` lists a user's processes.

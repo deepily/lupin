@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.reuse_harness.arms.build_session_config@55da588c04
   - lupin_mcp.reuse_harness.arms.verify_arm@3dca83d31d
   - lupin_mcp.reuse_harness.errors.HarnessError@4673bfbe26
-  - lupin_mcp.reuse_harness.run.run_one@1cd823c580
+  - lupin_mcp.reuse_harness.run.run_one@dadb2b249a
   - lupin_mcp.reuse_harness.run.check_spec@2b564f152f
   - lupin_mcp.reuse_harness.run.split_tests@eae463d77e
   - lupin_mcp.reuse_harness.run.db_name@dc02553094
@@ -13,7 +13,7 @@ pins:
   - lupin_mcp.reuse_harness.run.check_worktree@6ca7553cbb
   - lupin_mcp.reuse_harness.run.check_own_database@988862b4b4
   - lupin_mcp.reuse_harness.arms.check_arm@57b414b4de
-  - lupin_mcp.reuse_harness.arms.deny_rules_of@61a480e76b
+  - lupin_mcp.reuse_harness.arms.deny_rules_of@977bfff9ec
   - lupin_mcp.reuse_harness.arms.start_of@0bb3abff77
 ---
 # Reuse run harness
@@ -24,14 +24,14 @@ pins:
 - Its own server container and throwaway database. `db_name` and `container_name` derive both names from the run id, so two runs never share one. `check_own_database` fails other names with `DB_NOT_OWN` and a database holding rows with `DB_NOT_FRESH`. The server and database are stopped on every exit, including a failure.
 ## The arm switch
 - There are four arms: `everything`, `nothing`, `planning` and `team`. `everything` has the plan review, the build team and the reuse tools; `nothing` has none. `planning` has the review and the tools, `team` the team and the tools. `check_arm` refuses any other name.
-- `deny_rules_of` denies `Agent`, `Task` and `Workflow` in every arm. The arm without tools is also denied the four surfaces (`check_exists`, `fetch_similar`, `read_capability`, the `reuse-reviewer` skill), `record_search`, `replay`, spawning and the review and team skills.
+- `deny_rules_of` denies `Agent`, `Task` and `Workflow` in every arm, and the two ask tools the answer sheet cannot serve, `ask_open_ended_batch` and `AskUserQuestion`. The arm without tools is also denied the four surfaces (`check_exists`, `fetch_similar`, `read_capability`, the `reuse-reviewer` skill), `record_search`, `replay`, spawning and the review and team skills.
 - `start_of` says what the arm's tree leaves out. `build_session_config` puts both together; `may_spawn` is false only for `nothing`. Only `everything` and `nothing` have a scoring label, so it refuses the other two with `BAD_ARM`.
 - `verify_arm` calls each surface through the session port before any work. An arm with the tools must reach all four (`SURFACE_MISSING`), the arm without them none (`SURFACE_REACHABLE`). It asks the session, and does not read the configuration back.
 ## Stop and logs
 - The session works in slices ([[reuse-run-harness-fleet]]). Each slice is told the working hours left under the cap, or the pilot's guard, whatever the seats. One test run, the verdict, follows. A slice with no seat hours that has not finished fails `NO_PROGRESS`.
 - The run stops at the first verdict where every test passes (`all_pass`). If not, a pilot stops at its guard (`guard_working_days`). A scored run stops when its working days reach the cap (`cap`). Seat hours are still logged, but do not move the cap. Otherwise it stops when the session says it has finished (`session_ended`). `all_pass` wins over the cap or guard. The session's seats are closed, then the server and database stopped, on every exit.
 - Only `SCORED_FILE`, `test_notifications.py`, is scored (Rick, 12 December 2026); `split_tests` splits ids by file. `all_pass` still needs every host test, and `run_one` refuses a spec with no scored test.
-- A verdict record names the run, arm label, model id, server commit, seat hours, `passing_tests` of `total_tests` and `host_passing_tests` of `host_tests`. It carries the measurements of [[reuse-run-harness-measure]]; a stop record follows. The result adds `pass_rate`, `scored_tests`, `client_builds`, `stop` and `pilot`.
+- A verdict record names the run, arm label, model id, server commit, seat hours, `passing_tests` of `total_tests` and `host_passing_tests` of `host_tests`. It carries the measurements of [[reuse-run-harness-measure]]; a stop record follows. The result adds `pass_rate`, `scored_tests`, `client_builds`, `stop` and `pilot`. Records also hold `workflow_sha` and `server_model_route` when the spec names them, and whether the server reached its memory limit.
 ## Inputs and ports
 - The spec holds `run_id`, `arm`, `model_id`, `server_commit`, `cap_working_days` and `test_ids`. `check_spec` refuses a missing key, an empty text field, a cap of zero or less, and an empty or repeated test list. A cap of `None` is the pilot. The test ids come from the frozen build. The ports (`worktree`, `server`, `session`, `tests`, `log`, `meter`, `clock`) are listed in the module docstring of `run.py`. The order is: tree, server and database, fresh check, sender key seeded, session bound, arm proof, slices.
 ## Don't

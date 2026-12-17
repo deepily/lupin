@@ -3,7 +3,7 @@ capability: reuse-run-harness-fleet
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_harness.session.FleetLauncher@baf32c6255
-  - lupin_mcp.reuse_harness.session.FleetSessions@92da5d16c7
+  - lupin_mcp.reuse_harness.session.FleetSessions@48b47081a4
   - lupin_mcp.reuse_harness.session.tree_head@953248c324
   - lupin_mcp.reuse_harness.session.transcript_stamp@979d10efb1
   - lupin_mcp.reuse_harness.measure.CrewMeter@4178c6c505
@@ -17,6 +17,7 @@ pins:
 
 ## Starting and driving
 - `bind` ties the probes to the run's tree and server. The first `work` slice writes the run profile ([[run-profile]]) and starts one seat in the run's tree with the arm's brief.
+- With an `answer_sheet`, the profile also holds it, with `start_commit` set to the tree's head before the first seat starts. It names the model route too.
 - `FleetLauncher` is the fleet behind the port. `start` spawns one manager seat through `spawn_sessions` and `seats` lists live records. `wake` types into the seat's tmux window; `dismiss` kills a seat with no memento. A refusal is `SEAT_FAILED`.
 - A slice ends at a new head commit whose message holds `READY-FOR-TEST` (read by `tree_head`). The slice after it wakes the seat once. A slice also ends when the seats' work or its hours end.
 - A first seat whose transcript is unchanged for 900 seconds (`transcript_stamp`) is a quiet stop. The first is woken; a second in a row ends the run.

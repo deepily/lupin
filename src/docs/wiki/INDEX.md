@@ -154,6 +154,12 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[podcast-generation]] — turning a research document into a two-host script and one MP3 per language. `cosa.agents.podcast_generator` (orchestrator)
 - [[podcast-length-tiers]] — the short, medium and long word bands, the spoken-word count and the one-cut rule texts. `cosa.agents.podcast_generator` (length)
 - [[demo-video]] — joins a voiced, captioned narration to a Playwright recording and writes an mp4. `lupin_mcp.demo_video` (compose)
+- [[demo-video-cards]] — the title card, closing card and chapter captions a `cards.json` adds to a narrated video. `lupin_mcp.demo_video` (cards)
+- [[demo-video-timing]] — how a narration, its marks and its cards are timed against the recording. `lupin_mcp.demo_video` (compose, cards)
+- [[demo-video-recording-code]] — who is recorded and how the browser actions are timed. `cosa.agents.test_suite` (demo_recording), `lupin_mcp.demo_video` (timeline)
+- [[demo-video-gallery-and-narration]] — list the demo videos, narrate one on an admin's click and put them in a PR. `cosa.agents.demo_narration`, `cosa.rest` (demo_videos)
+- [[demo-video-folder]] — the rules of a demo video folder, and the sweep that deletes old silent ones. `cosa.agents.demo_narration` (video_folder), `lupin_mcp.demo_video` (retention)
+- [[demo-video-seed]] — a demo account and rows on the test database, removed after the recording. `cosa.agents.test_suite` (demo_seed)
 - [[podcast-drive-phone-api]] — the phone's list and Range-capable stream of the podcasts in the owner's Drive folder. `cosa.rest` (routers/podcast_drive)
 - [[podcast-card-links]] — the Play Here, Listen and Download links on a podcast card, with the script, original document and clean title. `cosa.agents.podcast_generator` (play_links)
 - [[fix-expediter-bfe]] — the bug-fix expediter: takes one dead queue job and tries to fix the code that killed it. `cosa.agents.bug_fix_expediter`
@@ -316,6 +322,10 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[reuse-run-harness-host-check]] — the host's tests run against a host-only tree before the freeze, with no session. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-server]] — a run's own server container and database, and the seeded sender key. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-tests-and-session]] — a run's acceptance tests with the tamper check, and each arm's headless session. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness-seat-account]] — how a run's commits are built and tested as the seats' own account, and the proxy that keeps the model key. `lupin_mcp.reuse_harness` (seat_acceptance, seat_client, built_files), `scripts.lib` (reuse_key_proxy)
+- [[reuse-run-harness-seat-wrapper]] — the one program the harness runs as the seat account, and its six verbs. `lupin_mcp.reuse_harness` (seat_wrapper)
+- [[reuse-run-harness-seat-wrapper-checks]] — the checks and clean-up behind those verbs. `lupin_mcp.reuse_harness` (seat_wrapper)
+- [[reuse-run-harness-options]] — the run command's options that are off unless given: hold file, workflow stamp, answer sheet, model route. `lupin_mcp.reuse_harness` (hold, sheet_config)
 - [[reuse-run-harness-measure]] — what a run records (working days, CPU, peak memory, seats) and the pilot with its 10-working-day guard. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-live-check]] — the one-off live check: real CLI probes of both arms and one real server boot, printed as a plan until --execute. `lupin_mcp.reuse_harness`
 - [[reuse-stage-one-probe-plan]] — stage-one probe choice, neighbour lists and the six position packs, written once. `lupin_mcp` (reuse_stage1_probe)
