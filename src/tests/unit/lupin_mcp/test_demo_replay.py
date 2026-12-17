@@ -229,7 +229,7 @@ def test_a_harmless_control_inside_a_frame_is_pressed_once( tmp_path ):
     assert press_in_frame( tmp_path, "#toggle" ) == ( 0, [ f"GET {DEV_ORIGIN}/api/toggled" ] )
 
 
-@pytest.mark.timeout( 60 )
+@pytest.mark.timeout( 30, method="thread" )   # a hung browser call ignores the signal method
 def test_a_page_that_never_draws_fails_instead_of_hanging( monkeypatch, tmp_path, capsys ):
     monkeypatch.setattr( demo_replay, "DRAW_LIMIT_MS", 1000 )
     assert replay( tmp_path, [ { "name": "open", "action": "goto", "url": "/app/spin" } ], environ={ demo_replay.TOKEN_ENV: TOKEN } ) == 1
