@@ -14,6 +14,7 @@ import math
 import os
 
 import cosa.utils.util as cu
+from cosa.agents.podcast_generator.state import VOICE_TYPE_BY_SPEAKER
 from cosa.rest.routers._scope_registry import _is_secrets_path_for_scope, _is_whitelisted_in_scope, landed_relative_path, resolve_in_scope
 from lupin_mcp.demo_video.compose import MARK_LIKE_RE, split_sentences
 from lupin_mcp.demo_video.demo_script import ScriptError
@@ -34,11 +35,13 @@ _LIST        = ( lambda value: isinstance( value, list ), "must be a list" )
 _FILLED_LIST = ( lambda value: isinstance( value, list ) and bool( value ), "must be a list with at least one entry" )
 _KIND        = ( lambda value: value in KINDS, f"must be one of {', '.join( KINDS )}" )
 _MOTION      = ( lambda value: value in MOTIONS, f"must be one of {', '.join( MOTIONS )}" )
+_SPEAKER     = ( lambda value: isinstance( value, str ) and value.lower() in VOICE_TYPE_BY_SPEAKER,
+                 f"must be a podcast voice, one of {', '.join( VOICE_TYPE_BY_SPEAKER )}" )
 
 # The fields of each object: those it must have, then those it may have.
 _FILE_FIELDS  = ( { "title": _TEXT, "explainer": _TEXT, "target_seconds": _SECONDS, "grid": _OBJECT, "misreadings": _TEXTS, "states": _TEXTS,
                     "elements": _OBJECT, "arrows": _OBJECT, "scenes": _FILLED_LIST },
-                  { "speaker": _TEXT, "title_card": _OBJECT, "closing_card": _OBJECT } )
+                  { "speaker": _SPEAKER, "title_card": _OBJECT, "closing_card": _OBJECT } )
 _GRID_FIELDS  = ( { "columns": _WHOLE, "rows": _WHOLE }, {} )
 _CARD_FIELDS  = ( { "heading": _TEXT }, { "lines": _TEXTS } )
 _PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KIND }, { "width": _WHOLE, "height": _WHOLE, "splits_from": _TEXT } )
