@@ -43,6 +43,7 @@ from cosa.repo.duplicate_check import extract
 from cosa.repo.symindex import build, js_index, py_index, paths as sym_paths, spec as sp
 from cosa.repo.symindex.candidates import errors as cand_errors, storage_paths
 from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+from lupin_cli.claude_code.hooks.lib.session_bridge import _pid_confirmed_dead
 from lupin_mcp import duplicate_check_daily as daily
 from lupin_mcp import fleet_cap_ini_io
 from lupin_mcp import reuse_exit_gate as eg
@@ -53,6 +54,7 @@ from lupin_mcp.reuse_needset import errors as needset_errors
 from lupin_mcp.reuse_needset import source_at
 
 WORKTREE_PREFIX  = "reuse-gate-"                                    # the detached worktrees of this gate, beside the daily check's
+WORKTREE_NAME    = re.compile( rf"{WORKTREE_PREFIX}[0-9a-f]{{9}}-([1-9][0-9]*)(-base)?" )     # the commit, then the process id of the run that made it
 UNREADABLE       = ( OSError, ValueError, RuntimeError, SyntaxError, needset_errors.NeedsetError, dc_errors.DuplicateCheckError )     # what makes a run "could not check"
 BASE_CANDIDATES  = ( "main", "origin/main" )                    # the branches a branch is merged into, when --base and the key `reuse merge gate base` are both absent
 LOCALS_MARK      = ro.LOCALS_MARK                            # the gate does not count a definition nested in a function
@@ -208,6 +210,29 @@ def document_context( root, path, added ):
     return eg.parse_rulings( whole ), paid
 
 
+
+def remove_dead_runs_trees( root ):
+    """
+    Remove the detached worktrees that killed gate runs left behind.
+
+    Requires:
+        - root is a git working tree
+
+    Ensures:
+        - a tree named by this gate for a process that no longer exists is unlocked and removed
+        - a tree whose process exists is left, this process's own included; one left behind by a reused id waits for a later run
+        - any other name under the worktrees folder is left alone
+        - returns the names removed, sorted
+    """
+    removed = []
+    for tree in sorted( ( pathlib.Path( root ) / source_at.WORKTREES ).glob( f"{WORKTREE_PREFIX}*" ) ):
+        named = WORKTREE_NAME.fullmatch( tree.name )
+        if named is None or not _pid_confirmed_dead( int( named.group( 1 ) ) ): continue
+        daily.release( root, tree )
+        removed.append( tree.name )
+    return removed
+
+
 def added_definition_ids( root, base_sha ):
     """
     List the symbol ids of the definitions HEAD adds since base_sha.
@@ -224,6 +249,7 @@ def added_definition_ids( root, base_sha ):
         - ids follow the symbol index's rule (module and name, the repository prefix, `#2` for a repeat), so they match a ruling's symbol
         - the two detached worktrees are removed whether the call ends or fails
         - their names carry this process's id, so two runs on one commit never share or remove each other's tree
+        - the worktrees a killed run left are removed first, by remove_dead_runs_trees
         - returns the ids sorted
 
     Raises:
@@ -232,6 +258,7 @@ def added_definition_ids( root, base_sha ):
     """
     window = daily.window_of( root, { "commit": base_sha }, None, "HEAD" )
     files  = [ f for f in daily.changed_files( root, window ) if ro.is_indexed( f, root ) ]
+    remove_dead_runs_trees( root )
     if not files: return []
     stem   = pathlib.Path( root ) / source_at.WORKTREES / f"{WORKTREE_PREFIX}{window[ 'end' ][ :9 ]}-{os.getpid()}"
     tree   = source_at.ensure_worktree( root, window[ "end" ], stem )

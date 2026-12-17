@@ -6,6 +6,7 @@ copied from a seat, as in test_reuse_refusals. Nothing calls a model and nothing
 """
 import io
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -303,6 +304,18 @@ def test_two_runs_on_one_commit_do_not_share_or_remove_each_others_worktrees( re
     code, text = run( repo, data, tmp_path )
     assert inner[ 0 ].returncode == 1 and "MISSING repo:pkg.mod.fresh" in inner[ 0 ].stdout, inner[ 0 ].stderr
     assert code == 1 and "MISSING repo:pkg.mod.fresh" in text and worktrees( repo ) == [ str( repo ) ]
+
+
+def test_the_trees_of_a_killed_run_are_removed_and_a_live_runs_are_left( repo, data, tmp_path ):
+    """A killed gate leaves its trees locked; the next run removes them, and no other tree."""
+    gone = subprocess.Popen( [ "true" ] )
+    gone.wait()
+    folder = repo / mg.source_at.WORKTREES
+    left   = [ f"reuse-gate-{'a' * 9}-{os.getpid()}", f"reuse-gate-mine-{gone.pid}" ]
+    for name in [ f"reuse-gate-{'a' * 9}-{gone.pid}", f"reuse-gate-{'a' * 9}-{gone.pid}-base", *left ]: mg.source_at.ensure_worktree( repo, "HEAD", folder / name )
+    run( repo, data, tmp_path )
+    assert sorted( pathlib.Path( p ).name for p in worktrees( repo )[ 1: ] ) == sorted( left )
+    assert mg.remove_dead_runs_trees( repo ) == []
 
 
 def test_a_ruling_and_an_outcome_line_cover_a_new_function( repo, data, tmp_path ):
