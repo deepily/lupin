@@ -30,7 +30,11 @@ ETC="${LUPIN_ETC_DIR:-/etc}"
 for kind in cron at; do
     ! grep -qx "$SEAT_USER" "$ETC/$kind.allow" 2>/dev/null || die "$SEAT_USER is named in $ETC/$kind.allow: take it out first"
     [ "$kind" = at ] && [ ! -e "$ETC/at.deny" ] && continue
-    grep -qx "$SEAT_USER" "$ETC/$kind.deny" 2>/dev/null || echo "$SEAT_USER" >> "$ETC/$kind.deny"
+    if ! grep -qx "$SEAT_USER" "$ETC/$kind.deny" 2>/dev/null; then
+        # A last line with no newline would take the name onto its end, and the account would not be denied.
+        [ ! -s "$ETC/$kind.deny" ] || [ -z "$( tail -c 1 "$ETC/$kind.deny" )" ] || echo >> "$ETC/$kind.deny"
+        echo "$SEAT_USER" >> "$ETC/$kind.deny"
+    fi
 done
 crontab -r -u "$SEAT_USER" 2>/dev/null || true
 loginctl disable-linger "$SEAT_USER" || die "lingering could not be turned off for $SEAT_USER"

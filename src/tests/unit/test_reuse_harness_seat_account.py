@@ -106,6 +106,12 @@ def test_the_account_is_denied_cron_and_at_once( host ):
     assert ( host.etc / "at.deny" ).read_text() == "daemon\nlupin-seat\n"
 
 
+def test_a_deny_file_with_no_final_newline_keeps_its_last_name( host ):
+    ( host.etc / "cron.deny" ).write_text( "daemon" )
+    assert host( ACCOUNT, str( host.admin ) ).returncode == 0
+    assert ( host.etc / "cron.deny" ).read_text() == "daemon\nlupin-seat\n"
+
+
 def test_no_at_deny_file_is_made_where_only_root_may_use_at( host ):
     assert host( ACCOUNT, str( host.admin ) ).returncode == 0
     assert not ( host.etc / "at.deny" ).exists()

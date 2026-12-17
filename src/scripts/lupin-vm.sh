@@ -308,7 +308,9 @@ Harness runs:
                          point of LUPIN_VM_SHEET_FREEZE (default F1) is in the sheet folder it sends.
   harness-provision      after harness-setup and install-cli: build the clone's .venv with
                          Chromium (sudo for its system libraries), start a database server of its own on 127.0.0.1
-                         (LUPIN_VM_EXPERIMENT_DB_PORT, default 5433), make its roles and try the test login. It
+                         (LUPIN_VM_EXPERIMENT_DB_PORT, default 5433), make its roles and try the test login. A run
+                         is given no model key: it calls the key proxy on port LUPIN_VM_EXPERIMENT_PROXY_PORT,
+                         default 17999. It
                          refuses while a hold file is there. --dry-run prints every remote command.
   harness-run <run-id> <driver args>
                          start one run on the VM as the unit reuse-run-<run-id>, from the clone in /mnt/lupin-data/reuse-experiment

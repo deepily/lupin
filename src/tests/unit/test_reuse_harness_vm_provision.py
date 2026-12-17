@@ -33,6 +33,7 @@ exec "$@"
 DOCKER = r'''#!/bin/bash
 echo "docker $* [pw=${PGPASSWORD:-}]" >> "$STUB_RAN"
 [ "$1 $2" = "network inspect" ] && { [ -z "${STUB_NO_NETWORK:-}" ] || exit 1; }
+[ "$1 $2" = "network inspect" ] && case "$*" in *Gateway*) echo "${STUB_GATEWAY-172.30.0.1}"; exit 0 ;; esac
 [ "$1 $2" = "network inspect" ] && { echo "${STUB_SUBNET-172.30.0.0/16}"; exit 0; }
 if [ "$1" = inspect ]; then
     case "$*" in *Config.Env*) cat "$STUB_REST_ENV" ;; *) echo registry/lupin:9 ;; esac
@@ -158,44 +159,48 @@ def test_the_verb_builds_the_venv_then_the_database_then_tries_the_login( host )
         server.USER_VARIABLE    : f"{os.getuid()}:{os.getgid()}",
         server.MEMORY_VARIABLE  : "12g",
         server.BLOCK_VARIABLE   : "Lupin:+Testing",
-        server.MOUNTS_VARIABLE  : f"{host.tmp}/checkout/src/conf/keys/model-key:/var/lupin/src/conf/keys/model-key:ro",
+        server.MOUNTS_VARIABLE  : f"{host.experiment}/placeholder-model-key:/var/lupin/src/conf/keys/model-key:ro",
         **{ ( server.ENV_PREFIX if name.startswith( "LUPIN_" ) else server.VERTEX_PREFIX ) + name : value
-            for name, value in ( line.split( "=", 1 ) for line in REST_ENV.splitlines()[ 1: ] ) } }
+            for name, value in ( line.split( "=", 1 ) for line in REST_ENV.splitlines()[ 1: ] ) },
+        server.ENV_PREFIX + "LUPIN_MODEL_SERVER_URL" : "http://172.30.0.1:17999" }
     everything = ( host.experiment / "run-container.env" ).read_text() + done.stdout + done.stderr
     assert "key-value-never-copied" not in everything and "not-for-a-run" not in everything
 
 
-def keys_seen_in_the_container( host ):
-    """
-    Return the key names a run's container would hold, from the mounts written for it.
-
-    No key is tracked, so the run tree holds none. A key is seen only through a mount of it or of its folder.
-    """
-    written = dict( line.split( "=", 1 ) for line in ( host.experiment / "run-container.env" ).read_text().splitlines() )
-    seen    = []
-    for mount in written[ server.MOUNTS_VARIABLE ][ 1:-1 ].split( ";" ):
-        source, target = mount.split( ":" )[ :2 ]
-        for path in ( host.tmp / "checkout/src/conf/keys" ).iterdir():
-            inside = f"/var/lupin/src/conf/keys/{path.name}"
-            if ( str( path ) == source and target == inside ) or ( path.parent == Path( source ) and f"{target}/{path.name}" == inside ): seen.append( path.name )
-    return sorted( seen )
-
-
-def test_a_key_that_is_not_listed_is_not_visible_inside_the_container( host ):
+def test_a_run_is_given_a_placeholder_and_no_key_of_the_live_server( host ):
     assert host().returncode == 0
-    assert keys_seen_in_the_container( host ) == [ "model-key" ]
+    written = dict( line.split( "=", 1 ) for line in ( host.experiment / "run-container.env" ).read_text().splitlines() )
+    mounts  = written[ server.MOUNTS_VARIABLE ][ 1:-1 ].split( ";" )
+    assert mounts == [ f"{host.experiment}/placeholder-model-key:/var/lupin/src/conf/keys/model-key:ro" ]
+    assert ( host.experiment / "placeholder-model-key" ).read_text() == "placeholder: the key proxy adds the key\n"
 
 
-def test_a_further_key_is_seen_only_when_it_is_listed_by_name( host ):
-    done = host( LUPIN_VM_RUN_KEYS="billed-provider-key" )
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert keys_seen_in_the_container( host ) == [ "billed-provider-key", "model-key" ]
+def test_the_proxy_is_told_the_real_server_and_the_key_name_but_no_key( host ):
+    assert host().returncode == 0
+    assert ( host.experiment / "proxy.env" ).read_text().splitlines() == [
+        'LUPIN_PROXY_ADDRESS="172.30.0.1"', 'LUPIN_PROXY_PORT="17999"',
+        'LUPIN_PROXY_UPSTREAM="https://model.example"', 'LUPIN_PROXY_KEY_NAME="model-key"' ]
 
 
-@pytest.mark.parametrize( "listed, why", [ ( "no-such-key", "no readable key no-such-key" ), ( "a/b", "not a list of key names" ), ( "..", "no readable key .." ) ] )
-def test_a_listed_key_that_cannot_be_mounted_is_refused( host, listed, why ):
-    done = host( LUPIN_VM_RUN_KEYS=listed )
-    assert done.returncode != 0 and why in done.stderr and not ( host.experiment / "run-container.env" ).exists()
+def test_the_proxy_port_is_a_setting( host ):
+    assert host( LUPIN_VM_EXPERIMENT_PROXY_PORT="18111" ).returncode == 0
+    assert 'LUPIN_PROXY_PORT="18111"' in ( host.experiment / "proxy.env" ).read_text()
+    assert "http://172.30.0.1:18111" in ( host.experiment / "run-container.env" ).read_text()
+
+
+def test_a_run_network_with_no_ipv4_gateway_stops_before_the_settings_are_written( host ):
+    done = host( STUB_GATEWAY="" )
+    assert done.returncode != 0 and "no IPv4 gateway" in done.stderr
+    assert not ( host.experiment / "run-container.env" ).exists()
+
+
+@pytest.mark.parametrize( "extra, why", [
+    ( { "LUPIN_VM_RUN_KEYS" : "billed-provider-key" }, "no longer read" ),
+    ( { "LUPIN_VM_EXPERIMENT_PROXY_PORT" : "80 x" }, "is not a port" ),
+] )
+def test_a_further_key_or_a_port_that_is_not_one_is_refused( host, extra, why ):
+    done = host( **extra )
+    assert done.returncode != 0 and why in done.stderr and not ( host.experiment / "run-container.env" ).exists(), done.stderr
 
 
 RULE = "DOCKER-USER -s 172.30.0.0/16 -d 169.254.169.254 -p tcp ! --dport 53 -j DROP"

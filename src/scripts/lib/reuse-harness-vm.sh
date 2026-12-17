@@ -145,8 +145,12 @@ echo CLONE_AT \$( git -C $HS_CLONE rev-parse HEAD )"
         HP_OPTIONAL="LUPIN_GCP_PROJECT_ID CLAUDE_CODE_USE_VERTEX CLOUD_ML_REGION ANTHROPIC_VERTEX_PROJECT_ID ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL"
         HP_READ_REST="rest_env=\$( sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' $REST_CONTAINER ) || { echo 'no $REST_CONTAINER container to read the settings from: deploy the VM first' >&2; exit 3; }
 rest_value() { printf '%s\\n' \"\$rest_env\" | sed -n \"s/^\$1=//p\" | head -1; }"
-        HP_EXTRA_KEYS="${LUPIN_VM_RUN_KEYS:-}"
-        [[ "$HP_EXTRA_KEYS" =~ ^[A-Za-z0-9._\ -]*$ ]] || die "LUPIN_VM_RUN_KEYS is not a list of key names: '$HP_EXTRA_KEYS'"
+        # A run is given no key of the live server. It mounts a placeholder under the model key's name, and calls the key
+        # proxy that reuse-seat-install.sh puts on the run network's own address.
+        [ -z "${LUPIN_VM_RUN_KEYS:-}" ] || die "LUPIN_VM_RUN_KEYS is no longer read: a run is given no key of the live server"
+        HP_PROXY_PORT="${LUPIN_VM_EXPERIMENT_PROXY_PORT:-17999}"
+        [[ "$HP_PROXY_PORT" =~ ^[0-9]{4,5}$ ]] || die "LUPIN_VM_EXPERIMENT_PROXY_PORT is not a port: '$HP_PROXY_PORT'"
+        HP_PLACEHOLDER="$VM_EXPERIMENT_DIR/placeholder-model-key"
         # A run's container must not reach the metadata server, which hands out the VM account's token. The same address
         # answers the VM's name lookups, so DNS stays and every other TCP connection there is dropped, from the run
         # network only. The rule does not survive a reboot; harness-run then refuses until this verb is run again.
@@ -176,9 +180,7 @@ done
 key=\$( rest_value LUPIN_MODEL_SERVER_API_KEY_NAME )
 case \"\$key\" in *[!A-Za-z0-9._-]*) echo \"not a key name: \$key\" >&2; exit 3 ;; esac
 # A key is looked for, never read or copied. A run's container reads it under this login's uid.
-for k in \$key $HP_EXTRA_KEYS; do
-    [ -f $VM_ROOT/src/conf/keys/\$k ] && [ -s $VM_ROOT/src/conf/keys/\$k ] && [ -r $VM_ROOT/src/conf/keys/\$k ] || { echo \"no readable key \$k at $VM_ROOT/src/conf/keys/\$k\" >&2; exit 3; }
-done
+[ -f $VM_ROOT/src/conf/keys/\$key ] && [ -s $VM_ROOT/src/conf/keys/\$key ] && [ -r $VM_ROOT/src/conf/keys/\$key ] || { echo \"no readable key \$key at $VM_ROOT/src/conf/keys/\$key\" >&2; exit 3; }
 df -h $VM_EXPERIMENT_DIR"
         remote_script "harness-provision venv" "set -e
 export PATH=\"\$HOME/.local/bin:\$PATH\"
@@ -204,15 +206,18 @@ echo DATABASE_READY"
         # the one the app server runs and the uid is the clone owner's. Each key file is mounted by name, so no other is seen.
         remote_script "harness-provision settings" "set -e
 $HP_READ_REST
-mounts=
-for k in \$( rest_value LUPIN_MODEL_SERVER_API_KEY_NAME ) $HP_EXTRA_KEYS; do
-    mounts=\"\${mounts:+\$mounts;}$VM_ROOT/src/conf/keys/\$k:/var/lupin/src/conf/keys/\$k:ro\"
-done
+key=\$( rest_value LUPIN_MODEL_SERVER_API_KEY_NAME )
+gateway=\$( sudo docker network inspect -f '{{range .IPAM.Config}}{{println .Gateway}}{{end}}' $HP_NETWORK | grep -m1 '^[0-9][0-9.]*\$' ) || { echo 'no IPv4 gateway on $HP_NETWORK' >&2; exit 3; }
+echo 'placeholder: the key proxy adds the key' > $HP_PLACEHOLDER
+chmod 644 $HP_PLACEHOLDER
+printf '%s=\"%s\"\\n' LUPIN_PROXY_ADDRESS \"\$gateway\" LUPIN_PROXY_PORT $HP_PROXY_PORT LUPIN_PROXY_UPSTREAM \"\$( rest_value LUPIN_MODEL_SERVER_URL )\" LUPIN_PROXY_KEY_NAME \"\$key\" > $VM_EXPERIMENT_DIR/proxy.env
+mounts=$HP_PLACEHOLDER:/var/lupin/src/conf/keys/\$key:ro
 image=\$( sudo docker inspect -f '{{.Config.Image}}' $REST_CONTAINER ) || { echo 'no $REST_CONTAINER container to read the image from: deploy the VM first' >&2; exit 3; }
 printf '%s=\"%s\"\\n' LUPIN_REUSE_RUN_NETWORK $HP_NETWORK LUPIN_REUSE_RUN_DB_HOST $HP_DB LUPIN_REUSE_RUN_IMAGE \"\$image\" LUPIN_REUSE_RUN_USER \"\$( id -u ):\$( id -g )\" LUPIN_REUSE_RUN_MEMORY $HP_MEMORY LUPIN_REUSE_RUN_CONFIG_BLOCK '$HP_BLOCK' LUPIN_REUSE_RUN_MOUNTS \"\$mounts\" > $VM_EXPERIMENT_DIR/run-container.env.new
 $HP_READ_REST
 for n in $HP_REQUIRED $HP_OPTIONAL; do
     v=\$( rest_value \$n )
+    [ \$n != LUPIN_MODEL_SERVER_URL ] || v=http://\$gateway:$HP_PROXY_PORT
     [ -n \"\$v\" ] || continue
     case \"\$v\" in *[\\\"\\\\]*) echo \"\$n holds a quote or a backslash, which an environment file cannot carry\" >&2; exit 3 ;; esac
     case \$n in LUPIN_*) p=LUPIN_REUSE_RUN_ENV_ ;; *) p=LUPIN_REUSE_RUN_VERTEX_ ;; esac
