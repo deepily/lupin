@@ -17,7 +17,7 @@ The action deny-list lives here. A replay must never approve, delete, submit, se
 never reach the API's write doors either. So a step is denied when its selector holds a denied word, or when
 its address is under /api/. Long words match anywhere in the lower-cased text, so "btn-Submit" and "payment" are
 both refused. Short words such as "run" match only as a word of their own, so "trunk" is not refused and "runBtn" is.
-A false refusal costs one rewritten selector; a miss costs a real action.
+A false refusal costs a rewritten selector, or the step when the control itself shows the word. A miss costs a real action.
 """
 
 import posixpath
@@ -36,8 +36,8 @@ DENIED_WORDS  = ( "approve", "delete", "submit", "send", "pay", "speak", "remove
                   "checkout" )
 # Found inside too many harmless words, so each of these counts only when it stands alone.
 DENIED_WHOLE  = ( "yes", "ok", "post", "reply", "buy", "accept", "grant", "reset", "run", "start", "kill", "cancel", "play", "listen", "voice",
-                  "audio", "tts" )
-CAMEL_RE      = re.compile( r"(?<=[a-z0-9])(?=[A-Z])" )
+                  "audio", "tts", "reload", "reinit", "restart", "resume", "archive", "reject", "stop", "clear" )
+CAMEL_RE      = re.compile( r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])" )
 WORD_RE       = re.compile( r"[a-z0-9]+" )
 API_PREFIX    = "/api/"
 VENUES        = ( "7999", "8000" )
@@ -77,14 +77,15 @@ def step_denial( step ):
         - step is a dict that passed validate_script
 
     Ensures:
-        - a goto to an address under /api/ is refused as a write door, also when dots, escapes or backslashes hide the path
+        - a goto to an address under /api/ is refused as a write door, also when dots, escapes, tabs or backslashes hide the path
         - a click or fill whose selector holds a denied word is refused, naming the word
         - a wait_for is never refused: it only watches
         - returns a one-line reason, or None
     """
     action = step[ "action" ]
     if action == "goto":
-        path = urllib.parse.unquote( re.split( r"[?#]", step[ "url" ] )[ 0 ] ).replace( "\\", "/" )
+        # A browser drops tabs and line breaks from an address before it reads it.
+        path = urllib.parse.unquote( re.split( r"[?#]", re.sub( r"[\t\r\n]", "", step[ "url" ] ) )[ 0 ] ).replace( "\\", "/" )
         if f"{posixpath.normpath( path )}/".startswith( API_PREFIX ): return f"goto {step[ 'url' ]} reaches the API, which a replay must not"
         return None
     if action in ( "click", "fill" ):

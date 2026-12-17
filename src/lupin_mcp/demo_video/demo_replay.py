@@ -62,6 +62,44 @@ END_HOLD_MS       = 500
 SAFE_METHODS      = ( "GET", "HEAD", "OPTIONS" )
 # The live page reads its updates from these. Any other socket may buy speech, so it is never opened.
 SAFE_SOCKETS      = ( "/ws/queue/", "/ws/audio/" )
+# Reads that change something on the server: one reloads the live configuration, the other deletes orphaned rows.
+ACTING_READS      = ( "/api/init", "/admin/snapshots/search" )
+# A worker's requests and sockets pass the guard unseen, so a page may not start one.
+NO_WORKERS        = "delete window.Worker; delete window.SharedWorker;"
+WORDS_SCRIPT      = """el => {
+    const CONTROLS = 'button, a, label, input, select, summary, [role=button], [role=link], [role=menuitem], [role=menuitemcheckbox], '
+                   + '[role=menuitemradio], [role=option], [role=tab], [role=switch], [role=checkbox], [role=radio]';
+    const NAMES    = [ 'aria-label', 'title', 'id', 'name', 'type', 'data-testid', 'href', 'formaction', 'alt' ];
+    const up       = node => node.assignedSlot || node.parentElement || node.getRootNode().host || null;
+    const around   = node => { let at = node && up( node ); while ( at && !at.matches( CONTROLS ) ) at = up( at ); return at; };
+    const under    = () => {
+        const box = el.getBoundingClientRect();
+        let x = box.x + box.width / 2, y = box.y + box.height / 2, hit = el.getRootNode().elementFromPoint( x, y );
+        if ( !hit || !el.contains( hit ) ) return null;
+        for ( let depth = 0; depth < 20; depth++ ) {
+            let inner = null;
+            if ( hit.shadowRoot ) inner = hit.shadowRoot.elementFromPoint( x, y );
+            else if ( hit.contentDocument ) {
+                const frame = hit.getBoundingClientRect();
+                x -= frame.x + hit.clientLeft; y -= frame.y + hit.clientTop;
+                inner = hit.contentDocument.elementFromPoint( x, y );
+            }
+            if ( !inner || inner === hit ) break;
+            hit = inner;
+        }
+        return hit;
+    };
+    const said = node => [
+        node.innerText, node.value, ...NAMES.map( name => node.getAttribute( name ) ),
+        ...( node.getAttribute( 'aria-labelledby' ) || '' ).split( ' ' ).filter( Boolean )
+            .map( id => node.getRootNode().getElementById( id ) ).map( one => one && one.textContent ),
+        ...[ ...( node.labels || [] ) ].map( one => one.textContent ),
+        ...[ ...node.querySelectorAll( '[alt], [aria-label], [title], title' ) ]
+            .flatMap( one => [ one.getAttribute( 'alt' ), one.getAttribute( 'aria-label' ), one.getAttribute( 'title' ), one.localName === 'title' && one.textContent ] ),
+    ];
+    const hit = under();
+    return [ ...new Set( [ el, around( el ), hit, around( hit ) ].filter( Boolean ).flatMap( said ).filter( Boolean ) ) ].join( ' ' );
+}"""
 EXIT_OK, EXIT_FAILED, EXIT_DENIED = 0, 1, 3
 
 
@@ -195,15 +233,11 @@ def element_words( element ):
         - element is a Playwright element handle
 
     Ensures:
-        - returns its text, aria-label, title, id, name, value, test id, link address and form address, and its type only
-          when the page wrote one, joined by spaces
-        - reads the same from the button, link, label or input around it, so an icon inside a button speaks for the button
+        - returns its text, value, labels, title, id, name, type, test id and addresses, joined by spaces, each once
+        - reads the same from the control around it, so an icon inside a button speaks for the button
+        - reads the same from what lies under its centre, where a click lands, also inside a shadow root or a frame of this site
     """
-    return element.evaluate(
-        "el => [ el, el.parentElement && el.parentElement.closest( 'button, a, [role=button], label, input, summary' ) ].filter( Boolean )"
-        ".flatMap( one => [ one.innerText, one.value, ...[ 'aria-label', 'title', 'id', 'name', 'type', 'data-testid', 'href', 'formaction' ]"
-        ".map( name => one.getAttribute( name ) ) ] ).filter( Boolean ).join( ' ' )"
-    )
+    return element.evaluate( WORDS_SCRIPT )
 
 
 def run_step( page, step, base_url, timeline, pause ):
@@ -216,7 +250,8 @@ def run_step( page, step, base_url, timeline, pause ):
 
     Ensures:
         - a click is held first; the element is then found, waited on until enabled, read, and that same element is clicked
-        - so a label that changes during the hold is read after it changed
+        - a click is tried without pressing before the read, so a label that changes while the button is covered, moving or
+          hovered over is read after it changed
         - a click or fill is refused when the element, or the control around it, names a denied word
         - a click or fill is noted on timeline as the Locator action it stands for, and its hold is not
         - goto joins the venue's address and the step's path
@@ -241,6 +276,7 @@ def run_step( page, step, base_url, timeline, pause ):
             timeline.holding = False
     element = locator.element_handle()
     element.wait_for_element_state( "enabled" )
+    if action == "click": element.click( trial=True )
     word = demo_script.denied_word( element_words( element ) )
     if word is not None: raise DeniedStep( f"{action} {step[ 'selector' ]} reaches a control that may {word}" )
     began = timeline.clock()
@@ -251,35 +287,41 @@ def run_step( page, step, base_url, timeline, pause ):
         timeline.record( f"Locator.{action}", describe_target( "Locator", action, locator, () ), began )
 
 
-def guard_writes( context, blocked ):
+def guard_writes( context, blocked, base_url ):
     """
     Turn away every request that is not a read, and every socket but the page's own.
 
     Requires:
         - context is a Playwright browser context
         - blocked is a list the turned-away requests are added to, as "METHOD path"
+        - base_url is the venue's address
 
     Ensures:
-        - reads (get, head, options) are passed on to whatever handles them next, or the network
+        - reads (get, head, options) are passed on to whatever handles them next, or the network, except ACTING_READS
         - any other request, to any address, is aborted and noted without its query or body
-        - a socket under SAFE_SOCKETS is connected; any other never reaches the server and is noted as "SOCKET address"
+        - a page cannot start a worker, whose requests this guard would not see
+        - a socket under SAFE_SOCKETS on the venue itself is connected; any other never reaches the server and is noted as "SOCKET address"
     """
     def handler( route ):
         request = route.request
-        if request.method in SAFE_METHODS:
+        address = request.url.partition( "?" )[ 0 ]
+        acting  = urllib.parse.unquote( urllib.parse.urlsplit( address ).path ).rstrip( "/" ) in ACTING_READS
+        if request.method in SAFE_METHODS and not acting:
             route.fallback()
             return
-        blocked.append( f"{request.method} {request.url.partition( '?' )[ 0 ]}" )
+        blocked.append( f"{request.method} {address}" )
         route.abort()
 
     def on_socket( socket ):
         address = socket.url.partition( "?" )[ 0 ]
-        if urllib.parse.urlsplit( address ).path.startswith( SAFE_SOCKETS ):
+        parts   = urllib.parse.urlsplit( address )
+        if parts.netloc == urllib.parse.urlsplit( base_url ).netloc and parts.path.startswith( SAFE_SOCKETS ):
             socket.connect_to_server()
             return
         # Left unconnected: the page sees a silent socket. Calling close() here would hang Playwright's sync API.
         blocked.append( f"SOCKET {address}" )
 
+    context.add_init_script( NO_WORKERS )
     context.route( "**/*", handler )
     context.route_web_socket( re.compile( "" ), on_socket )
 
@@ -348,7 +390,7 @@ def record_in( playwright, script, base_url, login, folder, pause, report, timel
         # A service worker's requests would pass the guard unseen, so none may start.
         context = browser.new_context( storage_state=state, viewport=VIEWPORT, record_video_dir=scratch, record_video_size=VIEWPORT,
                                        service_workers="block" )
-        guard_writes( context, report[ "blocked_requests" ] )
+        guard_writes( context, report[ "blocked_requests" ], base_url )
         page    = context.new_page()
         timeline.started = timeline.clock()
         with recording_actions( timeline, targets=targets, pause=0 ):   # run_step holds its own clicks
@@ -362,11 +404,11 @@ def record_in( playwright, script, base_url, login, folder, pause, report, timel
                     break
                 finally:
                     for entry in timeline.actions[ before: ]: entry[ "step" ] = step[ "name" ]
-        # A page closed before the recorder drew a frame leaves no video file, so hold the last picture a moment.
         page.wait_for_timeout( END_HOLD_MS )
-        video = page.video
+        # Asked for while the page is open, the path waits for the first frame. A page closed before it leaves no file.
+        recorded = page.video.path()
         context.close()
-        shutil.move( video.path(), folder / VIDEO_NAME )
+        shutil.move( recorded, folder / VIDEO_NAME )
     finally:
         browser.close()
 
