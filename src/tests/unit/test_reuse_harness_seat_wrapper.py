@@ -482,3 +482,45 @@ def test_a_folder_that_holds_a_kept_path_but_is_a_link_is_moved_whole_and_its_ta
     left = wrapper.leave_behind( home, "run-1", stamp="a" )
     assert ( left / ".claude" ).is_symlink() and not os.path.lexists( home / ".claude" )
     assert ( target / ".credentials.json" ).read_text() == "x"
+
+
+class Missing( Host ):
+    """A host whose run call raises, as a missing program or a failing one does."""
+
+    def __init__( self, looks, absent=(), failing=(), error=PermissionError ):
+        super().__init__( looks )
+        self.absent, self.failing, self.error = absent, failing, error
+
+    def run( self, argv, **kwargs ):
+        if argv[ 0 ] in self.absent: raise FileNotFoundError( argv[ 0 ] )
+        if argv[ 0 ] in self.failing: raise self.error( argv[ 0 ] )
+        return super().run( argv, **kwargs )
+
+
+def test_a_host_without_atq_has_no_queued_jobs_and_stop_all_still_answers( tmp_path ):
+    host = Missing( [ [ 11 ], [] ], absent=( "atq", ) )
+    assert stopped( host, tmp_path ) == ( 0, b"NO_PROCESS_LEFT\n" )
+    assert host.killed == [ -1, -1 ] and "atrm" not in " ".join( host.ran )
+
+
+def test_stop_all_on_a_machine_with_no_atq_program_at_all_answers_and_refuses_no_more_than_before( tmp_path, monkeypatch ):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    ( bin_dir / "crontab" ).write_text( "#!/bin/sh\nexit 1\n" )
+    ( bin_dir / "crontab" ).chmod( 0o755 )
+    monkeypatch.setenv( "PATH", str( bin_dir ) )
+    home = tmp_path / "lupin-seat"
+    home.mkdir()
+    sink = io.BytesIO()
+    wrapper.stop_all( home, "run-1", io.BytesIO(), sink, find=lambda uid, keep : [], kill=lambda *a : None, linger=tmp_path / "linger", caller=lambda : "lupin-seat" )
+    assert sink.getvalue() == b"NO_PROCESS_LEFT\n"
+
+
+@pytest.mark.parametrize( "absent, failing", [ ( (), ( "crontab", ) ), ( ( "crontab", ), () ), ( (), ( "atq", ) ), ( (), ( "atrm", ) ) ] )
+def test_a_failure_while_clearing_the_crontab_or_jobs_still_kills_every_process_and_then_refuses( tmp_path, capsys, absent, failing ):
+    host = Missing( [ [ 11 ], [] ], absent=absent, failing=failing )
+    host.queue = "4\tWed Dec 16\n"
+    assert stopped( host, tmp_path ) == ( 2, b"" )
+    assert host.killed == [ -1, -1 ]
+    said = capsys.readouterr().err
+    assert "every process is stopped, but the crontab or queued jobs could not be cleared" in said

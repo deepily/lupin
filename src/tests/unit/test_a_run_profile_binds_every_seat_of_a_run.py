@@ -676,3 +676,17 @@ def test_a_profile_written_with_a_seat_object_reads_back_with_it( tmp_path ):
     ( tmp_path / "settings.json" ).write_text( "{}" )
     seat = dict( SEAT, settings_file=str( tmp_path / "settings.json" ), mcp_file=str( tmp_path / "mcp.json" ) )
     assert run_profile.write_run_profile( str( tmp_path / "w.json" ), "run-1", str( tmp_path ), "m", [], True, seat=seat )[ "seat" ] == seat
+
+
+def test_a_profile_asked_for_with_a_seat_tree_needs_that_tree_named_and_not_seen( tmp_path ):
+    ( tmp_path / "settings.json" ).write_text( "{}" )
+    seat = dict( SEAT, settings_file=str( tmp_path / "settings.json" ), mcp_file=str( tmp_path / "mcp.json" ) )
+    unseen = str( tmp_path / "closed" / "runs" / "run-1" / "tree" )
+    made = run_profile.write_run_profile( str( tmp_path / "a.json" ), "run-1", unseen, "m", [], True, seat=seat, seat_tree=unseen )
+    assert made[ "run_tree" ] == unseen and not os.path.exists( unseen )
+    with pytest.raises( run_profile.RunProfileError, match="must be the seat account's tree" ):
+        run_profile.write_run_profile( str( tmp_path / "b.json" ), "run-1", str( tmp_path ), "m", [], True, seat=seat, seat_tree=unseen )
+    with pytest.raises( run_profile.RunProfileError, match="must be the seat account's tree" ):
+        run_profile.write_run_profile( str( tmp_path / "c.json" ), "run-1", "closed/tree", "m", [], True, seat=seat, seat_tree="closed/tree" )
+    with pytest.raises( run_profile.RunProfileError, match="must be an absolute path to a directory" ):
+        run_profile.read_run_profile( str( tmp_path / "a.json" ) )

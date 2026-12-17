@@ -192,25 +192,43 @@ def leave_behind( home, run_id, keep=KEEP, move_always=MOVE_ALWAYS, stamp=None )
     return target if moved else None
 
 
+def queued_jobs( run ):
+    """
+    Return the queued at jobs, one per line; a host without atq has none.
+
+    Raises:
+        - whatever else the run call raises; only a missing program means no jobs
+    """
+    try:
+        return run( [ "atq" ], capture_output=True, text=True ).stdout
+    except FileNotFoundError:
+        return ""
+
+
 def stop_all( home, run_id, source, sink, find=processes_of, kill=os.kill, clock=time.monotonic, sleep=time.sleep, run=subprocess.run, linger=LINGER_DIR, caller=name_of_caller, home_keep=KEEP, move_always=MOVE_ALWAYS ):
     """
     Stop the seat account's other processes, and answer only when none remains.
 
     Ensures:
         - nothing is touched unless the running account and the home's account are both lupin-seat
-        - the account's crontab and queued jobs are removed first, so neither starts a process again
+        - the account's crontab and queued jobs are removed first, so neither starts a process again; a host without atq has no queued jobs
+        - a failure while removing them does not stop the kill; the processes are stopped, then it refuses
         - once no process is left, everything in the home off the keep list is moved to runs/<run id>/left-behind/, never deleted
         - NO_PROCESS_LEFT is written only after a look finds no process, crontab, queued job or lingering
 
     Raises:
-        - Refused if a process is still there after STOP_SECONDS, or something could start one later
+        - Refused if a process is still there after STOP_SECONDS, if the crontab or queued jobs could not be cleared, or something could start one later
     """
     # Nothing below runs for any other account: it removes a crontab and signals every process it may.
     check_seat_account( caller(), home.name )
-    run( [ "crontab", "-r" ], capture_output=True )
-    queued = run( [ "atq" ], capture_output=True, text=True ).stdout.split( "\n" )
-    for line in queued:
-        if line.split(): run( [ "atrm", line.split()[ 0 ] ], capture_output=True )
+    # A failure here must not stop the kill below: the processes go first, and the refusal follows.
+    unclear = None
+    try:
+        run( [ "crontab", "-r" ], capture_output=True )
+        for line in queued_jobs( run ).split( "\n" ):
+            if line.split(): run( [ "atrm", line.split()[ 0 ] ], capture_output=True )
+    except Exception as error:
+        unclear = f"the crontab or queued jobs could not be cleared: {type( error ).__name__}: {error}"
     keep     = { os.getpid(), os.getppid() }
     deadline = clock() + STOP_SECONDS
     while True:
@@ -223,10 +241,11 @@ def stop_all( home, run_id, source, sink, find=processes_of, kill=os.kill, clock
         if not alive: break
         if clock() >= deadline: raise Refused( f"still running after {STOP_SECONDS} seconds: {alive}" )
         sleep( 0.2 )
+    if unclear is not None: raise Refused( f"every process is stopped, but {unclear}" )
     leave_behind( home, check_id( RUN_ID, run_id, "run id" ), home_keep, move_always )
     table = run( [ "crontab", "-l" ], capture_output=True, text=True )
     later = [ name for name, there in ( ( "crontab", table.returncode == 0 and table.stdout.strip() ),
-                                        ( "at jobs", run( [ "atq" ], capture_output=True, text=True ).stdout.strip() ),
+                                        ( "at jobs", queued_jobs( run ).strip() ),
                                         ( "lingering", ( linger / home.name ).exists() ) ) if there ]
     if later: raise Refused( f"something could start a process later: {', '.join( later )}" )
     sink.write( b"NO_PROCESS_LEFT\n" )
