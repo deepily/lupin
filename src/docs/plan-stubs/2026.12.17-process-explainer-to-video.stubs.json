@@ -219,7 +219,7 @@
             "ph3-s3",
             "ph4-s4"
           ],
-          "acceptance": "a run makes a folder, checks it, draws the preview and sends the card; a refused check stops before drawing; a non-admin is refused; the folder holds preview.mp4 and no video.webm"
+          "acceptance": "a run makes a folder, checks it, draws the preview and sends the card; a refused check stops before drawing; a non-admin is refused; the folder holds preview.mp4 and no video.webm; every explainer endpoint (view, redraw, notes, narrate) refuses the id of an ordinary demo video and changes nothing in its folder"
         },
         {
           "key": "ph5-s2",
@@ -230,7 +230,7 @@
           "depends_on": [
             "ph5-s1"
           ],
-          "acceptance": "in a browser: the shown sentence lights up, a click plays from it, an edit is checked and redrawn, a refusal appears beside its sentence, two sentences in one box become two lines, and an emptied box removes its sentence unless it is the scene's last"
+          "acceptance": "in a browser: the shown sentence lights up, a click plays from it, an edit is checked and redrawn, a refusal appears beside its sentence, two sentences in one box become two lines, and an emptied box removes its sentence unless it is the scene's last; a second Redraw, and a Redraw during a narration, are refused and leave every file as it was"
         },
         {
           "key": "ph5-s3",
@@ -252,18 +252,18 @@
           "depends_on": [
             "ph5-s3"
           ],
-          "acceptance": "in a browser with speech stubbed: No sends nothing, Yes sends one request, a second click buys nothing, and words that were not checked are refused by the server; the ordinary narrate door refuses an explainer's folder; the claim is renewed after each stage; the existing narration job's own tests still pass"
+          "acceptance": "in a browser with speech stubbed: No sends nothing, Yes sends one request, a second click buys nothing, and words that were not checked are refused by the server; a scene file changed after the click but before the job starts buys nothing; the ordinary narrate door refuses an explainer's folder; the claim is renewed after each stage; a run whose claim went stale and was taken by another stops, and leaves the other's claim in place; the existing narration job's own tests still pass"
         },
         {
           "key": "ph5-s5",
-          "name": "The gallery entry",
+          "name": "The gallery entry and old previews",
           "item_class": "task",
           "priority": "P1",
           "owner_role": "implementer",
           "depends_on": [
             "ph5-s4"
           ],
-          "acceptance": "a narrated explainer is listed, tagged, and linked to its viewer, with no microphone, also after an edit made it out of date; a folder that holds only a preview is not listed"
+          "acceptance": "a narrated explainer is listed, tagged, and linked to its viewer, with no microphone, also after an edit made it out of date; a folder that holds only a preview is not listed; the sweep deletes a planted old preview and keeps a new one, an old narrated one and an ordinary folder with no video"
         }
       ]
     },
@@ -273,7 +273,7 @@
       "steps": [
         {
           "key": "ph6-s1",
-          "name": "The host command: stills and checks for a scene file",
+          "name": "The host command: stills and checks for a scene file, and edited words copied back",
           "item_class": "task",
           "priority": "P1",
           "owner_role": "implementer",
@@ -281,7 +281,7 @@
             "ph2-s3",
             "ph4-s4"
           ],
-          "acceptance": "it writes a still per scene with Phase 2's draw, prints each check's result and exits non-zero when one fails; the word budget for 90 seconds at 204 words a minute is 306 words, and a script of 306 words paces to 90 seconds"
+          "acceptance": "it writes a still per scene with Phase 2's draw, prints each check's result and exits non-zero when one fails; given a run's id, it copies that run's edited scene file beside the explainer, and refuses when the file there has changed since the run began; the word budget for 90 seconds at 204 words a minute is 306 words, and a script of 306 words paces to 90 seconds"
         },
         {
           "key": "ph6-s2",
