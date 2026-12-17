@@ -31,6 +31,7 @@ Its unit is checks: one for the scan itself, one per outcome line, one per new d
 import argparse
 import collections
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -222,6 +223,7 @@ def added_definition_ids( root, base_sha ):
         - a renamed file is read against the path it had at base_sha, so a function counts as new only when it is absent under the old path
         - ids follow the symbol index's rule (module and name, the repository prefix, `#2` for a repeat), so they match a ruling's symbol
         - the two detached worktrees are removed whether the call ends or fails
+        - their names carry this process's id, so two runs on one commit never share or remove each other's tree
         - returns the ids sorted
 
     Raises:
@@ -231,7 +233,7 @@ def added_definition_ids( root, base_sha ):
     window = daily.window_of( root, { "commit": base_sha }, None, "HEAD" )
     files  = [ f for f in daily.changed_files( root, window ) if ro.is_indexed( f, root ) ]
     if not files: return []
-    stem   = pathlib.Path( root ) / source_at.WORKTREES / f"{WORKTREE_PREFIX}{window[ 'end' ][ :9 ]}"
+    stem   = pathlib.Path( root ) / source_at.WORKTREES / f"{WORKTREE_PREFIX}{window[ 'end' ][ :9 ]}-{os.getpid()}"
     tree   = source_at.ensure_worktree( root, window[ "end" ], stem )
     try:
         held = daily.definitions_held_at_start( root, window, files, base_sha, stem.with_name( f"{stem.name}-base" ), lambda f, d: ( f, d[ "name" ] ) )
