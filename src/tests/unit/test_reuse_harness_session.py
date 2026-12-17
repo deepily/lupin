@@ -444,3 +444,8 @@ def test_the_same_unknown_skill_result_still_answers_when_the_init_event_lists_t
 def test_an_unknown_skill_error_is_a_refusal_for_the_reviewer_only():
     name = arms.DENY_RULES[ arms.SURFACE_CHECK_EXISTS ]
     assert session.surface_answered( blind( tool_use( name ), tool_result( content=UNKNOWN, is_error=True ) ), arms.SURFACE_CHECK_EXISTS ) is True
+
+
+def test_a_skill_result_that_merely_contains_the_unknown_skill_phrase_but_is_not_an_error_still_answers():
+    unlisted = init( tools=[ "Skill" ], skills=[], slash_commands=[] )
+    assert session.surface_answered( stream( tool_use( "Skill", skill="reuse-reviewer" ), tool_result( content=UNKNOWN ), first=unlisted ), arms.SURFACE_REVIEWER ) is True
