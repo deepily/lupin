@@ -1,0 +1,19 @@
+{
+  "font"       : { "family": "Inter", "file": "/src/conf/fonts/Inter-SemiBold.ttf", "line_height": 1.18 },
+  "background" : "#FBFAF7",
+  "spacing"    : { "margin": 40, "top": 44, "gap": 44, "group_gap": 20, "padding": 10, "max_column": 360, "max_row": 200 },
+  "seconds"    : { "fade": 0.5, "move": 1.6, "light": 0.15 },
+  "kinds": {
+    "section"  : { "fill": "#FFFFFF", "stroke": "#475569", "stroke_width": 3, "radius": 14, "text": "#1F2328", "size": 36 },
+    "reviewer" : { "fill": "#E8EDF6", "stroke": "#3B5B92", "stroke_width": 3, "radius": 40, "text": "#1E3A6B", "size": 34 },
+    "cell"     : { "fill": "#FFFFFF", "stroke": "#8B95A1", "stroke_width": 3, "radius": 12, "text": "#1F2328", "size": 44 },
+    "finding"  : { "fill": "#FDE9C8", "stroke": "#B45309", "stroke_width": 3, "radius": 12, "text": "#7C3A06", "size": 34 },
+    "card"     : { "fill": "#FFFFFF", "stroke": "#475569", "stroke_width": 3, "radius": 14, "text": "#1F2328", "size": 38 },
+    "person"   : { "fill": "#FFFFFF", "stroke": "#475569", "stroke_width": 3, "radius": 14, "text": "#334155", "size": 34, "icon": 36 },
+    "group"    : { "fill": "#F1F3F6", "stroke": "#8B95A1", "stroke_width": 2, "radius": 18, "text": "#475569", "size": 36, "dash": "10 7",
+                   "lit": { "fill": "#E3F4EE", "stroke": "#059669", "stroke_width": 4, "text": "#05603F" } }
+  },
+  "lit"        : { "fill": "#059669", "stroke": "#04694A", "text": "#FFFFFF" },
+  "arrow"      : { "stroke": "#64748B", "stroke_width": 4, "head": 17, "radius": 14, "text": "#334155", "size": 32, "lit": { "stroke": "#059669", "text": "#05603F" } },
+  "note"       : { "text": "#5B6470", "size": 30 }
+}
