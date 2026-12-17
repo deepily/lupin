@@ -4,6 +4,7 @@ The two voices of a process explainer video: one buys speech once, one only keep
 Both have the generate_segment_audio coroutine of PodcastTTSClient, which is all that compose needs of a voice.
 """
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -29,7 +30,8 @@ class SavedVoice:
     So a changed word, voice or setting buys again. Another speaker name or place in the script does not.
 
     unconfirmed is the set of indexes, from 0, whose last speech the service never called complete. Such a speech
-    may be cut off, so it is returned and not saved. The next run buys it again and nothing else.
+    may be cut off, so it is not saved on disk, and a new SavedVoice buys it again. This one keeps it in memory.
+    So the two passes of one video must use the same SavedVoice: the same sounds come back and none is bought twice.
     """
 
     def __init__( self, client, folder=None ):
@@ -43,6 +45,7 @@ class SavedVoice:
         self.client      = client
         self.folder      = Path( folder or os.path.join( cu.get_project_root(), CLIPS_DIR ) )
         self.unconfirmed = set()
+        self._kept       = {}   # the results of unconfirmed speeches, by the clip they would have been
 
     async def generate_segment_audio( self, segment, index, language="en" ):
         """
@@ -57,6 +60,7 @@ class SavedVoice:
             - without one, or with an empty one, the client's own result is returned and its sound is saved
             - a failed or empty speech saves nothing, and neither does one the service never called complete
             - unconfirmed holds this index in that last case, and does not hold it otherwise
+            - such a speech is bought once for the life of this object, and comes back with a character count of 0
             - a clip is written under another name and then renamed, so no reader meets half a clip
 
         Raises:
@@ -66,6 +70,9 @@ class SavedVoice:
         request = json.dumps( self.client.describe_request( segment, language ), sort_keys=True )
         clip    = self.folder / f"{hashlib.sha256( request.encode() ).hexdigest()}.pcm"
         self.unconfirmed.discard( index )
+        if clip in self._kept:   # before the disk, where another run may have saved a clip of another length
+            self.unconfirmed.add( index )
+            return dataclasses.replace( self._kept[ clip ], segment_index=index, speaker=segment.speaker, role=segment.role, character_count=0 )
         try:
             os.utime( clip )   # first, so the sweep does not delete a clip that is about to be read
             saved = clip.read_bytes()
@@ -81,8 +88,11 @@ class SavedVoice:
                 sound.write( result.pcm_audio )
                 sound.flush()
                 os.fsync( sound.fileno() )   # a power cut after the rename must not leave an empty clip
-            if result.success and not result.final_seen: self.unconfirmed.add( index )
-            elif result.success and result.pcm_audio:    partial.replace( clip )
+            if result.success and not result.final_seen:
+                self.unconfirmed.add( index )
+                self._kept[ clip ] = result
+            elif result.success and result.pcm_audio:
+                partial.replace( clip )
         finally:
             partial.unlink( missing_ok=True )
         return result

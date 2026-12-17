@@ -249,17 +249,68 @@ def test_a_speech_is_saved_only_when_the_service_called_it_complete( tmp_path, m
     assert voice.unconfirmed == ( set() if saved else { 3 } )
 
 
-def test_a_speech_that_may_be_cut_off_is_kept_named_and_bought_alone_next_time( tmp_path ):
-    client  = CountingClient( cut_off=SENTENCES[ 1:2 ] )
-    voice   = voices.SavedVoice( client, tmp_path )
-    results = asyncio.run( compose.voice_sentences( SENTENCES, "Maria", voice ) )
-    assert results[ 1 ].pcm_audio.startswith( b"Three rev" )
-    assert voice.unconfirmed == { 1 }
+def voice_all( voice, sentences=SENTENCES ): return asyncio.run( compose.voice_sentences( sentences, "Maria", voice ) )
 
-    client.cut_off, client.bought = (), []
-    asyncio.run( compose.voice_sentences( SENTENCES, "Maria", voice ) )
+
+def test_two_passes_over_one_voice_buy_an_unconfirmed_sentence_once( tmp_path ):
+    client = CountingClient( cut_off=SENTENCES )
+    voice  = voices.SavedVoice( client, tmp_path )
+    first  = voice_all( voice )
+    assert voice.unconfirmed == { 0, 1, 2 }
+    client.cut_off = ()   # were a sentence bought again it would now be confirmed
+    second = voice_all( voice )
+    assert client.bought == SENTENCES
+    assert [ result.pcm_audio for result in second ] == [ result.pcm_audio for result in first ]
+    assert [ result.character_count for result in second ] == [ 0, 0, 0 ]
+    assert not any( result.final_seen for result in second )
+    assert voice.unconfirmed == { 0, 1, 2 } and list( tmp_path.iterdir() ) == []
+
+
+def test_the_second_pass_keeps_its_sound_when_another_run_saves_a_clip_between( tmp_path, monkeypatch ):
+    voice = voices.SavedVoice( CountingClient( cut_off=SENTENCES ), tmp_path )
+    first = voice_all( voice )
+    other = CountingClient()
+    async def longer( text, voice_config ): return b"\1" * 400, True
+    monkeypatch.setattr( other, "_generate_via_websocket", longer )
+    voice_all( voices.SavedVoice( other, tmp_path ) )
+    assert len( list( tmp_path.iterdir() ) ) == 3
+    assert [ result.pcm_audio for result in voice_all( voice ) ] == [ result.pcm_audio for result in first ]
+
+
+def test_a_new_run_buys_only_the_unconfirmed_sentence( tmp_path ):
+    voice_all( voices.SavedVoice( CountingClient( cut_off=SENTENCES[ 1:2 ] ), tmp_path ) )
+    client = CountingClient()
+    voice  = voices.SavedVoice( client, tmp_path )
+    voice_all( voice )
     assert client.bought == SENTENCES[ 1:2 ]
     assert voice.unconfirmed == set()
+
+
+def test_the_same_words_at_two_places_cost_one_purchase_and_list_both( tmp_path ):
+    client  = CountingClient( cut_off=SENTENCES[ :1 ] )
+    voice   = voices.SavedVoice( client, tmp_path )
+    results = voice_all( voice, [ SENTENCES[ 0 ], SENTENCES[ 1 ], SENTENCES[ 0 ] ] )
+    assert client.bought == SENTENCES[ :2 ]
+    assert voice.unconfirmed == { 0, 2 }
+    assert [ result.segment_index for result in results ] == [ 0, 1, 2 ]
+    assert results[ 0 ].pcm_audio == results[ 2 ].pcm_audio
+
+
+def test_a_place_that_now_holds_a_confirmed_sentence_is_no_longer_listed( tmp_path ):
+    voice = voices.SavedVoice( CountingClient( cut_off=SENTENCES[ :1 ] ), tmp_path )
+    say( voice, SENTENCES[ 0 ] )
+    assert voice.unconfirmed == { 0 }
+    say( voice, SENTENCES[ 1 ] )
+    assert voice.unconfirmed == set()
+
+
+def test_a_failed_speech_is_not_kept( tmp_path ):
+    client = CountingClient( failing=( "One.", ) )
+    voice  = voices.SavedVoice( client, tmp_path )
+    assert not say( voice, "One." ).success
+    client.failing = ()
+    assert say( voice, "One." ).success
+    assert client.bought == [ "One." ]
 
 
 def test_a_failed_speech_is_not_listed_as_cut_off( tmp_path ):
