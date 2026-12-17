@@ -23,6 +23,10 @@ On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's 
 - **Unmerged seat commits sit on detached heads:** slices 1, 2 and 3 above. A guard stops sessions from naming branches, so the shas live on the rows and in the mementos.
 - **Open:** stale `:7999` after a merge (bug d23902f5, waits on Rick); stuck reuse lookups (Cheech's 0ed5cd20); answer-sheet chase 17 Dec 10:30.
 - **Crew:** all six seats reaped with verified mementos in `io/mementos/`.
+- **Memento sweep:** 40 digested from two days, 244 trashed, 20 kept as tomorrow's seeds.
+  - Run reuse lookups one at a time; `fetch_similar` fails when calls run in parallel.
+  - The guard judge varies run to run; the two-call rule is what stopped false matches on nm-054 and nm-092.
+  - Doc-lint checks no files under `src/rnd`, so sentence length there needs a hand check.
 
 ## 2026.12.15 - Session 82fb2ba5 (Cheech 🌿, build manager; crew Sam, Rio, Pocholo, all reaped with verified mementos) | Wiki roll-ups, Rick's reuse-experiment rulings folded into the plan, test VM harness design
 
