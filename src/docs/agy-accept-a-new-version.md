@@ -16,6 +16,15 @@ agy updates itself. An unlisted version is refused, and the refusal is logged wi
 4. Add the version to `KNOWN_AGY_VERSIONS` in `src/cosa/orchestration/agy/runtime.py`.
 5. Add it to the version lists in that module's docstring and in `src/docs/wiki/capabilities/agy-runtime.md`.
 
+## Putting it in the server image
+
+The image holds its own copy, which never updates itself. Accepting a version does not change it.
+
+1. Copy the accepted program to `docker/lupin/bin/agy`, which git ignores.
+2. In `docker/lupin/Dockerfile`, change the version in the comment, `AGY_VERSION` and `AGY_SHA256`. The build stops when the file does not match the checksum.
+3. Build under a new candidate tag, and name it in `docker-compose.yml` with its rollback.
+4. Warn the fleet, then recreate the container with `docker compose up -d --force-recreate --no-deps lupin-rest-dev`. A bounce does not notice a changed image.
+
 ## Accepting it for calls with pictures
 
 A call with pictures has a list of its own, `PICTURE_AGY_VERSIONS` in the same file. Until a version is on it, every picture call is refused. Calls without pictures go on working.

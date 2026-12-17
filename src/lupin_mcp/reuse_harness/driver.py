@@ -8,6 +8,7 @@ That folder holds the log, the junit reports
 and result.json, which is the file the semantic scorer reads. The run id is chosen by the caller and must not name the arm.
 """
 import argparse
+import functools
 import json
 import os
 import secrets
@@ -30,6 +31,8 @@ from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import run as harness
 from lupin_mcp.reuse_harness import seat_acceptance
 from lupin_mcp.reuse_harness import seat_client
+from lupin_mcp.reuse_harness import seat_fleet
+from lupin_mcp.reuse_harness import seat_fleet_client
 from lupin_mcp.reuse_harness import server
 from lupin_mcp.reuse_harness import session
 from lupin_mcp.reuse_harness import sheet_config
@@ -41,6 +44,9 @@ SERVER_SERVICE = "lupin-rest-test"
 RESULT_FILE    = "result.json"
 PROFILE_FILE   = "run-profile.json"
 LAUNCHER       = "src/scripts/start-cc-with-tmux.sh"
+SEAT_HOME      = "/home/lupin-seat"
+# The two files every seat of a run starts with. Root owns them, in the wrapper's own folder; the sources leave out the user's.
+SEAT_FILES     = { "settings_file" : "/usr/local/lib/reuse-seat/seat-settings.json", "mcp_file" : "/usr/local/lib/reuse-seat/seat-mcp.json", "setting_sources" : [ "project", "local" ] }
 KEY_BYTES      = 48
 TEST_ROOT      = "/mnt/lupin-data/reuse-experiment/test-trees"
 EXIT_DONE      = 0
@@ -75,7 +81,34 @@ def make_key():
     return f"ck_live_{secrets.token_urlsafe( KEY_BYTES )}"
 
 
-def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=None, zone=None ):
+def make_password():
+    """Return a fresh sign-in password for the run's account, which dies with the run's database."""
+    return secrets.token_urlsafe( KEY_BYTES )
+
+
+def local_sessions( spec, key, run_dir, repo_root, mcp_config, environ ):
+    """Return the session port whose seats are this account's, for a machine without one."""
+    return session.FleetSessions( spec[ "arm" ], spec[ "run_id" ], os.path.join( run_dir, PROFILE_FILE ), session.FleetLauncher( os.path.join( repo_root, LAUNCHER ) ),
+                                  session.Sessions( key, mcp_config=mcp_config, environ=environ ), answer_sheet=spec.get( "answer_sheet" ), model_route=spec.get( "model_route" ) )
+
+
+def seat_sessions( spec, key, password, client, run_dir ):
+    """
+    Return the session port of a run whose seats are the seat account's.
+
+    Ensures:
+        - the profile goes to the folder the seat account can read and not write, named by the run id
+        - the profile names the seat account's own tree and the two root-owned files its seats start with
+        - the probes, the seats, the heads of the commits and the transcripts all reach the seat account only through the client
+    """
+    fleet = seat_fleet_client.SeatFleet( client, spec[ "run_id" ], key, password )
+    return session.FleetSessions( spec[ "arm" ], spec[ "run_id" ], os.path.join( seat_fleet.PROFILE_ROOT, f"{spec[ 'run_id' ]}.json" ), fleet,
+                                  seat_fleet_client.SeatProbes( client, spec[ "run_id" ] ), head=fleet.head, stamp=fleet.stamp, read_events=fleet.read_events,
+                                  answer_sheet=spec.get( "answer_sheet" ), model_route=spec.get( "model_route" ), seat=SEAT_FILES,
+                                  run_tree=f"{SEAT_HOME}/runs/{spec[ 'run_id' ]}/tree" )
+
+
+def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=None, zone=None, local_seats=False ):
     """
     Build the real ports of one run.
 
@@ -91,6 +124,7 @@ def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=Non
         - the session port starts the run's first seat as a real fleet seat (plan 3, section 13.2) under the launcher of repo_root;
           its run profile goes to PROFILE_FILE in the run's folder, outside every tree, and the arm is probed with headless sessions
         - the profile holds spec's answer_sheet when it has one
+        - unless local_seats, the seats are the seat account's, started and probed through the wrapper, and the run's account has its own random password
 
     Raises:
         - HarnessError DB_UNAVAILABLE if there is no test-role login
@@ -100,16 +134,15 @@ def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=Non
     if not environ.get( "JWT_SECRET_KEY" ): environ[ "JWT_SECRET_KEY" ] = secrets.token_urlsafe( KEY_BYTES )
     run_dir = run_dir_of( data_root, spec )
     os.makedirs( os.path.join( run_dir, "reports" ) )
-    key = make_key()
+    key      = make_key()
+    password = None if local_seats else make_password()
+    client   = seat_client.SeatClient()
     removed = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )[ "remove_paths" ]
     return types.SimpleNamespace(
         worktree = worktree.Worktrees( repo_root ),
-        server   = server.Servers( databases.Databases( databases.maintenance_url() ), image, key, environ=environ, model_route=spec.get( "model_route" ) ),
-        session  = session.FleetSessions( spec[ "arm" ], spec[ "run_id" ], os.path.join( run_dir, PROFILE_FILE ),
-                                          session.FleetLauncher( os.path.join( repo_root, LAUNCHER ) ),
-                                          session.Sessions( key, mcp_config=mcp_config, environ=environ ),
-                                          answer_sheet=spec.get( "answer_sheet" ), model_route=spec.get( "model_route" ) ),
-        tests    = seat_acceptance.SeatAcceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), seat_client.SeatClient(), spec[ "run_id" ], TEST_ROOT,
+        server   = server.Servers( databases.Databases( databases.maintenance_url() ), image, key, sender_password=password, environ=environ, model_route=spec.get( "model_route" ) ),
+        session  = ( local_sessions( spec, key, run_dir, repo_root, mcp_config, environ ) if local_seats else seat_sessions( spec, key, password, client, run_dir ) ),
+        tests    = seat_acceptance.SeatAcceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), client, spec[ "run_id" ], TEST_ROOT,
                                                    removed=removed ),
         boot_tests = acceptance.Acceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), environ=environ, removed=removed ),
         meter    = measure.Meter(),
@@ -185,6 +218,7 @@ def parse( argv ):
     parser.add_argument( "--model-route", choices=run_profile.MODEL_ROUTES, default=run_profile.MODEL_ROUTES[ 0 ],
                          help="how the run's server calls a model; only vertex gives its container the Vertex variables, and seats are not moved" )
     parser.add_argument( "--require-metadata-blocked", action="store_true", help="refuse the run unless a container on its network cannot reach the metadata server; harness-run always sets it" )
+    parser.add_argument( "--local-seats", action="store_true", help="start the seats as this account, for a machine with no seat account; the test VM never uses it" )
     parser.add_argument( "--dry-run", action="store_true" )
     return parser.parse_args( argv )
 
@@ -229,7 +263,7 @@ def main( argv, factory=build_ports, environ=None ):
             spec[ "answer_sheet" ] = sheet_config.load( args.sheet_config, args.repo_root, label, freeze=args.sheet_freeze )
         servers = args.mcp_config or mcp_config.write_config( args.repo_root, args.data_root, environ )
         with hold.held( args.hold_dir, args.run_id ):
-            ports   = factory( spec, args.repo_root, args.data_root, image, servers, environ )
+            ports   = ( functools.partial( factory, local_seats=True ) if args.local_seats else factory )( spec, args.repo_root, args.data_root, image, servers, environ )
             if args.dry_run: outcome = { **dry_run( spec, ports ), "metadata_server_reachable": ports.server.reaches_metadata( args.run_id ) }
             else:
                 # Only a container that answered and could not connect is proof. No answer is not.

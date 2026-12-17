@@ -7,7 +7,7 @@ pins:
   - lupin_mcp.reuse_harness.built_files.unpack_built@1849c66381
   - lupin_mcp.reuse_harness.seat_acceptance.SeatAcceptance@02a41a1965
   - lupin_mcp.reuse_harness.seat_client.NotBuilt@43e0ce11a7
-  - lupin_mcp.reuse_harness.seat_client.SeatClient@91bbd9c463
+  - lupin_mcp.reuse_harness.seat_client.SeatClient@bce681683d
   - scripts.lib.reuse_key_proxy.NoRedirect@2a71a2bd3f
   - scripts.lib.reuse_key_proxy.forward@65eb5b904a
   - scripts.lib.reuse_key_proxy.handler_for@2ef2e40739
@@ -15,7 +15,7 @@ pins:
 ---
 # Reuse run harness: testing as the seat account
 
-The test VM has a separate account for a run's seats, `lupin-seat`. This page covers the harness's side: how it tests what they wrote without running any of it itself. Named gap: the session port does not start seats as that account yet, so no real run has used this path. The program at the other end is [[reuse-run-harness-seat-wrapper]].
+The test VM has a separate account for a run's seats, `lupin-seat`. This page covers the harness's side: how it tests what they wrote without running any of it itself. The session port now starts seats as that account too: [[reuse-run-harness-seat-fleet]]. No real run has used it yet. The program at the other end is [[reuse-run-harness-seat-wrapper]].
 
 ## The test port
 `SeatAcceptance` is the `tests` port of a run.

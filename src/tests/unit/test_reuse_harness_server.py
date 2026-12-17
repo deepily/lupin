@@ -49,7 +49,7 @@ class Databases:
         """Say whether the database holds no rows."""
         return self.dbs[ name ] == []
 
-    def provision_sender_key( self, name, key ):
+    def provision_sender_key( self, name, key, password=None ):
         """Record that the key was given to the database, and add its owner as a row."""
         self.history.append( ( "provision", name, key ) )
         self.dbs[ name ].append( "owner" )

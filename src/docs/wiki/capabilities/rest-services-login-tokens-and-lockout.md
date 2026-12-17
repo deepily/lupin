@@ -6,9 +6,9 @@ pins:
   - cosa.rest.rate_limiter.clear_failed_attempts@f6ae7693b2
   - cosa.rest.rate_limiter.get_failed_attempts_count@154855e850
   - cosa.rest.rate_limiter.cleanup_old_attempts@06b7267b9d
-  - cosa.rest.refresh_token_service.store_refresh_token@0d789eae9a
-  - cosa.rest.refresh_token_service.validate_refresh_token@35815adeaf
-  - cosa.rest.refresh_token_service.revoke_refresh_token@05bd66a591
+  - cosa.rest.refresh_token_service.store_refresh_token@8d526d37e9
+  - cosa.rest.refresh_token_service.validate_refresh_token@cf4dcd8469
+  - cosa.rest.refresh_token_service.revoke_refresh_token@5f9291c1d2
   - cosa.rest.refresh_token_service.revoke_all_user_tokens@4f0637a313
   - cosa.rest.refresh_token_service.cleanup_expired_tokens@b1c1114741
   - cosa.rest.sqlite_database.get_auth_db_connection@a02f4ced10
@@ -30,7 +30,7 @@ The functions that store failed logins and refresh tokens. The login route and t
 - `get_auth_db_connection` opens the SQLite auth database with `sqlite3.Row` and foreign keys on. `init_auth_database` creates its tables and is safe to call again.
 
 ## Don't
-- Don't expect these functions to raise: the token and rate-limit functions return an error in a tuple or log it.
+- Don't expect these functions to raise: the token and rate-limit functions return an error in a tuple or log it. `rotate_refresh_token` does raise on a database failure, and others do when given `raise_on_db_error=True`.
 - Don't call `rotate_refresh_token` as a transaction; storing the new token and revoking the old one are separate commits.
 
 ## Invariants

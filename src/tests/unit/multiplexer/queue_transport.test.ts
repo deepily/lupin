@@ -737,3 +737,31 @@ test("a backoff draw of 0 arms a zero-delay timer: the transport leaves backoff 
     Math.random = () => PINNED_DRAW;
   }
 });
+
+test("a refused queue sign-in is not retried on the same socket: the server's 4001 close decides", async () => {
+  MockWebSocket.instances = [];
+  let invalidations = 0;
+  let asked         = 0;
+  const base        = makeMockAuth();
+  const authManager = {
+    ...base,
+    invalidate : (): void => { invalidations += 1; },
+    getToken   : () => { asked += 1; return base.getToken(); },
+  } as AuthManager;
+  const t = createQueueTransport({
+    authManager, bus: createEventBusForTesting(), baseUrl: "", WebSocketCtor: MockWebSocket as unknown as typeof WebSocket,
+  });
+  t.start("wise_penguin");
+  const ws = MockWebSocket.instances[0]!;
+  ws.fireOpen();
+  await new Promise((r) => setTimeout(r, 10));
+
+  ws.receive(JSON.stringify({ type: "auth_error", message: "Token has expired" }));
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.equal(ws.sent.length, 1, "one sign-in only");
+  assert.deepEqual([ asked, invalidations ], [ 1, 0 ]);
+
+  ws.close(4001, "Invalid token");
+  assert.equal(t.state, "failed");
+});

@@ -666,37 +666,32 @@ async def get_websocket_sessions(
 @router.post(
     "/api/websocket-sessions/cleanup",
     summary     = "Cleanup stale sessions",
-    description = "Remove WebSocket sessions older than the specified age limit."
+    description = "Disconnect every user's WebSocket sessions older than max_age_hours, 24 by default. An age of 0 disconnects all. Admin only.",
+    # Declared so the gate shows in /docs; require_admin adds no 401/403 to the schema by itself.
+    responses   = {
+        401 : { "description": "Unauthorized — no bearer token" },
+        403 : { "description": "Forbidden — the admin role is required" }
+    }
 )
 async def cleanup_stale_sessions(
-    max_age_hours: int = 24,
-    current_user: dict = Depends(get_current_user)
+    max_age_hours : int  = Query( 24, ge=0, description="Age in hours; 0 disconnects every session" ),
+    admin_user    : Dict = Depends( require_admin )
 ):
     """
-    Clean up stale WebSocket sessions older than specified age limit.
-    
+    Disconnect every user's WebSocket sessions older than an age limit.
+
     Requires:
-        - Valid JWT authentication token in Authorization header
-        - lupin_app.main module is accessible
-        - WebSocketManager is initialized in main module
-        - max_age_hours is a positive integer value
-        - WebSocketManager has cleanup_stale_sessions() method
-        
+        - caller holds the admin role (enforced by `require_admin`)
+        - lupin_app.main module is accessible and holds the WebSocketManager
+
     Ensures:
-        - Identifies and removes WebSocket sessions older than max_age_hours
-        - Returns count of sessions that were cleaned up
-        - Logs cleanup operation for monitoring purposes
-        - Includes cleanup parameters in response for verification
-        
+        - disconnects each session older than max_age_hours; an age of 0 disconnects all
+        - returns the number disconnected, the age used and a timestamp
+
     Raises:
-        - HTTPException with 403 status if authentication fails
-        - AttributeError if WebSocketManager not properly initialized
-        - ValueError if max_age_hours is invalid
-        
-    Args:
-        max_age_hours: Maximum age in hours before session is stale (default: 24)
-        current_user: Authenticated user information from JWT token
-        
+        - HTTPException 401 without a bearer token, 403 without the admin role
+        - a request validation error (422) when max_age_hours is negative or not a whole number
+
     Returns:
         dict: Number of sessions cleaned, age limit, and timestamp
     """

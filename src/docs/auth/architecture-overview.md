@@ -661,6 +661,8 @@ CREATE INDEX idx_reset_user ON password_reset_tokens(user_id);
     │  new tokens]         │                          │
 ```
 
+A bad refresh token answers 401. A database failure at any step answers 503 and leaves the old token usable, so clients keep their tokens and try again.
+
 ---
 
 ## Security Architecture
