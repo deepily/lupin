@@ -72,7 +72,7 @@ Authenticate user with email and password. Returns user info and JWT token pair.
 
 > **Refresh access token**
 
-Exchange refresh token for new token pair. Old refresh token is revoked (token rotation).
+Exchange refresh token for new token pair. Old refresh token is revoked (token rotation). Only 401 means the refresh token is bad. 503 means the database did not answer: keep the token and try again.
 
 
 
@@ -90,6 +90,7 @@ Exchange refresh token for new token pair. Old refresh token is revoked (token r
 | 401 | Unauthorized | [ErrorResponse](#errorresponse) |
 | 400 | Bad Request | [ErrorResponse](#errorresponse) |
 | 500 | Internal Server Error | [ErrorResponse](#errorresponse) |
+| 503 | The database did not answer. The refresh token was not judged, so keep it | [ErrorResponse](#errorresponse) |
 | 422 | Validation Error | [HTTPValidationError](#httpvalidationerror) |
 ## POST `/auth/logout`
 

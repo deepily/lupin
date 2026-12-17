@@ -6,7 +6,7 @@
 |--------|------|------|---------|
 | POST | `/auth/register` | Public | Create new user account |
 | POST | `/auth/login` | Public | Authenticate and get tokens |
-| POST | `/auth/refresh` | Public | Exchange refresh token for new pair |
+| POST | `/auth/refresh` | Public | Rotate tokens; 503: database down |
 | POST | `/auth/logout` | Public | Revoke refresh token |
 | GET | `/auth/me` | JWT | Get current user profile |
 | PUT | `/auth/change-password` | JWT | Change password (requires current) |

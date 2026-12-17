@@ -118,7 +118,7 @@ export function fullJitterDelay( attempt, base, cap ) {
  *   - opts.WebSocketCtor (optional) overrides the global WebSocket — used by tests
  *
  * Ensures:
- *   - Returns { connect, manualRetry, close, destroy, state, attempts, name }
+ *   - Returns { connect, manualRetry, retryLater, close, destroy, state, attempts, name }
  *   - Exactly one reconnect path: onclose -> scheduleReconnect (onerror NEVER schedules)
  *   - Counter resets only on `auth_success` envelope; never on TCP open, never on timer
  *   - readyState guard prevents `new WebSocket()` while the prior socket is
@@ -449,6 +449,23 @@ export function createChannel( opts ) {
     }
 
     // -----------------------------------------------------------------------
+    // retryLater — drop a socket the server refused to sign in and reconnect
+    // with the normal backoff. The attempt counter is kept, so a server that
+    // refuses every time ends in OPEN_CIRCUIT. Any other state has nothing to
+    // drop: it is signed in, already on its way, or closed by the page.
+    // -----------------------------------------------------------------------
+    function retryLater() {
+        if ( state !== STATE.AUTHENTICATING && state !== STATE.OPEN_CIRCUIT ) return;
+        cancelHandshake();
+        if ( ws ) {
+            cleanupSocket( ws );
+            ws = null;
+        }
+        generation += 1;
+        scheduleReconnect();
+    }
+
+    // -----------------------------------------------------------------------
     // send — public proxy to ws.send. Returns true if the payload was handed
     // to a live socket; false if the channel is not OPEN. Caller decides
     // whether to retry / queue. Phase 2 extension.
@@ -552,6 +569,7 @@ export function createChannel( opts ) {
     return Object.freeze( {
         connect       : connect,
         manualRetry   : manualRetry,
+        retryLater    : retryLater,
         close         : close,
         destroy       : destroy,
         send          : send,

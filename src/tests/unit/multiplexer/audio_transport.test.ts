@@ -7,14 +7,20 @@
 //     keeps running)
 //   - text envelopes flow through the same payload-mapping rule as Queue.
 
-import { test, afterEach } from "node:test";
+import { test, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 
 import { createEventBusForTesting } from "../../../lupin_app/static/js/multiplexer/shared/EventBus";
 import {
   createAudioTransport as createAudioTransportUntracked,
 } from "../../../lupin_app/static/js/multiplexer/transport/AudioTransport";
-import type { AuthManager } from "../../../lupin_app/static/js/multiplexer/auth/AuthManager";
+import {
+  ChainMutexLockManager,
+  createAuthManager,
+  type AuthManager,
+} from "../../../lupin_app/static/js/multiplexer/auth/AuthManager";
+import { bounceToLoginOnDeadSession } from "../../../lupin_app/static/js/multiplexer/auth/authGuard";
+import { createStorageServiceForTesting } from "../../../lupin_app/static/js/multiplexer/shared/StorageService";
 import type { LupinEvent, TransportReadyPayload } from "../../../lupin_app/static/js/multiplexer/shared/types";
 
 // ---------------------------------------------------------------------------
@@ -311,3 +317,84 @@ test("a second refusal on the same socket is left to the handshake timer, so it 
   assert.equal(auth.invalidations, 1);
   assert.equal(t.state, "connecting");
 });
+
+/** Let pending promises run without moving the clock. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 50; i++) await Promise.resolve();
+}
+
+test("the retry is per socket: after a reconnect the next refused sign-in is retried too", async () => {
+  mock.timers.enable({ apis: [ "setTimeout" ] });
+  try {
+    const auth = makeAuthWithRefusedToken();
+    const t    = createAudioTransport({ authManager: auth, bus: createEventBusForTesting(), baseUrl: "", WebSocketCtor: freshMockCtor() });
+    t.start("wise_penguin");
+    for (const [ i, tokens ] of [ [ "token-0", "token-1" ], [ "token-1", "token-2" ] ].entries()) {
+      const ws = MockWebSocket.instances[i]!;
+      ws.fireOpen();
+      await settle();
+      ws.receive(JSON.stringify({ type: "auth_error", message: "no" }));
+      await settle();
+      assert.deepEqual(ws.sent.map((sent) => JSON.parse(sent).token), tokens);
+      ws.close(1006);
+      assert.equal(t.state, "backoff");
+      mock.timers.tick(35_000);
+    }
+    assert.equal(auth.invalidations, 2);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+// Only a 401 says the refresh token is bad. The real AuthManager and the real login guard are used,
+// so this is what the page does when a database outage refuses the sign-in and then the refresh.
+const REFRESH_ANSWERS: Record<string, () => Promise<Response>> = {
+  "a 503"         : async () => new Response("{}", { status: 503 }),
+  "a 500"         : async () => new Response("{}", { status: 500 }),
+  "a timeout"     : async () => { throw new DOMException("The operation timed out.", "TimeoutError"); },
+  "no connection" : async () => { throw new TypeError("Failed to fetch"); },
+  "a 401"         : async () => new Response("{}", { status: 401 }),
+};
+
+for (const [ name, answer ] of Object.entries(REFRESH_ANSWERS)) {
+  const dead = name === "a 401";
+
+  test(`a refused sign-in and ${name} to the refresh: ${dead ? "the login page" : "still signed in, and the socket backs off"}`, async () => {
+    mock.timers.enable({ apis: [ "setTimeout" ] });
+    try {
+      const bus     = createEventBusForTesting();
+      const storage = createStorageServiceForTesting(bus);
+      const target  = { pathname: "/app/multiplexer", href: "/app/multiplexer" };
+      const exp     = Math.floor(Date.now() / 1000) + 3600;
+      const jwt     = `h.${Buffer.from(JSON.stringify({ exp })).toString("base64url")}.s`;
+      let refreshes = 0;
+      storage.setTokens(jwt, "r1");
+      bounceToLoginOnDeadSession(bus, storage, target);
+      const authManager = createAuthManager({
+        refreshUrl : "/auth/refresh", defaultTimeoutMs : 5000, storage, bus, supersedeGraceMs : 0,
+        locks      : new ChainMutexLockManager(),
+        fetcher    : () => { refreshes += 1; return answer(); },
+      });
+      const t = createAudioTransport({ authManager, bus, baseUrl: "", WebSocketCtor: freshMockCtor() });
+      t.start("wise_penguin");
+      MockWebSocket.instances[0]!.fireOpen();
+      await settle();
+
+      MockWebSocket.instances[0]!.receive(JSON.stringify({ type: "auth_error", message: "User not found" }));
+      await settle();
+      if (dead) mock.timers.tick(0);   // the grace period before a 401 counts
+      await settle();
+
+      assert.equal(refreshes, 1);
+      assert.equal(storage.getRefreshToken(), dead ? null : "r1");
+      assert.equal(target.href, dead ? "/app/auth/login?redirect=%2Fapp%2Fmultiplexer" : "/app/multiplexer");
+      assert.equal(t.state, "backoff");
+      assert.equal(MockWebSocket.instances.length, 1, "nothing reconnects before the backoff has passed");
+
+      mock.timers.tick(35_000);
+      assert.equal(MockWebSocket.instances.length, 2);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+}

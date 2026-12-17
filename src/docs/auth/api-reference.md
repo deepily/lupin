@@ -267,6 +267,14 @@ Content-Type: application/json
     "detail": "Invalid or expired refresh token"
   }
   ```
+- **503 Service Unavailable**: The database did not answer, so the refresh token was not judged. The answer carries `Retry-After: 5`, and the server log has the reason
+  ```json
+  {
+    "detail": "The database is not answering. Keep your refresh token and try again in a few seconds."
+  }
+  ```
+
+**When to sign the user out**: only on a 401. On a 5xx, a timeout or no connection, keep both tokens and try again later.
 
 **cURL Example**:
 ```bash
@@ -294,9 +302,12 @@ async function refreshAccessToken() {
     localStorage.setItem( 'access_token', data.tokens.access_token );
     localStorage.setItem( 'refresh_token', data.tokens.refresh_token );
     return data.tokens.access_token;
-  } else {
-    // Refresh failed - redirect to login
+  } else if ( response.status === 401 ) {
+    // The refresh token is bad - redirect to login
     window.location.href = '/login';
+  } else {
+    // No verdict on the token (503 and so on) - keep it and try again later
+    throw new Error( `Refresh not answered: ${response.status}` );
   }
 }
 ```

@@ -70,6 +70,9 @@
 | `"Token must be a string"` | Ensure token value is a string, not number/null |
 | `"Token cannot be empty"` | Token must be non-empty and not just whitespace |
 | `"Token expired"` | Refresh the JWT token and reconnect |
+| `"User not found"` | The user is gone, or the database did not answer. `/auth/refresh` tells them apart: 503 is the database |
+
+**What the notifications page does**: it refreshes the token once for each refused socket. The first fresh token is tried at once, and later ones wait for the normal reconnect backoff. It goes to the login page only when the refresh token is missing or the refresh answers 401.
 
 ### Correct Auth Request Format
 
