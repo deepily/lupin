@@ -23,6 +23,18 @@ for group in sudo google-sudoers docker adm; do
     case "$groups" in *" $group "*) die "$SEAT_USER is in the group $group: take it out first" ;; esac
 done
 
+# Nothing the account leaves behind may start a process later: no crontab, no at job and no lingering session.
+# An allow file overrides a deny file, so an account named in one is refused. With neither at file only root may use
+# at, and making a deny file would open it to everyone else.
+ETC="${LUPIN_ETC_DIR:-/etc}"
+for kind in cron at; do
+    ! grep -qx "$SEAT_USER" "$ETC/$kind.allow" 2>/dev/null || die "$SEAT_USER is named in $ETC/$kind.allow: take it out first"
+    [ "$kind" = at ] && [ ! -e "$ETC/at.deny" ] && continue
+    grep -qx "$SEAT_USER" "$ETC/$kind.deny" 2>/dev/null || echo "$SEAT_USER" >> "$ETC/$kind.deny"
+done
+crontab -r -u "$SEAT_USER" 2>/dev/null || true
+loginctl disable-linger "$SEAT_USER" || die "lingering could not be turned off for $SEAT_USER"
+
 rule="-d 169.254.169.254 -p tcp ! --dport 53 -m owner --uid-owner $( id -u "$SEAT_USER" ) -j DROP"
 iptables -C OUTPUT $rule 2>/dev/null || iptables -I OUTPUT $rule
 # The admin home and the checkout's secret files are closed to other accounts, with a record to undo it by.
