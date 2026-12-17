@@ -30,7 +30,7 @@ class FakeStage:
 
     def manifest( self ): return { "manifest_hash": self.manifest_hash }
 
-    def shortlist( self, ranking_text, entries, index_sha, pages, exclude_id=None, cache_only=False, wiki_ids=None, index_manifest=None ):
+    def shortlist( self, ranking_text, entries, index_sha, pages, exclude_id=None, cache_only=False, wiki_ids=None, index_manifest=None, K=None, refresh=True ):
         self.calls.append( { "ranking_text": ranking_text, "entries": len( entries ), "exclude_id": exclude_id, "cache_only": cache_only, "wiki_ids": wiki_ids,
                             "index_manifest": index_manifest } )
         if self.error is not None: raise CandidateError( self.error, "stand-in failure" )

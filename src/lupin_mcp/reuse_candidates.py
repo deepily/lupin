@@ -9,6 +9,7 @@ index and asks for the shortlist by key. A failure is a named CandidateError and
 import hashlib
 import json
 import pathlib
+import time
 import urllib.error
 import urllib.request
 
@@ -32,6 +33,8 @@ ARMS                    = { "B1": ( "concat", ), "B2": ( "prose", "code" ), "B2w
 WIKI_ARMS               = ( "B2w", )
 TIMEOUT_SECONDS         = 60
 SET_TRIES               = 4             # searches one lookup may make when other lookups keep replacing the shared vector set
+SET_PAUSE_SECONDS       = 0.05          # the wait before another try; the two renames that replace the set take far less
+SWAP_FAILURES           = ( VECTOR_SET_REPLACED, vs.VECTOR_SET_UNAVAILABLE, vs.VECTOR_SET_CORRUPT )      # how a set replaced during the search or its load looks
 
 
 def canonical( obj ):
@@ -116,6 +119,27 @@ class CandidateStage:
             raise CandidateError( vs.VECTOR_SET_CORRUPT, "the manifest does not hash to its manifest_hash" )
         return manifest
 
+    def _manifest_after_swap( self, once ):
+        """
+        Read the manifest, trying again while the set is between the two renames of a replacement.
+
+        Requires:
+            - once is True for a replay, which reads one time only
+
+        Ensures:
+            - returns what manifest returns, after at most SET_TRIES reads with a pause between them
+
+        Raises:
+            - CandidateError VECTOR_SET_UNAVAILABLE when every read found no manifest
+            - CandidateError VECTOR_SET_CORRUPT at once, because the manifest is one file and is never half replaced
+        """
+        for _ in range( 0 if once else SET_TRIES - 1 ):
+            try: return self.manifest()
+            except CandidateError as e:
+                if e.code != vs.VECTOR_SET_UNAVAILABLE: raise
+            time.sleep( SET_PAUSE_SECONDS )
+        return self.manifest()
+
     def _vectors( self, ranking_text, manifest, cache_only ):
         """
         Return the query vectors the arm asks about.
@@ -163,7 +187,7 @@ class CandidateStage:
         return hashlib.sha256( canonical( { "v": STAGE_VERSION, "index_sha": index_sha, "entries": len( entries ),
                                             "purposes": hashlib.sha256( canonical( purposes ).encode( "utf-8" ) ).hexdigest(), "fusion": self.fusion } ).encode( "utf-8" ) ).hexdigest()[ :32 ]
 
-    def shortlist( self, ranking_text, entries, index_sha, pages, exclude_id=None, cache_only=False, wiki_ids=None, K=None, index_manifest=None, expansion=None, protected_head=None ):
+    def shortlist( self, ranking_text, entries, index_sha, pages, exclude_id=None, cache_only=False, wiki_ids=None, K=None, index_manifest=None, expansion=None, protected_head=None, refresh=True ):
         """
         Choose the candidates for a need.
 
@@ -176,6 +200,7 @@ class CandidateStage:
             - index_manifest is None, or the index generation's manifest name; with a refresher and without cache_only it is compared with the set's build info first
             - expansion is None, or the { paraphrases, identifiers } a receipt recorded, which then replaces the expander's answer and is never asked again
             - protected_head is None, or the count a receipt recorded, which then replaces the client's own; a replay (cache_only) given none protects nothing, and never falls back to the client's own
+            - refresh is False for a further search of one lookup, which never runs the refresher again
 
         Ensures:
             - returns { ids, ranking, lists, manifest_hash, embed_models, arm, K, widened, stage_key, wiki, wiki_ids, ranking_hash, freshness }
@@ -191,19 +216,20 @@ class CandidateStage:
             - cache_only never embeds and never uploads: it is the replay's read
             - every worktree of a repository shares one vector set, so another lookup may replace it between the manifest read and the search; the search
               is then made again on the set now on disk, at most SET_TRIES times in all, with no second refresh
-            - a set that replaced ours and was built from another index is answered from as "stale", and freshness.error names the replacement
+            - a set missing between the two renames, or failing its own hash because it was replaced during the load, is tried again in the same way
+            - the build info is read after the manifest, so a set built from another index is answered from as "stale", and freshness.error says so
 
         Raises:
             - CandidateError VECTOR_SET_REPLACED when the set was replaced on every try, or once in cache_only mode
             - CandidateError EMPTY_NEED when the ranking text holds no word
-            - CandidateError VECTOR_SET_UNAVAILABLE or VECTOR_SET_CORRUPT from the manifest
+            - CandidateError VECTOR_SET_UNAVAILABLE when no manifest is found on any try, or VECTOR_SET_CORRUPT from the manifest
             - CandidateError QUERY_VECTOR_MISSING in cache_only mode
             - CandidateError ENGINE_MISMATCH or ENGINE_NOT_LOADED from the engine check
             - CandidateError CANDIDATE_SEARCH_FAILED for any failure of the call, naming the server's error
         """
         if not ranking_text.strip(): raise CandidateError( EMPTY_NEED, "the need holds no word once the redacted spans are removed" )
         check    = self._refresher is not None and index_manifest is not None and not cache_only
-        fresh    = self.freshen( index_manifest ) if check else { "state": "unchecked" }
+        fresh    = ( self.freshen( index_manifest ) if refresh else { "state": "fresh" } ) if check else { "state": "unchecked" }
         wiki     = ( wiki_list.wiki_ranked_ids( ranking_text, pages ) if wiki_ids is None else list( wiki_ids ) ) if self.arm in WIKI_ARMS else []
         purposes = cs_search.read_purposes( self.purposes_path ) if self.purposes_path is not None and pathlib.Path( self.purposes_path ).is_file() else {}
         key      = self._stage_key( index_sha, entries, purposes )
@@ -212,7 +238,11 @@ class CandidateStage:
         attempt  = 0
         while True:
             attempt += 1
-            manifest = self.manifest()
+            manifest = self._manifest_after_swap( cache_only )
+            if check:
+                info = fr.read_build_info( self.vectors_dir )                                    # read after the manifest: a swap between the two fails the search's hash check
+                if info is not None and info[ "index_manifest" ] == index_manifest: fresh = { "state": "refreshed" if fresh[ "state" ] == "refreshed" else "fresh" }
+                elif fresh[ "state" ] != "stale": fresh = { "state": "stale", "error": f"{VECTOR_SET_REPLACED}: the set on disk was built from another index" }
             vectors  = self._vectors( ranking_text, manifest, cache_only )
             body     = { "stage_key": key, "need": ranking_text, "K": asked, "vectors_dir": self.vectors_dir, "query_vectors": vectors, "wiki": wiki,
                          "expect_manifest_hash": manifest[ "manifest_hash" ] }
@@ -229,12 +259,9 @@ class CandidateStage:
                 if up_status != 200: raise CandidateError( CANDIDATE_SEARCH_FAILED, f"{up_answer.get( 'error' )}: {up_answer.get( 'detail' )}" )
                 status, answer = self._call( "POST", "/api/reuse-candidates/search", body )
             failure = answer.get( "error" ) if status != 200 else None
-            swapped = failure == VECTOR_SET_REPLACED or ( check and failure == cs_search.VECTOR_IDS_NOT_INDEX )      # ids of another tree: the swap came before our manifest read
+            swapped = failure in SWAP_FAILURES
             if cache_only or not swapped or attempt == SET_TRIES: break
-            if check:
-                info  = fr.read_build_info( self.vectors_dir )
-                ours  = info is not None and info[ "index_manifest" ] == index_manifest
-                fresh = { "state": "fresh" } if ours else { "state": "stale", "error": f"{failure}: the set was replaced by one built from another index" }
+            time.sleep( SET_PAUSE_SECONDS )
         if status == 409 and answer.get( "error" ) == VECTOR_SET_REPLACED:
             raise CandidateError( VECTOR_SET_REPLACED, answer.get( "detail", "" ) )
         if status != 200: raise CandidateError( CANDIDATE_SEARCH_FAILED, f"{answer.get( 'error' )}: {answer.get( 'detail' )}" )

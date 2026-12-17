@@ -329,8 +329,8 @@ def test_a_set_behind_the_index_is_refreshed_before_anything_is_sent( world ):
 
 
 def test_a_set_with_no_build_info_counts_as_behind( world ):
-    make, _, _, _, *_ = world
-    refresher = Refresher()
+    make, _, _, root, *_ = world
+    refresher = Refresher( lambda: stamp( root ) )
     got = lookup( make( refresher=refresher ), index_manifest=INDEX )
     assert refresher.calls == 1 and got[ "freshness" ][ "state" ] == "refreshed"
 
@@ -464,8 +464,68 @@ def test_a_set_swapped_before_our_manifest_read_is_recovered_the_same_way( world
     stamp( root, { "manifest": { "m.py": [ 9, 9 ] }, "symbols_sha": "old" } )
     refresher = Refresher( lambda: swap_set( root, manifest, 50, OTHER_TREE ) )            # our build ended, then another tree's replaced it
     got = lookup( make( refresher=refresher ), index_manifest=INDEX )
-    assert got[ "freshness" ][ "state" ] == "stale" and got[ "freshness" ][ "error" ].startswith( "VECTOR_IDS_NOT_IN_INDEX" )
-    assert refresher.calls == 1 and len( searches( bridge ) ) == 2
+    assert got[ "freshness" ][ "state" ] == "stale" and got[ "freshness" ][ "ids_lost" ] == 1 and "built from another index" in got[ "freshness" ][ "error" ]
+    assert refresher.calls == 1 and [ b.get( "skip_lost_ids" ) for b in searches( bridge ) ] == [ True ]
+
+
+def test_a_set_swapped_between_our_check_and_the_manifest_read_is_never_called_fresh( world, monkeypatch ):
+    make, _, _, root, manifest, _ = world
+    swapped_world( world, monkeypatch, 0, HEADER )
+    stage, real = make( refresher=Refresher() ), rcand.CandidateStage.freshen
+    def freshen( self, index_manifest ):
+        out = real( self, index_manifest )
+        swap_set( root, manifest, 60, OTHER_TREE )
+        return out
+    monkeypatch.setattr( rcand.CandidateStage, "freshen", freshen )
+    assert lookup( stage, index_manifest=INDEX )[ "freshness" ][ "state" ] == "stale"
+
+
+def test_a_further_search_of_one_lookup_never_refreshes_and_answers_from_another_trees_set_as_stale( world, monkeypatch ):
+    make, bridge, _, root, manifest, _ = world
+    swapped_world( world, monkeypatch, 0, HEADER )
+    refresher = Refresher()
+    stage     = make( refresher=refresher )
+    assert lookup( stage, index_manifest=INDEX, refresh=False )[ "freshness" ] == { "state": "fresh" }
+    swap_set( root, manifest, 70, OTHER_TREE )
+    got = lookup( stage, index_manifest=INDEX, refresh=False )
+    assert refresher.calls == 0 and got[ "freshness" ][ "state" ] == "stale" and "gone::g" not in got[ "ids" ]
+
+
+def test_a_set_replaced_while_the_server_loads_it_is_searched_again( world, monkeypatch ):
+    make, bridge, _, root, manifest, _ = world
+    swapped_world( world, monkeypatch, 0, HEADER )
+    broken = [ CandidateError( vs.VECTOR_SET_CORRUPT, "half of each" ), CandidateError( vs.VECTOR_SET_UNAVAILABLE, "between the renames" ) ]
+    loader = DiskLoader()
+    def load( folder ):
+        if broken: raise broken.pop()
+        return loader( folder )
+    monkeypatch.setitem( router._held, "search", ResidentSearch( root, load ) )
+    stage = make( refresher=Refresher() )
+    assert lookup( stage, index_manifest=INDEX )[ "freshness" ] == { "state": "fresh" } and broken == []
+
+
+@pytest.mark.parametrize( "missing, extra, code", [ ( 1, {}, None ), ( rcand.SET_TRIES, {}, vs.VECTOR_SET_UNAVAILABLE ), ( 1, { "cache_only": True }, vs.VECTOR_SET_UNAVAILABLE ) ] )
+def test_a_manifest_missing_between_two_renames_is_read_again_but_not_in_a_replay( world, monkeypatch, missing, extra, code ):
+    make, *_    = world
+    real, reads = rcand.CandidateStage.manifest, []
+    def manifest( self ):
+        reads.append( 1 )
+        if len( reads ) <= missing: raise CandidateError( vs.VECTOR_SET_UNAVAILABLE, "between the renames" )
+        return real( self )
+    monkeypatch.setattr( rcand.CandidateStage, "manifest", manifest )
+    if code is None: assert lookup( make() )[ "ids" ] and len( reads ) == 2
+    else:
+        with pytest.raises( CandidateError ) as e: lookup( make(), **extra )
+        assert e.value.code == code and len( reads ) == ( 1 if extra else rcand.SET_TRIES )
+
+
+def test_a_corrupt_manifest_is_named_at_once( world, monkeypatch ):
+    make, *_ = world
+    reads    = []
+    def manifest( self ): reads.append( 1 ); raise CandidateError( vs.VECTOR_SET_CORRUPT, "bad hash" )
+    monkeypatch.setattr( rcand.CandidateStage, "manifest", manifest )
+    with pytest.raises( CandidateError ) as e: lookup( make() )
+    assert e.value.code == vs.VECTOR_SET_CORRUPT and reads == [ 1 ]
 
 
 def test_a_set_replaced_on_every_try_is_named_after_the_last_one( world, monkeypatch ):

@@ -1531,7 +1531,7 @@ def _expansion_of( block ):
     return { name: block[ name ] for name in ( "expansion", "protected_head" ) if name in block }
 
 
-def _widen( ctx, client, stage, routed, need, entries, every, whole, flags, policy, ranking_text, index_sha, exclude_id, language ):
+def _widen( ctx, client, stage, routed, need, entries, every, whole, flags, policy, ranking_text, index_sha, exclude_id, language, index_manifest=None ):
     """
     Widen a lookup whose first sweep sat near a cut-off.
 
@@ -1539,13 +1539,14 @@ def _widen( ctx, client, stage, routed, need, entries, every, whole, flags, poli
         - returns ( routed, stage, error )
         - asks the stage for WIDE_K with the first call's wiki list and expansion, so the first set is the head of the wider one and the expander is not asked twice
         - gives the stage the whole list of every language, as the first call did, so one index has one stage whatever the language asked
+        - asks with the first call's index manifest and no second refresh, so a set replaced by another tree's since is answered from as stale
         - drops the wider set's ids of another language, as the first set's were dropped
         - a stage that fails answers the first sweep's decision with CALL_FAILED added, and error names the failure
         - no extra entries leaves routed and stage as they were
         - otherwise the stage dict gains K, widened and widened_ids, and routed holds both sweeps
     """
     try:
-        wide = client.shortlist( ranking_text, whole, index_sha, ctx.pages, exclude_id=exclude_id, K=WIDE_K, wiki_ids=stage[ "wiki_ids" ], **_expansion_of( stage ) )
+        wide = client.shortlist( ranking_text, whole, index_sha, ctx.pages, exclude_id=exclude_id, K=WIDE_K, wiki_ids=stage[ "wiki_ids" ], index_manifest=index_manifest, refresh=False, **_expansion_of( stage ) )
     except CandidateError as x:
         d = vd.decide( routed[ "sw" ][ "answers" ], [ e[ "id" ] for e in routed[ "deciding" ] ], routed[ "sw" ][ "failed" ], flags | { "CALL_FAILED" }, policy )
         return { **routed, "d": d }, stage, { "code": x.code, "detail": x.detail }
@@ -1640,7 +1641,8 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
     stage, stage_error, widen_error = None, None, None
     if staged is not None and entries and not hard:
         try:
-            stage = _stage_in_language( staged.shortlist( _ranking, whole, sha_, ctx.pages, exclude_id=exclude_id, index_manifest=fr.index_manifest( sx_build.read_header( gen ) ) ), every, language )
+            built_for = fr.index_manifest( sx_build.read_header( gen ) )
+            stage     = _stage_in_language( staged.shortlist( _ranking, whole, sha_, ctx.pages, exclude_id=exclude_id, index_manifest=built_for ), every, language )
         except CandidateError as e:
             stage_error = { "code": e.code, "detail": e.detail }
             flags       = flags | { "CALL_FAILED" }
@@ -1650,7 +1652,7 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
         else:
             routed = _route( ctx, need, entries, flags, policy=base_policy, candidate_ids=stage[ "ids" ] if stage is not None else None )
             if stage is not None and ctx.sweeper is not None and _should_widen( routed[ "d" ] ):
-                routed, stage, widen_error = _widen( ctx, staged, stage, routed, need, entries, every, whole, flags, base_policy, _ranking, sha_, exclude_id, language )
+                routed, stage, widen_error = _widen( ctx, staged, stage, routed, need, entries, every, whole, flags, base_policy, _ranking, sha_, exclude_id, language, index_manifest=built_for )
     else:
         none   = { "answers": [], "failed": [], "not_reached": [ e[ "id" ] for e in entries ], "calls": 0, "cache_hits": 0,
                    "attempts_answered": 0, "attempts_failed": 0, "failed_attempts": [] }
