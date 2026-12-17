@@ -2,10 +2,10 @@
 capability: process-explainer-preview
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins: [
-  cosa.agents.process_explainer.job.ProcessExplainerJob@f81ae13bf9, cosa.agents.process_explainer.job.ClaimLost@f8dd80a6ab, cosa.agents.process_explainer.job.page_link@50d4ced0e8,
+  cosa.agents.process_explainer.job.ProcessExplainerJob@a15a2e0cf5, cosa.agents.process_explainer.job.ClaimLost@f8dd80a6ab, cosa.agents.process_explainer.job.page_link@50d4ced0e8,
   cosa.agents.process_explainer.run_folder.RunNotFound@a01e863982, cosa.agents.process_explainer.run_folder.served_repos@4f64b5088b, cosa.agents.process_explainer.run_folder.find_run_folder@c7771945b5,
   cosa.agents.process_explainer.run_folder.start_run@d625cf5a18, cosa.agents.process_explainer.run_folder.update_run@fd64af27eb, cosa.agents.process_explainer.run_folder.record_claim_lost@3de509694f, cosa.agents.process_explainer.run_folder.narration_refusal@85871adc54,
-  cosa.agents.process_explainer.run_folder.docs_file_address@26e3ecfa04, cosa.agents.process_explainer.run_folder.describe_run@a57fa3f42a, cosa.rest.routers.explainers.explainer_run@314a5e9f57,
+  cosa.agents.process_explainer.run_folder.docs_file_address@26e3ecfa04, cosa.agents.process_explainer.run_folder.describe_run@049765920d, cosa.rest.routers.explainers.explainer_run@314a5e9f57,
   cosa.rest.routers.explainers.explainer_preview@db17cc9727,
 ]
 ---
@@ -28,9 +28,12 @@ A queue job that turns an approved scene file ([[process-explainer]]) into a che
 
 ## The run folder
 - `find_run_folder( run_id, repos )` gives `( directory, run, scenes )`; `served_repos()` gives the repos. Every bad id raises `RunNotFound` with one message, and no file changes.
-- `run.json` holds `stage`: checking, drawing, ready, refused, failed, cancelled or dry run. A running stage with no live claim reads as interrupted.
+- `run.json` holds `stage`: queued, checking, drawing, ready, refused, failed, cancelled or dry run. A running stage (queued, checking or drawing) with no live claim reads as interrupted.
 - `narration_refusal( directory, run, repos )` is `None` only for a real run whose checks pass now.
-- `GET /api/explainers/preview?id=` (admin only, through `explainer_run`) returns `describe_run`: scenes, lines with verdicts and times, stage, the stills and the video. Files are addressed by `docs_file_address`.
+- `GET /api/explainers/preview?id=` (admin only, through `explainer_run`) returns `describe_run`: scenes, lines with verdicts, `accepted` and times, stage, `claim_lost`, `scenes_sha256`, the stills and the video. Files are addressed by `docs_file_address`.
+
+## The viewer
+- The page, Redraw and Accept are on [[process-explainer-viewer]].
 
 ## Don't
 - Don't count on a restart: a running preview is marked interrupted and not run again. A waiting one is queued again.

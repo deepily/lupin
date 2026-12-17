@@ -199,7 +199,7 @@ def test_the_view_before_any_check_or_drawing( site ):
     first = body[ "scenes" ][ 0 ]
     assert ( first[ "name" ], first[ "still" ], first[ "lines" ][ 0 ][ "on" ], first[ "lines" ][ 1 ][ "on" ] ) == ( "a-tap", None, [ "phone", "server" ], [] )
     assert first[ "lines" ][ 0 ] | { "on": None } == { "number": 1, "text": "The phone asks the server to wait.", "on": None, "result": None, "fault": None,
-                                                        "reason": None, "acceptance": None, "rests_on": None, "start": None, "end": None }
+                                                        "reason": None, "acceptance": None, "accepted": False, "rests_on": None, "start": None, "end": None }
     assert body[ "why_not" ].startswith( "The narration has not passed its checks" )
 
 

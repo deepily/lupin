@@ -223,7 +223,7 @@ class ProcessExplainerJob( AgenticJobBase ):
         Raises:
             - ValueError when the run no longer exists or its scene copy no longer passes
             - ClaimLost when the folder's claim is not in this job's owner's name: another run took it, or nobody
-              pressed Redraw for this job
+              pressed Redraw for this job. run.json then notes the lost claim, if it still names this job's owner
         """
         try:
             directory = runs.find_run_folder( self.redraw, repos )[ 0 ]
@@ -231,8 +231,25 @@ class ProcessExplainerJob( AgenticJobBase ):
             self.artifacts[ "abstract" ] = f"Run {self.redraw} cannot be redrawn: {error}"
             raise ValueError( f"Run {self.redraw} cannot be redrawn: {error}" ) from error
         if not folders.renew_narration( directory, self.owner ):
-            raise ClaimLost( f"Run {self.redraw} is not held for this redraw any more, so nothing was checked or drawn. Press Redraw again." )
+            lost = f"Run {self.redraw} is not held for this redraw any more, so nothing was checked or drawn. Press Redraw again."
+            runs.record_claim_lost( directory, self.owner, lost )
+            raise ClaimLost( lost )
         return directory
+
+    def _give_back( self, stage, because ):
+        """
+        Record why a redraw stopped before its checks, and give its run back.
+
+        Releasing the claim lets Redraw be pressed again.
+
+        Requires:
+            - self._directory is the redraw's run folder, held in self.owner's name
+
+        Ensures:
+            - run.json gets stage and because while the claim is still this job's; the claim is then released
+        """
+        self._set_stage( stage, because )
+        folders.release_narration( self._directory, self.owner )
 
     async def _execute( self ):
         """
@@ -240,7 +257,8 @@ class ProcessExplainerJob( AgenticJobBase ):
 
         Ensures:
             - a scene file that cannot be read or does not pass is refused before any folder is made
-            - a redraw uses its run's folder and scene copy, after _redraw_folder found the claim still its own
+            - a redraw uses its run's folder and scene copy, after _redraw_folder found the claim still its own; when that
+              copy cannot be used, or the redraw is cancelled before its checks, it gives the run back through _give_back
             - a cancel before the copy makes nothing; one later keeps the folder, records the stage cancelled and says what was kept
             - a refused check returns a sentence naming the faults and draws nothing; run.json says refused
             - a dry run returns a sentence saying so, after the checks; run.json says dry run and nothing is drawn
@@ -256,19 +274,21 @@ class ProcessExplainerJob( AgenticJobBase ):
         """
         self._set_chain_identity( cosa_interface )
         self._loop = asyncio.get_running_loop()
-        if self._cancel_requested: return "The explainer preview was cancelled before anything was made."
         repos = runs.served_repos()
+        if self.redraw is not None: self._directory = self._redraw_folder( repos )
+        if self._cancel_requested:
+            if self._directory is not None: self._give_back( runs.CANCELLED, "cancelled before the checks" )
+            return "The explainer preview was cancelled before anything was made."
         try:
             content = Path( self.scene_path ).read_bytes()
             load_scenes( self.scene_path, repos )
         except ( OSError, ScriptError ) as error:
             self.artifacts[ "abstract" ] = f"The scene file {self.source} cannot be used, so nothing was made.\n\n{error}"
+            if self._directory is not None: self._give_back( runs.FAILED, f"the scene file cannot be used: {error}" )
             raise ValueError( f"The scene file cannot be used: {error}" ) from error
         if self.redraw is None:
             self._directory = make_demo_folder( checked_release( self.release ) )
             if not folders.claim_narration( self._directory, self.owner ): raise ClaimLost( f"The new folder {self._directory.name} was claimed by another run." )
-        else:
-            self._directory = self._redraw_folder( repos )
         run_id = self._directory.name
         link   = page_link( run_id )
         self.artifacts[ "abstract" ] = f"{link}\n\nRun {run_id}, from {self.source}."

@@ -88,8 +88,10 @@ Each answer or miss during a refresh is pushed as the `fleet_report_update` WebS
 
 ## 33. Process Explainer (`/api/explainers/*`)
 
-What the viewer page reads of one process explainer preview run. The run id is its demo id, such as `demo-20261217T170000Z-a1b2`. Capability page: `src/docs/wiki/capabilities/process-explainer-preview.md`.
+What the viewer page reads of one process explainer preview run, its Redraw, and Accept. The run id is its demo id, such as `demo-20261217T170000Z-a1b2`. Capability page: `src/docs/wiki/capabilities/process-explainer-preview.md`.
 
 | Method | Path | Auth | Summary |
 |---|---|---|---|
 | GET | `/api/explainers/preview?id=<run id>` | Admin JWT | `{ run_id, folder, title, source, dry_run, answers, stage, stopped_because, busy, checks, may_narrate, why_not, target_seconds, seconds, video, scenes }`; each scene has its lines with verdicts and times. Reads files and changes none. A non-admin gets 403 before any file is read. Every id that names no readable run gets the same 404 `not_found` |
+| POST | `/api/explainers/redraw?id=<run id>` | Admin JWT | Body `{ scenes_sha256, scenes: [ { name, boxes } ] }`, one box per line the page showed. Saves the words and queues a `px` job for the same run; returns `{ job_id, status, queue_position }`. 409 `busy` with `holder` while another job holds the run; 409 `changed` when the words changed since the page read them; 422 `words_refused` with `refusals: [ { scene, box, message } ]`; 403 `refused` when the job cannot be built. None of these changes a file. 502 `queue_failed` keeps the words, marks the run failed and frees it. Same 403 and 404 rules as the view |
+| POST | `/api/explainers/accept?id=<run id>` | Admin JWT | Body `{ scene, line, rests_on, fault, reason }`, exactly as the view showed the line. Records the login's acceptance; returns `{ scene, line, acceptance }`. 409 `not_accepted` with the reason, and nothing written, when the line passed, changed, or a quote is false. Same 403 and 404 rules as the view |

@@ -37,7 +37,7 @@ function runView( over: Partial<RunView> = {} ): RunView {
   return {
     run_id: RUN, title: "How a snooze works", stage: "ready", stopped_because: null, busy: false,
     checks: { result: "refused", cause: null, detail: null, quotes: [] }, target_seconds: 20, seconds: 12.4,
-    video: "/api/docs/file?path=preview.mp4", scenes_sha256: SHA,
+    video: "/api/docs/file?path=preview.mp4", claim_lost: null, scenes_sha256: SHA,
     scenes: [
       { name: "a-tap", quote: "The phone asks the server to wait.", lines: [
         line(),
@@ -58,6 +58,9 @@ test( "stageText says where the run stands in plain words", () => {
   assert.equal( stageText( runView( { stage: "failed", stopped_because: "the drawing broke" } ) ), "This run failed: the drawing broke." );
   assert.equal( stageText( runView( { stage: "failed" } ) ), "This run failed: no reason was recorded." );
   assert.equal( stageText( runView( { stage: "something new" } ) ), "something new" );
+  const lost = { job_id: "px-1", at: "2026-12-17T22:00:00+00:00", because: "Run x is not held for this redraw any more." };
+  assert.equal( stageText( runView( { stage: "interrupted", claim_lost: lost } ) ), "This run lost its hold on the folder and stopped. Run x is not held for this redraw any more." );
+  assert.equal( stageText( runView( { stage: "checking", busy: true, claim_lost: lost } ) ), "Checking the quotes and the narration." );
 } );
 
 test( "verdictText names the fault, the reason and an acceptance", () => {

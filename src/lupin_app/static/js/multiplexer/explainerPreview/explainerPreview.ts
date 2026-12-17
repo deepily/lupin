@@ -89,6 +89,7 @@ export interface RunView {
   target_seconds  : number;
   seconds         : number | null;
   video           : string | null;
+  claim_lost      : { job_id: string; at: string; because: string } | null;
   scenes_sha256   : string;
   scenes          : SceneView[];
 }
@@ -138,11 +139,13 @@ const FAULT_WORDS: Record<string, string> = {
  * Ensures:
  *   - a failed run gives its reason
  *   - a busy folder at a stage that is not a running one says another job holds it
+ *   - a run whose job lost its hold on the folder says so and why, unless another job is working on it
  *   - an unknown stage is given as it is
  */
 export function stageText( view: RunView ): string {
   if ( view.stage === "failed" ) return `This run failed: ${view.stopped_because ?? "no reason was recorded"}.`;
   if ( view.busy && ![ "queued", "checking", "drawing" ].includes( view.stage ) ) return "Another job is working on this run now, so the words cannot change.";
+  if ( view.claim_lost && !view.busy ) return `This run lost its hold on the folder and stopped. ${view.claim_lost.because}`;
   return STAGE_WORDS[ view.stage ] ?? view.stage;
 }
 

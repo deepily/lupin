@@ -261,19 +261,35 @@ def claim_holder( directory ):
     Ensures:
         - returns None when is_narrating says no claim is live
         - otherwise returns the marker's text, stripped: a job id, or "" for an empty marker or one that cannot be read
-        - reads under the folder lock, so a claim being written is read whole, and writes nothing else
+        - with no marker at all it returns None at once and creates nothing, not even the lock file
+        - otherwise reads under the folder lock, so a claim being written is read whole, and writes nothing else
 
     Raises:
         - OSError when the lock file is a link
     """
+    marker = Path( directory ) / MARKER_NAME
+    if not os.path.lexists( marker ): return None
     with _folder_lock( directory ):
-        if not is_narrating( directory ): return None
-        try:
-            descriptor = os.open( Path( directory ) / MARKER_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK )
-        except OSError:
-            return ""
-        with os.fdopen( descriptor, "rb" ) as handle:
-            return handle.read( 1024 ).decode( "utf-8", errors="replace" ).strip() if stat.S_ISREG( os.fstat( handle.fileno() ).st_mode ) else ""
+        holder = _read_live_marker( marker ) if is_narrating( directory ) else None
+    return holder
+
+
+def _read_live_marker( marker ):
+    """
+    The text of a live claim marker, stripped.
+
+    Ensures:
+        - returns "" when the marker cannot be opened, is a link, or is not a regular file
+    """
+    try:
+        descriptor = os.open( marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK )
+    except OSError:
+        return ""
+    if not stat.S_ISREG( os.fstat( descriptor ).st_mode ):
+        os.close( descriptor )
+        return ""
+    with os.fdopen( descriptor, "rb" ) as handle:
+        return handle.read( 1024 ).decode( "utf-8", errors="replace" ).strip()
 
 
 def release_narration( directory, owner ):
