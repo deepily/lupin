@@ -20,7 +20,10 @@ On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's 
 - **AGY inbox listener (row 134d270f, closed):** owned by claude.code@lupin.deepily.ai, 5883ea564. A probe from another account was refused with 4005.
 - **Test server:** `lupin-rest-test` recreated while idle, so it matches compose (row c36bf11c).
 - **Memento sweep:** 6 from 16 Dec digested (the demo builder and gallery seats), 8 trashed, 21 kept for seats active today. Lesson carried: on 16 Dec, `fetch_similar` failed when calls ran side by side; tonight two side-by-side calls both answered.
-- **Open:** merge the combined explainer tree, then the viewer and its `:8000` browser test. Then chart notes, narrate run and gallery, and story edits before Rick approves the first video.
+- **Leftover worktrees merged (Rick's order, evening):** the combined explainer c2a201c97 (40 commits), the viewer eb42ef192 and Maria's skill corrections 893ad884a. Each passed the working-branch checks; all pushed. The viewer's browser test passed 8 of 8 on `:8000` (ts-cb43b9ac); six step rows closed. Clayton's 5-week-old tree deleted on Rick's word; its two drafts were already on the branch.
+- **No helper agents as workers:** Rick ruled that every builder and reviewer is a spawned Claude Code seat. The last in-session reviewer was stopped, and Mr. Radio did the review.
+- **Rick's documents filed** 1ee7040d8: the third take of the build plan and the PR postmortem explainer sit under 9993fe2e. The architecture-diagrams addendum sits under new row a71c0ab3, and the pictures in `src/docs/wiki/capabilities/process-explainer/`.
+- **Open:** chart notes, the narrate run and the gallery; the skill; then Rick approves the first video. Architecture diagrams (a71c0ab3) wait for Rick's P0.
 
 ## 2026.12.17 - Session 27704a69 (Cheech 🌿, manager; crew Rio, Chloé, Sam) | The reuse pilot's seat account works on the test VM
 

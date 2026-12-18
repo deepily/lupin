@@ -24,6 +24,9 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 - **The judge's order control** (row `6d633ce9`): ruled by Mr. Radio. A chart label that shows viewers an instruction the document does not contain must be refused, so the control now expects that refusal.
 - **AGY inbox listener's account** (row `134d270f`): Rick named `claude.code@lupin.deepily.ai` by card at about 18:25, correcting his first answer.
 - **Archives** (about 19:05): Rick chose "Next session" for history.md (projected 18.3k tokens) and "No" for TODO.md (1,206 lines). Both are in the backlog below.
+- **No helper agents as workers** (about 19:45): Rick ruled that a manager runs no work in invisible in-session helpers. Every builder and reviewer is a spawned Claude Code seat; under skeleton crew, the manager does the work.
+- **Leftover worktrees** (about 20:00): with 7% of the week's tokens left, Rick ordered every leftover worktree merged. He then said not to merge Clayton's 5-week-old tree, and to delete it.
+- **Rick's documents** (about 22:20): tagged with front matter and committed on his yes. The third take of his build plan is the explainer's design and the PR postmortem its spec. The architecture-diagrams addendum is the design of row `a71c0ab3`, which Rick will raise to P0. The pictures moved out of `src/rnd`.
 
 ## 📚 Decisions log 2026-12-17 (Cheech 🌿 `27704a69`, reuse pilot setup on the test VM; crew Rio, Chloé, Sam, all reaped with verified mementos; times Eastern)
 
