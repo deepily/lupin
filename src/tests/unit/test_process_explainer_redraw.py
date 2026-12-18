@@ -54,8 +54,8 @@ def door( site, monkeypatch ):
     return site
 
 
-def boxes( first=LINES, second=( "A restart loses nothing.", ) ):
-    return [ { "name": "a-tap", "boxes": list( first ) }, { "name": "a-restart", "boxes": list( second ) } ]
+def boxes( first=None, second=( "A restart loses nothing.", ) ):
+    return [ { "name": "a-tap", "boxes": list( LINES if first is None else first ) }, { "name": "a-restart", "boxes": list( second ) } ]
 
 
 def redraw( site, scenes=None, sha=None, run_id=RUN_ID ):
