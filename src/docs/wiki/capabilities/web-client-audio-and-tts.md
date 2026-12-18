@@ -7,7 +7,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.audio.pcm-decoder.pcm16ToAudioBuffer@a1fc299226
   - src.lupin_app.static.js.multiplexer.stores.AudioStore.createAudioStore@1a56a14b2a
   - src.lupin_app.static.js.multiplexer.stores.TtsQueueStore.createTtsQueueStore@b45f90b61e
-  - src.lupin_app.static.js.multiplexer.wireTtsPlayback.wireTtsPlayback@5edac5aca1
+  - src.lupin_app.static.js.multiplexer.wireTtsPlayback.wireTtsPlayback@bd140ff89e
   - src.lupin_app.static.js.multiplexer.wireTtsIntent.wireNotificationTtsIntent@f0f9c3ea86
   - src.lupin_app.static.js.shared.tts-preview.computeTtsPreview@b3e06276c1
   - src.lupin_app.static.js.multiplexer.render.TtsPreviewSliderRenderer.createTtsPreviewSliderRenderer@0bcd474087

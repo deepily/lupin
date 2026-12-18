@@ -846,7 +846,7 @@ Returns:
 
 > **List WebSocket sessions**
 
-Return info about all active WebSocket sessions including user counts and policy state.
+Return the caller's own active WebSocket sessions, or every user's for an admin, with user counts and policy state.
 
 
 

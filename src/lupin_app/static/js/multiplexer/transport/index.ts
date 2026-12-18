@@ -32,23 +32,27 @@ export interface TransportSet {
 /**
  * Build the queue and audio transports over one auth manager and one bus.
  *
- * Neither socket is opened. The caller starts each with a session id.
+ * Neither socket is opened. The caller starts each with a session id. `replaceSessionId` gives
+ * each socket a new id when the server says another user holds its own.
  */
 export function createTransports(
   authManager : AuthManager,
   eventBus    : EventBus,
   baseUrl     : string,
+  replaceSessionId : { queue: () => string; audio: () => string },
 ): TransportSet {
   return {
     queue : createQueueTransport({
       authManager,
       bus     : eventBus,
       baseUrl,
+      replaceSessionId : replaceSessionId.queue,
     }),
     audio : createAudioTransport({
       authManager,
       bus     : eventBus,
       baseUrl,
+      replaceSessionId : replaceSessionId.audio,
     }),
   };
 }

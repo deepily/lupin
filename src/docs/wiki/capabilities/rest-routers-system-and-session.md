@@ -10,7 +10,7 @@ pins:
   - cosa.rest.routers.system.reset_prediction_engine@60666e7713
   - cosa.rest.routers.system.get_session_id@ac09280b89
   - cosa.rest.routers.system.auth_test@46733b121c
-  - cosa.rest.routers.system.get_websocket_sessions@60271eecbd
+  - cosa.rest.routers.system.get_websocket_sessions@06da7340ae
   - cosa.rest.routers.system.cleanup_stale_sessions@020bf544f9
   - cosa.rest.routers.system.get_websocket_state@5b8d9efef0
   - cosa.rest.routers.system.get_client_config@85e3a7e915
@@ -27,7 +27,7 @@ The server's own status routes in `routers/system.py`: health, build facts, WebS
 - `get_server_info` returns `config_block_id`, the database URL with its password replaced by `***`, and the lowercased `LUPIN_ENV` name, `development` when unset. No credential.
 - `get_session_id` returns a fresh two-word `session_id` for WebSocket routing, made by the injected id generator. `get_todo_queue` is the dependency that hands out the todo queue.
 - `auth_test` echoes the authenticated user, so a caller can prove a token works. With no token it answers 401.
-- `get_websocket_sessions` returns session counts, unique users, users with more than one session and the single-session policy flag. It takes any signed-in user. `cleanup_stale_sessions` (POST) is admin only. It drops every user's sessions older than `max_age_hours`, default 24, and returns the count. An age of 0 drops all, and a negative age answers 422.
+- `get_websocket_sessions` returns session counts, unique users, users with more than one session and the single-session policy flag. A signed-in user gets their own sessions, and an admin gets every user's. `cleanup_stale_sessions` (POST) is admin only. It drops every user's sessions older than `max_age_hours`, default 24, and returns the count. An age of 0 drops all, and a negative age answers 422.
 - `get_websocket_state` dumps the manager's mappings and diagnostics. It needs the admin role (401 anonymous, 403 otherwise); it is a debug door.
 - `get_client_config` (`GET /api/config/client`) returns the web client's settings, read from the INI, mostly with defaults. `app_timezone` has none and raises when the key is absent. They are token refresh timing, heartbeat, `app_timezone`, TTS preview and mode, `tts_urgent_floor_fraction`, `podcast_auto_play_here_on_finish`, and a few feature flags. `tts_urgent_floor_fraction` is the fraction an urgent notification speaks at when the slider is at 0, default 0.1. `env_label` is `TEST` when `LUPIN_ENV` is `test` or `testing`, else `DEVELOPMENT`. It needs a valid token.
 - `get_similarity_confirmation` and `set_similarity_confirmation` read and write `similarity confirmation enabled` in the todo queue's live config manager. The write is in memory only, and the INI file is not rewritten. Both need a signed-in user. The set reply carries `enabled` and `previous`. Bodies are `SimilarityConfirmationRequest` and `SimilarityConfirmationResponse`.

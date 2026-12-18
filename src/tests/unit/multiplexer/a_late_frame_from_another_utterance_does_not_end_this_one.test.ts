@@ -160,7 +160,7 @@ function assembled() {
     posts.push(body as { text: string; utterance_id: string });
     return Promise.resolve(undefined as T);
   } };
-  wireTtsPlayback(a.bus, tts, api, "wise penguin", { ttsMode: () => "instant" });
+  wireTtsPlayback(a.bus, tts, api, () => "wise penguin", { ttsMode: () => "instant" });
   return { ...a, tts, posts };
 }
 

@@ -80,8 +80,9 @@ const TTS_ENDPOINTS: Readonly<Record<TtsMode, string>> = {
  *
  * Requires:
  *   - bus is a live EventBus; ttsQueue exposes activeItem(); apiClient exposes post()
- *   - sessionId is the mux's OWN /ws/audio session id (boot's audioSessionId,
- *     which AudioTransport bound the audio socket with) — the PCM routing key
+ *   - sessionId returns the mux's OWN /ws/audio session id (boot's audioSessionId,
+ *     which AudioTransport bound the audio socket with) — the PCM routing key. It is
+ *     read at each request, because a refused id is replaced while the page runs
  *   - modeReader exposes ttsMode() — the page-wide select's current value
  *   - observer, when given, exposes noteTtsRequested() — the TTFA clock's start
  *
@@ -102,7 +103,7 @@ export function wireTtsPlayback(
   bus        : EventBus,
   ttsQueue   : TtsPlaybackActiveReader,
   apiClient  : TtsPlaybackPoster,
-  sessionId  : string,
+  sessionId  : () => string,
   modeReader : TtsPlaybackModeReader,
   /** Optional: omitted wherever the Q&A metrics are not in play (tests, and any
    *  future caller that does not own a metrics strip). */
@@ -134,7 +135,7 @@ export function wireTtsPlayback(
     const utteranceId = `${ active.id_hash.slice( 0, 200 ).replace( /[\uD800-\uDBFF]$/, "" ) }:${ requestCount }`;
     const body: { text: string; session_id: string; utterance_id: string; voice_id?: string } = {
       text         : active.ttsText ?? "",
-      session_id   : sessionId,
+      session_id   : sessionId(),
       utterance_id : utteranceId,
     };
     if ( active.voice_id !== undefined ) body.voice_id = active.voice_id;

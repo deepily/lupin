@@ -8,6 +8,34 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.17 - Session a030b3aa (Mr. Radio 🦉, manager; in-session helpers only, skeleton crew from about 18:40) | Process explainer planned and half built, live-session takeover closed
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's Merge. Nothing was pushed.
+- **Process explainer to video (P0 9993fe2e):** Rick's design documents became the plan `src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-implementation-plan.md`, with 13 rulings. Rick approved the 47 rows.
+  - Merged: the scene file, the first two timing steps, and the fact check with its outside judge (b3eec2b04).
+  - The judge passed its measured run on gemini-4-neon-high (row 6d633ce9). It refused each of the 10 planted faults in 3 of 3 runs, and passed the clean file 3 of 3.
+  - Built and reviewed, not merged: the recorder and join fixes, timing and the preview job, combined at WIP pin `refs/keep/mr-radio/2026-12-17/explainer-combined-wip` (a8461bacc). Its merge checks found two census reds, fixed in that WIP; reuse outcome lines still owed. Viewer page fixed at pin explainer-viewer (f0ce6060f).
+  - Rick signed AGY in on the dev server; a call answers from inside it (row 535d4c39). Recreate and rebuild checks owed on c0a63383.
+- **Live-session takeover (row 9c47e766, closed):** merged 57b70498c; real-browser tests 649ee664c, 4 of 4 on `:8000`.
+- **AGY inbox listener (row 134d270f, closed):** owned by claude.code@lupin.deepily.ai, 5883ea564. A probe from another account was refused with 4005.
+- **Test server:** `lupin-rest-test` recreated while idle, so it matches compose (row c36bf11c).
+- **Memento sweep:** 6 from 16 Dec digested (the demo builder and gallery seats), 8 trashed, 21 kept for seats active today. Lesson carried: on 16 Dec, `fetch_similar` failed when calls ran side by side; tonight two side-by-side calls both answered.
+- **Open:** merge the combined explainer tree, then the viewer and its `:8000` browser test. Then chart notes, narrate run and gallery, and story edits before Rick approves the first video.
+
+## 2026.12.17 - Session 27704a69 (Cheech 🌿, manager; crew Rio, Chloé, Sam) | The reuse pilot's seat account works on the test VM
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had Chloé's verdict of Merge. Nothing was pushed.
+- **Seat account on the VM (rows 69ac92fb, 98bc8f2e, both closed):** the harness now starts its seats as `lupin-seat`, through a root-owned wrapper. Merges: 58594e06c, e6292a5cc, 224592b07, 29c39c29f, 787343fa7.
+  - The rights test passed 42 of 42.
+  - Both dry run arms passed at 29c39c29f: with the tools all four answered, and without them none did.
+  - Seven dry runs found eight faults the unit tests could not see. Among them: a missing `atq`, the closed home, the 0002 umask, the unknown-skill reply.
+- **Post-game** ef9e34ffd: `src/docs/post-games/v0.2.6/2026.12.17-reuse-pilot-vm-setup-post-game.md`.
+- **Principle learner:** dropped, on Rick's word. The forecast and the judge check are off, and the judge cron job is removed.
+- **Mobile wiki (rows 41c7cd98, 4be0e847):** Rick merged f642c16, and the lint re-run is clean.
+- **Duplicate check (row fc99cb34):** eight distinct verdicts recorded, on Rick's word.
+- **Open:** the first real pilot run (c9000a20) waits for Monday 21 Dec 10:30, because the token budget is nearly spent. Four held duplicate-check rows wait for Rick.
+- **Crew:** Rio, Sam and Chloé were reaped with verified mementos.
+
 ## 2026.12.16 - Session 290a7310 (Mr. Radio 🦉, manager; crew Clayton, Maya, Tiffany, Krishna, Chloé, María) | Demo videos end to end, guard model check qualified, demo builder planned and building
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's Merge; pushed once at Rick's word (26cae136e..aba88220e), nothing pushed since.

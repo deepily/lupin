@@ -248,6 +248,8 @@ def page( world, monkeypatch ):
         class Page:
             def socket( self, path ): return client.websocket_connect( path )
 
+            def run( self, function, *args ): return portal.call( function, *args )
+
             def notify( self, user ):
                 data = { "notification": { "message": "hello" } }
                 assert portal.call( world.manager.emit_to_user, user[ "uid" ], "notification_queue_update", data )

@@ -66,7 +66,7 @@ test("new active id (null→A): POSTs { text, session_id } exactly once to the e
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   q.setActive( item( "A" ) );
   emitChange( bus, "A" );
   assert.equal( api.calls.length, 1 );
@@ -78,7 +78,7 @@ test("advance A→B: a new active id fires a second POST for B", () => {
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   q.setActive( item( "A" ) ); emitChange( bus, "A" );
   q.setActive( item( "B" ) ); emitChange( bus, "B" );
   assert.equal( api.calls.length, 2 );
@@ -89,7 +89,7 @@ test("same active id re-emit (pending churn while A still plays): does NOT re-re
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   q.setActive( item( "A" ) );
   emitChange( bus, "A" );
   emitChange( bus, "A" );   // e.g. a new pending item appended while A is still the head
@@ -100,7 +100,7 @@ test("drain A→null: no POST on the null roll", () => {
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   q.setActive( item( "A" ) ); emitChange( bus, "A" );
   q.setActive( null );        emitChange( bus, null );
   assert.equal( api.calls.length, 1, "the final null roll makes no request" );
@@ -110,7 +110,7 @@ test("re-enqueue same id after a drain (A→null→A): re-requests (guard was re
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   q.setActive( item( "A" ) ); emitChange( bus, "A" );
   q.setActive( null );        emitChange( bus, null );
   q.setActive( item( "A" ) ); emitChange( bus, "A" );
@@ -121,7 +121,7 @@ test("undefined ttsText: POSTs text \"\" (nullish-coalesce guard)", () => {
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   q.setActive( item( "A", { ttsText: undefined } ) );
   emitChange( bus, "A" );
   assert.deepEqual( api.calls[0]!.body, { text: "", session_id: SESSION, utterance_id: "A:1" } );
@@ -131,7 +131,7 @@ test("POST rejection is swallowed (fire-and-forget) — the event handler does n
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster( "reject" );
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   q.setActive( item( "A" ) );
   assert.doesNotThrow( () => emitChange( bus, "A" ) );
   assert.equal( api.calls.length, 1 );
@@ -143,7 +143,7 @@ test("unsubscriber detaches the seam — no POST after it runs", () => {
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  const off = wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  const off = wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   off();
   q.setActive( item( "A" ) );
   emitChange( bus, "A" );
@@ -154,7 +154,7 @@ test("766bb609: an item carrying voice_id includes it in the POST body (persona 
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   q.setActive( item( "A", { voice_id: "vox-tiberius" } ) );
   emitChange( bus, "A" );
   assert.deepEqual( api.calls[0]!.body, { text: "say A", session_id: SESSION, utterance_id: "A:1", voice_id: "vox-tiberius" } );
@@ -164,7 +164,7 @@ test("766bb609: an item WITHOUT voice_id OMITS the key entirely (byte-identical 
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   q.setActive( item( "A" ) );   // no voice_id
   emitChange( bus, "A" );
   assert.deepEqual( api.calls[0]!.body, { text: "say A", session_id: SESSION, utterance_id: "A:1" } );
@@ -188,7 +188,7 @@ test("B-1: reliable mode POSTs the OpenAI batch door, with the same body", () =>
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader( "reliable" ) );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader( "reliable" ) );
   q.setActive( item( "A" ) );
   emitChange( bus, "A" );
   assert.equal( api.calls.length, 1 );
@@ -204,7 +204,7 @@ test("B-1: the mode is read at REQUEST time — a change between two items moves
   const q   = makeActiveReader();
   const api = makePoster();
   let mode: "instant" | "reliable" = "instant";
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, { ttsMode: () => mode } );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, { ttsMode: () => mode } );
 
   q.setActive( item( "A" ) );
   emitChange( bus, "A" );
@@ -231,7 +231,7 @@ test("B-1b: the observer is notified BEFORE the POST, once per requested item", 
   const api = {
     post<T>(): Promise<T> { order.push( "post" ); return Promise.resolve( undefined as T ); },
   };
-  wireTtsPlayback( bus, q.reader, api, SESSION, modeReader(), {
+  wireTtsPlayback( bus, q.reader, api, () => SESSION, modeReader(), {
     noteTtsRequested: () => { order.push( "stamp" ); },
   } );
 
@@ -245,7 +245,7 @@ test("B-1b: a same-id re-emit does NOT re-stamp — the guard covers both", () =
   const q   = makeActiveReader();
   const api = makePoster();
   let stamps = 0;
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader(), {
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader(), {
     noteTtsRequested: () => { stamps += 1; },
   } );
 
@@ -261,7 +261,7 @@ test("B-1b: a null active rolls the guard and stamps nothing", () => {
   const q   = makeActiveReader();
   const api = makePoster();
   let stamps = 0;
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader(), {
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader(), {
     noteTtsRequested: () => { stamps += 1; },
   } );
 
@@ -275,7 +275,7 @@ test("B-1b: the observer is OPTIONAL — omitting it still requests", () => {
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   q.setActive( item( "A" ) );
   emitChange( bus, "A" );
   assert.equal( api.calls.length, 1 );
@@ -300,7 +300,7 @@ test("🔴 an item's own tts_mode picks the door, overriding the page-wide selec
   const q   = makeActiveReader();
   const api = makePoster();
   // The select says instant — the state of any default page.
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader( "instant" ) );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader( "instant" ) );
   q.setActive( item( "A", { tts_mode: "reliable" } ) );
   emitChange( bus, "A" );
 
@@ -316,7 +316,7 @@ test("🔴 and the converse — an item's `instant` wins over a `reliable` selec
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader( "reliable" ) );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader( "reliable" ) );
   q.setActive( item( "A", { tts_mode: "instant" } ) );
   emitChange( bus, "A" );
 
@@ -329,7 +329,7 @@ test("an item with NO tts_mode still follows the page-wide select — every othe
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader( "reliable" ) );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader( "reliable" ) );
   q.setActive( item( "A" ) );
   emitChange( bus, "A" );
 
@@ -341,7 +341,7 @@ test("tts_mode does NOT leak into the request body — it chooses the door, it i
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader( "instant" ) );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader( "instant" ) );
   q.setActive( item( "A", { tts_mode: "reliable" } ) );
   emitChange( bus, "A" );
 
@@ -371,7 +371,7 @@ test("utterance id: the id in the POST body is the id on tts_request_started, fo
   const q       = makeActiveReader();
   const api     = makePoster();
   const started = startedEvents( bus );
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   q.setActive( item( "A" ) ); emitChange( bus, "A" );
   q.setActive( item( "B" ) ); emitChange( bus, "B" );
   assert.equal( api.calls.length, 2 );
@@ -384,7 +384,7 @@ test("utterance id: the same item requested again after a reset gets a new id", 
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   q.setActive( item( "A" ) ); emitChange( bus, "A" );
   q.setActive( null );        emitChange( bus, null );
   q.setActive( item( "A" ) ); emitChange( bus, "A" );
@@ -395,7 +395,7 @@ test("utterance id: the id is one the server accepts: a non-empty string of at m
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   q.setActive( item( "A" ) ); emitChange( bus, "A" );
   q.setActive( item( "x".repeat( 400 ) ) ); emitChange( bus, "long" );
   for ( const call of api.calls ) {
@@ -411,7 +411,7 @@ test("utterance id: a cut that lands inside a surrogate pair drops the half char
   const bus = createEventBusForTesting();
   const q   = makeActiveReader();
   const api = makePoster();
-  wireTtsPlayback( bus, q.reader, api.poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, api.poster, () => SESSION, modeReader() );
   // 199 one-unit characters, then a two-unit character: the cut at 200 falls between its halves.
   q.setActive( item( "x".repeat( 199 ) + "\u{1F989}" + "tail" ) ); emitChange( bus, "split" );
   // The same character one place earlier fits whole and is kept.
@@ -430,7 +430,18 @@ test("utterance id: tts_request_started with its id is emitted before the reques
     order.push( `post ${ ( body as { utterance_id: string } ).utterance_id }` );
     return Promise.resolve( undefined as T );
   } };
-  wireTtsPlayback( bus, q.reader, poster, SESSION, modeReader() );
+  wireTtsPlayback( bus, q.reader, poster, () => SESSION, modeReader() );
   q.setActive( item( "A" ) ); emitChange( bus, "A" );
   assert.deepEqual( order, [ "started A:1", "post A:1" ] );
+});
+
+test("a session id replaced after boot is the one the next request carries", () => {
+  const bus = createEventBusForTesting();
+  const q   = makeActiveReader();
+  const api = makePoster();
+  let   id  = SESSION;
+  wireTtsPlayback( bus, q.reader, api.poster, () => id, modeReader() );
+  id = "bold tiger";
+  q.setActive( item( "A" ) ); emitChange( bus, "A" );
+  assert.equal( ( api.calls[0]!.body as { session_id: string } ).session_id, "bold tiger" );
 });

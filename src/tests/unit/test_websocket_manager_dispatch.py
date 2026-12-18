@@ -56,6 +56,10 @@ def _make_ws_manager(
     # helper reads it to detect when the listener session is already covered by
     # the user fan-out (the duplicate-emit guard).
     mgr.user_sessions = {}
+    mgr.session_to_user     = {}
+    mgr.user_to_email       = {}
+    mgr.confirmed_listeners = set()
+    mgr.agy_listener_email  = ""
     if listener_in_user_sessions:
         mgr.user_sessions[ user_id ] = [ listener_sid ]
 

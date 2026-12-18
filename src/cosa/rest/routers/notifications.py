@@ -602,7 +602,7 @@ def _why_not_received( sender_id, job_id, type, title, listener_connected ):
     Requires:
         - sender_id is the resolved sender of the notification
         - job_id, type and title are the notification's own values; job_id may be None, title may be ""
-        - listener_connected says whether the WebSocket session cc-listener-<job_id> is live
+        - listener_connected says whether the listener of job_id is connected under its own account
 
     Ensures:
         - returns None when job_id is not a seat hash or an agy inbox tag, or when the listener will act on it
@@ -1429,7 +1429,7 @@ async def notify_user(
             #    responses are id-agnostic).
             db_notification_id = replay_db_notification_id
             # Decided before the row is stored, so the saved state and the reply agree about the seat.
-            missed = _why_not_received( resolved_sender_id, job_id, type, title, ws_manager.is_connected( f"cc-listener-{job_id}" ) )
+            missed = _why_not_received( resolved_sender_id, job_id, type, title, ws_manager.reachable_listener( job_id ) is not None )
             if persist:
                 try:
                     db_notification_id = await asyncio.to_thread(

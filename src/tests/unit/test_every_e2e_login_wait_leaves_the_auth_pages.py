@@ -36,7 +36,7 @@ def test_every_e2e_login_wait_leaves_the_auth_pages():
     assert offenders == [], f"these files wait with the **/app** glob: {offenders}"
 
 
-def test_the_seven_login_waits_all_call_the_shared_helper():
-    """The two fixtures and the five test waits each call the helper, so none went missing."""
+def test_the_eight_login_waits_all_call_the_shared_helper():
+    """The two fixtures and the six test waits each call the helper, so none went missing."""
     calls = sum( len( HELPER.findall( text ) ) for _, text in _e2e_files() )
-    assert calls == 7, f"expected 7 helper calls, found {calls}"
+    assert calls == 8, f"expected 8 helper calls, found {calls}"

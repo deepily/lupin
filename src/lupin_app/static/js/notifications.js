@@ -3289,7 +3289,7 @@ class NotificationsUI {
             // a regular script, not an ES module — dynamic import is the only
             // way to pull in `createChannel` here).
             if ( !this._createChannel ) {
-                const mod = await import( "/static/js/ws-channel.js?v=3e5c3d72df11" );
+                const mod = await import( "/static/js/ws-channel.js?v=334b1cedda01" );
                 this._createChannel = mod.createChannel;
             }
 
@@ -3485,10 +3485,13 @@ class NotificationsUI {
     // If the refresh token is rejected (or reason is 4002/4003), banner copy
     // reflects the auth-permanent semantics.
     //
+    // Code 4005 is not about the token: another user holds this socket's session
+    // id. The page takes a new id and shows nothing unless every attempt fails.
+    //
     // The two `auth_error` handlers come here too, with `reason ===
     // "sign-in-refused"`. A rejected refresh token then goes to the login page.
     /**
-     * Reacts to a refused sign-in or a circuit-open event with a token refresh or a banner.
+     * Answers a refused sign-in or an open circuit: new token, new session ID or banner.
      */
     _showCircuitBanner( detail ) {
         const reason = ( detail && detail.reason ) || "budget-exhausted";
@@ -3520,7 +3523,37 @@ class NotificationsUI {
             return;
         }
 
+        if ( code === 4005 ) {
+            this._replaceRefusedSession( detail.name );
+            return;
+        }
+
         this._renderCircuitBanner( reason, code );
+    }
+
+    /**
+     * Reconnects a channel under a new session ID, because another user holds its own.
+     *
+     * The channel keeps its backoff and its attempt limit, so a server that refuses every ID ends in the banner.
+     */
+    async _replaceRefusedSession( name ) {
+        const storageKey = name === "audio" ? this.AUDIO_SESSION_KEY : this.QUEUE_SESSION_KEY;
+        const idField    = `${name}SessionId`;
+        let   newUrl     = null;
+
+        // Another tab may have stored a new ID already; then use that one
+        if ( localStorage.getItem( storageKey ) === this[ idField ] ) localStorage.removeItem( storageKey );
+        try {
+            this[ idField ] = await this.getOrCreateSessionId( name );
+            this.updateElement( `${name}-session`, this[ idField ] );
+            const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+            newUrl = `${protocol}//${window.location.host}/ws/${name}/${this[ idField ]}`;
+        } catch ( error ) {
+            // The old ID is refused again after the backoff, which asks for a new one again
+            this.error( `[ws-circuit-open] no new ${name} session ID yet:`, error );
+        }
+        const channel = this[ `${name}Channel` ];
+        if ( channel ) channel.retryLater( newUrl );
     }
 
     /**

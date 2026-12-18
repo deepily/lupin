@@ -72,6 +72,7 @@ nohup ~/.venv-lupin-mcp/bin/python -m lupin_cli.agy_inbox.listener >> ~/.lupin/a
 
 - It logs in with the hook service-account credentials, the same ones every seat listener uses.
 - It connects as `cc-listener-agy-00000001` and appends each matching notification to `~/.lupin/agy-inbox.jsonl`.
+- Set `websocket agy listener account email` on the server to the account it signs in with. Otherwise any signed-in account can take its id while it is away.
 - `--inbox`, `--tag`, `--host` and `--port` override the defaults.
 - It reconnects with backoff on its own and drops a notification id it has already written.
 - A message sent while the listener is not connected is lost. The server does not replay it, and the sender's `notify` still reports success, so keep the listener running (systemd or a `@reboot` cron line).

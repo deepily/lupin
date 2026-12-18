@@ -53,22 +53,22 @@ function onlyMatch(pattern: RegExp): RegExpMatchArray {
 }
 
 test("both ids come from resolveTransportSessionIds", () => {
-  onlyMatch(/const \{ queueSessionId, audioSessionId \} = resolveTransportSessionIds\(storage, generateSessionId\);/);
+  onlyMatch(/const sessionIds = resolveTransportSessionIds\(storage, generateSessionId\);/);
 });
 
 test("the queue transport starts on the QUEUE id", () => {
-  const m = onlyMatch(/transports\.queue\.start\((\w+)\)/);
-  assert.equal(m[1], "queueSessionId");
+  const m = onlyMatch(/transports\.queue\.start\(([\w.]+)\)/);
+  assert.equal(m[1], "sessionIds.queueSessionId");
 });
 
 test("the audio transport starts on the AUDIO id, not the queue's", () => {
-  const m = onlyMatch(/transports\.audio\.start\((\w+),/);
-  assert.equal(m[1], "audioSessionId");
+  const m = onlyMatch(/transports\.audio\.start\(([\w.]+),/);
+  assert.equal(m[1], "sessionIds.audioSessionId");
 });
 
 test("TTS playback is routed by the AUDIO id — the socket the PCM comes back on", () => {
-  const m = onlyMatch(/wireTtsPlayback\(eventBus, stores\.ttsQueue, apiClient, (\w+), stores\.audio, stores\.qa\);/);
-  assert.equal(m[1], "audioSessionId");
+  const m = onlyMatch(/wireTtsPlayback\(eventBus, stores\.ttsQueue, apiClient, \(\) => ([\w.]+), stores\.audio, stores\.qa\);/);
+  assert.equal(m[1], "sessionIds.audioSessionId");
 });
 
 // ---------------------------------------------------------------------------
@@ -86,7 +86,7 @@ test("B-1b: the Q&A store is handed to wireTtsPlayback as the request observer (
   // TTFA is stamped inside that wire, immediately before the POST — legacy stamps it
   // there too ("Start timing BEFORE the fetch for accurate TTFA measurement"). Handed
   // no observer, the wire still plays audio and the metric is silently never taken.
-  onlyMatch(/wireTtsPlayback\(eventBus, stores\.ttsQueue, apiClient, audioSessionId, stores\.audio, stores\.qa\);/);
+  onlyMatch(/wireTtsPlayback\(eventBus, stores\.ttsQueue, apiClient, \(\) => sessionIds\.audioSessionId, stores\.audio, stores\.qa\);/);
 });
 
 test("B-1b: wireQaMetrics is called, once, with the same Q&A store", () => {
@@ -96,8 +96,14 @@ test("B-1b: wireQaMetrics is called, once, with the same Q&A store", () => {
 });
 
 test("the jobs pane's websocket_id stays the QUEUE id — job events ride the queue socket", () => {
-  const m = onlyMatch(/websocketId : (\w+),/);
-  assert.equal(m[1], "queueSessionId");
+  const m = onlyMatch(/websocketId : \(\) => ([\w.]+),/);
+  assert.equal(m[1], "sessionIds.queueSessionId");
+});
+
+test("a refused id is replaced through the same two ids everything else reads", () => {
+  for (const [socket, which] of [["queue", "queueSessionId"], ["audio", "audioSessionId"]]) {
+    onlyMatch(new RegExp(`${socket} +: \\(\\) => replaceTransportSessionId\\(storage, generateSessionId, sessionIds, "${which}"\\)`));
+  }
 });
 
 test("no bare shared `sessionId` variable survives in boot's code", () => {
