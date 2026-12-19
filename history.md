@@ -8,6 +8,12 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.18 - Session e4b48fb6 (Mr. Radio 🦉, solo, skeleton crew) | Kernel P0 landed on the test VM, tree-sitter installed on both servers
+
+- Row 7bed3c0a: `kernel gate box enabled = true` in `src/conf/lupin-app.ini`, committed d62c6ede2 and deployed to the test VM by hand at Rick's word, skipping promotion. The commit also carries Rick's `cron job test-promotion enabled = false`.
+- Row bfd880ab: `tree-sitter` 0.26.1 and `tree-sitter-bash` 0.25.1 installed in both `.venv` environments (dev 3.13.7, VM 3.10.12); pins added to `src/cosa/requirements.txt`, committed 802fc941a.
+- Left open: row ed39d570, `kernel gate reader = observe`, held for Rick's approval. Nothing pushed.
+
 ## 2026.12.17 - Session a030b3aa (Mr. Radio 🦉, manager; in-session helpers only, skeleton crew from about 18:40) | Process explainer planned and half built, live-session takeover closed
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Every merge had a reviewer's Merge. Nothing was pushed.
