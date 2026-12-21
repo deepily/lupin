@@ -30,7 +30,7 @@ def test_the_map_holds_the_boxes_and_the_frames_of_the_addendum():
 def test_every_arrow_of_the_eight_steps_is_drawn_with_its_two_way_ones_marked():
     arrows = DATA[ "arrows" ][ "now" ]
     assert len( arrows ) == 16
-    assert sorted( arrow[ "name" ] for arrow in arrows if arrow.get( "two_way" ) ) == [ "engine-to-model", "hook-to-gate" ]
+    assert sorted( arrow[ "name" ] for arrow in arrows if arrow.get( "two_way" ) ) == [ "engine-to-model", "engine-to-programs", "hook-to-gate" ]
     assert sorted( arrow[ "label" ] for arrow in arrows if arrow.get( "label", "" ).isdigit() ) == sorted( "1 1 2 2 3 3 4 5 6 6 7 7 8".split() )
     drawn = lay_out( DATA, STYLE )[ 0 ][ "arrows" ]
     assert len( drawn ) == 16 and all( len( arrow[ "points" ] ) >= 2 for arrow in drawn )
