@@ -51,7 +51,7 @@ REPO_ROOT = Path( __file__ ).resolve().parents[ 2 ]
 sys.path.insert( 0, str( REPO_ROOT / "src" ) )
 
 from cosa.agents.shared.worktree_reaper import list_worktrees, main_worktree_branch
-from cosa.utils.main_checkout import main_checkout_of
+from cosa.utils.main_checkout import main_checkout_of, run_git
 
 SEAT_TREES = ".claude/worktrees/"          # the folder a seat's tree is named inside
 NAME_JOIN  = " = "                         # between the names of one commit, in a line's label
@@ -85,10 +85,7 @@ def _git( *args, check=False ):
     Raises:
         - subprocess.CalledProcessError when check is True and git exits non-zero
     """
-    result = subprocess.run(
-        [ "git", "-C", str( REPO_ROOT ), *args ],
-        capture_output=True, text=True, encoding="utf-8", errors="replace"
-    )
+    result = run_git( [ "git", "-C", str( REPO_ROOT ), *args ], timeout=None, encoding="utf-8", errors="replace" )
     if check and result.returncode != 0:
         raise subprocess.CalledProcessError( result.returncode, args, result.stdout, result.stderr )
     return result.stdout

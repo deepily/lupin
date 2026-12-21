@@ -8,14 +8,13 @@ What a seat reports about itself is a claim. The harness keeps its own record of
 A transcript is a token that only the transcript verb turns into text, so the harness never opens a path a seat chose.
 """
 import json
-import subprocess
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import session
-from lupin_mcp.reuse_harness.seat_acceptance import BRANCH, GIT, GIT_ENV, GIT_SECONDS, LOCAL_REF
+from lupin_mcp.reuse_harness.seat_acceptance import BRANCH, LOCAL_REF, run_seat_git
 
 TOKEN_PREFIX = "seat:"
 
@@ -120,7 +119,7 @@ class SeatFleet:
 
     def _git( self, scratch, args ):
         """Run git in the scratch folder and return its output, or refuse naming the failure."""
-        done = subprocess.run( [ *GIT, "-C", scratch, *args ], env=GIT_ENV, capture_output=True, timeout=GIT_SECONDS )
+        done = run_seat_git( scratch, *args )
         if done.returncode != 0:
             raise err.HarnessError( err.WORKTREE_NOT_READY, f"run {self.run_id}: git {args[ 0 ]} of the seat's commits failed: {done.stderr.decode( 'utf-8', 'replace' ).strip()}" )
         return done.stdout.decode( "utf-8", "replace" )

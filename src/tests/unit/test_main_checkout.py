@@ -133,7 +133,7 @@ def test_the_straggler_stamp_helpers_default_to_the_one_shared_git_runner():
     from cosa.agents.shared import worktree_straggler_tickets as st
     assert st.run_git is mc.run_git
     assert not hasattr( st, "_plain_run" )
-    assert mc.run_git.__defaults__ == ( None, 10, None ), "the shared runner keeps its ten second default; the stamp helpers pass their own sixty"
+    assert mc.run_git.__defaults__ == ( None, 10, None, None, None ), "the shared runner keeps its ten second default; the stamp helpers pass their own sixty"
 
 
 def test_run_git_lays_an_env_overlay_over_the_inherited_environment_and_none_inherits( monkeypatch ):
@@ -162,3 +162,12 @@ def test_the_spawner_default_runner_goes_through_run_git_with_thirty_seconds( mo
     monkeypatch.setattr( ss, "run_git", lambda argv, timeout=None, env=None: got.update( argv=argv, timeout=timeout, env=env ) )
     ss.default_runner( [ "git", "y" ], env={ "A": "b" } )
     assert got == { "argv": [ "git", "y" ], "timeout": 30, "env": { "A": "b" } }
+
+
+def test_run_git_passes_encoding_and_errors_through_so_a_bad_byte_reads_as_the_replacement_character( monkeypatch ):
+    """The scan scripts decode with errors=replace; the default stays strict."""
+    seen = []
+    monkeypatch.setattr( mc.subprocess, "run", lambda argv, **kw: seen.append( ( kw[ "encoding" ], kw[ "errors" ] ) ) )
+    mc.run_git( [ "git", "status" ] )
+    mc.run_git( [ "git", "status" ], encoding="utf-8", errors="replace" )
+    assert seen == [ ( None, None ), ( "utf-8", "replace" ) ]
