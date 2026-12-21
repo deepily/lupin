@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 
 import cosa.utils.util as cu
+from cosa.agents.podcast_generator.length import count_spoken_words
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.process_explainer import checks, scenes
 from cosa.agents.process_explainer import host_command as hc
@@ -99,6 +100,19 @@ def test_the_stills_are_taken_0_2_seconds_before_each_scene_ends( site, monkeypa
     monkeypatch.setattr( job_mod, "write_stills", lambda data, times, folder, lead: taken.append( lead ) or [] )
     job_mod.draw_stills( scenes.load_scenes( site.scene, site.repos ), site.scene.parent )
     assert taken == [ 0.2 ]
+
+
+def test_the_stills_are_timed_from_the_voices_own_rate_and_the_spoken_words( site, monkeypatch ):
+    taken = []
+    monkeypatch.setattr( job_mod, "write_stills", lambda data, times, folder, lead: taken.append( times ) or [] )
+    monkeypatch.setattr( job_mod, "required_non_negative_float", lambda key, config_mgr=None: { job_mod.RATE_KEY: 60.0 }[ key ] )
+    data = scenes.load_scenes( site.scene, site.repos )
+    said = [ "one *[sighs]* two" for scene in data[ "scenes" ] for line in scene[ "lines" ] ]
+    for scene in data[ "scenes" ]:
+        for line in scene[ "lines" ]: line[ "text" ] = "one *[sighs]* two"
+    assert count_spoken_words( said[ 0 ] ) != 2
+    job_mod.draw_stills( data, site.scene.parent )
+    assert taken[ 0 ][ -1 ][ "end" ] == pytest.approx( 2.0 * len( said ), abs=0.001 )
 
 
 def checker( site, agy ):

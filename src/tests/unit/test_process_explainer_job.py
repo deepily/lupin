@@ -151,6 +151,17 @@ def test_the_judge_is_given_a_still_of_each_scene_and_the_run_keeps_what_it_saw(
     assert json.loads( ( directory / "checks.json" ).read_text() )[ "judged" ][ "stills" ] == checks.hash_stills( [ str( path ) for path in kept ] )
 
 
+def test_a_run_folder_that_already_holds_stills_is_drawn_into_again( site, cards, monkeypatch ):
+    def made( release ):
+        folder = _made( demo_folder( site.root.parent, release, make_demo_id() ) )
+        ( folder / mod.STILLS_NAME ).mkdir()
+        return folder
+    monkeypatch.setattr( mod, "make_demo_folder", made )
+    job = make_job( site )
+    assert job.do_all().endswith( "in 2 scenes." ) and job.state == JobState.COMPLETED
+    assert site.drawn == [ the_folder( site ) / mod.STILLS_NAME ]
+
+
 def test_a_dry_run_draws_no_stills_and_gives_the_stand_in_judge_none( site, cards ):
     make_job( site, dry_run=True, check_fn=functools.partial( checks.check_explainer, config=site.config ) ).do_all()
     assert site.drawn == [] and not ( the_folder( site ) / mod.STILLS_NAME ).exists()
