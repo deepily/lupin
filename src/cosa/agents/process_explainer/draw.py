@@ -21,7 +21,7 @@ from cosa.agents.process_explainer.style import STYLE_FILE, capital_height, embe
 NOTE = "Durations are not to scale"
 
 CYLINDER_RIM = 0.14                                                     # the height of the ellipse at each end of a database, as part of its box
-TAG_PARTS    = ( 0.5, 0.25, 0.75, 0.1, 0.9 )                            # where along its longest run an arrow's status tag may sit, in the order tried
+TAG_PARTS    = ( 0.5, 0.25, 0.75, 0.35, 0.65, 0.15, 0.85 )                            # where along its longest run a tag may sit, in the order tried
 CLOUD_SIZE   = ( 100, 60 )                                              # the cloud's outline is drawn in this space and stretched to the box
 CLOUD        = "M24,58 C8,58 1,47 5,35 C7,25 16,21 25,23 C27,11 40,3 52,8 C60,2 76,3 81,15 C93,13 99,26 96,37 C99,49 93,58 80,57 Z"
 
@@ -66,7 +66,8 @@ def draw( scenes, times, t ):
     write  = lambda layer: [ _draw_element( *part, lit[ "elements" ].get( part[ 0 ], 0 ), style ) for part in layer if part[ 3 ] > 0 ]
     levels = [ ( arrow, opacity, lit[ "arrow" ][ 1 ] if _is_followed( arrow[ "data" ], lit[ "arrow" ][ 0 ] ) else 0 )
                for arrow, opacity in _move_arrows( before, now, steps, t ) if opacity > 0 ]
-    arrows = [ _draw_arrow( *level, style ) for level in sorted( levels, key=lambda level: level[ 2 ] ) ]
+    boxes  = [ element[ "box" ] for element in now[ "elements" ].values() if element[ "kind" ] != "group" ]
+    arrows = [ _draw_arrow( *level, style, boxes ) for level in sorted( levels, key=lambda level: level[ 2 ] ) ]
     note   = scene[ "motion" ] == "trace" or scene.get( "scale_note", False )
     return "\n".join( [
         *_open_svg( scenes, style ),
@@ -392,6 +393,8 @@ def _draw_body( element, box, middle, shown, look, style ):
     left, top, right, bottom = box
     dash  = f' stroke-dasharray="{look[ "dash" ]}"' if "dash" in look else ""
     body  = _draw_shape( look.get( "shape", "box" ), box, look, dash )
+    # A database's lid takes the top of the box, so its words sit lower, in the barrel.
+    if look.get( "shape" ) == "cylinder": middle = ( middle[ 0 ], middle[ 1 ] + min( ( bottom - top ) * CYLINDER_RIM, ( right - left ) / 4 ) )
     label = ""
     icon  = look.get( "icon", 0 )
     if icon:
@@ -427,12 +430,13 @@ def _draw_shape( shape, box, look, dash ):
              f'vector-effect="non-scaling-stroke" {paint}/>' )
 
 
-def _draw_arrow( arrow, opacity, lit, style ):
+def _draw_arrow( arrow, opacity, lit, style, boxes=() ):
     """
     Draw one arrow, its head and its label.
 
     Requires:
         - arrow is as lay_out describes it, and opacity and lit are from 0 to 1
+        - boxes are the boxes a status tag must keep clear of, besides the arrow's own label
 
     Ensures:
         - returns a group with the arrow, and over it, when it is lit, the same in the lit colours
@@ -444,7 +448,7 @@ def _draw_arrow( arrow, opacity, lit, style ):
         tag    = style[ "status" ]
         size   = ( measure_text( arrow[ "data" ][ "status" ], tag[ "size" ], style[ "font" ][ "file" ] ) + 2 * tag[ "pad" ], tag[ "height" ] )
         words  = None if arrow[ "middle" ] is None else surround( arrow[ "middle" ], measure_text( arrow[ "data" ][ "label" ], look[ "size" ], style[ "font" ][ "file" ] ), look[ "size" ] )
-        body  += _draw_tag( arrow[ "data" ][ "status" ], _find_tag_spot( arrow[ "points" ], size, words ), style )
+        body  += _draw_tag( arrow[ "data" ][ "status" ], _find_tag_spot( arrow[ "points" ], size, [ *boxes, *( [] if words is None else [ words ] ) ] ), style )
     return f'<g data-arrow={quoteattr( arrow[ "data" ][ "name" ] )} opacity="{_number( opacity )}">{body}</g>'
 
 
@@ -478,7 +482,7 @@ def _find_tag_spot( points, size, avoid ):
     Find where an arrow's status tag sits, on its longest run and clear of its label.
 
     Requires:
-        - size is the ( width, height ) of the tag, and avoid is the label's box, or None for an arrow without one
+        - size is the ( width, height ) of the tag, and avoid is the list of boxes it must not touch
 
     Ensures:
         - returns the middle of the run, or the first of its quarters and tenths where the tag touches no label
@@ -487,7 +491,7 @@ def _find_tag_spot( points, size, avoid ):
     runs = list( itertools.pairwise( [ here for here, _ in itertools.groupby( points ) ] ) )
     one, other = max( runs, key=lambda run: math.dist( *run ) )
     spots = [ tuple( start + ( end - start ) * part for start, end in zip( one, other, strict=True ) ) for part in TAG_PARTS ]
-    clear = [ spot for spot in spots if avoid is None or not meets( ( spot[ 0 ] - size[ 0 ] / 2, spot[ 1 ] - size[ 1 ] / 2, spot[ 0 ] + size[ 0 ] / 2, spot[ 1 ] + size[ 1 ] / 2 ), avoid ) ]
+    clear = [ spot for spot in spots if not any( meets( surround( spot, *size ), box ) for box in avoid ) ]
     return clear[ 0 ] if clear else spots[ 0 ]
 
 

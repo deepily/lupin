@@ -314,11 +314,39 @@ def test_an_arrows_status_tag_never_touches_its_label():
         assert not layout.meets( tag, words ), ( label, tag, words )
 
 
+def test_an_arrows_status_tag_keeps_clear_of_the_boxes_it_is_given():
+    arrow = { "data": { "name": "n", "from": "a", "to": "b", "status": "planned" }, "points": [ ( 0, 0 ), ( 400, 0 ) ], "middle": None }
+    def pill_of( boxes ):
+        rect = ElementTree.fromstring( "<g xmlns='http://www.w3.org/2000/svg'>" + draw_module._draw_arrow( arrow, 1, 0, STYLE, boxes ) + "</g>" ).findall( ".//{*}rect" )[ 0 ]
+        return float( rect.get( "x" ) ), float( rect.get( "x" ) ) + float( rect.get( "width" ) )
+    free, blocked = pill_of( [] ), pill_of( [ ( 150, -30, 250, 30 ) ] )
+    assert free[ 0 ] < 200 < free[ 1 ] and not ( blocked[ 0 ] < 250 and 150 < blocked[ 1 ] )
+
+
+def test_a_stores_label_sits_lower_than_a_services_by_the_height_of_its_lid():
+    def label_y( kind ):
+        data = chart( { "a": { "one": at( 1, 1, label="Zq", kind=kind ) } }, [ scene( "still", "a" ) ] )
+        text = ElementTree.fromstring( draw( data, times_of( data ), 1 ) ).find( ".//{*}g[@data-element='a']//{*}text" )
+        return float( text.get( "y" ) ) if text.get( "y" ) is not None else float( text.find( "{*}tspan" ).get( "y" ) )
+    box = lay_out( chart( { "a": { "one": at( 1, 1, label="Zq", kind="store" ) } }, [ scene( "still", "a" ) ] ), STYLE )[ 0 ][ "elements" ][ "a" ][ "box" ]
+    assert label_y( "store" ) - label_y( "service" ) == pytest.approx( min( ( box[ 3 ] - box[ 1 ] ) * draw_module.CYLINDER_RIM, ( box[ 2 ] - box[ 0 ] ) / 4 ), abs=0.01 )
+
+
+def test_a_tag_tries_the_places_along_its_run_in_the_order_of_the_style_constant():
+    run   = [ ( 0, 0 ), ( 1000, 0 ) ]
+    taken = []
+    for part in draw_module.TAG_PARTS:
+        spot = draw_module._find_tag_spot( run, ( 10, 10 ), taken )
+        assert spot == ( part * 1000, 0 )
+        taken.append( ( spot[ 0 ] - 5, -5, spot[ 0 ] + 5, 5 ) )
+    assert draw_module.TAG_PARTS[ :3 ] == ( 0.5, 0.25, 0.75 )
+
+
 def test_an_arrows_status_tag_stays_on_the_middle_of_its_run_when_nothing_is_in_the_way():
-    spot = draw_module._find_tag_spot( [ ( 0, 0 ), ( 100, 0 ), ( 100, 40 ) ], ( 50, 30 ), None )
+    spot = draw_module._find_tag_spot( [ ( 0, 0 ), ( 100, 0 ), ( 100, 40 ) ], ( 50, 30 ), [] )
     assert spot == ( 50, 0 )
-    assert draw_module._find_tag_spot( [ ( 0, 0 ), ( 100, 0 ) ], ( 50, 30 ), ( 40, -20, 60, 20 ) ) == ( 10, 0 )
-    assert draw_module._find_tag_spot( [ ( 0, 0 ), ( 100, 0 ) ], ( 50, 30 ), ( -10, -20, 110, 20 ) ) == ( 50, 0 )
+    assert draw_module._find_tag_spot( [ ( 0, 0 ), ( 100, 0 ) ], ( 50, 30 ), [ ( 40, -20, 60, 20 ) ] ) == ( 15, 0 )
+    assert draw_module._find_tag_spot( [ ( 0, 0 ), ( 100, 0 ) ], ( 50, 30 ), [ ( -10, -20, 110, 20 ) ] ) == ( 50, 0 )
 
 
 def test_a_lit_box_keeps_its_status_tag_on_top():
@@ -368,6 +396,16 @@ def test_a_canvas_with_captions_ends_above_them_in_the_frame_and_without_them_fi
         low   = max( element[ "box" ][ 3 ] for element in lay_out( data, STYLE )[ 0 ][ "elements" ].values() )
         assert low <= frame[ "height" ] and ( low - frame[ "view" ][ 1 ] ) * scale <= room
         assert frame[ "height" ] * scale == pytest.approx( room )
+
+
+def test_a_canvas_wider_than_the_frame_is_scaled_to_its_width_and_its_cells_are_cut_from_its_width():
+    data  = canvas_chart( captions=False, width=6000, height=1000 )
+    frame = layout.find_frame( data[ "grid" ] )
+    assert frame[ "view" ] == pytest.approx( ( 0, 0, 6000, 3375 ) )
+    wide = canvas_chart( width=2400 )
+    wide[ "grid" ][ "columns" ] = 12
+    grid = layout._measure_grid( wide[ "grid" ], STYLE )
+    assert ( grid[ "column" ], grid[ "left" ] ) == ( 193, 42 )   # ( 2400 - 2 * 40 ) // 12, and the rest shared by both sides
 
 
 def test_a_canvas_grid_uses_the_whole_canvas_and_the_note_sits_at_the_bottom_of_it():

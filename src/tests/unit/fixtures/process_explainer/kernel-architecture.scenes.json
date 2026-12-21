@@ -1,0 +1,338 @@
+{
+  "title": "The Lupin kernel, from the model to the browser",
+  "explainer": "planning-is-prompting/docs/explainer/2026.12.14-how-a-cascaded-plan-review-works.md",
+  "target_seconds": 87,
+  "speaker": "Maria",
+  "grid": {
+    "columns": 10,
+    "rows": 9,
+    "canvas": {
+      "width": 3200,
+      "height": 1800,
+      "captions": false
+    }
+  },
+  "misreadings": [
+    "the kernel runs the programs",
+    "the trust gate decides today"
+  ],
+  "states": [
+    "now"
+  ],
+  "elements": {
+    "lupin": {
+      "now": {
+        "column": 1,
+        "row": 2,
+        "label": "Lupin server",
+        "kind": "group",
+        "width": 3,
+        "height": 8
+      }
+    },
+    "kernel": {
+      "now": {
+        "column": 4,
+        "row": 2,
+        "label": "Kernel",
+        "kind": "group",
+        "width": 3,
+        "height": 8
+      }
+    },
+    "engine-frame": {
+      "now": {
+        "column": 7,
+        "row": 2,
+        "label": "Engine",
+        "kind": "group",
+        "width": 3,
+        "height": 8
+      }
+    },
+    "browser": {
+      "now": {
+        "column": 1,
+        "row": 1,
+        "label": "Browser",
+        "kind": "person"
+      }
+    },
+    "model": {
+      "now": {
+        "column": 10,
+        "row": 3,
+        "label": "Model",
+        "kind": "outside",
+        "detail": [
+          "vendor's cloud"
+        ]
+      }
+    },
+    "api": {
+      "now": {
+        "column": 2,
+        "row": 3,
+        "label": "Notifications API",
+        "kind": "service",
+        "detail": [
+          "saves and pushes"
+        ]
+      }
+    },
+    "postgres": {
+      "now": {
+        "column": 2,
+        "row": 9,
+        "label": "PostgreSQL",
+        "kind": "store",
+        "detail": [
+          "every message"
+        ]
+      }
+    },
+    "sockets": {
+      "now": {
+        "column": 3,
+        "row": 5,
+        "label": "WebSockets",
+        "kind": "service",
+        "detail": [
+          "one per persona"
+        ]
+      }
+    },
+    "inbox": {
+      "now": {
+        "column": 4,
+        "row": 3,
+        "label": "Persona inbox",
+        "kind": "store",
+        "detail": [
+          "waits for a turn"
+        ]
+      }
+    },
+    "sessions": {
+      "now": {
+        "column": 5,
+        "row": 5,
+        "label": "Sessions",
+        "kind": "service",
+        "detail": [
+          "starts each turn"
+        ]
+      }
+    },
+    "gate": {
+      "now": {
+        "column": 4,
+        "row": 7,
+        "label": "Tool gate",
+        "kind": "service",
+        "detail": [
+          "decides each call"
+        ]
+      }
+    },
+    "trust-gate": {
+      "now": {
+        "column": 6,
+        "row": 7,
+        "label": "Trust gate",
+        "kind": "process",
+        "detail": [
+          "matches rules"
+        ],
+        "status": "built, switched off"
+      }
+    },
+    "box": {
+      "now": {
+        "column": 6,
+        "row": 9,
+        "label": "Box",
+        "kind": "process",
+        "detail": [
+          "runs apart"
+        ],
+        "status": "built, switched off"
+      }
+    },
+    "engine": {
+      "now": {
+        "column": 8,
+        "row": 3,
+        "label": "Engine",
+        "kind": "process",
+        "detail": [
+          "runs the turn"
+        ]
+      }
+    },
+    "hook": {
+      "now": {
+        "column": 8,
+        "row": 6,
+        "label": "Hook",
+        "kind": "process",
+        "detail": [
+          "asks the kernel"
+        ]
+      }
+    },
+    "programs": {
+      "now": {
+        "column": 7,
+        "row": 9,
+        "label": "Programs",
+        "kind": "process",
+        "detail": [
+          "run by engine"
+        ]
+      }
+    },
+    "disk": {
+      "now": {
+        "column": 9,
+        "row": 9,
+        "label": "Disk",
+        "kind": "store"
+      }
+    }
+  },
+  "arrows": {
+    "now": [
+      {
+        "name": "browser-to-api",
+        "from": "browser",
+        "to": "api",
+        "label": "1"
+      },
+      {
+        "name": "api-to-postgres",
+        "from": "api",
+        "to": "postgres",
+        "label": "1"
+      },
+      {
+        "name": "api-to-sockets",
+        "from": "api",
+        "to": "sockets",
+        "label": "2"
+      },
+      {
+        "name": "sockets-to-inbox",
+        "from": "sockets",
+        "to": "inbox",
+        "label": "2"
+      },
+      {
+        "name": "inbox-to-sessions",
+        "from": "inbox",
+        "to": "sessions",
+        "label": "3"
+      },
+      {
+        "name": "sessions-to-engine",
+        "from": "sessions",
+        "to": "engine",
+        "label": "3"
+      },
+      {
+        "name": "engine-to-model",
+        "from": "engine",
+        "to": "model",
+        "label": "4",
+        "two_way": true
+      },
+      {
+        "name": "engine-to-hook",
+        "from": "engine",
+        "to": "hook",
+        "label": "5"
+      },
+      {
+        "name": "hook-to-gate",
+        "from": "hook",
+        "to": "gate",
+        "label": "may this run?",
+        "two_way": true
+      },
+      {
+        "name": "gate-to-trust-gate",
+        "from": "gate",
+        "to": "trust-gate",
+        "status": "built, switched off"
+      },
+      {
+        "name": "trust-gate-to-box",
+        "from": "trust-gate",
+        "to": "box",
+        "status": "built, switched off"
+      },
+      {
+        "name": "engine-to-programs",
+        "from": "engine",
+        "to": "programs",
+        "label": "6"
+      },
+      {
+        "name": "programs-to-disk",
+        "from": "programs",
+        "to": "disk",
+        "label": "6"
+      },
+      {
+        "name": "engine-to-sessions",
+        "from": "engine",
+        "to": "sessions",
+        "label": "7"
+      },
+      {
+        "name": "sessions-to-api",
+        "from": "sessions",
+        "to": "api",
+        "label": "7"
+      },
+      {
+        "name": "sockets-to-browser",
+        "from": "sockets",
+        "to": "browser",
+        "label": "8"
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "name": "the-whole-map",
+      "motion": "still",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "One message, from your browser to the model and back."
+        }
+      ]
+    }
+  ]
+}
