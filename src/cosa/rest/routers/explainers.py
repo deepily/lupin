@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.process_explainer import checks as checking
 from cosa.agents.process_explainer import edits as editing
+from cosa.agents.process_explainer import notes as chart_notes
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.rest import agentic_job_factory as factory
 from cosa.rest.auth_middleware import require_admin
@@ -67,6 +68,27 @@ class AcceptIn( BaseModel ):
     rests_on : str             = Field( ..., min_length=1, max_length=200 )
     fault    : Optional[ str ] = Field( None, max_length=2000 )
     reason   : Optional[ str ] = Field( None, max_length=20000 )
+
+
+class SceneNote( BaseModel ):
+    """One scene's note about its chart: the scene's name and what is wrong with the picture."""
+
+    model_config = ConfigDict( extra="forbid" )
+
+    scene : str = Field( ..., min_length=1, max_length=200 )
+    text  : str = Field( ..., max_length=2000 )
+
+
+class NotesIn( BaseModel ):
+    """
+    Body for POST /api/explainers/notes.
+
+    It holds every scene's note, with "" for a scene with nothing to say.
+    """
+
+    model_config = ConfigDict( extra="forbid" )
+
+    notes : List[ SceneNote ] = Field( ..., min_length=1, max_length=200 )
 
 
 def busy_refusal( holder ):
@@ -214,3 +236,34 @@ def accept_explainer_line(
         raise _refuse( 409, "not_accepted", f"{reason[ :1 ].upper()}{reason[ 1: ]}." )
     line = next( entry for entry in saved[ "lines" ] if ( entry[ "scene" ], entry[ "line" ] ) == ( body.scene, body.line ) )
     return { "scene": body.scene, "line": body.line, "acceptance": line[ "acceptance" ] }
+
+
+@router.post(
+    "/notes",
+    summary     = "Send notes about the charts",
+    description = "Saves one note per scene in the run's folder as notes.json. The skill's session reads them, changes the charts "
+                  "and starts a new preview run that answers them. Sending notes ends this run's chance to be narrated. "
+                  "Auth: Bearer JWT of an admin."
+)
+def send_chart_notes(
+    found: Annotated[ tuple, Depends( explainer_run ) ],
+    body: NotesIn,
+    user: Annotated[ Dict, Depends( require_admin ) ],
+):
+    """
+    Save the chart notes of one run.
+
+    Requires:
+        - explainer_run has refused a non-admin and every bad id, before the body is read
+
+    Ensures:
+        - returns { sent_at, notes, answered_by: None } as notes.json now holds it
+        - 409 notes_refused with the reason when a note names a scene the run lacks, every note is empty, or a new run
+          has already answered the earlier notes; nothing is written then
+    """
+    directory, _, scenes, _ = found
+    names = [ scene[ "name" ] for scene in scenes[ "scenes" ] ]
+    try:
+        return chart_notes.save_notes( directory, names, { note.scene: note.text for note in body.notes } )
+    except chart_notes.NotesRefused as refused:
+        raise _refuse( 409, "notes_refused", str( refused ) )
