@@ -139,9 +139,39 @@ def _place_element( place, grid, style ):
     height = len( lines ) * look[ "size" ] * font[ "line_height" ]
     if height > room[ 1 ]: raise ScriptError( f"the label '{place[ 'label' ]}' does not fit its box: its {len( lines )} {'line is' if len( lines ) == 1 else 'lines are'} too high" )
     width  = max( measure_text( line, look[ "size" ], font[ "file" ] ) for line in lines ) + figure
-    height = max( height, look.get( "icon", 0 ) )
+    shown  = _place_detail( place, height, room, look, style )
+    width  = max( [ width, *shown.get( "widths", [] ) ] )
+    height = max( shown.get( "block", height ), look.get( "icon", 0 ) )
     middle = find_middle( ( left, top, right, bottom ) )
-    return { "kind": place[ "kind" ], "box": box, "lines": lines, "label_box": _surround( middle, width, height ), "room": room }
+    return { "kind": place[ "kind" ], "box": box, "lines": lines, "label_box": _surround( middle, width, height ), "room": room, **( { "detail": shown[ "detail" ] } if shown else {} ) }
+
+
+def _place_detail( place, label_height, room, look, style ):
+    """
+    Place the detail lines under a label.
+
+    Requires:
+        - label_height is the height of the label's lines, and room the width and height a label may take
+
+    Ensures:
+        - returns {} when the element has no detail
+        - otherwise returns `block`, the height of label and detail together, `widths` of the detail lines, and `detail`:
+          the `lines`, and the distances `label_dy` and `dy` from the middle of the block to the label's middle and to the detail's
+
+    Raises:
+        - ScriptError when a detail line is too wide, or the label and detail together are too high
+    """
+    if "detail" not in place: return {}
+    small  = style[ "detail" ]
+    font   = style[ "font" ]
+    step   = small[ "size" ] * font[ "line_height" ]
+    widths = [ measure_text( line, small[ "size" ], font[ "file" ] ) for line in place[ "detail" ] ]
+    for line, width in zip( place[ "detail" ], widths ):
+        if width > room[ 0 ]: raise ScriptError( f"the detail line '{line}' of '{place[ 'label' ]}' does not fit its box: it is too wide" )
+    detail = len( place[ "detail" ] ) * step
+    block  = label_height + small[ "gap" ] + detail
+    if block > room[ 1 ]: raise ScriptError( f"the label '{place[ 'label' ]}' and its detail do not fit its box: together they are too high" )
+    return { "block": block, "widths": widths, "detail": { "lines": place[ "detail" ], "label_dy": ( label_height - block ) / 2, "dy": ( block - detail ) / 2 } }
 
 
 def find_middle( box ):

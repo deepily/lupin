@@ -161,11 +161,12 @@ def build_prompt( data, explainer, stills=False ):
             place = data[ "elements" ][ name ][ state ]
             fresh = "new, " if scene[ "motion" ] in ( "build", "morph" ) and name not in before else ""
             split = f", splits from {quoted( place[ 'splits_from' ] )}" if "splits_from" in place else ""
-            chart.append( f"- box {quoted( name )}: {fresh}{place[ 'kind' ]} labelled {quoted( place[ 'label' ] )}, column {place[ 'column' ]}, row {place[ 'row' ]}, "
+            said  = f", with the detail {', '.join( map( quoted, place[ 'detail' ] ) )}" if "detail" in place else ""
+            chart.append( f"- box {quoted( name )}: {fresh}{place[ 'kind' ]} labelled {quoted( place[ 'label' ] )}{said}, column {place[ 'column' ]}, row {place[ 'row' ]}, "
                           f"{place.get( 'width', 1 )} wide, {place.get( 'height', 1 )} high{split}" )
         for arrow in data[ "arrows" ][ state ]:
             if arrow[ "from" ] in shows and arrow[ "to" ] in shows:
-                chart.append( f"- arrow from {quoted( arrow[ 'from' ] )} to {quoted( arrow[ 'to' ] )}" + ( f", labelled {quoted( arrow[ 'label' ] )}" if "label" in arrow else "" ) )
+                chart.append( f"- {'two-way arrow between' if arrow.get( 'two_way', False ) else 'arrow from'} {quoted( arrow[ 'from' ] )} {'and' if arrow.get( 'two_way', False ) else 'to'} {quoted( arrow[ 'to' ] )}" + ( f", labelled {quoted( arrow[ 'label' ] )}" if "label" in arrow else "" ) )
         if "route" in scene: chart.append( f"- route: {', '.join( map( quoted, scene[ 'route' ] ) )}" )
         if scene[ "motion" ] == "trace" or scene.get( "scale_note" ): chart.append( "- the chart carries the words \"durations are not to scale\"" )
         charts.append( "\n".join( chart ) )

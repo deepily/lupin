@@ -35,7 +35,7 @@ def write_mermaid( scenes ):
         lines   = [ "flowchart LR", f"{INDENT}%% scene {_escape( scene[ 'name' ] )}", *_write_elements( None, places, parents, ids, INDENT ) ]
         for arrow in arrows:
             label  = f'|"{_escape( arrow[ "label" ] )}"|' if "label" in arrow else ""
-            lines += [ f"{INDENT}%% arrow {_escape( arrow[ 'name' ] )}", f"{INDENT}{ids[ arrow[ 'from' ] ]} -->{label} {ids[ arrow[ 'to' ] ]}" ]
+            lines += [ f"{INDENT}%% arrow {_escape( arrow[ 'name' ] )}", f"{INDENT}{ids[ arrow[ 'from' ] ]} {'<-->' if arrow.get( 'two_way', False ) else '-->'}{label} {ids[ arrow[ 'to' ] ]}" ]
         texts.append( "\n".join( lines ) + "\n" )
     return texts
 
@@ -80,7 +80,7 @@ def _write_elements( parent, places, parents, ids, margin ):
     lines = []
     for name, place in places.items():
         if parents[ name ] != parent: continue
-        box = f'{ids[ name ]}["{_escape( place[ "label" ] )}"]'
+        box = f'{ids[ name ]}["{"<br/>".join( _escape( text ) for text in [ place[ "label" ], *place.get( "detail", [] ) ] )}"]'
         lines.append( f"{margin}%% {ids[ name ]} = {_escape( name )} ({place[ 'kind' ]}, column {place[ 'column' ]}, row {place[ 'row' ]}, {place.get( 'width', 1 )} x {place.get( 'height', 1 )})" )
         if name in parents.values(): lines += [ f"{margin}subgraph {box}", *_write_elements( name, places, parents, ids, margin + INDENT ), f"{margin}end" ]
         else: lines.append( margin + box )

@@ -17,6 +17,7 @@
     "group"    : { "fill": "#F1F3F6", "stroke": "#8B95A1", "stroke_width": 2, "radius": 18, "text": "#475569", "size": 36, "dash": "10 7",
                    "lit": { "fill": "#E3F4EE", "stroke": "#059669", "stroke_width": 4, "text": "#05603F" } }
   },
+  "detail"     : { "size": 26, "gap": 8 },
   "lit"        : { "fill": "#059669", "stroke": "#04694A", "text": "#FFFFFF" },
   "arrow"      : { "stroke": "#64748B", "stroke_width": 4, "head": 17, "radius": 14, "text": "#334155", "size": 32, "lit": { "stroke": "#059669", "text": "#05603F" } },
   "note"       : { "text": "#5B6470", "size": 30 }
