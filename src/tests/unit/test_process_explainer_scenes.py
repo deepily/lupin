@@ -151,7 +151,7 @@ def test_the_wiki_pages_own_example_loads( tmp_path ):
 
 def test_only_what_a_later_phase_imports_is_public():
     borrowed = { **vars( compose ), "VOICE_TYPE_BY_SPEAKER": None }
-    assert { name for name in vars( scenes ) if name.isupper() and not name.startswith( "_" ) and name not in borrowed } == { "KINDS", "PROCESS_KINDS", "ARCHITECTURE_KINDS", "MOTIONS", "MAX_LINE_LENGTH" }
+    assert { name for name in vars( scenes ) if name.isupper() and not name.startswith( "_" ) and name not in borrowed } == { "KINDS", "PROCESS_KINDS", "ARCHITECTURE_KINDS", "NO_DETAIL_KINDS", "MOTIONS", "MAX_LINE_LENGTH" }
 
 
 def test_the_wiki_page_names_every_field_kind_and_motion():
@@ -170,6 +170,7 @@ OPTIONAL = [
     ( ( "elements", "b", "before", "width" ), 2 ),
     ( ( "elements", "b", "before", "height" ), 2 ),
     ( ( "elements", "b", "before", "splits_from" ), "a" ),
+    ( ( "elements", "b", "before", "detail" ), [ "runs first", "and last" ] ),
     ( ( "arrows", "before", 0, "label" ), "asks" ),
     ( ( "scenes", 0, "scale_note" ), True ),
     ( ( "scenes", 0, "lines", 0, "on" ), [ "a" ] ),
@@ -268,6 +269,10 @@ REFUSED = {
     "place without a column": ( ( "elements", "a", "before", "column" ), 0, f"{PLACE}: 'column' must be a whole number, 1 or more" ),
     "kind"                  : ( ( "elements", "a", "before", "kind" ), "queue",
                                 f"{PLACE}: 'kind' must be one of section, reviewer, cell, finding, card, person, group, service, store, process, outside" ),
+    "detail not a list"     : ( ( "elements", "a", "before", "detail" ), "text", f"{PLACE}: 'detail' must be a list of text with at least one entry" ),
+    "detail left empty"     : ( ( "elements", "a", "before", "detail" ), [], f"{PLACE}: 'detail' must be a list of text with at least one entry" ),
+    "detail on a group"     : ( ( "elements", "a", "before" ), { "column": 1, "row": 1, "label": "A box", "kind": "group", "detail": [ "x" ] }, f"{PLACE}: a group holds no detail" ),
+    "detail on a person"    : ( ( "elements", "a", "before" ), { "column": 1, "row": 1, "label": "A box", "kind": "person", "detail": [ "x" ] }, f"{PLACE}: a person holds no detail" ),
     "split from nothing"    : ( ( "elements", "a", "before", "splits_from" ), "ghost", f"{PLACE} splits from 'ghost', which is not another element" ),
     "split from itself"     : ( ( "elements", "a", "before", "splits_from" ), "a", f"{PLACE} splits from 'a', which is not another element" ),
     "outside, to the right" : ( ( "elements", "b", "before", "width" ), 3, "element 'b' in state 'before' reaches outside the grid" ),

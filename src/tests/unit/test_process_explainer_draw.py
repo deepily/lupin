@@ -174,6 +174,50 @@ def test_the_wiki_page_says_how_many_rows_leave_room_for_a_one_line_label():
     assert words in open( ROOT + "/src/docs/wiki/capabilities/process-explainer-charts.md", encoding="utf-8" ).read()
 
 
+def test_detail_lines_sit_under_the_label_in_smaller_text_inside_the_box():
+    data  = chart( { "a": { "one": at( 1, label="Gate", kind="service", width=2, height=2, detail=[ "decides every call", "and records it" ] ) } }, [ scene( "still", "a" ) ] )
+    svg   = ElementTree.fromstring( draw( data, times_of( data ), 1 ) )
+    texts = [ text for text in svg.iter( "{http://www.w3.org/2000/svg}text" ) ]
+    assert [ text.text for text in texts ] == [ "Gate", "decides every call", "and records it" ]
+    assert [ float( text.get( "font-size" ) ) for text in texts ] == [ 34, STYLE[ "detail" ][ "size" ], STYLE[ "detail" ][ "size" ] ]
+    heights = [ float( text.get( "y" ) ) for text in texts ]
+    box     = settled_box( data, 0, "a" )
+    assert heights == sorted( heights ) and len( set( heights ) ) == 3
+    assert box[ 1 ] < heights[ 0 ] and heights[ 2 ] < box[ 3 ]
+    assert all( text.get( "fill" ) == STYLE[ "kinds" ][ "service" ][ "text" ] for text in texts )
+
+
+def test_the_embedded_font_holds_every_character_of_the_detail_lines():
+    data = chart( { "a": { "one": at( 1, label="Gate", kind="service", width=2, height=2, detail=[ "zq" ] ) } }, [ scene( "still", "a" ) ] )
+    face = base64.b64decode( re.search( r"base64,([^)]+)\)", draw( data, times_of( data ), 1 ) ).group( 1 ) )
+    cmap = TTFont( io.BytesIO( face ) ).getBestCmap()
+    assert ord( "z" ) in cmap and ord( "q" ) in cmap
+
+
+def test_a_box_with_detail_keeps_its_label_box_around_both():
+    data  = chart( { "a": { "one": at( 1, label="Gate", kind="service", height=2, detail=[ "x" ] ) }, "b": { "one": at( 3, label="Gate", kind="service", height=2 ) } },
+                   [ scene( "still", [ "a", "b" ] ) ] )
+    laid  = lay_out( data, STYLE )[ 0 ][ "elements" ]
+    plain = laid[ "b" ][ "label_box" ]
+    both  = laid[ "a" ][ "label_box" ]
+    assert both[ 3 ] - both[ 1 ] > plain[ 3 ] - plain[ 1 ] and "detail" not in laid[ "b" ]
+    assert laid[ "a" ][ "detail" ][ "label_dy" ] < 0 < laid[ "a" ][ "detail" ][ "dy" ]
+
+
+def test_a_detail_line_too_wide_or_too_many_for_the_box_is_refused_naming_the_element():
+    wide = chart( { "a": { "one": at( 1, label="Gate", kind="service", detail=[ "a very long line of detail that cannot fit" ] ) } }, [ scene( "still", "a" ) ] )
+    with pytest.raises( ScriptError, match = "the detail line 'a very long line of detail that cannot fit' of 'Gate' does not fit its box: it is too wide" ): draw( wide, times_of( wide ), 1 )
+    tall = chart( { "a": { "one": at( 1, label="Gate", kind="service", detail=[ "one", "two", "three", "four", "five" ] ) } }, [ scene( "still", "a" ) ] )
+    with pytest.raises( ScriptError, match = "the label 'Gate' and its detail do not fit its box: together they are too high" ): draw( tall, times_of( tall ), 1 )
+
+
+def test_a_lit_box_writes_its_detail_in_the_lit_colour():
+    data = chart( { "a": { "one": at( 1, label="Gate", kind="service", width=2, height=2, detail=[ "one line" ] ) } }, [ scene( "still", "a", lines=( ( "a", ), ) ) ] )
+    svg  = draw( data, times_of( data ), 2 )
+    lit  = svg.split( "data-lit" )[ 1 ]
+    assert lit.count( f'fill="{STYLE[ "lit" ][ "text" ]}"' ) == 2
+
+
 def test_a_label_keeps_its_distance_from_the_top_and_bottom_of_its_box():
     data = chart( { "a": { "one": at( 1, label="I" ) } }, [ scene( "still", "a" ) ] )
     box  = settled_box( data, 0, "a" )

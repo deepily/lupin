@@ -23,6 +23,7 @@ from lupin_mcp.demo_video.demo_script import ScriptError
 PROCESS_KINDS      = ( "section", "reviewer", "cell", "finding", "card", "person", "group" )
 ARCHITECTURE_KINDS = ( "service", "store", "process", "outside" )   # a program, a database, a running activity, and something nobody here runs
 KINDS              = PROCESS_KINDS + ARCHITECTURE_KINDS
+NO_DETAIL_KINDS    = ( "group", "person" )   # a group frames others, and a person has a figure beside the label
 MOTIONS         = ( "build", "trace", "morph", "still" )
 MAX_LINE_LENGTH = 140   # what fits in the space every chart leaves clear for the caption
 
@@ -53,7 +54,7 @@ _FILE_FIELDS  = ( { "title": _TEXT, "explainer": _TEXT, "target_seconds": _SECON
                   { "speaker": _SPEAKER, "title_card": _OBJECT, "closing_card": _OBJECT } )
 _GRID_FIELDS  = ( { "columns": _WHOLE, "rows": _WHOLE }, {} )
 _CARD_FIELDS  = ( { "heading": _TEXT }, { "lines": _TEXTS } )
-_PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KIND }, { "width": _WHOLE, "height": _WHOLE, "splits_from": _TEXT } )
+_PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KIND }, { "width": _WHOLE, "height": _WHOLE, "splits_from": _TEXT, "detail": _SHOWN } )
 _ARROW_FIELDS = ( { "name": _TEXT, "from": _TEXT, "to": _TEXT }, { "label": _TEXT } )
 _SCENE_FIELDS = ( { "name": _NAME, "motion": _MOTION, "state": _TEXT, "shows": _SHOWN, "quote": _TEXT, "lines": _FILLED_LIST },
                   { "route": _TEXTS, "scale_note": _YES_NO } )
@@ -241,6 +242,7 @@ def _read_places( elements, states, grid, problems ):
             sound  = _read_fields( place, where, _PLACE_FIELDS, problems )
             source = sound.get( "splits_from" )
             box    = None
+            if "detail" in sound and sound.get( "kind" ) in NO_DETAIL_KINDS: problems.append( f"{where}: a {sound[ 'kind' ]} holds no detail" )
             if source is not None and ( source == name or source not in elements ):
                 problems.append( f"{where} splits from '{source}', which is not another element" )
                 source = None

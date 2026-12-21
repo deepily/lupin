@@ -148,7 +148,8 @@ def build_prompt( data, explainer ):
             place = data[ "elements" ][ name ][ state ]
             fresh = "new, " if scene[ "motion" ] in ( "build", "morph" ) and name not in before else ""
             split = f", splits from {quoted( place[ 'splits_from' ] )}" if "splits_from" in place else ""
-            chart.append( f"- box {quoted( name )}: {fresh}{place[ 'kind' ]} labelled {quoted( place[ 'label' ] )}, column {place[ 'column' ]}, row {place[ 'row' ]}, "
+            said  = f", with the detail {', '.join( map( quoted, place[ 'detail' ] ) )}" if "detail" in place else ""
+            chart.append( f"- box {quoted( name )}: {fresh}{place[ 'kind' ]} labelled {quoted( place[ 'label' ] )}{said}, column {place[ 'column' ]}, row {place[ 'row' ]}, "
                           f"{place.get( 'width', 1 )} wide, {place.get( 'height', 1 )} high{split}" )
         for arrow in data[ "arrows" ][ state ]:
             if arrow[ "from" ] in shows and arrow[ "to" ] in shows:

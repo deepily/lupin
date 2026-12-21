@@ -334,6 +334,7 @@ def _open_svg( scenes, style ):
         - kerning and ligatures are off, so a line is as wide as measure_text says
     """
     labels = [ place[ "label" ] for states in scenes[ "elements" ].values() for place in states.values() ]
+    labels += [ text for states in scenes[ "elements" ].values() for place in states.values() for text in place.get( "detail", [] ) ]
     labels += [ arrow[ "label" ] for arrows in scenes[ "arrows" ].values() for arrow in arrows if "label" in arrow ]
     font   = style[ "font" ]
     data   = embed_font( "".join( sorted( set( "".join( labels ) + NOTE ) ) ), font[ "file" ] )
@@ -386,7 +387,12 @@ def _draw_body( element, box, middle, shown, look, style ):
         label  = ( f'<circle cx="{_number( x )}" cy="{_number( y - icon * 0.27 )}" r="{_number( icon * 0.23 )}" fill="{look[ "text" ]}"/>'
                    f'<path d="M{_number( x - icon * 0.42 )},{_number( y + icon * 0.5 )} a{_number( icon * 0.42 )},{_number( icon * 0.44 )} 0 0 1 {_number( icon * 0.84 )},0 z" fill="{look[ "text" ]}"/>' )
         middle = ( middle[ 0 ] + icon * ICON_ROOM / 2, middle[ 1 ] )
-    label += _write( element[ "lines" ], middle, look, style )
+    under = element.get( "detail" )
+    if under is None:
+        label += _write( element[ "lines" ], middle, look, style )
+    else:
+        label += _write( element[ "lines" ], ( middle[ 0 ], middle[ 1 ] + under[ "label_dy" ] ), look, style )
+        label += _write( under[ "lines" ], ( middle[ 0 ], middle[ 1 ] + under[ "dy" ] ), { "size": style[ "detail" ][ "size" ], "text": look[ "text" ] }, style )
     return body + ( f'<g opacity="{_number( shown )}">{label}</g>' if shown > 0 else "" )
 
 

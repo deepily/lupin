@@ -80,7 +80,7 @@ def _write_elements( parent, places, parents, ids, margin ):
     lines = []
     for name, place in places.items():
         if parents[ name ] != parent: continue
-        box = f'{ids[ name ]}["{_escape( place[ "label" ] )}"]'
+        box = f'{ids[ name ]}["{"<br/>".join( _escape( text ) for text in [ place[ "label" ], *place.get( "detail", [] ) ] )}"]'
         lines.append( f"{margin}%% {ids[ name ]} = {_escape( name )} ({place[ 'kind' ]}, column {place[ 'column' ]}, row {place[ 'row' ]}, {place.get( 'width', 1 )} x {place.get( 'height', 1 )})" )
         if name in parents.values(): lines += [ f"{margin}subgraph {box}", *_write_elements( name, places, parents, ids, margin + INDENT ), f"{margin}end" ]
         else: lines.append( margin + box )

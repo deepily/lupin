@@ -71,3 +71,8 @@ def test_an_element_is_written_in_the_smallest_group_that_holds_all_of_it():
 def test_of_two_groups_on_the_same_cells_the_first_is_the_outer_one():
     text = write( { "one": at( 1, kind="group" ), "two": at( 1, kind="group" ), "a": at( 1 ) } )
     assert [ line.strip().split( " (" )[ 0 ] for line in text.splitlines() if "%%" in line or line.strip() == "end" ] == [ "%% e1 = one", "%% e2 = two", "%% e3 = a", "end", "end" ]
+
+
+def test_a_boxs_detail_lines_follow_its_label_in_the_node_text():
+    text = write( { "a": at( 1, label="Gate", kind="service", detail=[ "decides every call", "and records it" ] ), "b": at( 3, label="Plain" ) } )
+    assert '["Gate<br/>decides every call<br/>and records it"]' in text and '["Plain"]' in text
