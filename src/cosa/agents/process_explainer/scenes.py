@@ -20,7 +20,9 @@ from cosa.rest.routers._scope_registry import _is_secrets_path_for_scope, _is_wh
 from lupin_mcp.demo_video.compose import MARK_LIKE_RE, split_sentences
 from lupin_mcp.demo_video.demo_script import ScriptError
 
-KINDS           = ( "section", "reviewer", "cell", "finding", "card", "person", "group" )
+PROCESS_KINDS      = ( "section", "reviewer", "cell", "finding", "card", "person", "group" )
+ARCHITECTURE_KINDS = ( "service", "store", "process", "outside" )   # a program, a database, a running activity, and something nobody here runs
+KINDS              = PROCESS_KINDS + ARCHITECTURE_KINDS
 MOTIONS         = ( "build", "trace", "morph", "still" )
 MAX_LINE_LENGTH = 140   # what fits in the space every chart leaves clear for the caption
 

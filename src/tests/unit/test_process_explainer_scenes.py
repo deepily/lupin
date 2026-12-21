@@ -123,7 +123,7 @@ def test_the_cascaded_review_file_loads_with_the_servers_repos( repo, tmp_path )
 def test_the_cascaded_review_file_holds_what_later_phases_draw_and_check():
     data  = json.loads( open( FIXTURE, encoding="utf-8" ).read() )
     kinds = { place[ "kind" ] for entry in data[ "elements" ].values() for place in entry.values() }
-    assert kinds == set( scenes.KINDS )
+    assert kinds == set( scenes.PROCESS_KINDS )
     assert [ scene[ "quote" ] for scene in data[ "scenes" ] ] == list( QUOTES )
     assert len( data[ "scenes" ][ 1 ][ "route" ] ) == 12
     cells = [ data[ "elements" ][ name ][ "all-at-once" ][ "column" ] for name in data[ "scenes" ][ 1 ][ "route" ] ]
@@ -151,7 +151,7 @@ def test_the_wiki_pages_own_example_loads( tmp_path ):
 
 def test_only_what_a_later_phase_imports_is_public():
     borrowed = { **vars( compose ), "VOICE_TYPE_BY_SPEAKER": None }
-    assert { name for name in vars( scenes ) if name.isupper() and not name.startswith( "_" ) and name not in borrowed } == { "KINDS", "MOTIONS", "MAX_LINE_LENGTH" }
+    assert { name for name in vars( scenes ) if name.isupper() and not name.startswith( "_" ) and name not in borrowed } == { "KINDS", "PROCESS_KINDS", "ARCHITECTURE_KINDS", "MOTIONS", "MAX_LINE_LENGTH" }
 
 
 def test_the_wiki_page_names_every_field_kind_and_motion():
@@ -267,7 +267,7 @@ REFUSED = {
     "true as a column"      : ( ( "elements", "a", "before", "column" ), True, f"{PLACE}: 'column' must be a whole number, 1 or more" ),
     "place without a column": ( ( "elements", "a", "before", "column" ), 0, f"{PLACE}: 'column' must be a whole number, 1 or more" ),
     "kind"                  : ( ( "elements", "a", "before", "kind" ), "queue",
-                                f"{PLACE}: 'kind' must be one of section, reviewer, cell, finding, card, person, group" ),
+                                f"{PLACE}: 'kind' must be one of section, reviewer, cell, finding, card, person, group, service, store, process, outside" ),
     "split from nothing"    : ( ( "elements", "a", "before", "splits_from" ), "ghost", f"{PLACE} splits from 'ghost', which is not another element" ),
     "split from itself"     : ( ( "elements", "a", "before", "splits_from" ), "a", f"{PLACE} splits from 'a', which is not another element" ),
     "outside, to the right" : ( ( "elements", "b", "before", "width" ), 3, "element 'b' in state 'before' reaches outside the grid" ),

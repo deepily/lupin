@@ -23,7 +23,7 @@ from cosa.agents.process_explainer import draw as draw_module
 from cosa.agents.process_explainer import layout
 from cosa.agents.process_explainer.draw import NOTE, draw
 from cosa.agents.process_explainer.layout import CAPTION_HEIGHT, HEIGHT, WIDTH, lay_out
-from cosa.agents.process_explainer.scenes import KINDS
+from cosa.agents.process_explainer.scenes import ARCHITECTURE_KINDS, KINDS, PROCESS_KINDS
 from cosa.agents.process_explainer.style import STYLE_FILE, capital_height, embed_font, measure_text, wrap_label
 from lupin_mcp.demo_video.demo_script import ScriptError
 
@@ -121,7 +121,8 @@ def test_the_fixture_draws_every_kind_of_element():
             assert parts[ -1 ][ "opacity" ] == 1 and parts[ -1 ][ "box" ] == settled_box( FIXTURE, number, name )
             assert " ".join( parts[ -1 ][ "text" ] ) == place[ "label" ]
             drawn.add( place[ "kind" ] )
-    assert drawn == set( KINDS ) == set( STYLE[ "kinds" ] )
+    assert drawn == set( PROCESS_KINDS ) == set( KINDS ) - set( ARCHITECTURE_KINDS )
+    assert set( KINDS ) == set( STYLE[ "kinds" ] )
 
 
 @pytest.mark.parametrize( "kind", KINDS )
@@ -130,6 +131,7 @@ def test_each_kind_has_its_own_look( kind ):
     svg  = draw( data, times_of( data ), 1 )
     for value in ( STYLE[ "kinds" ][ kind ][ "fill" ], STYLE[ "kinds" ][ kind ][ "stroke" ], STYLE[ "kinds" ][ kind ][ "text" ] ): assert f'"{value}"' in svg
     assert ( "<circle" in svg ) == ( kind == "person" )
+    assert ( "<rect" in svg.split( 'data-element' )[ 1 ] ) == ( kind not in ( "store", "outside" ) )
     assert ( "stroke-dasharray" in svg ) == ( kind == "group" )
 
 

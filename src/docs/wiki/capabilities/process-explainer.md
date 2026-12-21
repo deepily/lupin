@@ -24,7 +24,7 @@ A scene file, `<name>.scenes.json`, says what a narrated flow chart video shows 
 | `scenes` | in order: `name` (only letters, digits, spaces, dashes and underscores, because files are named after it), `motion`, `state` (the one it ends in), `shows` (what is on show when it ends, at least one element), one `quote` of three words or more from the explainer, `lines`. A trace also has a `route`, elements in order. `scale_note`, optional, is true or false |
 | `lines` | `text`, one sentence of at most 140 characters with no `[at ...]` mark, and optional `on`, the elements that arrive or light up with it |
 
-- A `kind` is `section`, `reviewer`, `cell`, `finding`, `card`, `person` or `group`. Only a `group` may overlap another element in a scene.
+- A `kind` is `section`, `reviewer`, `cell`, `finding`, `card`, `person`, `group`, `service`, `store`, `process` or `outside`. Only a `group` may overlap another element in a scene.
 - A `motion` is `build`, `trace`, `morph` or `still`. A `morph` needs two states, and the scene before it in the other one. A `build` stays in the state of the scene before it. A first scene, a `trace` or a `still` may be in either.
 - Every name in `shows` has a place in the scene's state. Every name in `route` and `on` is in `shows`. When a `build` brings in an element that splits, the source has a place in the same state. For a `morph`, it has one in the state being left.
 

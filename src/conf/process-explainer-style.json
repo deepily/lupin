@@ -10,6 +10,10 @@
     "finding"  : { "fill": "#FDE9C8", "stroke": "#B45309", "stroke_width": 3, "radius": 12, "text": "#7C3A06", "size": 34 },
     "card"     : { "fill": "#FFFFFF", "stroke": "#475569", "stroke_width": 3, "radius": 14, "text": "#1F2328", "size": 38 },
     "person"   : { "fill": "#FFFFFF", "stroke": "#475569", "stroke_width": 3, "radius": 14, "text": "#334155", "size": 34, "icon": 36 },
+    "service"  : { "fill": "#EAF2FB", "stroke": "#1D4ED8", "stroke_width": 3, "radius": 8,  "text": "#1E3A8A", "size": 34 },
+    "store"    : { "fill": "#FFF7E0", "stroke": "#A16207", "stroke_width": 3, "radius": 0,  "text": "#713F12", "size": 34, "shape": "cylinder" },
+    "process"  : { "fill": "#F3EAFB", "stroke": "#7E22CE", "stroke_width": 3, "radius": 40, "text": "#581C87", "size": 34 },
+    "outside"  : { "fill": "#F4F4F5", "stroke": "#71717A", "stroke_width": 3, "radius": 0,  "text": "#3F3F46", "size": 34, "shape": "cloud" },
     "group"    : { "fill": "#F1F3F6", "stroke": "#8B95A1", "stroke_width": 2, "radius": 18, "text": "#475569", "size": 36, "dash": "10 7",
                    "lit": { "fill": "#E3F4EE", "stroke": "#059669", "stroke_width": 4, "text": "#05603F" } }
   },
