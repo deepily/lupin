@@ -70,4 +70,12 @@ The topic has no explainer yet, so the skill writes one first.
 
 ## From notes sent in the viewer
 
-Not written yet.
+Rick edits sentences in the preview viewer and sends one note per scene about its chart. You start from the run's id, which is the `id` in the viewer's link, `/app/explainers/preview?id=<run id>`. The run's folder is `io/demo-videos/<release>/<run id>/` in the Lupin main checkout.
+
+1. **Wait for the notes.** Start this as a background command: `python -m cosa.agents.process_explainer.notes <run folder>`. While it runs, the viewer tells Rick that Claude is working on his notes. It prints each scene's note once there are any. It waits up to four hours. When the session was started again later, read `notes.json` in the run folder instead. Notes count only while its `answered_by` is empty.
+2. **Copy the edited words back first.** Run `python -m cosa.agents.process_explainer.host_command copy-back <run id>` before changing anything else. It copies the run's scene file over the one beside the explainer. It refuses while a run holds the folder, so wait and try again. It refuses when the file changed since the run started, so tell Rick and stop there. Commit that file alone, as in the Commit section, so an edit made in the viewer is never lost to a chart change.
+3. **Change the chart each note is about.** Edit the scene file beside the explainer. Change only what the note asks for, and keep the words as Rick left them. Quotes stay exact, and a changed word stays inside the explainer's facts.
+4. **Check and show.** Run the check as above and show a new still for every scene a note named. Change them until Rick says yes.
+5. **Commit and submit.** Commit the scene file alone. Submit with `options={ "answers": "<run id>" }`. The old run's viewer then links to the new preview, and offers Narrate on it.
+
+A note that is unclear gets one question back to Rick, in the session. Some notes ask for what the scene file cannot say, such as how thick an arrow is. Answer with the nearest thing it can say, such as a label. Say so in the commit message. The viewer locks its note boxes after Send notes, so Rick cannot fix a wrong note there. Rick can also send a note with no edited words, or edit words with no note. Do the steps that apply and skip the others.
