@@ -208,3 +208,40 @@ def test_pinning_an_unreadable_repo_writes_nothing( tmp_path, config, load ):
     folder = tmp_path / "f"; checks_file( folder )
     with pytest.raises( ValueError, match="could not check" ): ac.pin_architecture( path, {}, str( folder ), config )
     assert path.read_text( encoding="utf-8" ) == before
+
+
+# ---- the file as pinning leaves it
+
+def test_the_pins_are_written_in_sorted_order_after_the_keys_the_file_had( tmp_path, repos, root, config, load ):
+    commit( root )
+    path, data = scene_file( tmp_path, MATCH, GATE )   # MATCH sorts after GATE, and comes first in the drawing
+    folder = tmp_path / "f"; checks_file( folder )
+    ac.pin_architecture( path, repos, str( folder ), config )
+    written = json.loads( path.read_text( encoding="utf-8" ) )
+    assert list( written[ "pins" ] ) == sorted( [ GATE, MATCH ] ) == [ GATE, MATCH ]
+    assert list( written ) == [ *data, "pins" ]
+
+
+def test_the_file_is_written_with_two_spaces_of_indent_and_a_final_newline( tmp_path, repos, root, config, load ):
+    commit( root )
+    path, _ = scene_file( tmp_path, GATE )
+    folder = tmp_path / "f"; checks_file( folder )
+    ac.pin_architecture( path, repos, str( folder ), config )
+    text = path.read_text( encoding="utf-8" )
+    assert text.endswith( "}\n" ) and not text.endswith( "\n\n" ) and '\n  "pins": {' in text
+
+
+def test_a_refusal_lists_the_code_faults_before_the_setting_faults( tmp_path, repos, root, config, load ):
+    commit( root )
+    path, _ = scene_file( tmp_path, f"{REPO}:uhw_kernel.gate.nothing", setting=WRONG )
+    folder = tmp_path / "f"; checks_file( folder )
+    with pytest.raises( checks.ChecksFailed ) as stopped: ac.check_architecture( path, repos, str( folder ), config )
+    lines = str( stopped.value ).split( "\n" )
+    assert len( lines ) == 2 and "nothing" in lines[ 0 ] and "kernel gate reader" in lines[ 1 ]
+
+
+def test_a_repo_that_could_not_be_read_is_named_in_the_failure( tmp_path, config, load ):
+    path, _ = scene_file( tmp_path, GATE )
+    folder = tmp_path / "f"; checks_file( folder )
+    with pytest.raises( checks.ChecksFailed ) as stopped: ac.check_architecture( path, {}, str( folder ), config )
+    assert str( stopped.value ).startswith( f"{REPO}: could not check" )
