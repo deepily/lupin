@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import subprocess
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -22,7 +23,7 @@ from cosa.rest.job_state import JobState
 from lupin_mcp.demo_video import compose
 from lupin_mcp.demo_video.compose import ComposeError
 from lupin_mcp.demo_video.demo_replay import demo_folder, make_demo_id
-from tests.unit.test_process_explainer_checks import UNAVAILABLE, REPO, Site, StandIn, rulings, said, scene_data
+from tests.unit.test_process_explainer_checks import PNG, UNAVAILABLE, REPO, Looker, Site, StandIn, rulings, said, scene_data
 
 SOURCE = f"{REPO}/docs/snooze.scenes.json"
 ADMIN  = { "uid": "u1", "email": "rick@example.com", "roles": [ "admin" ] }
@@ -40,6 +41,13 @@ def site( tmp_path, monkeypatch ):
     def touched( *args, **kwargs ): raise AssertionError( "the paid client was touched" )
     for name in ( "__init__", "describe_request", "generate_segment_audio" ): monkeypatch.setattr( PodcastTTSClient, name, touched )
     found.videos = root
+    found.drawn  = []
+    def draw_stills( data, folder ):
+        found.drawn.append( Path( folder ) )
+        paths = [ Path( folder ) / f"scene-{number}.png" for number, _ in enumerate( data[ "scenes" ], start=1 ) ]
+        for number, path in enumerate( paths, start=1 ): path.write_bytes( PNG + bytes( [ number ] ) )
+        return paths
+    monkeypatch.setattr( mod, "draw_stills", draw_stills )
     return found
 
 
@@ -59,7 +67,7 @@ def cards( monkeypatch ):
 
 def passing_judge( site ):
     """The real check, with an agy stand-in that passes every line."""
-    return functools.partial( checks.check_explainer, config=site.config, agy_bin=str( site.agy ), runner=StandIn(), sleep=site.waits.append )
+    return functools.partial( checks.check_explainer, config=site.config, agy_bin=str( site.agy ), runner=Looker( json.dumps( rulings( "ok", "ok", "ok" ) ) ), sleep=site.waits.append )
 
 
 def fake_video( calls, before_end=None ):
@@ -121,7 +129,7 @@ def test_a_run_copies_checks_draws_and_links_the_viewer( site, cards ):
     assert run[ "source_sha256" ] == hashlib.sha256( site.scene.read_bytes() ).hexdigest()
     names = sorted( path.name for path in directory.iterdir() )
     assert names == sorted( [ ".narrating.lock", "checks.json", "explainer.scenes.json", "preview.mp4", "run.json", "scene-1.mmd", "scene-1.svg",
-                              "scene-2.mmd", "scene-2.svg", "title.txt" ] )
+                              "scene-2.mmd", "scene-2.svg", "stills", "title.txt" ] )
     assert "video.webm" not in names and free( directory )
     assert ( directory / "scene-1.svg" ).read_text().startswith( "<svg" ) and "flowchart" in ( directory / "scene-2.mmd" ).read_text()
     assert job.artifacts[ "abstract" ].startswith( f"[Open the preview](/app/explainers/preview?id={run_id})" )
@@ -129,6 +137,23 @@ def test_a_run_copies_checks_draws_and_links_the_viewer( site, cards ):
     assert [ ( message, kwargs[ "priority" ], kwargs[ "job_id" ], user ) for message, kwargs, user in cards ] == [
         ( "Checking the quotes and the narration of the explainer.", "low", job.id_hash, "rick@example.com" ),
         ( "The checks passed. Drawing the preview.", "low", job.id_hash, "rick@example.com" ) ]
+
+
+def test_the_judge_is_given_a_still_of_each_scene_and_the_run_keeps_what_it_saw( site, cards ):
+    agy = Looker( json.dumps( rulings( "ok", "ok", "ok" ) ) )
+    job = make_job( site, check_fn=functools.partial( checks.check_explainer, config=site.config, agy_bin=str( site.agy ), runner=agy, sleep=site.waits.append ) )
+    job.do_all()
+    directory = the_folder( site )
+    kept      = [ directory / mod.STILLS_NAME / "scene-1.png", directory / mod.STILLS_NAME / "scene-2.png" ]
+    assert site.drawn == [ directory / mod.STILLS_NAME ]
+    assert agy.held == { "picture-1.png": PNG + bytes( [ 1 ] ), "picture-2.png": PNG + bytes( [ 2 ] ) }
+    assert [ path.read_bytes() for path in kept ] == list( agy.held.values() )
+    assert json.loads( ( directory / "checks.json" ).read_text() )[ "judged" ][ "stills" ] == checks.hash_stills( [ str( path ) for path in kept ] )
+
+
+def test_a_dry_run_draws_no_stills_and_gives_the_stand_in_judge_none( site, cards ):
+    make_job( site, dry_run=True, check_fn=functools.partial( checks.check_explainer, config=site.config ) ).do_all()
+    assert site.drawn == [] and not ( the_folder( site ) / mod.STILLS_NAME ).exists()
 
 
 def test_a_title_card_counts_in_the_length_and_the_line_times( site, cards, monkeypatch ):
@@ -202,7 +227,7 @@ def test_a_refused_check_stops_before_drawing_and_frees_the_folder( site, cards,
         data = scene_data()
         data[ "scenes" ][ 1 ][ "quote" ] = "everything is lost on the way"
         site.write( data )
-    agy   = StandIn( said( json.dumps( rulings( *( verdicts or ( "ok", "ok", "ok" ) ) ) ) ) )
+    agy   = Looker( json.dumps( rulings( *( verdicts or ( "ok", "ok", "ok" ) ) ) ) )
     calls = []
     job   = make_job( site, check_fn=functools.partial( checks.check_explainer, config=site.config, agy_bin=str( site.agy ), runner=agy ),
                       video_fn=fake_video( calls ) )

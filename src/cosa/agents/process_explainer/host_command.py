@@ -26,9 +26,7 @@ from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.demo_narration.job import CLOSING_KEY, TITLE_KEY
 from cosa.agents.podcast_generator.state import strip_prosody_markers
 from cosa.agents.process_explainer import architecture_check, checks, run_folder, scenes
-from cosa.agents.process_explainer.job import STILL_LEAD
-from cosa.agents.process_explainer.record import write_stills
-from cosa.agents.process_explainer.timing import times_for
+from cosa.agents.process_explainer.job import draw_stills
 from cosa.agents.process_explainer.voices import RATE_KEY
 from cosa.agents.shared.config_loader import required_non_negative_float
 from cosa.config.configuration_manager import ConfigurationManager
@@ -138,25 +136,6 @@ def preview_seconds( data, config_mgr=None ):
     rate = required_non_negative_float( RATE_KEY, config_mgr )
     said = sum( spoken_seconds( strip_prosody_markers( line[ "text" ] ), rate ) for scene in data[ "scenes" ] for line in scene[ "lines" ] )
     return said + sum( required_non_negative_float( key, config_mgr ) for key in ( TITLE_KEY, CLOSING_KEY ) )
-
-
-def draw_stills( data, folder, config_mgr=None ):
-    """
-    Draw one PNG still of each scene, at the times the preview's own voice gives its lines.
-
-    Requires:
-        - data is a scene file's data, as load_scenes returns it; folder exists
-        - the caller runs it in a thread with no running event loop, as write_stills
-
-    Ensures:
-        - returns the paths scene-1.png, scene-2.png and so on, one per scene, taken STILL_LEAD seconds before the scene ends
-
-    Raises:
-        - ScriptError as draw raises it; ComposeError as write_stills raises it
-    """
-    rate      = required_non_negative_float( RATE_KEY, config_mgr )
-    durations = [ spoken_seconds( strip_prosody_markers( line[ "text" ] ), rate ) for scene in data[ "scenes" ] for line in scene[ "lines" ] ]
-    return write_stills( data, times_for( data, durations ), folder, STILL_LEAD )
 
 
 def run_checks( scene_path, repos, folder, check=None ):
