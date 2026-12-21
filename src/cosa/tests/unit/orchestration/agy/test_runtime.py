@@ -1475,6 +1475,13 @@ def test_run_with_a_picture_reads_a_real_1_6_1_answer_whose_read_carries_image_o
     assert result.response == "MARZIPAN 47\n"
 
 
+def test_run_with_a_picture_refuses_image_options_from_a_version_that_never_showed_them( fake_bin, scratch, picture ):
+    runner = _PictureRunner( REAL_PICTURE_READ_1_6_1, version="1.6.0" )
+
+    with pytest.raises( AgyCallError, match="did something other than read the pictures" ):
+        run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=runner, pictures=[ picture ] )
+
+
 @pytest.mark.parametrize( "wrong", [ '{"MediaResolution":"low"}', '{"MediaResolution":"high","Zoom":2}', '"high"' ] )
 def test_run_with_a_picture_refuses_a_read_whose_options_are_not_the_one_read_in_1_6_1( fake_bin, scratch, picture, wrong ):
     stdout = REAL_PICTURE_READ_1_6_1.replace( '{"MediaResolution":"high"}', wrong )

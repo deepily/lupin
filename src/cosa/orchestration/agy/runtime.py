@@ -103,6 +103,7 @@ PICTURE_EVENT_FIELDS = {
 }
 # The one option agy 1.6.1 added to a picture read, in 2 of 3 captured runs. Any other value, or any other option, is refused.
 PICTURE_IMAGE_OPTIONS = { "MediaResolution" : "high" }
+PICTURE_IMAGE_OPTION_VERSIONS = ( "1.6.1", )   # 1.6.0 picture calls never showed it
 PICTURE_STEP_FIELDS = {
     "user_input"     : { "conversation_id", "step_index", "step_type", "state" },
     "agent_response" : { "conversation_id", "step_index", "step_type", "state", "duration_seconds", "text_delta", "usage" },
@@ -525,7 +526,7 @@ def write_picture_agent( workspace_dir ):
     return PICTURE_AGENT_NAME
 
 
-def check_pictures_read( stdout, result, copies ):
+def check_pictures_read( stdout, result, copies, version=None ):
     """
     Confirm from agy's own output that it read every picture and took no other action.
 
@@ -539,7 +540,7 @@ def check_pictures_read( stdout, result, copies ):
 
     Ensures:
         - returns None when `denied_actions` is empty and every step is text or a `read_file`
-          that carries the path of one of copies and at most PICTURE_IMAGE_OPTIONS
+          that carries the path of one of copies, and PICTURE_IMAGE_OPTIONS as well only when version is in PICTURE_IMAGE_OPTION_VERSIONS
         - an event, a step type or a field that the two PICTURE_*_FIELDS tables lack is refused
         - a step is judged on each event it has, so one that only started is judged too
         - every step must end in `DONE`, and every path in copies must have been read
@@ -566,7 +567,7 @@ def check_pictures_read( stdout, result, copies ):
             continue
 
         kind    = str( step.get( "step_type" ) )
-        picture = next( ( copy for copy in copies if step.get( "tool_info" ) in picture_read_infos( copy ) ), None )
+        picture = next( ( copy for copy in copies if step.get( "tool_info" ) in picture_read_infos( copy, version ) ), None )
         is_read = step.get( "tool_name" ) == "read_file" and picture is not None
         if kind not in PICTURE_STEP_FIELDS or not PICTURE_STEP_FIELDS[ kind ].issuperset( step ) or ( kind == "tool" and not is_read ): others.append( step )
 
@@ -587,17 +588,17 @@ def check_pictures_read( stdout, result, copies ):
         raise AgyCallError( f"agy never read {len( unread )} of {len( copies )} pictures: {unread}" )
 
 
-def picture_read_infos( copy ):
+def picture_read_infos( copy, version=None ):
     """
-    List the two forms a read of the picture file copy may take in a step's tool_info.
+    List the forms a read of the picture file copy may take in a step's tool_info.
 
     Ensures:
-        - the path alone, or the path with PICTURE_IMAGE_OPTIONS beside it, and nothing else
+        - the path alone, and nothing else, for any version outside PICTURE_IMAGE_OPTION_VERSIONS
+        - for a version in it, also the path with PICTURE_IMAGE_OPTIONS beside it
     """
-    return [
-        { "name" : "read_file", "parameters" : { "Path" : copy } },
-        { "name" : "read_file", "parameters" : { "Path" : copy, "ImageOptions" : PICTURE_IMAGE_OPTIONS } }
-    ]
+    forms = [ { "name" : "read_file", "parameters" : { "Path" : copy } } ]
+    if version in PICTURE_IMAGE_OPTION_VERSIONS: forms.append( { "name" : "read_file", "parameters" : { "Path" : copy, "ImageOptions" : PICTURE_IMAGE_OPTIONS } } )
+    return forms
 
 
 def stream_events( stdout ):
@@ -833,7 +834,7 @@ def run_agy( prompt, *, model, workspace_dir, timeout_seconds=DEFAULT_TIMEOUT_SE
     check_success_fields( result )
 
     # Before the blank-answer check: a denied read ends the turn with a blank answer.
-    if copies: check_pictures_read( completed.stdout, result, copies )
+    if copies: check_pictures_read( completed.stdout, result, copies, version )
 
     response = result[ "response" ]
     if not response.strip():
