@@ -5,6 +5,7 @@ import contextlib
 import copy
 import io
 import itertools
+import math
 import json
 import os
 import random
@@ -262,6 +263,59 @@ def test_a_trace_lights_a_two_way_arrow_either_way_and_a_one_way_arrow_only_forw
     for route, two, lit in ( ( [ "a", "b" ], False, True ), ( [ "b", "a" ], False, False ), ( [ "b", "a" ], True, True ), ( [ "a", "b" ], True, True ) ):
         data = two_way_chart( two, route )
         assert ( "a-b" in look( data, 3 )[ "lit" ] ) == lit, ( route, two )
+
+
+def status_chart( status="built, switched off" ):
+    """One box with a status, and a second box joined to it by an arrow with one too."""
+    data = chart( { "a": { "one": at( 1, label="Zq", kind="process", status=status ) }, "b": { "one": at( 3, 3, label="Zq" ) } }, [ scene( "still", "ab" ) ], arrows={ "one": [ ( "a", "b", None ) ] } )
+    data[ "arrows" ][ "one" ][ 0 ][ "status" ] = "planned"
+    return data
+
+
+def test_a_status_draws_a_dashed_outline_and_a_tag_on_the_top_edge_of_its_box():
+    data = status_chart()
+    svg  = ElementTree.fromstring( draw( data, times_of( data ), 1 ) )
+    a, b = ( next( group for group in svg.findall( "{*}g" ) if group.get( "data-element" ) == name ) for name in "ab" )
+    box  = settled_box( data, 0, "a" )
+    look = STYLE[ "status" ]
+    tag  = look[ "tags" ][ "built, switched off" ]
+    rects = a.findall( "{*}rect" )
+    assert rects[ 0 ].get( "stroke-dasharray" ) == look[ "dash" ] and b.find( "{*}rect" ).get( "stroke-dasharray" ) is None
+    words = lambda group: [ text.text for text in group.iter( "{http://www.w3.org/2000/svg}text" ) ]
+    assert words( a ) == [ "Zq", "built, switched off" ] and words( b ) == [ "Zq" ]
+    pill = rects[ 1 ]
+    assert float( pill.get( "y" ) ) + look[ "height" ] / 2 == pytest.approx( box[ 1 ], abs=0.01 ) and float( pill.get( "x" ) ) + float( pill.get( "width" ) ) / 2 == pytest.approx( ( box[ 0 ] + box[ 2 ] ) / 2, abs=0.01 )
+    assert float( pill.get( "width" ) ) == pytest.approx( measure_text( "built, switched off", look[ "size" ], FONT ) + 2 * look[ "pad" ], abs=0.01 )
+    assert ( pill.get( "fill" ), pill.get( "stroke" ) ) == ( tag[ "fill" ], tag[ "stroke" ] ) and list( a.iter( "{http://www.w3.org/2000/svg}text" ) )[ 1 ].get( "fill" ) == tag[ "text" ]
+
+
+def test_a_status_on_an_arrow_dashes_its_line_and_puts_the_tag_on_its_longest_run():
+    data   = status_chart()
+    svg    = ElementTree.fromstring( draw( data, times_of( data ), 1 ) )
+    arrow  = next( group for group in svg.findall( "{*}g" ) if group.get( "data-arrow" ) )
+    points = lay_out( data, STYLE )[ 0 ][ "arrows" ][ 0 ][ "points" ]
+    runs   = list( itertools.pairwise( points ) )
+    one, other = max( runs, key=lambda run: math.dist( *run ) )
+    pill   = arrow.find( "{*}rect" )
+    assert len( runs ) > 1 and arrow.find( "{*}path" ).get( "stroke-dasharray" ) == STYLE[ "status" ][ "dash" ]
+    assert [ text.text for text in arrow.findall( "{*}text" ) ] == [ "planned" ]
+    assert ( float( pill.get( "x" ) ) + float( pill.get( "width" ) ) / 2, float( pill.get( "y" ) ) + STYLE[ "status" ][ "height" ] / 2 ) == pytest.approx( ( ( one[ 0 ] + other[ 0 ] ) / 2, ( one[ 1 ] + other[ 1 ] ) / 2 ), abs=0.01 )
+
+
+def test_a_lit_box_keeps_its_status_tag_on_top():
+    data = chart( { "a": { "one": at( 1, label="Zq", kind="process", status="planned" ) } }, [ scene( "still", "a", lines=( ( "a", ), ) ) ] )
+    svg  = draw( data, times_of( data ), 2 )
+    assert svg.index( "data-lit" ) < svg.index( ">planned<" )
+
+
+def test_the_embedded_font_holds_the_characters_of_a_status_only_when_one_is_used():
+    def letters( data ):
+        face = base64.b64decode( re.search( r"base64,([^)]+)\)", draw( data, times_of( data ), 1 ) ).group( 1 ) )
+        return TTFont( io.BytesIO( face ) ).getBestCmap()
+    plain = chart( { "a": { "one": at( 1, label="Zq" ) } }, [ scene( "still", "a" ) ] )
+    with_status = chart( { "a": { "one": at( 1, label="Zq", status="built, switched off" ) } }, [ scene( "still", "a" ) ] )
+    assert ord( "w" ) not in letters( plain ) and ord( "," ) not in letters( plain )
+    assert ord( "w" ) in letters( with_status ) and ord( "," ) in letters( with_status )
 
 
 def test_the_embedded_font_holds_every_character_of_the_detail_lines():

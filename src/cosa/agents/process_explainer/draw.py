@@ -16,7 +16,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 import cosa.utils.util as cu
 from cosa.agents.process_explainer.layout import HEIGHT, ICON_ROOM, WIDTH, find_area, find_middle, lay_out, note_middle
-from cosa.agents.process_explainer.style import STYLE_FILE, capital_height, embed_font
+from cosa.agents.process_explainer.style import STYLE_FILE, capital_height, embed_font, measure_text
 
 NOTE = "Durations are not to scale"
 
@@ -341,6 +341,7 @@ def _open_svg( scenes, style ):
     """
     labels = [ place[ "label" ] for states in scenes[ "elements" ].values() for place in states.values() ]
     labels += [ text for states in scenes[ "elements" ].values() for place in states.values() for text in place.get( "detail", [] ) ]
+    labels += [ thing[ "status" ] for things in ( *( states.values() for states in scenes[ "elements" ].values() ), *scenes[ "arrows" ].values() ) for thing in things if "status" in thing ]
     labels += [ arrow[ "label" ] for arrows in scenes[ "arrows" ].values() for arrow in arrows if "label" in arrow ]
     font   = style[ "font" ]
     data   = embed_font( "".join( sorted( set( "".join( labels ) + NOTE ) ) ), font[ "file" ] )
@@ -373,11 +374,13 @@ def _draw_element( name, element, box, opacity, shown, lit, style ):
         - returns a group with the element's box and label, and over them, when it is lit, the same in the lit colours
     """
     look = style[ "kinds" ][ element[ "kind" ] ]
+    if "status" in element: look = { **look, "dash": style[ "status" ][ "dash" ] }
     # A group's label keeps its distance from the top, and any other stays in the middle.
     anchor = lambda edges: ( find_middle( edges )[ 0 ], edges[ 1 ] ) if element[ "kind" ] == "group" else find_middle( edges )
     middle = [ rest + here - there for rest, here, there in zip( find_middle( element[ "label_box" ] ), anchor( box ), anchor( element[ "box" ] ), strict=True ) ]
     body   = _draw_body( element, box, middle, shown, look, style )
     if lit > 0: body += f'<g data-lit="{_number( lit )}" opacity="{_number( lit )}">{_draw_body( element, box, middle, shown, { **look, **style[ "lit" ], **look.get( "lit", {} ) }, style )}</g>'
+    if "status" in element: body += _draw_tag( element[ "status" ], ( find_middle( box )[ 0 ], box[ 1 ] ), style )
     return f'<g data-element={quoteattr( name )} opacity="{_number( opacity )}">{body}</g>'
 
 
@@ -434,6 +437,7 @@ def _draw_arrow( arrow, opacity, lit, style ):
     look = style[ "arrow" ]
     body = _draw_line( arrow, look, style )
     if lit > 0: body += f'<g data-lit="{_number( lit )}" opacity="{_number( lit )}">{_draw_line( arrow, { **look, **look[ "lit" ] }, style )}</g>'
+    if "status" in arrow[ "data" ]: body += _draw_tag( arrow[ "data" ][ "status" ], _find_tag_spot( arrow[ "points" ] ), style )
     return f'<g data-arrow={quoteattr( arrow[ "data" ][ "name" ] )} opacity="{_number( opacity )}">{body}</g>'
 
 
@@ -458,7 +462,25 @@ def _draw_line( arrow, look, style ):
         path.append( f"L{_number( cuts[ 0 ][ 0 ] )},{_number( cuts[ 0 ][ 1 ] )} Q{_number( corner[ 0 ] )},{_number( corner[ 1 ] )} {_number( cuts[ 1 ][ 0 ] )},{_number( cuts[ 1 ][ 1 ] )}" )
     path.append( f"L{_number( neck[ 0 ] )},{_number( neck[ 1 ] )}" )
     text   = "" if arrow[ "middle" ] is None else _write( [ arrow[ "data" ][ "label" ] ], arrow[ "middle" ], look, style )
-    return f'<path d="{" ".join( path )}" fill="none" stroke="{look[ "stroke" ]}" stroke-width="{_number( look[ "stroke_width" ] )}"/>{head}{tail}{text}'
+    dash   = f' stroke-dasharray="{style[ "status" ][ "dash" ]}"' if "status" in arrow[ "data" ] else ""
+    return f'<path d="{" ".join( path )}" fill="none" stroke="{look[ "stroke" ]}" stroke-width="{_number( look[ "stroke_width" ] )}"{dash}/>{head}{tail}{text}'
+
+
+def _find_tag_spot( points ):
+    """Find the middle of the longest straight run of an arrow, where its status tag sits."""
+    runs = list( itertools.pairwise( [ here for here, _ in itertools.groupby( points ) ] ) )
+    one, other = max( runs, key=lambda run: math.dist( *run ) )
+    return ( ( one[ 0 ] + other[ 0 ] ) / 2, ( one[ 1 ] + other[ 1 ] ) / 2 )
+
+
+def _draw_tag( status, middle, style ):
+    """Draw a small tag, saying what an element or arrow is, on a point."""
+    look  = style[ "status" ]
+    tag   = look[ "tags" ][ status ]
+    width = measure_text( status, look[ "size" ], style[ "font" ][ "file" ] ) + 2 * look[ "pad" ]
+    box   = ( middle[ 0 ] - width / 2, middle[ 1 ] - look[ "height" ] / 2, middle[ 0 ] + width / 2, middle[ 1 ] + look[ "height" ] / 2 )
+    return ( f'<rect x="{_number( box[ 0 ] )}" y="{_number( box[ 1 ] )}" width="{_number( width )}" height="{_number( look[ "height" ] )}" rx="{_number( look[ "height" ] / 2 )}" '
+             f'fill="{tag[ "fill" ]}" stroke="{tag[ "stroke" ]}" stroke-width="2"/>' + _write( [ status ], middle, { "size": look[ "size" ], "text": tag[ "text" ] }, style ) )
 
 
 def _draw_head( tip, other, look ):

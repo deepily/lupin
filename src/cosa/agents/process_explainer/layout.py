@@ -143,7 +143,7 @@ def _place_element( place, grid, style ):
     width  = max( [ width, *shown.get( "widths", [] ) ] )
     height = max( shown.get( "block", height ), look.get( "icon", 0 ) )
     middle = find_middle( ( left, top, right, bottom ) )
-    return { "kind": place[ "kind" ], "box": box, "lines": lines, "label_box": _surround( middle, width, height ), "room": room, **( { "detail": shown[ "detail" ] } if shown else {} ) }
+    return { "kind": place[ "kind" ], "box": box, "lines": lines, "label_box": _surround( middle, width, height ), "room": room, **( { "detail": shown[ "detail" ] } if shown else {} ), **( { "status": place[ "status" ] } if "status" in place else {} ) }
 
 
 def _place_detail( place, label_height, room, look, style ):

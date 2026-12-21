@@ -81,3 +81,9 @@ def test_a_boxs_detail_lines_follow_its_label_in_the_node_text():
 def test_a_two_way_arrow_is_written_with_a_head_at_each_end():
     text = write( { "a": at( 1 ), "b": at( 3 ) }, { "name": "n", "from": "a", "to": "b", "two_way": True, "label": "ask" }, { "name": "m", "from": "b", "to": "a" } )
     assert " <-->|\"ask\"| " in text and text.count( "-->" ) == 2 and text.count( "<-->" ) == 1
+
+
+def test_a_status_is_named_in_the_comment_of_its_element_and_of_its_arrow():
+    text = write( { "a": at( 1, status="planned" ), "b": at( 3 ) }, { "name": "n", "from": "a", "to": "b", "status": "built, switched off" } )
+    assert "(cell, column 1, row 1, 1 x 1, planned)" in text and "%% arrow n (built, switched off)" in text
+    assert "1 x 1)" in text

@@ -151,7 +151,7 @@ def test_the_wiki_pages_own_example_loads( tmp_path ):
 
 def test_only_what_a_later_phase_imports_is_public():
     borrowed = { **vars( compose ), "VOICE_TYPE_BY_SPEAKER": None }
-    assert { name for name in vars( scenes ) if name.isupper() and not name.startswith( "_" ) and name not in borrowed } == { "KINDS", "PROCESS_KINDS", "ARCHITECTURE_KINDS", "NO_DETAIL_KINDS", "MOTIONS", "MAX_LINE_LENGTH" }
+    assert { name for name in vars( scenes ) if name.isupper() and not name.startswith( "_" ) and name not in borrowed } == { "KINDS", "PROCESS_KINDS", "ARCHITECTURE_KINDS", "NO_DETAIL_KINDS", "STATUSES", "MOTIONS", "MAX_LINE_LENGTH" }
 
 
 def test_the_wiki_page_names_every_field_kind_and_motion():
@@ -173,6 +173,8 @@ OPTIONAL = [
     ( ( "elements", "b", "before", "detail" ), [ "runs first", "and last" ] ),
     ( ( "arrows", "before", 0, "label" ), "asks" ),
     ( ( "arrows", "before", 0, "two_way" ), True ),
+    ( ( "arrows", "before", 0, "status" ), "planned" ),
+    ( ( "elements", "b", "before", "status" ), "built, switched off" ),
     ( ( "scenes", 0, "scale_note" ), True ),
     ( ( "scenes", 0, "lines", 0, "on" ), [ "a" ] ),
 ]
@@ -271,6 +273,8 @@ REFUSED = {
     "kind"                  : ( ( "elements", "a", "before", "kind" ), "queue",
                                 f"{PLACE}: 'kind' must be one of section, reviewer, cell, finding, card, person, group, service, store, process, outside" ),
     "two_way not a flag"    : ( ( "arrows", "before", 0, "two_way" ), "yes", "arrow 1 in state 'before': 'two_way' must be true or false" ),
+    "status unknown"        : ( ( "elements", "a", "before", "status" ), "soon", f"{PLACE}: 'status' must be \"built, switched off\" or \"planned\"" ),
+    "arrow status unknown"  : ( ( "arrows", "before", 0, "status" ), "off", "arrow 1 in state 'before': 'status' must be \"built, switched off\" or \"planned\"" ),
     "detail not a list"     : ( ( "elements", "a", "before", "detail" ), "text", f"{PLACE}: 'detail' must be a list of text with at least one entry" ),
     "detail left empty"     : ( ( "elements", "a", "before", "detail" ), [], f"{PLACE}: 'detail' must be a list of text with at least one entry" ),
     "detail on a group"     : ( ( "elements", "a", "before" ), { "column": 1, "row": 1, "label": "A box", "kind": "group", "detail": [ "x" ] }, f"{PLACE}: a group holds no detail" ),
