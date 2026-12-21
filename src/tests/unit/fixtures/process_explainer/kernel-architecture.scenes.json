@@ -55,7 +55,10 @@
         "column": 1,
         "row": 1,
         "label": "Browser",
-        "kind": "person"
+        "kind": "person",
+        "source": {
+          "quote": "You send a message."
+        }
       }
     },
     "model": {
@@ -66,7 +69,10 @@
         "kind": "outside",
         "detail": [
           "vendor's cloud"
-        ]
+        ],
+        "source": {
+          "quote": "The engine sends the conversation to the model."
+        }
       }
     },
     "api": {
@@ -77,7 +83,10 @@
         "kind": "service",
         "detail": [
           "saves and pushes"
-        ]
+        ],
+        "source": {
+          "quote": "Lupin's server saves it in PostgreSQL, then hands it on."
+        }
       }
     },
     "postgres": {
@@ -88,7 +97,10 @@
         "kind": "store",
         "detail": [
           "every message"
-        ]
+        ],
+        "source": {
+          "quote": "Lupin's server saves it in PostgreSQL."
+        }
       }
     },
     "sockets": {
@@ -99,7 +111,10 @@
         "kind": "service",
         "detail": [
           "one per persona"
-        ]
+        ],
+        "source": {
+          "quote": "Lupin pushes it down the persona's own socket."
+        }
       }
     },
     "inbox": {
@@ -110,7 +125,10 @@
         "kind": "store",
         "detail": [
           "waits for a turn"
-        ]
+        ],
+        "source": {
+          "quote": "Into that persona's inbox in the kernel."
+        }
       }
     },
     "sessions": {
@@ -121,7 +139,10 @@
         "kind": "service",
         "detail": [
           "starts each turn"
-        ]
+        ],
+        "source": {
+          "quote": "The kernel starts its next turn and hands the message to the engine."
+        }
       }
     },
     "gate": {
@@ -132,7 +153,10 @@
         "kind": "service",
         "detail": [
           "decides each call"
-        ]
+        ],
+        "source": {
+          "code": "unified-headless-wrapper:uhw_kernel.gate.decide"
+        }
       }
     },
     "trust-gate": {
@@ -144,7 +168,13 @@
         "detail": [
           "matches rules"
         ],
-        "status": "built, switched off"
+        "status": "built, switched off",
+        "source": {
+          "code": "unified-headless-wrapper:uhw_trust_gate.act_rules.match_acts",
+          "setting": {
+            "kernel gate reader": "strings"
+          }
+        }
       }
     },
     "box": {
@@ -156,7 +186,13 @@
         "detail": [
           "runs apart"
         ],
-        "status": "built, switched off"
+        "status": "built, switched off",
+        "source": {
+          "quote": "The trust gate and the box are built, but switched off.",
+          "setting": {
+            "kernel gate reader": "strings"
+          }
+        }
       }
     },
     "engine": {
@@ -167,7 +203,10 @@
         "kind": "process",
         "detail": [
           "runs the turn"
-        ]
+        ],
+        "source": {
+          "quote": "The engine runs the program itself."
+        }
       }
     },
     "hook": {
@@ -178,7 +217,10 @@
         "kind": "process",
         "detail": [
           "asks the kernel"
-        ]
+        ],
+        "source": {
+          "code": "unified-headless-wrapper:uhw_kernel.shim.jetski_family_hook.run"
+        }
       }
     },
     "programs": {
@@ -189,7 +231,10 @@
         "kind": "process",
         "detail": [
           "run by engine"
-        ]
+        ],
+        "source": {
+          "quote": "With a yes, the engine runs the program itself."
+        }
       }
     },
     "disk": {
@@ -197,7 +242,10 @@
         "column": 9,
         "row": 9,
         "label": "Disk",
-        "kind": "store"
+        "kind": "store",
+        "source": {
+          "quote": "The engine runs the program itself."
+        }
       }
     }
   },
@@ -207,99 +255,153 @@
         "name": "browser-to-api",
         "from": "browser",
         "to": "api",
-        "label": "1"
+        "label": "1",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
       },
       {
         "name": "api-to-postgres",
         "from": "api",
         "to": "postgres",
-        "label": "1"
+        "label": "1",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
       },
       {
         "name": "api-to-sockets",
         "from": "api",
         "to": "sockets",
-        "label": "2"
+        "label": "2",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
       },
       {
         "name": "sockets-to-inbox",
         "from": "sockets",
         "to": "inbox",
-        "label": "2"
+        "label": "2",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
       },
       {
         "name": "inbox-to-sessions",
         "from": "inbox",
         "to": "sessions",
-        "label": "3"
+        "label": "3",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
       },
       {
         "name": "sessions-to-engine",
         "from": "sessions",
         "to": "engine",
-        "label": "3"
+        "label": "3",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
       },
       {
         "name": "engine-to-model",
         "from": "engine",
         "to": "model",
         "label": "4",
-        "two_way": true
+        "two_way": true,
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
       },
       {
         "name": "engine-to-hook",
         "from": "engine",
         "to": "hook",
-        "label": "5"
+        "label": "5",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
       },
       {
         "name": "hook-to-gate",
         "from": "hook",
         "to": "gate",
         "label": "may this run?",
-        "two_way": true
+        "two_way": true,
+        "source": {
+          "code": "unified-headless-wrapper:uhw_kernel.shim.jetski_family_hook.send_over_socket"
+        }
       },
       {
         "name": "gate-to-trust-gate",
         "from": "gate",
         "to": "trust-gate",
-        "status": "built, switched off"
+        "status": "built, switched off",
+        "source": {
+          "quote": "The trust gate and the box are built, but switched off.",
+          "setting": {
+            "kernel gate reader": "strings"
+          }
+        }
       },
       {
         "name": "trust-gate-to-box",
         "from": "trust-gate",
         "to": "box",
-        "status": "built, switched off"
+        "status": "built, switched off",
+        "source": {
+          "quote": "The trust gate and the box are built, but switched off.",
+          "setting": {
+            "kernel gate reader": "strings"
+          }
+        }
       },
       {
         "name": "engine-to-programs",
         "from": "engine",
         "to": "programs",
-        "label": "6"
+        "label": "6",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
       },
       {
         "name": "programs-to-disk",
         "from": "programs",
         "to": "disk",
-        "label": "6"
+        "label": "6",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
       },
       {
         "name": "engine-to-sessions",
         "from": "engine",
         "to": "sessions",
-        "label": "7"
+        "label": "7",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
       },
       {
         "name": "sessions-to-api",
         "from": "sessions",
         "to": "api",
-        "label": "7"
+        "label": "7",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
       },
       {
         "name": "sockets-to-browser",
         "from": "sockets",
         "to": "browser",
-        "label": "8"
+        "label": "8",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
       }
     ]
   },

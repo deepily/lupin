@@ -69,3 +69,17 @@ def test_the_map_passes_the_scene_file_reader_when_its_explainer_exists( tmp_pat
     subprocess.run( [ "git", "init", "-q", str( root ) ], check=True )
     repos = { "planning-is-prompting": ScopeConfig( name="planning-is-prompting", root=str( root ), allowed_prefixes=() ) }
     assert scenes.check_scenes( DATA, repos ) is DATA
+
+
+def test_every_box_and_arrow_of_the_map_says_where_its_claim_comes_from():
+    boxes  = { name: states[ "now" ] for name, states in DATA[ "elements" ].items() if states[ "now" ][ "kind" ] != "group" }
+    assert len( boxes ) == 14 and all( place[ "source" ] for place in boxes.values() )
+    assert all( arrow[ "source" ] for arrow in DATA[ "arrows" ][ "now" ] )
+    marked = [ thing[ "source" ] for thing in [ *boxes.values(), *DATA[ "arrows" ][ "now" ] ] if "status" in thing ]
+    assert len( marked ) == 4 and all( source[ "setting" ] == { "kernel gate reader": "strings" } for source in marked )
+
+
+def test_the_code_names_of_the_map_are_the_four_the_addendum_gives():
+    named = sorted( thing[ "source" ][ "code" ] for thing in [ *( states[ "now" ] for states in DATA[ "elements" ].values() ), *DATA[ "arrows" ][ "now" ] ] if "code" in thing.get( "source", {} ) )
+    assert named == [ "unified-headless-wrapper:uhw_kernel.gate.decide", "unified-headless-wrapper:uhw_kernel.shim.jetski_family_hook.run",
+                      "unified-headless-wrapper:uhw_kernel.shim.jetski_family_hook.send_over_socket", "unified-headless-wrapper:uhw_trust_gate.act_rules.match_acts" ]
