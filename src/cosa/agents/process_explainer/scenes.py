@@ -65,7 +65,7 @@ _PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KI
 _ARROW_FIELDS = ( { "name": _TEXT, "from": _TEXT, "to": _TEXT }, { "label": _TEXT, "two_way": _YES_NO, "status": _STATUS, "source": _OBJECT } )
 _SOURCE_FIELDS = ( {}, { "code": _CODE, "setting": _SETTING, "quote": _TEXT } )
 _SCENE_FIELDS = ( { "name": _NAME, "motion": _MOTION, "state": _TEXT, "shows": _SHOWN, "quote": _TEXT, "lines": _FILLED_LIST },
-                  { "route": _TEXTS, "scale_note": _YES_NO } )
+                  { "route": _TEXTS, "scale_note": _YES_NO, "view": _SHOWN } )
 _LINE_FIELDS  = ( { "text": _TEXT }, { "on": _TEXTS } )
 
 
@@ -355,6 +355,7 @@ def _check_scene( entry, number, before, places, problems ):
         problems.append( f"{where} has a route, which only a trace may have" )
     if scene.get( "motion" ) == "trace" and not entry.get( "route" ): problems.append( f"{where} is a trace, so it needs a route" )
     problems += [ f"{where} has '{name}' in its route but not in its shows" for name in scene.get( "route", [] ) if name not in shows ]
+    problems += [ f"{where} has '{name}' in its view but not in its shows" for name in scene.get( "view", [] ) if name not in shows ]
 
     if state in places:
         here      = places[ state ]

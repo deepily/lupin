@@ -411,7 +411,7 @@ def canvas_chart( captions=True, width=2400, height=1800 ):
 
 
 def test_the_frame_is_the_picture_without_a_canvas_and_the_canvas_fitted_to_it_with_one():
-    assert layout.find_frame( {} ) == { "width": 1920, "height": 1080, "reserve": 216, "view": ( 0, 0, 1920, 1080 ) }
+    assert layout.find_frame( {} ) == { "width": 1920, "height": 1080, "reserve": 216, "captions": True, "view": ( 0, 0, 1920, 1080 ) }
     kept = layout.find_frame( canvas_chart()[ "grid" ] )
     free = layout.find_frame( canvas_chart( captions=False )[ "grid" ] )
     assert ( kept[ "width" ], kept[ "height" ], kept[ "reserve" ] ) == ( 2400, 1800, 0 ) and kept[ "view" ] == pytest.approx( ( -800, 0, 4000, 2250 ) )
@@ -462,6 +462,70 @@ def test_an_arrow_label_may_not_cross_the_edge_of_the_canvas_but_may_pass_the_fr
     data[ "arrows" ][ "one" ] = [ { "name": "a-d", "from": "a", "to": "d", "label": "across the wide canvas" } ]
     label = lay_out( data, STYLE )[ 0 ][ "arrows" ][ 0 ][ "middle" ]
     assert label is not None and WIDTH < label[ 0 ] < 6000
+
+
+def camera_chart( **more ):
+    """Three boxes far apart, and two scenes: one shows all, the second frames the last."""
+    data = chart( { "a": { "one": at( 1, 1, label="A" ) }, "b": { "one": at( 4, 2, label="B" ) }, "c": { "one": at( 8, 4, label="C" ) } },
+                  [ scene( "still", "abc", state="one" ), { **scene( "still", "abc", state="one" ), "name": "second", "view": [ "c" ] } ], **more )
+    return data
+
+
+def view_of( svg ):
+    """The four numbers of the picture's viewBox."""
+    return tuple( float( number ) for number in re.search( r'viewBox="([^"]+)"', svg ).group( 1 ).split() )
+
+
+def test_a_scene_with_a_view_frames_its_elements_with_the_margin_above_the_captions():
+    data  = camera_chart()
+    svg   = draw( data, times_of( data ), 5.5 )   # long after the glide of the second scene, which begins at 4 s
+    left, top, width, height = view_of( svg )
+    box   = lay_out( data, STYLE )[ 1 ][ "elements" ][ "c" ][ "box" ]
+    margin, room = STYLE[ "camera" ][ "margin" ], HEIGHT - CAPTION_HEIGHT
+    scale = min( WIDTH / ( box[ 2 ] - box[ 0 ] + 2 * margin ), room / ( box[ 3 ] - box[ 1 ] + 2 * margin ) )
+    assert width / height == pytest.approx( WIDTH / HEIGHT ) and width == pytest.approx( WIDTH / scale )
+    assert ( box[ 0 ] - margin >= left - 0.01 and box[ 2 ] + margin <= left + width + 0.01 )
+    assert ( box[ 1 ] - margin >= top - 0.01 and box[ 3 ] + margin <= top + room / scale + 0.01 )
+    assert ( left + width / 2 ) == pytest.approx( ( box[ 0 ] + box[ 2 ] ) / 2 ) and ( top + room / scale / 2 ) == pytest.approx( ( box[ 1 ] + box[ 3 ] ) / 2 )
+
+
+def test_the_view_of_a_scene_is_pinned_to_numbers_written_out_here():
+    data = camera_chart()
+    box  = lay_out( data, STYLE )[ 1 ][ "elements" ][ "c" ][ "box" ]
+    assert box == ( 1672.0, 636.0, 1858.0, 782.0 )   # so the frame is 346 by 306: the height limits the scale, 864 / 306, to 2.82
+    assert view_of( draw( data, times_of( data ), 6 ) ) == ( 1425.0, 556.0, 680.0, 382.5 )   # the box and 80 on each side, in 864 of the 1080 pixels
+
+
+def test_the_camera_glides_from_the_view_before_to_the_new_one_in_the_style_glide_time():
+    data   = camera_chart()
+    times  = times_of( data )
+    start, glide = times[ 1 ][ "start" ], STYLE[ "camera" ][ "glide" ]
+    before = view_of( draw( data, times, start - 0.01 ) )
+    first  = view_of( draw( data, times, start ) )
+    middle = view_of( draw( data, times, start + glide / 2 ) )
+    after  = view_of( draw( data, times, start + glide ) )
+    assert before == first == ( 0, 0, 1920, 1080 ) and after != first
+    assert middle == pytest.approx( tuple( ( one + two ) / 2 for one, two in zip( first, after, strict=True ) ), abs=0.01 )
+    quarter = view_of( draw( data, times, start + glide / 4 ) )
+    assert quarter == pytest.approx( tuple( one + ( two - one ) * 0.15625 for one, two in zip( first, after, strict=True ) ), abs=0.01 )   # 3 * 0.25 ** 2 - 2 * 0.25 ** 3
+    assert view_of( draw( data, times, start + glide / 2 ) ) == middle and view_of( draw( data, times, start + 3 ) ) == after
+
+
+def test_scenes_with_no_view_show_the_whole_drawing_and_a_first_scene_starts_on_its_own_view():
+    plain = camera_chart()
+    del plain[ "scenes" ][ 1 ][ "view" ]
+    assert { view_of( draw( plain, times_of( plain ), moment ) ) for moment in ( 0, 3, 4, 4.5, 7 ) } == { ( 0, 0, 1920, 1080 ) }
+    first = camera_chart()
+    first[ "scenes" ][ 0 ][ "view" ] = [ "a" ]
+    assert view_of( draw( first, times_of( first ), 0 ) ) == view_of( draw( first, times_of( first ), 1 ) ) != ( 0, 0, 1920, 1080 )
+
+
+def test_a_view_on_a_canvas_without_captions_uses_the_whole_frame_height():
+    data = camera_chart()
+    data[ "grid" ][ "canvas" ] = { "width": 3200, "height": 1800, "captions": False }
+    box  = lay_out( data, STYLE )[ 1 ][ "elements" ][ "c" ][ "box" ]
+    left, top, width, height = view_of( draw( data, times_of( data ), 6 ) )
+    assert ( top + height / 2 ) == pytest.approx( ( box[ 1 ] + box[ 3 ] ) / 2 )
 
 
 def test_the_embedded_font_holds_every_character_of_the_detail_lines():

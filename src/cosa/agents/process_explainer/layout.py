@@ -103,17 +103,18 @@ def find_frame( grid ):
         - grid is the scene file's grid, with or without a `canvas` of `width` and `height` and optional `captions`
 
     Ensures:
-        - returns { width, height, reserve, view }: the drawing's size, the height kept clear at its bottom, and the
+        - returns { width, height, reserve, captions, view }: the drawing's size, the height kept clear at its bottom, whether
+          captions are drawn over the bottom of the picture, and the
           view ( left, top, width, height ) that fills the 1920 by 1080 frame
         - without a canvas the drawing is the frame, with CAPTION_HEIGHT kept clear for the captions
         - with a canvas the whole drawing fits above the captions, or in the whole frame when `captions` is false, and nothing is kept clear inside it
     """
     canvas = grid.get( "canvas" )
-    if canvas is None: return { "width": WIDTH, "height": HEIGHT, "reserve": CAPTION_HEIGHT, "view": ( 0, 0, WIDTH, HEIGHT ) }
+    if canvas is None: return { "width": WIDTH, "height": HEIGHT, "reserve": CAPTION_HEIGHT, "captions": True, "view": ( 0, 0, WIDTH, HEIGHT ) }
     room  = HEIGHT - ( CAPTION_HEIGHT if canvas.get( "captions", True ) else 0 )
     scale = min( WIDTH / canvas[ "width" ], room / canvas[ "height" ] )
     view  = ( ( canvas[ "width" ] - WIDTH / scale ) / 2, 0, WIDTH / scale, HEIGHT / scale )
-    return { "width": canvas[ "width" ], "height": canvas[ "height" ], "reserve": 0, "view": view }
+    return { "width": canvas[ "width" ], "height": canvas[ "height" ], "reserve": 0, "captions": canvas.get( "captions", True ), "view": view }
 
 
 def note_middle( style, frame=None ):
