@@ -66,7 +66,7 @@ def lay_out( scenes, style ):
         # Groups lie at the back, the largest first.
         elements = dict( sorted( elements.items(), key=lambda item: ( item[ 1 ][ "kind" ] != "group", -find_area( item[ 1 ][ "box" ] ) ) ) )
         for ( below, one ), ( above, other ) in itertools.combinations( elements.items(), 2 ):
-            if _meet( one[ "label_box" ], other[ "box" ] ): problems.append( f"scene '{scene[ 'name' ]}': the label of '{below}' is under '{above}'" )
+            if meets( one[ "label_box" ], other[ "box" ] ): problems.append( f"scene '{scene[ 'name' ]}': the label of '{below}' is under '{above}'" )
         arrows = [ arrow for arrow in scenes[ "arrows" ][ state ] if arrow[ "from" ] in elements and arrow[ "to" ] in elements ]
         # A label that does not fit may block every way, so the arrows wait until the labels are right.
         if len( problems ) == faults: arrows = _draw_arrows( arrows, elements, grid, style, f"scene '{scene[ 'name' ]}'", problems )
@@ -166,7 +166,7 @@ def _place_element( place, grid, style ):
     width  = max( [ width, *shown.get( "widths", [] ) ] )
     height = max( shown.get( "block", height ), look.get( "icon", 0 ) )
     middle = find_middle( ( left, top, right, bottom ) )
-    return { "kind": place[ "kind" ], "box": box, "lines": lines, "label_box": _surround( middle, width, height ), "room": room, **( { "detail": shown[ "detail" ] } if shown else {} ), **( { "status": place[ "status" ] } if "status" in place else {} ) }
+    return { "kind": place[ "kind" ], "box": box, "lines": lines, "label_box": surround( middle, width, height ), "room": room, **( { "detail": shown[ "detail" ] } if shown else {} ), **( { "status": place[ "status" ] } if "status" in place else {} ) }
 
 
 def _place_detail( place, label_height, room, look, style ):
@@ -202,7 +202,7 @@ def find_middle( box ):
     return ( box[ 0 ] + box[ 2 ] ) / 2, ( box[ 1 ] + box[ 3 ] ) / 2
 
 
-def _surround( middle, width, height ):
+def surround( middle, width, height ):
     """Make the box of a size around a point."""
     return ( middle[ 0 ] - width / 2, middle[ 1 ] - height / 2, middle[ 0 ] + width / 2, middle[ 1 ] + height / 2 )
 
@@ -213,7 +213,7 @@ def find_area( box ):
     return ( right - left ) * ( bottom - top )
 
 
-def _meet( one, other, space=0 ):
+def meets( one, other, space=0 ):
     """Say whether two boxes overlap, or come closer than space."""
     return one[ 0 ] < other[ 2 ] + space and other[ 0 ] - space < one[ 2 ] and one[ 1 ] < other[ 3 ] + space and other[ 1 ] - space < one[ 3 ]
 
@@ -240,7 +240,7 @@ def _draw_arrows( arrows, elements, grid, style, where, problems ):
     # The lines an arrow may follow: the edges of the cells, and the middles of the boxes.
     lanes   = [ sorted( { grid[ start ] + number * grid[ size ] for number in range( grid[ count ] + 1 ) } | { middle[ axis ] for middle in middles } )
                 for axis, ( start, size, count ) in enumerate( ( ( "left", "column", "columns" ), ( "top", "row", "rows" ) ) ) ]
-    is_clear = lambda one, other: not any( _meet( _span( one, other ), box, space ) for boxes, space in ( ( solid, gap - 1 ), ( labels, LABEL_MARGIN - 1 ) ) for box in boxes )
+    is_clear = lambda one, other: not any( meets( _span( one, other ), box, space ) for boxes, space in ( ( solid, gap - 1 ), ( labels, LABEL_MARGIN - 1 ) ) for box in boxes )
     taken, drawn = {}, []
     for arrow in arrows:
         ends   = [ _find_doors( elements[ arrow[ end ] ], style ) for end in ( "from", "to" ) ]
@@ -361,6 +361,6 @@ def _find_label_place( points, width, size, limits, blocked ):
         for part, side in itertools.product( ( 0.5, 0.25, 0.75 ), ( -1, 1 ) ):
             x, y = ( start + ( end - start ) * part for start, end in zip( one, other, strict=True ) )
             spot = ( x, y + side * away ) if one[ 1 ] == other[ 1 ] else ( x - side * ( away + width / 2 ), y )
-            box  = _surround( spot, width, size )
-            if min( box[ 0 ], box[ 1 ], picture - box[ 2 ] ) >= LABEL_EDGE and box[ 3 ] <= floor and not any( _meet( box, other_box, 4 ) for other_box in blocked ): return box
+            box  = surround( spot, width, size )
+            if min( box[ 0 ], box[ 1 ], picture - box[ 2 ] ) >= LABEL_EDGE and box[ 3 ] <= floor and not any( meets( box, other_box, 4 ) for other_box in blocked ): return box
     return None

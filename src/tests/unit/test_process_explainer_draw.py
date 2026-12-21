@@ -302,6 +302,25 @@ def test_a_status_on_an_arrow_dashes_its_line_and_puts_the_tag_on_its_longest_ru
     assert ( float( pill.get( "x" ) ) + float( pill.get( "width" ) ) / 2, float( pill.get( "y" ) ) + STYLE[ "status" ][ "height" ] / 2 ) == pytest.approx( ( ( one[ 0 ] + other[ 0 ] ) / 2, ( one[ 1 ] + other[ 1 ] ) / 2 ), abs=0.01 )
 
 
+def test_an_arrows_status_tag_never_touches_its_label():
+    for label in ( "asks", "may this run?" ):
+        data = chart( { "a": { "one": at( 1, label="A" ) }, "b": { "one": at( 4, label="B" ) } }, [ scene( "still", "ab" ) ], arrows={ "one": [ ( "a", "b", label ) ] } )
+        data[ "arrows" ][ "one" ][ 0 ][ "status" ] = "planned"
+        arrow = lay_out( data, STYLE )[ 0 ][ "arrows" ][ 0 ]
+        svg   = ElementTree.fromstring( draw( data, times_of( data ), 1 ) )
+        pill  = next( group for group in svg.findall( "{*}g" ) if group.get( "data-arrow" ) ).find( "{*}rect" )
+        tag   = ( float( pill.get( "x" ) ), float( pill.get( "y" ) ), float( pill.get( "x" ) ) + float( pill.get( "width" ) ), float( pill.get( "y" ) ) + float( pill.get( "height" ) ) )
+        words = layout.surround( arrow[ "middle" ], measure_text( label, STYLE[ "arrow" ][ "size" ], FONT ), STYLE[ "arrow" ][ "size" ] )
+        assert not layout.meets( tag, words ), ( label, tag, words )
+
+
+def test_an_arrows_status_tag_stays_on_the_middle_of_its_run_when_nothing_is_in_the_way():
+    spot = draw_module._find_tag_spot( [ ( 0, 0 ), ( 100, 0 ), ( 100, 40 ) ], ( 50, 30 ), None )
+    assert spot == ( 50, 0 )
+    assert draw_module._find_tag_spot( [ ( 0, 0 ), ( 100, 0 ) ], ( 50, 30 ), ( 40, -20, 60, 20 ) ) == ( 10, 0 )
+    assert draw_module._find_tag_spot( [ ( 0, 0 ), ( 100, 0 ) ], ( 50, 30 ), ( -10, -20, 110, 20 ) ) == ( 50, 0 )
+
+
 def test_a_lit_box_keeps_its_status_tag_on_top():
     data = chart( { "a": { "one": at( 1, label="Zq", kind="process", status="planned" ) } }, [ scene( "still", "a", lines=( ( "a", ), ) ) ] )
     svg  = draw( data, times_of( data ), 2 )
@@ -620,7 +639,7 @@ def test_two_labels_on_one_shared_stretch_stand_apart():
     data     = chart( { name: { "one": place } for name, place in elements.items() }, [ scene( "still", elements ) ], { "one": [ ( "a", "b", "one" ), ( "a", "c", "two" ) ] } )
     arrows   = lay_out( data, STYLE )[ 0 ][ "arrows" ]
     assert arrows[ 0 ][ "points" ][ :2 ] == arrows[ 1 ][ "points" ][ :2 ]
-    places   = [ layout._surround( arrow[ "middle" ], 60, STYLE[ "arrow" ][ "size" ] ) for arrow in arrows ]
+    places   = [ layout.surround( arrow[ "middle" ], 60, STYLE[ "arrow" ][ "size" ] ) for arrow in arrows ]
     assert not crosses( places[ 0 ][ :2 ], places[ 0 ][ 2: ], places[ 1 ] )
 
 
@@ -641,7 +660,7 @@ def test_an_arrows_label_touches_no_box_no_arrow_and_no_other_label():
                   { "one": [ ( "a", "b", "go" ), ( "b", "a", "back" ), ( "b", "c", "down" ), ( "c", "g", "in" ), ( "a", "c", None ) ] } )
     laid   = lay_out( data, STYLE )[ 0 ]
     size   = STYLE[ "arrow" ][ "size" ]
-    places = [ layout._surround( arrow[ "middle" ], measure_text( arrow[ "data" ][ "label" ], size, FONT ), size ) for arrow in laid[ "arrows" ] if "label" in arrow[ "data" ] ]
+    places = [ layout.surround( arrow[ "middle" ], measure_text( arrow[ "data" ][ "label" ], size, FONT ), size ) for arrow in laid[ "arrows" ] if "label" in arrow[ "data" ] ]
     assert len( places ) == 4
     for one, other in itertools.combinations( places, 2 ): assert not crosses( one[ :2 ], one[ 2: ], other )
     for place in places:
@@ -661,7 +680,7 @@ def test_an_arrows_label_does_not_lie_across_the_border_of_a_group():
     data  = chart( { "a": { "one": at( 2, 2 ) }, "b": { "one": at( 5, 2 ) }, "g": { "one": at( 1, 1, kind="group", height=3, width=3 ) } }, [ scene( "still", "abg" ) ], { "one": [ ( "a", "b", "go" ) ] } )
     laid  = lay_out( data, STYLE )[ 0 ]
     size  = STYLE[ "arrow" ][ "size" ]
-    place = layout._surround( laid[ "arrows" ][ 0 ][ "middle" ], measure_text( "go", size, FONT ), size )
+    place = layout.surround( laid[ "arrows" ][ 0 ][ "middle" ], measure_text( "go", size, FONT ), size )
     edge  = laid[ "elements" ][ "g" ][ "box" ][ 2 ]
     assert laid[ "arrows" ][ 0 ][ "points" ][ 0 ][ 0 ] < edge < laid[ "arrows" ][ 0 ][ "points" ][ -1 ][ 0 ]
     assert place[ 2 ] < edge or place[ 0 ] > edge

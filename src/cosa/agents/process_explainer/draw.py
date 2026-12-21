@@ -15,12 +15,13 @@ import math
 from xml.sax.saxutils import escape, quoteattr
 
 import cosa.utils.util as cu
-from cosa.agents.process_explainer.layout import HEIGHT, ICON_ROOM, WIDTH, find_area, find_frame, find_middle, lay_out, note_middle
+from cosa.agents.process_explainer.layout import HEIGHT, ICON_ROOM, WIDTH, meets, surround, find_area, find_frame, find_middle, lay_out, note_middle
 from cosa.agents.process_explainer.style import STYLE_FILE, capital_height, embed_font, measure_text
 
 NOTE = "Durations are not to scale"
 
 CYLINDER_RIM = 0.14                                                     # the height of the ellipse at each end of a database, as part of its box
+TAG_PARTS    = ( 0.5, 0.25, 0.75, 0.1, 0.9 )                            # where along its longest run an arrow's status tag may sit, in the order tried
 CLOUD_SIZE   = ( 100, 60 )                                              # the cloud's outline is drawn in this space and stretched to the box
 CLOUD        = "M24,58 C8,58 1,47 5,35 C7,25 16,21 25,23 C27,11 40,3 52,8 C60,2 76,3 81,15 C93,13 99,26 96,37 C99,49 93,58 80,57 Z"
 
@@ -439,7 +440,11 @@ def _draw_arrow( arrow, opacity, lit, style ):
     look = style[ "arrow" ]
     body = _draw_line( arrow, look, style )
     if lit > 0: body += f'<g data-lit="{_number( lit )}" opacity="{_number( lit )}">{_draw_line( arrow, { **look, **look[ "lit" ] }, style )}</g>'
-    if "status" in arrow[ "data" ]: body += _draw_tag( arrow[ "data" ][ "status" ], _find_tag_spot( arrow[ "points" ] ), style )
+    if "status" in arrow[ "data" ]:
+        tag    = style[ "status" ]
+        size   = ( measure_text( arrow[ "data" ][ "status" ], tag[ "size" ], style[ "font" ][ "file" ] ) + 2 * tag[ "pad" ], tag[ "height" ] )
+        words  = None if arrow[ "middle" ] is None else surround( arrow[ "middle" ], measure_text( arrow[ "data" ][ "label" ], look[ "size" ], style[ "font" ][ "file" ] ), look[ "size" ] )
+        body  += _draw_tag( arrow[ "data" ][ "status" ], _find_tag_spot( arrow[ "points" ], size, words ), style )
     return f'<g data-arrow={quoteattr( arrow[ "data" ][ "name" ] )} opacity="{_number( opacity )}">{body}</g>'
 
 
@@ -468,11 +473,22 @@ def _draw_line( arrow, look, style ):
     return f'<path d="{" ".join( path )}" fill="none" stroke="{look[ "stroke" ]}" stroke-width="{_number( look[ "stroke_width" ] )}"{dash}/>{head}{tail}{text}'
 
 
-def _find_tag_spot( points ):
-    """Find the middle of the longest straight run of an arrow, where its status tag sits."""
+def _find_tag_spot( points, size, avoid ):
+    """
+    Find where an arrow's status tag sits, on its longest run and clear of its label.
+
+    Requires:
+        - size is the ( width, height ) of the tag, and avoid is the label's box, or None for an arrow without one
+
+    Ensures:
+        - returns the middle of the run, or the first of its quarters and tenths where the tag touches no label
+        - returns the middle of the run when no place is clear
+    """
     runs = list( itertools.pairwise( [ here for here, _ in itertools.groupby( points ) ] ) )
     one, other = max( runs, key=lambda run: math.dist( *run ) )
-    return ( ( one[ 0 ] + other[ 0 ] ) / 2, ( one[ 1 ] + other[ 1 ] ) / 2 )
+    spots = [ tuple( start + ( end - start ) * part for start, end in zip( one, other, strict=True ) ) for part in TAG_PARTS ]
+    clear = [ spot for spot in spots if avoid is None or not meets( ( spot[ 0 ] - size[ 0 ] / 2, spot[ 1 ] - size[ 1 ] / 2, spot[ 0 ] + size[ 0 ] / 2, spot[ 1 ] + size[ 1 ] / 2 ), avoid ) ]
+    return clear[ 0 ] if clear else spots[ 0 ]
 
 
 def _draw_tag( status, middle, style ):
