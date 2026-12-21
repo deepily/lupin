@@ -11,8 +11,8 @@
 </head>
 <body>
     <!-- Row 9993fe2e, step 5.2: a process explainer's preview, with its words in boxes. Redraw saves the words and
-         runs the checks and the preview again. Narrate is step 5.4 and the chart notes are step 5.3: their places are
-         kept here, and they do nothing yet. The logic is src/lupin_app/static/js/multiplexer/explainerPreview/. -->
+         runs the checks and the preview again. Narrate is step 5.4: its place is kept here and it does nothing yet. The chart
+         notes (step 5.3) are one box per scene and one Send notes button. The logic is src/lupin_app/static/js/multiplexer/explainerPreview/. -->
     <div class="admin-dashboard-container explainer-preview">
         <div class="dashboard-header">
             <h1 id="explainer-title" data-testid="explainer-title">Explainer preview</h1>
@@ -30,7 +30,9 @@
                 <div id="explainer-scenes" data-testid="explainer-scenes"></div>
                 <div class="explainer-actions">
                     <button type="button" id="explainer-redraw" class="btn btn-primary" data-testid="explainer-redraw" disabled>Redraw</button>
+                    <button type="button" id="explainer-notes-send" class="btn btn-secondary" data-testid="explainer-notes-send" disabled>Send notes</button>
                 </div>
+                <p id="explainer-notes-state" data-testid="explainer-notes-state" aria-live="polite" hidden></p>
             </section>
         </div>
     </div>

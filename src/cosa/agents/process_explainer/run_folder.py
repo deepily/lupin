@@ -15,6 +15,7 @@ import urllib.parse
 from pathlib import Path
 
 from cosa.agents.demo_narration import video_folder as folders
+from cosa.agents.process_explainer import notes
 from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_be_narrated
 from cosa.agents.process_explainer.scenes import load_scenes
 from cosa.agents.process_explainer.video import PREVIEW_NAME
@@ -204,6 +205,7 @@ def narration_refusal( directory, run, repos ):
         - otherwise refuses unless read_checks, read now, passes may_be_narrated
     """
     if run.get( "dry_run" ) is not False: return "This run was a dry run, so it can never be narrated. Start a preview run."
+    if notes.read_notes( directory ) is not None: return "Notes were sent about this run's charts, so it cannot be narrated. A new preview run answers them."
     if not may_be_narrated( _current_checks( directory, repos ) ):
         return "The narration has not passed its checks as it stands now, so it cannot be narrated."
     return None
@@ -223,8 +225,11 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         - directory, run and scenes are what find_run_folder returned; repos is the same mapping
 
     Ensures:
-        - returns { run_id, folder, title, explainer, source, dry_run, answers, stage, stopped_because, busy, checks,
+        - returns { notes, run_id, folder, title, explainer, source, dry_run, answers, stage, stopped_because, busy, checks,
           may_narrate, why_not, claim_lost, target_seconds, seconds, video, scenes_sha256, scenes }
+        - notes is None until notes were sent; then { sent_at, texts (a text per scene name), answered_by (the run id of
+          the new preview that answers them, or None), claude_working (unanswered, and the waiting command looked within
+          a minute) }
         - claim_lost is run.json's note { job_id, at, because } of a job that lost the folder's claim, or None
         - scenes_sha256 is the hash of the scene copy, which Redraw sends back so words saved since are not overwritten
         - stage is run.json's, except interrupted for a running stage whose claim is no longer live
@@ -256,7 +261,10 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         shown.append( { "name": scene[ "name" ], "motion": scene[ "motion" ], "quote": scene[ "quote" ],
                         "still": docs_file_address( directory, still, project_root ) if ( directory / still ).is_file() else None, "lines": lines } )
     refusal = narration_refusal( directory, run, repos )
+    held    = notes.read_notes( directory )
     return {
+        "notes"           : { "sent_at": held[ "sent_at" ], "texts": held[ "notes" ], "answered_by": held[ "answered_by" ],
+                              "claude_working": notes.is_unanswered( held ) and notes.claude_is_working( directory ) } if held else None,
         "run_id"          : run[ "run_id" ],
         "folder"          : folders.relative_name( directory, project_root ),
         "title"           : scenes[ "title" ],

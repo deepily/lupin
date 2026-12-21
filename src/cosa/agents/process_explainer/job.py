@@ -20,6 +20,7 @@ from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.demo_narration.job import CLOSING_KEY, TITLE_KEY
 from cosa.agents.process_explainer import checks as checking
 from cosa.agents.process_explainer import cosa_interface
+from cosa.agents.process_explainer import notes
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.agents.process_explainer.draw import draw
 from cosa.agents.process_explainer.mermaid import write_mermaid
@@ -155,6 +156,24 @@ class ProcessExplainerJob( AgenticJobBase ):
         """
         if time.monotonic() - self._told_at < PROGRESS_SECONDS: return
         asyncio.run_coroutine_threadsafe( self._say( message ), self._loop ).result()
+
+    def _answer_notes( self, repos, run_id ):
+        """
+        Write run_id into the notes of the run this one answers, so that run's viewer links here.
+
+        Requires:
+            - self.answers is the id of the run being answered, or None
+
+        Ensures:
+            - with no run answered, or one that can no longer be found, nothing is written
+            - otherwise the old run's unanswered notes.json gains answered_by run_id
+        """
+        if self.answers is None: return
+        try:
+            older = runs.find_run_folder( self.answers, repos )[ 0 ]
+        except runs.RunNotFound:
+            return
+        notes.mark_answered( older, run_id )
 
     def _hold( self ):
         """
@@ -295,6 +314,7 @@ class ProcessExplainerJob( AgenticJobBase ):
         try:
             if self.redraw is None:
                 copy = runs.start_run( self._directory, self.id_hash, self.source, content, self.answers, self.dry_run )
+                self._answer_notes( repos, run_id )
             else:
                 runs.update_run( self._directory, job_id=self.id_hash, stage=runs.CHECKING )
                 copy = self._directory / runs.SCENES_NAME

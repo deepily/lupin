@@ -3,7 +3,7 @@
 E2E test of the process explainer's preview viewer, /app/explainers/preview?id=<run id>.
 
 The page is the real server's and its bundle is the real one. The first group of tests answers every door the page
-calls: the view, Redraw, Accept and the video file. So what is checked is what Rick sees and what the page sends.
+calls: the view, Redraw, Accept, the notes and the video file. So what is checked is what Rick sees and what the page sends.
 
 The second group uses the real doors on a real run folder. The folder is made from the committed cascaded-review
 scene file, under io/demo-videos/e2e-explainer-viewer/, and teardown removes it. Its explainer is in
@@ -62,7 +62,7 @@ def _line( number, text, start, **over ):
 
 def _view( **over ):
     return {
-        "run_id": RUN, "title": "How a snooze works", "stage": "ready", "stopped_because": None, "busy": False, "claim_lost": None,
+        "run_id": RUN, "notes": None, "title": "How a snooze works", "stage": "ready", "stopped_because": None, "busy": False, "claim_lost": None,
         "checks": { "result": "refused", "cause": None, "detail": None, "quotes": [] }, "target_seconds": 20, "seconds": 12, "video": VIDEO,
         "scenes_sha256": SHA,
         "scenes": [
@@ -82,10 +82,12 @@ class Server:
         self.views    = [ _view() ]
         self.redraws  = []          # what each Redraw sent
         self.accepts  = []
+        self.notes    = []          # what each Send notes sent
         self.answers  = []          # ( status, body ) for each Redraw, in turn
         page.route( re.compile( r".*/api/explainers/preview\?.*" ), self.view )
         page.route( re.compile( r".*/api/explainers/redraw\?.*" ), self.redraw )
         page.route( re.compile( r".*/api/explainers/accept\?.*" ), self.accept )
+        page.route( re.compile( r".*/api/explainers/notes\?.*" ), self.send_notes )
         page.route( re.compile( r".*/api/docs/file\?.*" ), lambda route: route.fulfill( status=200, content_type="video/mp4", body=b"\x00" * 64 ) )
 
     def view( self, route ):
@@ -96,6 +98,13 @@ class Server:
         self.redraws.append( route.request.post_data_json )
         status, body = self.answers.pop( 0 )
         route.fulfill( status=status, content_type="application/json", body=json.dumps( body ) )
+
+    def send_notes( self, route ):
+        sent = route.request.post_data_json
+        self.notes.append( sent )
+        texts = { one[ "scene" ]: one[ "text" ] for one in sent[ "notes" ] }
+        self.views = [ _view( notes={ "sent_at": "2026-12-21T15:00:00+00:00", "texts": texts, "answered_by": None, "claude_working": False } ) ]
+        route.fulfill( status=200, content_type="application/json", body=json.dumps( { "sent_at": "x", "notes": texts, "answered_by": None } ) )
 
     def accept( self, route ):
         self.accepts.append( route.request.post_data_json )
@@ -190,6 +199,40 @@ def test_explainer_preview_accept_sends_what_the_page_shows( page, server ):
     expect( page.get_by_test_id( "explainer-accept" ) ).to_have_count( 0 )
 
 
+def _notes_of( server, **over ):
+    return _view( notes={ "sent_at": "2026-12-21T15:00:00+00:00", "texts": { "a-tap": "The arrow points the wrong way.", "a-restart": "" },
+                          "answered_by": None, "claude_working": False, **over } )
+
+
+def test_explainer_preview_notes_are_sent_kept_and_read_only( page, server ):
+    send = page.get_by_test_id( "explainer-notes-send" )
+    expect( send ).to_be_disabled()
+    page.locator( "[data-testid='explainer-note'][data-scene='a-tap']" ).fill( "The arrow points the wrong way." )
+    expect( send ).to_be_enabled()
+    send.click()
+    expect( page.get_by_test_id( "explainer-notes-state" ) ).to_contain_text( "Start the skill again with this run's id", timeout=TIMEOUT_MS )
+    assert server.notes == [ { "notes": [ { "scene": "a-tap", "text": "The arrow points the wrong way." }, { "scene": "a-restart", "text": "" } ] } ]
+    expect( page.locator( "[data-testid='explainer-note'][data-scene='a-tap']" ) ).to_have_value( "The arrow points the wrong way." )
+    expect( page.locator( "[data-testid='explainer-note'][data-scene='a-tap']" ) ).not_to_be_editable()
+    expect( send ).to_be_disabled()
+    expect( page.get_by_test_id( "explainer-narrate" ) ).to_be_hidden()
+
+
+def test_explainer_preview_says_whether_claude_is_working_on_the_notes( page, server ):
+    server.views = [ _notes_of( server, claude_working=True ) ]
+    page.reload( wait_until="networkidle" )
+    expect( page.get_by_test_id( "explainer-notes-state" ) ).to_have_text( "Your notes are sent. Claude is working on your notes.", timeout=TIMEOUT_MS )
+    server.views = [ _notes_of( server, claude_working=False ) ]
+    expect( page.get_by_test_id( "explainer-notes-state" ) ).to_contain_text( "Start the skill again with this run's id", timeout=TIMEOUT_MS )
+
+
+def test_explainer_preview_links_the_new_preview_that_answers_the_notes( page, server ):
+    server.views = [ _notes_of( server, answered_by="demo-20261221T180000Z-beef" ) ]
+    page.reload( wait_until="networkidle" )
+    link = page.get_by_test_id( "explainer-notes-answer" )
+    expect( link ).to_have_attribute( "href", "/app/explainers/preview?id=demo-20261221T180000Z-beef", timeout=TIMEOUT_MS )
+
+
 # ---- the real doors, on a real run folder
 
 REAL_RELEASE = "e2e-explainer-viewer"
@@ -277,3 +320,26 @@ def test_explainer_preview_real_an_emptied_box_removes_its_line( admin_page, rea
     assert status == 200, body
     assert real_run.lines( "a-small-plan" ) == before_lines[ :2 ] + before_lines[ 3: ]
     expect( page.locator( "[data-testid='explainer-scene'][data-scene='a-small-plan'] [data-testid='explainer-line']" ) ).to_have_count( 5, timeout=TIMEOUT_MS )
+
+
+def test_explainer_preview_real_notes_are_kept_in_the_folder_and_the_viewer_follows_their_state( admin_page, real_run ):
+    page = admin_page
+    _open_real( page )
+    page.locator( "[data-testid='explainer-note'][data-scene='a-small-plan']" ).fill( "The arrow points the wrong way." )
+    with page.expect_response( re.compile( r".*/api/explainers/notes\\?.*" ), timeout=TIMEOUT_MS ) as answer:
+        page.get_by_test_id( "explainer-notes-send" ).click()
+    assert answer.value.status == 200, answer.value.text()
+    kept = json.loads( ( real_run.folder / "notes.json" ).read_text( encoding="utf-8" ) )
+    assert ( kept[ "notes" ][ "a-small-plan" ], kept[ "answered_by" ] ) == ( "The arrow points the wrong way.", None )
+    state = page.get_by_test_id( "explainer-notes-state" )
+    expect( state ).to_contain_text( "Start the skill again with this run's id", timeout=TIMEOUT_MS )
+    ( real_run.folder / "waiting" ).touch()                    # a fresh waiting file
+    page.reload( wait_until="networkidle" )
+    expect( state ).to_have_text( "Your notes are sent. Claude is working on your notes.", timeout=TIMEOUT_MS )
+    os.utime( real_run.folder / "waiting", ( 1, 1 ) )          # an old one
+    page.reload( wait_until="networkidle" )
+    expect( state ).to_contain_text( "Start the skill again with this run's id", timeout=TIMEOUT_MS )
+    kept[ "answered_by" ] = "demo-20261221T180000Z-beef"
+    ( real_run.folder / "notes.json" ).write_text( json.dumps( kept ), encoding="utf-8" )
+    page.reload( wait_until="networkidle" )
+    expect( page.get_by_test_id( "explainer-notes-answer" ) ).to_have_attribute( "href", "/app/explainers/preview?id=demo-20261221T180000Z-beef", timeout=TIMEOUT_MS )

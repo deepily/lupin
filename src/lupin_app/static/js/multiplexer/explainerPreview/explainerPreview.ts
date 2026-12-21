@@ -9,7 +9,10 @@
  * the signed-in admin's own acceptance of exactly what the page shows.
  *
  * The server decides every rule: the length of a sentence, an empty scene, who may accept. This module only shows
- * what the server answers. Narrate and the chart notes have their places in the page and no behaviour here yet.
+ * what the server answers. Each scene has a box for notes about its chart, and Send notes saves them all in the run's
+ * folder. Once they are sent the boxes are read-only and show the notes. The page then says whether Claude is working
+ * on them, whether to start the skill again, or which new preview answers them. Narrate has its place in the page and
+ * no behaviour here yet.
  */
 
 import { ApiError } from "../api/ApiClient";
@@ -21,6 +24,10 @@ export const VIEW_URL   = "/api/explainers/preview";
 export const REDRAW_URL = "/api/explainers/redraw";
 /** The Accept door: records a person's acceptance of one judged line. */
 export const ACCEPT_URL = "/api/explainers/accept";
+/** The notes door: saves one note per scene in the run's folder. */
+export const NOTES_URL  = "/api/explainers/notes";
+/** The address of a viewer, by run id. */
+export const VIEWER_URL = "/app/explainers/preview";
 /** The codes of a refused Redraw that saved the words, so the page reads the run again. */
 export const SAVED_ANYWAY = [ "queue_failed" ];
 /** How long the page waits between looks while a run works: three seconds. */
@@ -36,6 +43,8 @@ export const IDS = {
   length  : "explainer-length",
   scenes  : "explainer-scenes",
   redraw  : "explainer-redraw",
+  notesSend  : "explainer-notes-send",
+  notesState : "explainer-notes-state",
 } as const;
 
 /** A person's acceptance of one line, as checks.json holds it. */
@@ -80,8 +89,17 @@ export interface QuoteFault {
   nearest : string;
 }
 
+/** The notes a run holds: what was sent, and where they stand. */
+export interface NotesView {
+  sent_at        : string;
+  texts          : Record<string, string>;
+  answered_by    : string | null;
+  claude_working : boolean;
+}
+
 /** What GET /api/explainers/preview answers, in the parts this page reads. */
 export interface RunView {
+  notes           : NotesView | null;
   run_id          : string;
   title           : string;
   stage           : string;
@@ -149,6 +167,23 @@ export function stageText( view: RunView ): string {
   if ( view.busy && ![ "queued", "checking", "drawing" ].includes( view.stage ) ) return "Another job is working on this run now, so the words cannot change.";
   if ( view.claim_lost && !view.busy ) return `This run lost its hold on the folder and stopped. ${view.claim_lost.because}`;
   return STAGE_WORDS[ view.stage ] ?? view.stage;
+}
+
+/**
+ * What the page says about the notes on the charts.
+ *
+ * Ensures:
+ *   - no notes sent gives ""
+ *   - notes a new run answered name that run's id
+ *   - notes Claude is working on say so
+ *   - notes nobody is working on say to start the skill again with this run's id
+ */
+export function notesText( view: RunView ): string {
+  const sent = view.notes;
+  if ( sent === null ) return "";
+  if ( sent.answered_by !== null ) return "Your notes were answered by a new preview:";
+  if ( sent.claude_working ) return "Your notes are sent. Claude is working on your notes.";
+  return `Your notes are saved. Start the skill again with this run's id, ${view.run_id}.`;
 }
 
 /**
@@ -259,6 +294,7 @@ export interface PreviewDeps {
 export interface ExplainerPreview {
   load      : () => Promise<void>;
   redraw    : () => Promise<void>;
+  sendNotes : () => Promise<void>;
   isDirty   : () => boolean;
   view      : () => RunView | null;
 }
@@ -281,22 +317,29 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const query    = `?id=${encodeURIComponent( runId ?? "" )}`;
   const video    = $( IDS.video ) as HTMLVideoElement;
   const redrawEl = $( IDS.redraw ) as HTMLButtonElement;
+  const sendEl   = $( IDS.notesSend ) as HTMLButtonElement;
   let current: RunView | null = null;
   let timer: number | undefined = undefined;
   let videoKey                = "";
   let videoUrl                = "";
   let posting                 = false;
+  let sending                 = false;
 
   const say = ( text: string ): void => {
     $( IDS.message ).textContent = text;
     $( IDS.message ).hidden      = text === "";
   };
   const boxes   = (): HTMLTextAreaElement[] => Array.from( doc.querySelectorAll<HTMLTextAreaElement>( "[data-testid='explainer-box']" ) );
-  const isDirty = (): boolean => boxes().some( ( box ) => box.value !== box.dataset.saved );
+  const noteBoxes = (): HTMLTextAreaElement[] => Array.from( doc.querySelectorAll<HTMLTextAreaElement>( "[data-testid='explainer-note']" ) );
+  const isDirty   = (): boolean => boxes().some( ( box ) => box.value !== box.dataset.saved );
+  const notesDirty = (): boolean => noteBoxes().some( ( box ) => box.value !== box.dataset.saved );
+  const notesOpen = (): boolean => current !== null && current.notes === null && !sending;
   const locked  = (): boolean => posting || current === null || current.busy;
   const enable  = (): void => {
     redrawEl.disabled = locked();
     for ( const box of boxes() ) box.readOnly = locked();
+    sendEl.disabled = !notesOpen() || noteBoxes().every( ( box ) => box.value.trim() === "" );
+    for ( const box of noteBoxes() ) box.readOnly = !notesOpen();
     doc.querySelectorAll<HTMLButtonElement>( "[data-testid='explainer-accept']" ).forEach( ( button ) => { button.disabled = locked() || isDirty(); } );
   };
 
@@ -395,13 +438,35 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
         section.append( fault );
       }
       for ( const line of scene.lines ) section.append( lineRow( scene, line ) );
-      const notes  = element( "div", "explainer-notes", "" );   // step 5.3, chart notes: its place in the layout, no behaviour yet
-      notes.hidden = true;
-      section.append( notes );
+      const place         = element( "div", "explainer-notes", "" );
+      const note          = element( "textarea", "explainer-note", "" );
+      note.value          = view.notes?.texts[ scene.name ] ?? "";
+      note.dataset.saved  = note.value;
+      note.dataset.scene  = scene.name;
+      note.rows           = 2;
+      note.placeholder    = "What is wrong with this scene's chart?";
+      note.setAttribute( "aria-label", `Notes on the chart of the scene ${scene.name}` );
+      note.addEventListener( "input", enable );
+      place.append( note );
+      section.append( place );
       list.append( section );
     } );
+    showNotes( view );
     light();
     enable();
+  }
+
+  function showNotes( view: RunView ): void {
+    const state = $( IDS.notesState );
+    state.replaceChildren( doc.createTextNode( notesText( view ) ) );
+    if ( view.notes?.answered_by ) {
+      const link       = doc.createElement( "a" );
+      link.dataset.testid = "explainer-notes-answer";
+      link.href        = `${VIEWER_URL}?id=${encodeURIComponent( view.notes.answered_by )}`;
+      link.textContent = view.notes.answered_by;
+      state.append( " ", link );
+    }
+    state.hidden = view.notes === null;
   }
 
   async function showVideo( view: RunView ): Promise<void> {
@@ -435,7 +500,24 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     }
     render( current );
     await showVideo( current );
-    if ( current.busy ) timer = win.setTimeout( () => { void load(); }, POLL_MS );
+    if ( current.busy || ( current.notes !== null && current.notes.answered_by === null ) ) timer = win.setTimeout( () => { void load(); }, POLL_MS );
+  }
+
+  async function sendNotes(): Promise<void> {
+    if ( !notesOpen() || sendEl.disabled ) return;
+    say( "" );
+    sending = true;
+    enable();
+    try {
+      await api.post( `${NOTES_URL}${query}`, { notes: noteBoxes().map( ( box ) => ( { scene: box.dataset.scene, text: box.value } ) ) } );
+    } catch ( error ) {
+      sending = false;
+      enable();
+      say( refusalOf( error ).message );
+      return;
+    }
+    sending = false;
+    await load();
   }
 
   async function redraw(): Promise<void> {
@@ -477,14 +559,15 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   }
 
   redrawEl.addEventListener( "click", () => { void redraw(); } );
+  sendEl.addEventListener( "click", () => { void sendNotes(); } );
   video.addEventListener( "timeupdate", light );
   win.addEventListener( "beforeunload", ( event ) => {
-    if ( !isDirty() ) return;
+    if ( !isDirty() && !notesDirty() ) return;
     event.preventDefault();
     event.returnValue = "";   // older browsers show their warning only when this is set
   } );
 
   if ( runId === null || runId === "" ) say( "This page needs a run id. Open it from the link on the preview's card." );
   else void load();
-  return { load, redraw, isDirty, view: () => current };
+  return { load, redraw, sendNotes, isDirty, view: () => current };
 }
