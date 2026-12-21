@@ -34,6 +34,21 @@ GIT            = ( "git", "-c", "core.hooksPath=/dev/null", "-c", "transfer.fsck
 GIT_ENV        = { "PATH" : "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM" : "1", "GIT_CONFIG_GLOBAL" : "/dev/null", "HOME" : "/nonexistent" }
 
 
+def run_seat_git( tree, *args ):
+    """
+    Run git in a tree with no settings file and no hook, and return the CompletedProcess.
+
+    Requires:
+        - tree is a path-like or string naming a folder
+        - args are the git arguments after the folder
+
+    Ensures:
+        - returns the CompletedProcess with bytes output; a non-zero exit does not raise
+        - uses the module's GIT and GIT_ENV as they stand at the call, and the GIT_SECONDS limit
+    """
+    return subprocess.run( [ *GIT, "-C", str( tree ), *args ], env=GIT_ENV, capture_output=True, timeout=GIT_SECONDS )
+
+
 class SeatAcceptance( Acceptance ):
     """Runs the acceptance tests of one run on its seat's commits, as the seat account."""
 
@@ -139,7 +154,7 @@ class SeatAcceptance( Acceptance ):
 
     def _git( self, tree, *args ):
         """Run git in the harness's tree with no settings and no hook."""
-        return subprocess.run( [ *GIT, "-C", str( tree ), *args ], env=GIT_ENV, capture_output=True, timeout=GIT_SECONDS )
+        return run_seat_git( tree, *args )
 
     def _need( self, tree, what, *args ):
         """Run git and return its output, or refuse the run naming what failed."""
