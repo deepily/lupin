@@ -60,7 +60,13 @@ Call `request_job( kind="process_explainer", path=<absolute path of the scene fi
 
 ## From a topic
 
-Not written yet.
+The topic has no explainer yet, so the skill writes one first.
+
+1. Hand the questions to the `interactive-requirements-elicitation` skill. Ask who the viewer is and what they should be able to say afterwards. Ask for the one example to follow, what to leave out, and what a viewer could wrongly take away.
+2. Write the explainer as a short Markdown file in the main checkout of the repo Rick names. Keep to what was agreed, and state every fact the video will use in plain sentences. The quotes and the judge are measured against this file.
+3. Show Rick the explainer and wait for his yes. The video can only say what it says.
+4. Then follow the path for an existing explainer from the third step.
+5. Commit the explainer and the scene file as two commits, each holding its own file. The video cannot be better than its explainer, and a person may want to fix one and not the other.
 
 ## From notes sent in the viewer
 
