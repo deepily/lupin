@@ -381,6 +381,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[process-explainer-code-check]] — checks the `code` sources of a drawing against the symbol index. `cosa.agents.process_explainer` (code_check)
 - [[process-explainer-voices]] — speech that is bought once and kept, and the silent voice of a preview. `cosa.agents.process_explainer` (voices), `lupin_mcp.demo_video` (retention)
 - [[process-explainer-video]] — makes the preview or the narrated video: speech, times, drawing and joining. `cosa.agents.process_explainer` (video, timing)
+- [[process-explainer-settings-check]] — checks the `setting` sources of a drawing against the settings file. `cosa.agents.process_explainer` (settings_check)
 - [[process-explainer-charts]] — draws one moment of a process explainer's chart as SVG: boxes, arrows, labels, motion, the font and the style file. `cosa.agents.process_explainer` (draw, layout, style)
 - [[process-explainer-recording]] — records a process explainer's charts as a silent mp4, and writes them as Mermaid text. `cosa.agents.process_explainer` (record, mermaid)
 - [[process-explainer-preview]] — the queue job that checks a scene file and draws its silent preview, its run folder, and the view door. `cosa.agents.process_explainer` (job, run_folder), `cosa.rest` (routers.explainers)
