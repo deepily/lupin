@@ -302,6 +302,25 @@ def test_a_status_on_an_arrow_dashes_its_line_and_puts_the_tag_on_its_longest_ru
     assert ( float( pill.get( "x" ) ) + float( pill.get( "width" ) ) / 2, float( pill.get( "y" ) ) + STYLE[ "status" ][ "height" ] / 2 ) == pytest.approx( ( ( one[ 0 ] + other[ 0 ] ) / 2, ( one[ 1 ] + other[ 1 ] ) / 2 ), abs=0.01 )
 
 
+def test_an_arrows_status_tag_never_touches_its_label():
+    for label in ( "asks", "may this run?" ):
+        data = chart( { "a": { "one": at( 1, label="A" ) }, "b": { "one": at( 4, label="B" ) } }, [ scene( "still", "ab" ) ], arrows={ "one": [ ( "a", "b", label ) ] } )
+        data[ "arrows" ][ "one" ][ 0 ][ "status" ] = "planned"
+        arrow = lay_out( data, STYLE )[ 0 ][ "arrows" ][ 0 ]
+        svg   = ElementTree.fromstring( draw( data, times_of( data ), 1 ) )
+        pill  = next( group for group in svg.findall( "{*}g" ) if group.get( "data-arrow" ) ).find( "{*}rect" )
+        tag   = ( float( pill.get( "x" ) ), float( pill.get( "y" ) ), float( pill.get( "x" ) ) + float( pill.get( "width" ) ), float( pill.get( "y" ) ) + float( pill.get( "height" ) ) )
+        words = layout.surround( arrow[ "middle" ], measure_text( label, STYLE[ "arrow" ][ "size" ], FONT ), STYLE[ "arrow" ][ "size" ] )
+        assert not layout.meets( tag, words ), ( label, tag, words )
+
+
+def test_an_arrows_status_tag_stays_on_the_middle_of_its_run_when_nothing_is_in_the_way():
+    spot = draw_module._find_tag_spot( [ ( 0, 0 ), ( 100, 0 ), ( 100, 40 ) ], ( 50, 30 ), None )
+    assert spot == ( 50, 0 )
+    assert draw_module._find_tag_spot( [ ( 0, 0 ), ( 100, 0 ) ], ( 50, 30 ), ( 40, -20, 60, 20 ) ) == ( 10, 0 )
+    assert draw_module._find_tag_spot( [ ( 0, 0 ), ( 100, 0 ) ], ( 50, 30 ), ( -10, -20, 110, 20 ) ) == ( 50, 0 )
+
+
 def test_a_lit_box_keeps_its_status_tag_on_top():
     data = chart( { "a": { "one": at( 1, label="Zq", kind="process", status="planned" ) } }, [ scene( "still", "a", lines=( ( "a", ), ) ) ] )
     svg  = draw( data, times_of( data ), 2 )
@@ -316,6 +335,57 @@ def test_the_embedded_font_holds_the_characters_of_a_status_only_when_one_is_use
     with_status = chart( { "a": { "one": at( 1, label="Zq", status="built, switched off" ) } }, [ scene( "still", "a" ) ] )
     assert ord( "w" ) not in letters( plain ) and ord( "," ) not in letters( plain )
     assert ord( "w" ) in letters( with_status ) and ord( "," ) in letters( with_status )
+
+
+def canvas_chart( captions=True, width=2400, height=1800 ):
+    """A chart of 2 by 2 boxes on a canvas of the given size, with a trace so its note shows."""
+    data = chart( { "a": { "one": at( 1, 1, label="A" ) }, "d": { "one": at( 2, 2, label="D" ) } }, [ scene( "trace", "ad", route=[ "a", "d" ], lines=( ( "a", "d" ), ) ) ], columns=2, rows=2 )
+    data[ "grid" ][ "canvas" ] = { "width": width, "height": height, **( {} if captions else { "captions": False } ) }
+    return data
+
+
+def test_the_frame_is_the_picture_without_a_canvas_and_the_canvas_fitted_to_it_with_one():
+    assert layout.find_frame( {} ) == { "width": 1920, "height": 1080, "reserve": 216, "view": ( 0, 0, 1920, 1080 ) }
+    kept = layout.find_frame( canvas_chart()[ "grid" ] )
+    free = layout.find_frame( canvas_chart( captions=False )[ "grid" ] )
+    assert ( kept[ "width" ], kept[ "height" ], kept[ "reserve" ] ) == ( 2400, 1800, 0 ) and kept[ "view" ] == pytest.approx( ( -800, 0, 4000, 2250 ) )
+    assert free[ "view" ] == pytest.approx( ( -400, 0, 3200, 1800 ) )
+
+
+def test_a_canvas_draws_in_its_own_size_and_the_view_fills_the_frame():
+    data = canvas_chart()
+    svg  = draw( data, times_of( data ), 1 )
+    assert 'viewBox="-800 0 4000 2250" width="1920" height="1080"' in svg
+    assert f'<rect x="-800" y="0" width="4000" height="2250" fill="{STYLE[ "background" ]}"/>' in svg
+    assert 'viewBox="0 0 1920 1080"' in draw( chart( { "a": { "one": at( 1 ) } }, [ scene( "still", "a" ) ] ), times_of( data ), 1 )
+
+
+def test_a_canvas_with_captions_ends_above_them_in_the_frame_and_without_them_fills_the_frame():
+    for captions, room in ( ( True, HEIGHT - CAPTION_HEIGHT ), ( False, HEIGHT ) ):
+        data  = canvas_chart( captions )
+        frame = layout.find_frame( data[ "grid" ] )
+        scale = WIDTH / frame[ "view" ][ 2 ]
+        low   = max( element[ "box" ][ 3 ] for element in lay_out( data, STYLE )[ 0 ][ "elements" ].values() )
+        assert low <= frame[ "height" ] and ( low - frame[ "view" ][ 1 ] ) * scale <= room
+        assert frame[ "height" ] * scale == pytest.approx( room )
+
+
+def test_a_canvas_grid_uses_the_whole_canvas_and_the_note_sits_at_the_bottom_of_it():
+    data  = canvas_chart( captions=False )
+    grid  = layout._measure_grid( data[ "grid" ], STYLE )
+    svg   = ElementTree.fromstring( draw( data, times_of( data ), 1 ) )
+    note  = next( text for text in svg.iter( "{http://www.w3.org/2000/svg}text" ) if text.text == NOTE )
+    assert grid[ "left" ] + grid[ "column" ] * grid[ "columns" ] <= 2400 and grid[ "top" ] + grid[ "row" ] * grid[ "rows" ] > HEIGHT
+    assert float( note.get( "x" ) ) == 1200 and float( note.get( "y" ) ) > 1700 and float( note.get( "y" ) ) < 1800
+
+
+def test_an_arrow_label_may_not_cross_the_edge_of_the_canvas_but_may_pass_the_frames():
+    data = canvas_chart( captions=False, width=6000, height=1800 )
+    data[ "grid" ].update( columns=4, rows=2 )
+    data[ "elements" ][ "d" ][ "one" ].update( column=4, row=1 )
+    data[ "arrows" ][ "one" ] = [ { "name": "a-d", "from": "a", "to": "d", "label": "across the wide canvas" } ]
+    label = lay_out( data, STYLE )[ 0 ][ "arrows" ][ 0 ][ "middle" ]
+    assert label is not None and WIDTH < label[ 0 ] < 6000
 
 
 def test_the_embedded_font_holds_every_character_of_the_detail_lines():
@@ -569,7 +639,7 @@ def test_two_labels_on_one_shared_stretch_stand_apart():
     data     = chart( { name: { "one": place } for name, place in elements.items() }, [ scene( "still", elements ) ], { "one": [ ( "a", "b", "one" ), ( "a", "c", "two" ) ] } )
     arrows   = lay_out( data, STYLE )[ 0 ][ "arrows" ]
     assert arrows[ 0 ][ "points" ][ :2 ] == arrows[ 1 ][ "points" ][ :2 ]
-    places   = [ layout._surround( arrow[ "middle" ], 60, STYLE[ "arrow" ][ "size" ] ) for arrow in arrows ]
+    places   = [ layout.surround( arrow[ "middle" ], 60, STYLE[ "arrow" ][ "size" ] ) for arrow in arrows ]
     assert not crosses( places[ 0 ][ :2 ], places[ 0 ][ 2: ], places[ 1 ] )
 
 
@@ -590,7 +660,7 @@ def test_an_arrows_label_touches_no_box_no_arrow_and_no_other_label():
                   { "one": [ ( "a", "b", "go" ), ( "b", "a", "back" ), ( "b", "c", "down" ), ( "c", "g", "in" ), ( "a", "c", None ) ] } )
     laid   = lay_out( data, STYLE )[ 0 ]
     size   = STYLE[ "arrow" ][ "size" ]
-    places = [ layout._surround( arrow[ "middle" ], measure_text( arrow[ "data" ][ "label" ], size, FONT ), size ) for arrow in laid[ "arrows" ] if "label" in arrow[ "data" ] ]
+    places = [ layout.surround( arrow[ "middle" ], measure_text( arrow[ "data" ][ "label" ], size, FONT ), size ) for arrow in laid[ "arrows" ] if "label" in arrow[ "data" ] ]
     assert len( places ) == 4
     for one, other in itertools.combinations( places, 2 ): assert not crosses( one[ :2 ], one[ 2: ], other )
     for place in places:
@@ -610,7 +680,7 @@ def test_an_arrows_label_does_not_lie_across_the_border_of_a_group():
     data  = chart( { "a": { "one": at( 2, 2 ) }, "b": { "one": at( 5, 2 ) }, "g": { "one": at( 1, 1, kind="group", height=3, width=3 ) } }, [ scene( "still", "abg" ) ], { "one": [ ( "a", "b", "go" ) ] } )
     laid  = lay_out( data, STYLE )[ 0 ]
     size  = STYLE[ "arrow" ][ "size" ]
-    place = layout._surround( laid[ "arrows" ][ 0 ][ "middle" ], measure_text( "go", size, FONT ), size )
+    place = layout.surround( laid[ "arrows" ][ 0 ][ "middle" ], measure_text( "go", size, FONT ), size )
     edge  = laid[ "elements" ][ "g" ][ "box" ][ 2 ]
     assert laid[ "arrows" ][ 0 ][ "points" ][ 0 ][ 0 ] < edge < laid[ "arrows" ][ 0 ][ "points" ][ -1 ][ 0 ]
     assert place[ 2 ] < edge or place[ 0 ] > edge

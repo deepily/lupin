@@ -66,7 +66,7 @@ def lay_out( scenes, style ):
         # Groups lie at the back, the largest first.
         elements = dict( sorted( elements.items(), key=lambda item: ( item[ 1 ][ "kind" ] != "group", -find_area( item[ 1 ][ "box" ] ) ) ) )
         for ( below, one ), ( above, other ) in itertools.combinations( elements.items(), 2 ):
-            if _meet( one[ "label_box" ], other[ "box" ] ): problems.append( f"scene '{scene[ 'name' ]}': the label of '{below}' is under '{above}'" )
+            if meets( one[ "label_box" ], other[ "box" ] ): problems.append( f"scene '{scene[ 'name' ]}': the label of '{below}' is under '{above}'" )
         arrows = [ arrow for arrow in scenes[ "arrows" ][ state ] if arrow[ "from" ] in elements and arrow[ "to" ] in elements ]
         # A label that does not fit may block every way, so the arrows wait until the labels are right.
         if len( problems ) == faults: arrows = _draw_arrows( arrows, elements, grid, style, f"scene '{scene[ 'name' ]}'", problems )
@@ -86,17 +86,40 @@ def _measure_grid( grid, style ):
         - the line at the bottom of the space is left for the note
     """
     spacing = style[ "spacing" ]
-    width   = WIDTH - 2 * spacing[ "margin" ]
-    height  = note_middle( style ) - style[ "note" ][ "size" ] - spacing[ "top" ]
+    frame   = find_frame( grid )
+    width   = frame[ "width" ] - 2 * spacing[ "margin" ]
+    height  = note_middle( style, frame ) - style[ "note" ][ "size" ] - spacing[ "top" ]
     column  = min( width // grid[ "columns" ], spacing[ "max_column" ] )
     row     = min( height // grid[ "rows" ], spacing[ "max_row" ] )
-    return { **grid, "column": column, "row": row, "left": ( WIDTH - column * grid[ "columns" ] ) // 2,
+    return { **grid, "column": column, "row": row, "left": ( frame[ "width" ] - column * grid[ "columns" ] ) // 2,
              "top": spacing[ "top" ] + ( height - row * grid[ "rows" ] ) // 2 }
 
 
-def note_middle( style ):
+def find_frame( grid ):
+    """
+    Say how big the drawing is, and which part of it the video shows.
+
+    Requires:
+        - grid is the scene file's grid, with or without a `canvas` of `width` and `height` and optional `captions`
+
+    Ensures:
+        - returns { width, height, reserve, view }: the drawing's size, the height kept clear at its bottom, and the
+          view ( left, top, width, height ) that fills the 1920 by 1080 frame
+        - without a canvas the drawing is the frame, with CAPTION_HEIGHT kept clear for the captions
+        - with a canvas the whole drawing fits above the captions, or in the whole frame when `captions` is false, and nothing is kept clear inside it
+    """
+    canvas = grid.get( "canvas" )
+    if canvas is None: return { "width": WIDTH, "height": HEIGHT, "reserve": CAPTION_HEIGHT, "view": ( 0, 0, WIDTH, HEIGHT ) }
+    room  = HEIGHT - ( CAPTION_HEIGHT if canvas.get( "captions", True ) else 0 )
+    scale = min( WIDTH / canvas[ "width" ], room / canvas[ "height" ] )
+    view  = ( ( canvas[ "width" ] - WIDTH / scale ) / 2, 0, WIDTH / scale, HEIGHT / scale )
+    return { "width": canvas[ "width" ], "height": canvas[ "height" ], "reserve": 0, "view": view }
+
+
+def note_middle( style, frame=None ):
     """Say at what height the note under the chart has its middle."""
-    return HEIGHT - CAPTION_HEIGHT - style[ "note" ][ "size" ]
+    frame = frame or find_frame( {} )
+    return frame[ "height" ] - frame[ "reserve" ] - style[ "note" ][ "size" ]
 
 
 def _place_box( place, grid, style ):
@@ -143,7 +166,7 @@ def _place_element( place, grid, style ):
     width  = max( [ width, *shown.get( "widths", [] ) ] )
     height = max( shown.get( "block", height ), look.get( "icon", 0 ) )
     middle = find_middle( ( left, top, right, bottom ) )
-    return { "kind": place[ "kind" ], "box": box, "lines": lines, "label_box": _surround( middle, width, height ), "room": room, **( { "detail": shown[ "detail" ] } if shown else {} ), **( { "status": place[ "status" ] } if "status" in place else {} ) }
+    return { "kind": place[ "kind" ], "box": box, "lines": lines, "label_box": surround( middle, width, height ), "room": room, **( { "detail": shown[ "detail" ] } if shown else {} ), **( { "status": place[ "status" ] } if "status" in place else {} ) }
 
 
 def _place_detail( place, label_height, room, look, style ):
@@ -179,7 +202,7 @@ def find_middle( box ):
     return ( box[ 0 ] + box[ 2 ] ) / 2, ( box[ 1 ] + box[ 3 ] ) / 2
 
 
-def _surround( middle, width, height ):
+def surround( middle, width, height ):
     """Make the box of a size around a point."""
     return ( middle[ 0 ] - width / 2, middle[ 1 ] - height / 2, middle[ 0 ] + width / 2, middle[ 1 ] + height / 2 )
 
@@ -190,7 +213,7 @@ def find_area( box ):
     return ( right - left ) * ( bottom - top )
 
 
-def _meet( one, other, space=0 ):
+def meets( one, other, space=0 ):
     """Say whether two boxes overlap, or come closer than space."""
     return one[ 0 ] < other[ 2 ] + space and other[ 0 ] - space < one[ 2 ] and one[ 1 ] < other[ 3 ] + space and other[ 1 ] - space < one[ 3 ]
 
@@ -217,7 +240,7 @@ def _draw_arrows( arrows, elements, grid, style, where, problems ):
     # The lines an arrow may follow: the edges of the cells, and the middles of the boxes.
     lanes   = [ sorted( { grid[ start ] + number * grid[ size ] for number in range( grid[ count ] + 1 ) } | { middle[ axis ] for middle in middles } )
                 for axis, ( start, size, count ) in enumerate( ( ( "left", "column", "columns" ), ( "top", "row", "rows" ) ) ) ]
-    is_clear = lambda one, other: not any( _meet( _span( one, other ), box, space ) for boxes, space in ( ( solid, gap - 1 ), ( labels, LABEL_MARGIN - 1 ) ) for box in boxes )
+    is_clear = lambda one, other: not any( meets( _span( one, other ), box, space ) for boxes, space in ( ( solid, gap - 1 ), ( labels, LABEL_MARGIN - 1 ) ) for box in boxes )
     taken, drawn = {}, []
     for arrow in arrows:
         ends   = [ _find_doors( elements[ arrow[ end ] ], style ) for end in ( "from", "to" ) ]
@@ -227,7 +250,8 @@ def _draw_arrows( arrows, elements, grid, style, where, problems ):
         taken.setdefault( ( arrow[ "from" ], arrow[ "to" ] ), set() ).update( points, map( frozenset, itertools.pairwise( points ) ) )
         drawn.append( { "data": arrow, "points": _drop_midpoints( points ), "middle": None } )
 
-    floor   = note_middle( style ) - style[ "note" ][ "size" ] / 2
+    frame   = find_frame( grid )
+    floor   = note_middle( style, frame ) - style[ "note" ][ "size" ] / 2
     frames  = [ element[ "box" ] for element in elements.values() if element[ "kind" ] == "group" ]
     borders = [ side for left, top, right, bottom in frames for side in ( ( left, top, right, top ), ( left, bottom, right, bottom ), ( left, top, left, bottom ), ( right, top, right, bottom ) ) ]
     blocked = solid + labels + borders + [ _span( *step ) for arrow in drawn for step in itertools.pairwise( arrow[ "points" ] ) ]
@@ -239,7 +263,7 @@ def _draw_arrows( arrows, elements, grid, style, where, problems ):
         except ScriptError as error:
             problems.append( f"{where}: {error}" )
             continue
-        box = _find_label_place( arrow[ "points" ], width, look[ "size" ], floor, blocked )
+        box = _find_label_place( arrow[ "points" ], width, look[ "size" ], ( frame[ "width" ], floor ), blocked )
         if box is None:
             problems.append( f"{where}: there is no clear place for the label '{arrow[ 'data' ][ 'label' ]}' of the arrow '{arrow[ 'data' ][ 'name' ]}'" )
             continue
@@ -318,24 +342,25 @@ def _drop_midpoints( points ):
     return [ points[ 0 ], *corners, points[ -1 ] ]
 
 
-def _find_label_place( points, width, size, floor, blocked ):
+def _find_label_place( points, width, size, limits, blocked ):
     """
     Find a clear place for an arrow's label beside one of its stretches.
 
     Requires:
-        - width and size are those of the text, floor is the lowest a label may reach, and blocked is every box a
-          label may not touch
+        - width and size are those of the text, limits is the picture's width and the lowest a label may reach, and
+          blocked is every box a label may not touch
 
     Ensures:
         - returns the label's box, or None when no stretch has room; it keeps LABEL_EDGE from the picture's edge
         - tries the longest stretch first, and its middle before its quarters: above and below a level one, right and
           left of an upright one
     """
+    picture, floor = limits
     for one, other in sorted( itertools.pairwise( points ), key=lambda step: -abs( step[ 0 ][ 0 ] - step[ 1 ][ 0 ] ) - abs( step[ 0 ][ 1 ] - step[ 1 ][ 1 ] ) ):
         away = size * 0.8
         for part, side in itertools.product( ( 0.5, 0.25, 0.75 ), ( -1, 1 ) ):
             x, y = ( start + ( end - start ) * part for start, end in zip( one, other, strict=True ) )
             spot = ( x, y + side * away ) if one[ 1 ] == other[ 1 ] else ( x - side * ( away + width / 2 ), y )
-            box  = _surround( spot, width, size )
-            if min( box[ 0 ], box[ 1 ], WIDTH - box[ 2 ] ) >= LABEL_EDGE and box[ 3 ] <= floor and not any( _meet( box, other_box, 4 ) for other_box in blocked ): return box
+            box  = surround( spot, width, size )
+            if min( box[ 0 ], box[ 1 ], picture - box[ 2 ] ) >= LABEL_EDGE and box[ 3 ] <= floor and not any( meets( box, other_box, 4 ) for other_box in blocked ): return box
     return None
