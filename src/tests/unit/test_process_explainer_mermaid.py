@@ -76,3 +76,8 @@ def test_of_two_groups_on_the_same_cells_the_first_is_the_outer_one():
 def test_a_boxs_detail_lines_follow_its_label_in_the_node_text():
     text = write( { "a": at( 1, label="Gate", kind="service", detail=[ "decides every call", "and records it" ] ), "b": at( 3, label="Plain" ) } )
     assert '["Gate<br/>decides every call<br/>and records it"]' in text and '["Plain"]' in text
+
+
+def test_a_two_way_arrow_is_written_with_a_head_at_each_end():
+    text = write( { "a": at( 1 ), "b": at( 3 ) }, { "name": "n", "from": "a", "to": "b", "two_way": True, "label": "ask" }, { "name": "m", "from": "b", "to": "a" } )
+    assert " <-->|\"ask\"| " in text and text.count( "-->" ) == 2 and text.count( "<-->" ) == 1

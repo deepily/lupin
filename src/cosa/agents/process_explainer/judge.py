@@ -153,7 +153,7 @@ def build_prompt( data, explainer ):
                           f"{place.get( 'width', 1 )} wide, {place.get( 'height', 1 )} high{split}" )
         for arrow in data[ "arrows" ][ state ]:
             if arrow[ "from" ] in shows and arrow[ "to" ] in shows:
-                chart.append( f"- arrow from {quoted( arrow[ 'from' ] )} to {quoted( arrow[ 'to' ] )}" + ( f", labelled {quoted( arrow[ 'label' ] )}" if "label" in arrow else "" ) )
+                chart.append( f"- {'two-way arrow between' if arrow.get( 'two_way', False ) else 'arrow from'} {quoted( arrow[ 'from' ] )} {'and' if arrow.get( 'two_way', False ) else 'to'} {quoted( arrow[ 'to' ] )}" + ( f", labelled {quoted( arrow[ 'label' ] )}" if "label" in arrow else "" ) )
         if "route" in scene: chart.append( f"- route: {', '.join( map( quoted, scene[ 'route' ] ) )}" )
         if scene[ "motion" ] == "trace" or scene.get( "scale_note" ): chart.append( "- the chart carries the words \"durations are not to scale\"" )
         charts.append( "\n".join( chart ) )

@@ -1023,6 +1023,16 @@ def test_the_prompt_gives_the_judge_a_boxs_detail_lines_and_nothing_when_there_a
     assert "with the detail" not in plain
 
 
+def test_the_prompt_says_which_arrows_run_both_ways( site ):
+    data = scene_data()
+    arrow = data[ "arrows" ][ "now" ][ 0 ]
+    arrow[ "two_way" ] = True
+    said  = judge.build_prompt( data, PAGE )
+    assert f'- two-way arrow between "{arrow[ "from" ]}" and "{arrow[ "to" ]}"' in said
+    del arrow[ "two_way" ]
+    assert f'- arrow from "{arrow[ "from" ]}" to "{arrow[ "to" ]}"' in judge.build_prompt( data, PAGE )
+
+
 def test_the_prompt_holds_the_document_the_misreadings_the_charts_and_the_numbered_lines( site ):
     data           = scene_data()
     data[ "scenes" ].append( { "name": "the-end", "motion": "still", "state": "now", "shows": [ "phone" ], "quote": "A snooze.", "scale_note": True, "lines": [ { "text": "Done." } ] } )

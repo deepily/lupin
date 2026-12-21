@@ -225,6 +225,45 @@ def test_a_shape_the_style_file_does_not_know_is_refused():
     with pytest.raises( ValueError, match = "gives the shape 'pentagon', which is not box, cylinder or cloud" ): draw_module._draw_shape( "pentagon", ( 0, 0, 100, 100 ), look, "" )
 
 
+def two_way_chart( two, route=None, second=3, row=1 ):
+    """Two boxes and one arrow, two-way or not, with a trace along route when one is given."""
+    data  = chart( { "a": { "one": at( 1, label="A" ) }, "b": { "one": at( second, row, label="B" ) } }, [ scene( "still", "ab" ) ], arrows={ "one": [ ( "a", "b", None ) ] } )
+    data[ "arrows" ][ "one" ][ 0 ][ "two_way" ] = two
+    if route: data[ "scenes" ][ 0 ].update( motion="trace", route=route, lines=[ { "text": "One.", "on": route } ] )
+    return data
+
+
+def heads_of( data ):
+    """The tips of the arrow heads drawn: the closed paths filled in the arrow colour."""
+    svg = draw( data, times_of( data ), 1 )
+    return [ tuple( map( float, re.findall( r"-?[\d.]+", head )[ :2 ] ) ) for head in re.findall( r'<path d="(M[^"]+? z)" fill="' + STYLE[ "arrow" ][ "stroke" ] + '"', svg ) ]
+
+
+def test_a_two_way_arrow_has_a_head_at_each_end_and_a_one_way_arrow_at_one():
+    one, two = two_way_chart( False ), two_way_chart( True )
+    points   = lay_out( two, STYLE )[ 0 ][ "arrows" ][ 0 ][ "points" ]
+    assert heads_of( one ) == [ points[ -1 ] ] and heads_of( two ) == [ points[ -1 ], points[ 0 ] ]
+
+
+def test_a_two_way_line_stops_a_head_short_of_both_ends():
+    svg    = draw( two_way_chart( True ), times_of( two_way_chart( True ) ), 1 )
+    points = lay_out( two_way_chart( True ), STYLE )[ 0 ][ "arrows" ][ 0 ][ "points" ]
+    start, end = [ tuple( map( float, pair.split( "," ) ) ) for pair in re.search( r'<path d="M([\d.]+,[\d.]+) L([\d.]+,[\d.]+)"', svg ).groups() ]
+    assert points[ 0 ][ 0 ] + STYLE[ "arrow" ][ "head" ] == pytest.approx( start[ 0 ] ) and points[ -1 ][ 0 ] - STYLE[ "arrow" ][ "head" ] == pytest.approx( end[ 0 ] )
+
+
+def test_a_two_way_arrow_that_bends_keeps_its_first_bend_clear_of_the_head():
+    data  = two_way_chart( True, second=3, row=3 )
+    svg   = draw( data, times_of( data ), 1 )
+    assert len( heads_of( data ) ) == 2 and "Q" in svg and draw( two_way_chart( True, second=3, row=3 ), times_of( data ), 1 ) == svg
+
+
+def test_a_trace_lights_a_two_way_arrow_either_way_and_a_one_way_arrow_only_forward():
+    for route, two, lit in ( ( [ "a", "b" ], False, True ), ( [ "b", "a" ], False, False ), ( [ "b", "a" ], True, True ), ( [ "a", "b" ], True, True ) ):
+        data = two_way_chart( two, route )
+        assert ( "a-b" in look( data, 3 )[ "lit" ] ) == lit, ( route, two )
+
+
 def test_the_embedded_font_holds_every_character_of_the_detail_lines():
     data = chart( { "a": { "one": at( 1, label="Gate", kind="service", width=2, height=2, detail=[ "zq" ] ) } }, [ scene( "still", "a" ) ] )
     face = base64.b64decode( re.search( r"base64,([^)]+)\)", draw( data, times_of( data ), 1 ) ).group( 1 ) )
@@ -240,6 +279,23 @@ def test_a_box_with_detail_keeps_its_label_box_around_both():
     both  = laid[ "a" ][ "label_box" ]
     assert both[ 3 ] - both[ 1 ] > plain[ 3 ] - plain[ 1 ] and "detail" not in laid[ "b" ]
     assert laid[ "a" ][ "detail" ][ "label_dy" ] < 0 < laid[ "a" ][ "detail" ][ "dy" ]
+
+
+def test_the_label_and_detail_block_is_laid_out_to_the_pixel():
+    """A label and two detail lines, with the gap of 8 between them, make a block of 109.48."""
+    data   = chart( { "a": { "one": at( 1, label="Gate", kind="service", height=2, detail=[ "one", "two" ] ) } }, [ scene( "still", "a" ) ] )
+    placed = lay_out( data, STYLE )[ 0 ][ "elements" ][ "a" ]
+    _, top, _, bottom = placed[ "label_box" ]
+    assert STYLE[ "font" ][ "line_height" ] == 1.18 and STYLE[ "detail" ] == { "size": 26, "gap": 8 }
+    assert bottom - top == pytest.approx( 109.48 )
+    assert placed[ "detail" ][ "label_dy" ] == pytest.approx( -34.68 ) and placed[ "detail" ][ "dy" ] == pytest.approx( 24.06 )
+
+
+def test_the_label_box_is_as_wide_as_the_widest_detail_line_when_that_is_wider_than_the_label():
+    data   = chart( { "a": { "one": at( 1, label="Go", kind="service", width=2, height=2, detail=[ "short", "the widest of the detail lines" ] ) } }, [ scene( "still", "a" ) ] )
+    left, _, right, _ = lay_out( data, STYLE )[ 0 ][ "elements" ][ "a" ][ "label_box" ]
+    assert right - left == pytest.approx( measure_text( "the widest of the detail lines", STYLE[ "detail" ][ "size" ], FONT ) )
+    assert right - left > measure_text( "Go", 34, FONT )
 
 
 def test_a_detail_line_too_wide_or_too_many_for_the_box_is_refused_naming_the_element():

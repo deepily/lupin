@@ -35,7 +35,7 @@ def write_mermaid( scenes ):
         lines   = [ "flowchart LR", f"{INDENT}%% scene {_escape( scene[ 'name' ] )}", *_write_elements( None, places, parents, ids, INDENT ) ]
         for arrow in arrows:
             label  = f'|"{_escape( arrow[ "label" ] )}"|' if "label" in arrow else ""
-            lines += [ f"{INDENT}%% arrow {_escape( arrow[ 'name' ] )}", f"{INDENT}{ids[ arrow[ 'from' ] ]} -->{label} {ids[ arrow[ 'to' ] ]}" ]
+            lines += [ f"{INDENT}%% arrow {_escape( arrow[ 'name' ] )}", f"{INDENT}{ids[ arrow[ 'from' ] ]} {'<-->' if arrow.get( 'two_way', False ) else '-->'}{label} {ids[ arrow[ 'to' ] ]}" ]
         texts.append( "\n".join( lines ) + "\n" )
     return texts
 

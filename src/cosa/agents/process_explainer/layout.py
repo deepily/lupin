@@ -172,7 +172,6 @@ def _place_detail( place, label_height, room, look, style ):
     block  = label_height + small[ "gap" ] + detail
     if block > room[ 1 ]: raise ScriptError( f"the label '{place[ 'label' ]}' and its detail do not fit its box: together they are too high" )
     return { "block": block, "widths": widths, "detail": { "lines": place[ "detail" ], "label_dy": ( label_height - block ) / 2, "dy": ( block - detail ) / 2 } }
-    return { "kind": place[ "kind" ], "box": box, "lines": lines, "label_box": _surround( middle, width, height ), "room": room }
 
 
 def find_middle( box ):

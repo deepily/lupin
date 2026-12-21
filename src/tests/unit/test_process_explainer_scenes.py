@@ -172,6 +172,7 @@ OPTIONAL = [
     ( ( "elements", "b", "before", "splits_from" ), "a" ),
     ( ( "elements", "b", "before", "detail" ), [ "runs first", "and last" ] ),
     ( ( "arrows", "before", 0, "label" ), "asks" ),
+    ( ( "arrows", "before", 0, "two_way" ), True ),
     ( ( "scenes", 0, "scale_note" ), True ),
     ( ( "scenes", 0, "lines", 0, "on" ), [ "a" ] ),
 ]
@@ -269,6 +270,7 @@ REFUSED = {
     "place without a column": ( ( "elements", "a", "before", "column" ), 0, f"{PLACE}: 'column' must be a whole number, 1 or more" ),
     "kind"                  : ( ( "elements", "a", "before", "kind" ), "queue",
                                 f"{PLACE}: 'kind' must be one of section, reviewer, cell, finding, card, person, group, service, store, process, outside" ),
+    "two_way not a flag"    : ( ( "arrows", "before", 0, "two_way" ), "yes", "arrow 1 in state 'before': 'two_way' must be true or false" ),
     "detail not a list"     : ( ( "elements", "a", "before", "detail" ), "text", f"{PLACE}: 'detail' must be a list of text with at least one entry" ),
     "detail left empty"     : ( ( "elements", "a", "before", "detail" ), [], f"{PLACE}: 'detail' must be a list of text with at least one entry" ),
     "detail on a group"     : ( ( "elements", "a", "before" ), { "column": 1, "row": 1, "label": "A box", "kind": "group", "detail": [ "x" ] }, f"{PLACE}: a group holds no detail" ),

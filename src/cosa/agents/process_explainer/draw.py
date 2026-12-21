@@ -63,7 +63,7 @@ def draw( scenes, times, t ):
     groups = sorted( ( part for part in parts if part[ 1 ][ "kind" ] == "group" ), key=lambda part: -find_area( part[ 2 ] ) )
     others = sorted( ( part for part in parts if part[ 1 ][ "kind" ] != "group" ), key=lambda part: part[ 0 ] not in steps[ "elements" ] or part[ 3 ] == 1 )
     write  = lambda layer: [ _draw_element( *part, lit[ "elements" ].get( part[ 0 ], 0 ), style ) for part in layer if part[ 3 ] > 0 ]
-    levels = [ ( arrow, opacity, lit[ "arrow" ][ 1 ] if ( arrow[ "data" ][ "from" ], arrow[ "data" ][ "to" ] ) == lit[ "arrow" ][ 0 ] else 0 )
+    levels = [ ( arrow, opacity, lit[ "arrow" ][ 1 ] if _is_followed( arrow[ "data" ], lit[ "arrow" ][ 0 ] ) else 0 )
                for arrow, opacity in _move_arrows( before, now, steps, t ) if opacity > 0 ]
     arrows = [ _draw_arrow( *level, style ) for level in sorted( levels, key=lambda level: level[ 2 ] ) ]
     note   = scene[ "motion" ] == "trace" or scene.get( "scale_note", False )
@@ -164,6 +164,12 @@ def _keeps_label( old, new ):
     """Say whether an old label may stay until its box has moved: it must fit there too."""
     left, top, right, bottom = old[ "label_box" ]
     return not _reads_differently( old, new ) or ( right - left <= new[ "room" ][ 0 ] and bottom - top <= new[ "room" ][ 1 ] )
+
+
+def _is_followed( data, step ):
+    """Say whether a trace's step, as ( from, to ), runs along an arrow."""
+    ends = ( data[ "from" ], data[ "to" ] )
+    return ends == step or ( data.get( "two_way", False ) and ends[ ::-1 ] == step )
 
 
 def _pair_arrows( before, now ):
@@ -432,23 +438,40 @@ def _draw_arrow( arrow, opacity, lit, style ):
 
 
 def _draw_line( arrow, look, style ):
-    """Draw an arrow's line with round corners, its label, and its head on the last point."""
+    """
+    Draw an arrow's line with round corners, its label and its head.
+
+    Ensures:
+        - the head is on the last point, and a two-way arrow has one on the first point as well
+    """
     points = [ here for here, _ in itertools.groupby( arrow[ "points" ] ) ]
     if len( points ) == 1: return ""   # two boxes that change places meet halfway, and their arrow has no length there
-    tip    = points[ -1 ]
-    last   = math.dist( points[ -2 ], tip )
-    along  = [ ( tip[ axis ] - points[ -2 ][ axis ] ) / last for axis in ( 0, 1 ) ]
-    head   = min( look[ "head" ], last * 0.75 )
-    neck   = ( tip[ 0 ] - along[ 0 ] * head, tip[ 1 ] - along[ 1 ] * head )
-    wing   = ( -along[ 1 ] * head * 0.65, along[ 0 ] * head * 0.65 )
-    path   = [ f"M{_number( points[ 0 ][ 0 ] )},{_number( points[ 0 ][ 1 ] )}" ]
+    tip                        = points[ -1 ]
+    neck, head, last, leng     = _draw_head( tip, points[ -2 ], look )
+    two                        = arrow[ "data" ].get( "two_way", False )
+    root, tail, first, tailing = _draw_head( points[ 0 ], points[ 1 ], look ) if two else ( points[ 0 ], "", math.inf, 0 )
+    path   = [ f"M{_number( root[ 0 ] )},{_number( root[ 1 ] )}" ]
     for before, corner, after in zip( points, points[ 1: ], points[ 2: ] ):
-        room = last - head if after is tip else math.dist( corner, after ) / 2
-        bend = min( look[ "radius" ], math.dist( before, corner ) / 2, room )
+        room = last - leng if after is tip else math.dist( corner, after ) / 2
+        bend = min( look[ "radius" ], math.dist( before, corner ) / 2, room, first - tailing if before is points[ 0 ] else math.inf )
         cuts = [ _between( corner, other, bend / math.dist( corner, other ) ) for other in ( before, after ) ]
         path.append( f"L{_number( cuts[ 0 ][ 0 ] )},{_number( cuts[ 0 ][ 1 ] )} Q{_number( corner[ 0 ] )},{_number( corner[ 1 ] )} {_number( cuts[ 1 ][ 0 ] )},{_number( cuts[ 1 ][ 1 ] )}" )
     path.append( f"L{_number( neck[ 0 ] )},{_number( neck[ 1 ] )}" )
-    wings  = " ".join( f"L{_number( neck[ 0 ] + turn * wing[ 0 ] )},{_number( neck[ 1 ] + turn * wing[ 1 ] )}" for turn in ( 1, -1 ) )
     text   = "" if arrow[ "middle" ] is None else _write( [ arrow[ "data" ][ "label" ] ], arrow[ "middle" ], look, style )
-    return ( f'<path d="{" ".join( path )}" fill="none" stroke="{look[ "stroke" ]}" stroke-width="{_number( look[ "stroke_width" ] )}"/>'
-             f'<path d="M{_number( tip[ 0 ] )},{_number( tip[ 1 ] )} {wings} z" fill="{look[ "stroke" ]}"/>{text}' )
+    return f'<path d="{" ".join( path )}" fill="none" stroke="{look[ "stroke" ]}" stroke-width="{_number( look[ "stroke_width" ] )}"/>{head}{tail}{text}'
+
+
+def _draw_head( tip, other, look ):
+    """
+    Draw an arrow head on a tip, for a line that comes in from the point other.
+
+    Ensures:
+        - returns the neck, where the line ends, the head as SVG, the length of the last step, and the head's length
+    """
+    last  = math.dist( other, tip )
+    along = [ ( tip[ axis ] - other[ axis ] ) / last for axis in ( 0, 1 ) ]
+    head  = min( look[ "head" ], last * 0.75 )
+    neck  = ( tip[ 0 ] - along[ 0 ] * head, tip[ 1 ] - along[ 1 ] * head )
+    wing  = ( -along[ 1 ] * head * 0.65, along[ 0 ] * head * 0.65 )
+    wings = " ".join( f"L{_number( neck[ 0 ] + turn * wing[ 0 ] )},{_number( neck[ 1 ] + turn * wing[ 1 ] )}" for turn in ( 1, -1 ) )
+    return neck, f'<path d="M{_number( tip[ 0 ] )},{_number( tip[ 1 ] )} {wings} z" fill="{look[ "stroke" ]}"/>', last, head
