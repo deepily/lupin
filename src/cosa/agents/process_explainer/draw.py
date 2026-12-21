@@ -394,6 +394,7 @@ def _aim_camera( scene, laid, frame, style ):
     Ensures:
         - returns ( left, top, width, height ), 16 by 9 like the frame
         - the elements of the view and the margin fit in the frame above the captions, or in all of it when the drawing has none
+        - the view lies inside the whole drawing, and is the whole drawing when it would be larger
     """
     if "view" not in scene: return frame[ "view" ]
     boxes  = [ laid[ "elements" ][ name ][ "box" ] for name in scene[ "view" ] ]
@@ -401,7 +402,10 @@ def _aim_camera( scene, laid, frame, style ):
     left, top, right, bottom = min( box[ 0 ] for box in boxes ) - margin, min( box[ 1 ] for box in boxes ) - margin, max( box[ 2 ] for box in boxes ) + margin, max( box[ 3 ] for box in boxes ) + margin
     room   = HEIGHT - ( CAPTION_HEIGHT if frame[ "captions" ] else 0 )
     scale  = min( WIDTH / ( right - left ), room / ( bottom - top ) )
-    return ( ( left + right ) / 2 - WIDTH / scale / 2, ( top + bottom ) / 2 - room / scale / 2, WIDTH / scale, HEIGHT / scale )
+    left, top, width, height = ( left + right ) / 2 - WIDTH / scale / 2, ( top + bottom ) / 2 - room / scale / 2, WIDTH / scale, HEIGHT / scale
+    whole = frame[ "view" ]
+    if width >= whole[ 2 ] or height >= whole[ 3 ]: return whole
+    return ( min( max( left, whole[ 0 ] ), whole[ 0 ] + whole[ 2 ] - width ), min( max( top, whole[ 1 ] ), whole[ 1 ] + whole[ 3 ] - height ), width, height )
 
 
 def _open_svg( scenes, style, view ):
