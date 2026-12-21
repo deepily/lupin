@@ -26,6 +26,8 @@ def test_the_ini_holds_twenty_seven_per_repo_keys_for_lupin_and_one_global_key()
         "merge gates", "merge gate command", "markdown scope file", "reuse merge gate since", "reuse shortlist since",
         "reuse shadow audit enabled", "reuse shadow audit max tokens per drain", "reuse shadow audit lifetime token limit", "reuse shadow audit weekly cap",
         "reuse shadow audit budgets enabled", "model transport" ) )
+    design = sorted( f"external repo unified-headless-wrapper index {kind}" for kind in ( "languages", "source dirs", "test dirs", "exclude", "module base" ) )          # the design repo sets only the five index kinds
+    second = sorted( second + design )
     found  = keys( read( "/src/conf/lupin-app.ini" ) )
     assert len( found ) == 28 + len( second )
     assert [ k for k in found[ :-1 ] if not k.startswith( "external repo lupin " ) ] == second
