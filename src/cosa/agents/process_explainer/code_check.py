@@ -61,6 +61,24 @@ def read_commit( root ):
     return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
 
 
+def read_clean( root ):
+    """
+    Say whether a checkout holds no change that is not committed.
+
+    Requires:
+        - root is a directory
+
+    Ensures:
+        - returns True when git lists no modified, staged or untracked file, and False when it lists one
+        - returns None when the folder is not a git checkout or git cannot be run, so nothing is known
+    """
+    try:
+        done = subprocess.run( [ "git", "status", "--porcelain" ], cwd=root, capture_output=True, text=True )
+    except OSError:
+        return None
+    return not done.stdout.strip() if done.returncode == 0 else None
+
+
 def read_repo_index( repo, repos, config ):
     """
     Build the symbol index of one repo the scene file names.
@@ -100,24 +118,24 @@ def check_code( data, repos, approved=None, config=None ):
         - config is None for the process's own ConfigurationManager, or the one holding the repo's `index` keys
 
     Ensures:
-        - returns a dict with verdict, commits, pins, unpinned, refused, changed and could_not_check
+        - returns a dict with verdict, commits, clean, pins, unpinned, refused, changed and could_not_check
         - refused holds one message for each code name the repo's index lacks, naming the place that holds it
         - changed holds one entry for each code name whose pin differs from the approved one, with both pins
         - could_not_check holds one entry for each repo that cannot be read, and for each missing name while a file of its repo did not parse
-        - pins maps each name found to its pin, commits maps each repo read to its commit, and unpinned lists the names found with no approved pin
+        - pins maps each name found to its pin, commits maps each repo read to its commit, clean says for each whether it held no uncommitted change, and unpinned lists the names found with no approved pin
         - verdict is "refused" when anything is refused, else "could not check" when anything could not be checked, else "reported" when anything changed, else "passed"
         - a repo that cannot be read is never counted as a pass
     """
     approved = approved or {}
     config   = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ) if config is None else config
-    report   = { "verdict": PASSED, "commits": {}, "pins": {}, "unpinned": [], "refused": [], "changed": [], "could_not_check": [] }
+    report   = { "verdict": PASSED, "commits": {}, "clean": {}, "pins": {}, "unpinned": [], "refused": [], "changed": [], "could_not_check": [] }
     indexes  = {}
     for where, code in read_code_sources( data ):
         repo = code.partition( ":" )[ 0 ]
         if repo not in indexes:
             indexes[ repo ] = read_repo_index( repo, repos, config )
             if indexes[ repo ][ 3 ] is not None: report[ "could_not_check" ].append( { "repo": repo, "message": f"{repo}: could not check, {indexes[ repo ][ 3 ]}" } )
-            else: report[ "commits" ][ repo ] = indexes[ repo ][ 2 ]
+            else: report[ "commits" ][ repo ], report[ "clean" ][ repo ] = indexes[ repo ][ 2 ], read_clean( repos[ repo ].root )
         symbols, unparsed, _, why = indexes[ repo ]
         if why is not None: continue
         if code in symbols:

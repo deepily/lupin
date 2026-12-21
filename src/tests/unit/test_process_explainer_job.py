@@ -362,3 +362,36 @@ def test_a_whole_run_makes_a_real_preview_with_the_silent_voice( site, cards, qu
     assert ( directory / "preview.mp4" ).stat().st_size > 0 and not ( directory / "video.webm" ).exists()
     assert ( directory / "narration.txt" ).read_text().startswith( "The phone asks the server to wait." )
     assert run_of( directory )[ "times" ][ -1 ][ "end" ] > 0
+
+
+# ---- the architecture check
+
+def test_the_job_asks_the_architecture_check_after_the_judge_and_a_refusal_stops_the_run( site, cards, monkeypatch ):
+    asked = []
+    def refuse( scene_path, repos, folder, config=None ):
+        asked.append( ( scene_path.name, folder ) )
+        failure        = checks.ChecksFailed( "the code 'x:y.z' is not in the index" )
+        failure.checks = { "result": checks.REFUSED }
+        raise failure
+    monkeypatch.setattr( mod.architecture_check, "check_architecture", refuse )
+    calls = []
+    job   = make_job( site, video_fn=fake_video( calls ) )
+    assert "refused by its checks" in job.do_all()
+    directory = the_folder( site )
+    assert asked == [ ( runs.SCENES_NAME, str( directory ) ) ] and calls == []
+    assert run_of( directory )[ "stage" ] == runs.REFUSED and "is not in the index" in run_of( directory )[ "stopped_because" ]
+
+
+def test_the_job_returns_the_architecture_record_when_there_is_one( site, monkeypatch ):
+    monkeypatch.setattr( mod.architecture_check, "check_architecture", lambda *args, **kwargs: { "result": "pass", "architecture": {} } )
+    job = make_job( site, check_fn=lambda *args, **kwargs: { "result": "pass" } )
+    job._directory = site.scene.parent
+    assert job._check( site.scene, site.repos ) == { "result": "pass", "architecture": {} }
+
+
+def test_a_dry_run_makes_no_architecture_check( site, monkeypatch ):
+    def never( *args, **kwargs ): raise AssertionError( "a dry run leaves no checks.json for the architecture check" )
+    monkeypatch.setattr( mod.architecture_check, "check_architecture", never )
+    job = make_job( site, dry_run=True, check_fn=lambda *args, **kwargs: { "result": "pass" } )
+    job._directory = site.scene.parent
+    assert job._check( site.scene, site.repos ) == { "result": "pass" }

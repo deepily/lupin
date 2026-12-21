@@ -115,7 +115,7 @@ def test_every_name_found_with_no_approved_pin_is_listed_once( repos, config ):
 
 def test_a_drawing_with_no_code_passes_and_reads_no_repo( config ):
     report = code_check.check_code( { "elements": {}, "arrows": {} }, {}, config=config )
-    assert report == { "verdict": "passed", "commits": {}, "pins": {}, "unpinned": [], "refused": [], "changed": [], "could_not_check": [] }
+    assert report == { "verdict": "passed", "commits": {}, "clean": {}, "pins": {}, "unpinned": [], "refused": [], "changed": [], "could_not_check": [] }
 
 
 def test_a_repo_is_read_once_for_all_its_names( repos, config, monkeypatch ):

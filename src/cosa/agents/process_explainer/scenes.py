@@ -48,6 +48,9 @@ _CODE        = ( lambda value: isinstance( value, str ) and re.fullmatch( r"[A-Z
                  "must be a repo, a colon and a dotted name, such as repo:package.module.function" )
 _SETTING     = ( lambda value: isinstance( value, dict ) and bool( value ) and all( _TEXT[ 0 ]( key ) and _TEXT[ 0 ]( item ) for key, item in value.items() ),
                  "must be an object of at least one setting, each a key and its value as text" )
+_PIN         = ( lambda value: isinstance( value, str ) and re.fullmatch( r"[0-9a-f]{10}", value ) is not None, "must be 10 lowercase hex digits" )
+_PINS        = ( lambda value: isinstance( value, dict ) and all( _CODE[ 0 ]( code ) and _PIN[ 0 ]( pin ) for code, pin in value.items() ),
+                 "must be an object of code names, each with a pin of 10 lowercase hex digits" )
 _FILLED_LIST = ( lambda value: isinstance( value, list ) and bool( value ), "must be a list with at least one entry" )
 _KIND        = ( lambda value: value in KINDS, f"must be one of {', '.join( KINDS )}" )
 _MOTION      = ( lambda value: value in MOTIONS, f"must be one of {', '.join( MOTIONS )}" )
@@ -57,7 +60,7 @@ _SPEAKER     = ( lambda value: isinstance( value, str ) and value.lower() in VOI
 # The fields of each object: those it must have, then those it may have.
 _FILE_FIELDS  = ( { "title": _TEXT, "explainer": _TEXT, "target_seconds": _SECONDS, "grid": _OBJECT, "misreadings": _TEXTS, "states": _TEXTS,
                     "elements": _OBJECT, "arrows": _OBJECT, "scenes": _FILLED_LIST },
-                  { "speaker": _SPEAKER, "title_card": _OBJECT, "closing_card": _OBJECT } )
+                  { "speaker": _SPEAKER, "title_card": _OBJECT, "closing_card": _OBJECT, "pins": _PINS } )
 _GRID_FIELDS  = ( { "columns": _WHOLE, "rows": _WHOLE }, { "canvas": _OBJECT } )
 _CANVAS_FIELDS = ( { "width": _WHOLE, "height": _WHOLE }, { "captions": _YES_NO } )
 _CARD_FIELDS  = ( { "heading": _TEXT }, { "lines": _TEXTS } )
@@ -129,6 +132,7 @@ def check_scenes( data, repos ):
         states = list( dict.fromkeys( state for entry in elements.values() if isinstance( entry, dict ) for state in entry ) )
     places = _read_places( elements, states, grid, problems )
     if "arrows" in top: _check_arrows( top[ "arrows" ], places, problems )
+    if "pins" in top: _check_pins( top[ "pins" ], elements, top.get( "arrows" ), problems )
 
     names, before = set(), None
     for number, entry in enumerate( top.get( "scenes", [] ), start=1 ):
@@ -302,6 +306,24 @@ def _read_places( elements, states, grid, problems ):
                     problems.append( f"{where} reaches outside the grid" )
             places[ state ][ name ] = ( sound.get( "kind" ), box, source )
     return places
+
+
+def _check_pins( pins, elements, arrows, problems ):
+    """
+    Check that every pinned code name is one a source of the file gives.
+
+    Requires:
+        - pins is the file's object of pins, whose names and pins passed _PINS
+        - elements and arrows are the file's own, in any shape
+
+    Ensures:
+        - adds one message to problems for each pinned name that no `code` source of an element or arrow holds
+        - a source of the wrong shape names nothing
+    """
+    places  = [ place for entry in elements.values() if isinstance( entry, dict ) for place in entry.values() ]
+    places += [ arrow for entries in ( arrows.values() if isinstance( arrows, dict ) else [] ) if isinstance( entries, list ) for arrow in entries ]
+    named   = { place[ "source" ][ "code" ] for place in places if isinstance( place, dict ) and isinstance( place.get( "source" ), dict ) and "code" in place[ "source" ] }
+    problems += [ f"pins names '{code}', which no source uses" for code in pins if code not in named ]
 
 
 def _check_arrows( arrows, places, problems ):

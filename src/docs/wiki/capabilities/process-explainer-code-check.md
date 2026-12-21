@@ -3,7 +3,8 @@ capability: process-explainer-code-check
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins: [
   cosa.agents.process_explainer.code_check.read_code_sources@9b693faf91, cosa.agents.process_explainer.code_check.read_commit@cc85c5c7b6,
-  cosa.agents.process_explainer.code_check.read_repo_index@77db5562a5, cosa.agents.process_explainer.code_check.check_code@efefc0057b
+  cosa.agents.process_explainer.code_check.read_repo_index@77db5562a5, cosa.agents.process_explainer.code_check.check_code@f24f153a1c,
+  cosa.agents.process_explainer.code_check.read_clean@5ebf96818f
 ]
 ---
 # Process explainer: the code check
@@ -15,7 +16,7 @@ An architecture drawing says where each box and arrow comes from. A `code` sourc
 - A pin hashes a function's code without its comments and docstrings. A comment added changes nothing, and a new signature changes the pin.
 - A repo the server does not serve, a missing folder, or failing index settings give `could not check` once for that repo. It is never a pass.
 - When the index could not parse a file, a missing name is `could not check` too, because it may be in that file.
-- `commits` holds the commit each repo was read at, or `None` when the folder is not a checkout. The later step that saves the pins saves it beside them.
+- `commits` holds the commit each repo was read at, or `None` when the folder is not a checkout. `clean` says whether that checkout held no uncommitted change, because the index reads the working tree and the commit is `HEAD`.
 - The index is built from the repo's own `index` keys in `lupin-app.ini`, which `unified-headless-wrapper` now has. Each repo is read once per call, so a call costs one index build per repo.
 - The code is read from the working branch checkout. On 21 December 2026 that was commit `a5f01c8`, and the four names in the kernel map fixture were all found.
 - Port 8000 cannot see `unified-headless-wrapper` until its folder mapping is added, so a check run there says `could not check`.
