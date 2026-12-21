@@ -333,13 +333,24 @@ def test_a_stores_label_sits_lower_than_a_services_by_the_height_of_its_lid():
 
 
 def test_a_tag_tries_the_places_along_its_run_in_the_order_of_the_style_constant():
-    run   = [ ( 0, 0 ), ( 1000, 0 ) ]
-    taken = []
-    for part in draw_module.TAG_PARTS:
+    run      = [ ( 0, 0 ), ( 1000, 0 ) ]
+    expected = ( 500, 250, 750, 350, 650, 150, 850 )   # the order is written out here, so a swap in the constant is seen
+    taken    = []
+    for place in expected:
         spot = draw_module._find_tag_spot( run, ( 10, 10 ), taken )
-        assert spot == ( part * 1000, 0 )
-        taken.append( ( spot[ 0 ] - 5, -5, spot[ 0 ] + 5, 5 ) )
-    assert draw_module.TAG_PARTS[ :3 ] == ( 0.5, 0.25, 0.75 )
+        assert spot == ( place, 0 )
+        taken.append( ( place - 5, -5, place + 5, 5 ) )
+    assert draw_module.TAG_PARTS == tuple( place / 1000 for place in expected )
+
+
+def test_draw_gives_every_tag_the_boxes_of_the_picture_to_keep_clear_of():
+    data = chart( { "a": { "one": at( 1, 1, label="A" ) }, "b": { "one": at( 1, 5, label="B" ) }, "c": { "one": at( 2, 2, label="C", height=2 ) } },
+                  [ scene( "still", "abc" ) ], arrows={ "one": [ ( "a", "b", None ) ] }, columns=14, rows=5 )
+    data[ "arrows" ][ "one" ][ 0 ][ "status" ] = "built, switched off"
+    side = lay_out( data, STYLE )[ 0 ][ "elements" ][ "c" ][ "box" ]
+    pill = next( rect for rect in ElementTree.fromstring( draw( data, times_of( data ), 1 ) ).iter( "{http://www.w3.org/2000/svg}rect" ) if float( rect.get( "rx", 0 ) ) == STYLE[ "status" ][ "height" ] / 2 )
+    tag  = ( float( pill.get( "x" ) ), float( pill.get( "y" ) ), float( pill.get( "x" ) ) + float( pill.get( "width" ) ), float( pill.get( "y" ) ) + float( pill.get( "height" ) ) )
+    assert not layout.meets( tag, side ) and tag[ 1 ] > side[ 3 ]
 
 
 def test_an_arrows_status_tag_stays_on_the_middle_of_its_run_when_nothing_is_in_the_way():
