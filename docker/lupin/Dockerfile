@@ -498,7 +498,7 @@ COPY --chown=rruiz:rruiz docker/lupin/claude-config/settings.json /home/rruiz/.c
 COPY --chown=rruiz:rruiz docker/lupin/claude-config/mcp.json      /home/rruiz/.claude/.mcp.json
 
 # ----------------------------------------------------------------------------
-# agy — Google Antigravity CLI (v1.6.0), baked as one of the LAST layers so it
+# agy — Google Antigravity CLI (v1.6.1), baked as one of the LAST layers so it
 # stays cache-cheap. Claude Code running inside this container shells out to
 # `agy` as a subprocess to hand off grunt / token-burning work to Gemini.
 # Installed at /usr/local/bin so it is callable from any WORKDIR. The 367MB
@@ -520,8 +520,8 @@ COPY --chown=rruiz:rruiz docker/lupin/claude-config/mcp.json      /home/rruiz/.c
 # the dev server. The empty folder must exist here, owned by rruiz: Docker gives a
 # new volume the owner of the folder it covers, and root when there is none.
 # ----------------------------------------------------------------------------
-ARG AGY_VERSION=1.6.0
-ARG AGY_SHA256=46f8a7a8ecf450c1beab8af0efc0de1093f910f87eb057f650952a74ded674df
+ARG AGY_VERSION=1.6.1
+ARG AGY_SHA256=93a2c733b736b700109b4efe9455e553fd97727d69f3dd3974cda0229b899a57
 USER root
 COPY --chmod=0755 docker/lupin/bin/agy /usr/local/bin/agy
 RUN echo "${AGY_SHA256}  /usr/local/bin/agy" | sha256sum -c - || \
