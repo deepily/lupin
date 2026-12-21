@@ -310,6 +310,18 @@ def test_demo_video_gallery_popup_stays_until_a_sent_request_is_answered( page )
     assert len( held ) == 1
 
 
+def test_demo_video_gallery_tags_an_explainer_links_its_viewer_and_offers_no_microphone( page ):
+    entry = _stub_entry( "demo-20261221T150000Z-aaaa", "How a snooze works", narrated=True )
+    entry.update( { "explainer": True, "out_of_date": False, "viewer_link": "[Viewer](/app/explainers/preview?id=demo-20261221T150000Z-aaaa)" } )
+    stale = _stub_entry( "demo-20261221T150000Z-bbbb", "Edited since", narrated=False )
+    stale.update( { "explainer": True, "out_of_date": True, "viewer_link": "[Viewer](/app/explainers/preview?id=demo-20261221T150000Z-bbbb)", "narrated_link": None } )
+    _open_stubbed_gallery( page, [ entry, stale ] )
+    expect( page.get_by_test_id( "gallery-explainer" ) ).to_have_count( 2 )
+    expect( page.get_by_test_id( "gallery-narrate" ) ).to_have_count( 0 )
+    expect( page.get_by_role( "link", name="Viewer" ).first ).to_have_attribute( "href", "/app/explainers/preview?id=demo-20261221T150000Z-aaaa" )
+    expect( page.get_by_test_id( "gallery-sound" ).nth( 1 ) ).to_have_attribute( "title", re.compile( "out of date" ) )
+
+
 @pytest.mark.parametrize( "path", ( "/app/demo-videos", f"/app/tasks/narrate?row={ROW}" ), ids=( "gallery", "narrate" ) )
 def test_demo_video_gallery_pages_carry_the_shared_nav( page, path ):
     _login( page )

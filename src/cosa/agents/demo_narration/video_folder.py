@@ -27,6 +27,7 @@ NARRATION     = "narration.txt"
 TIMELINE      = "timeline.json"
 CARDS         = "cards.json"
 NARRATED_NAME = "narrated.mp4"
+SCENES_NAME   = "explainer.scenes.json"   # a process explainer's scene copy; only an explainer's run folder holds one
 NEEDS         = ( VIDEO_NAME, NARRATION )   # the files an ordinary demo video must hold before it can be narrated
 MARKER_NAME   = ".narrating"
 LOCK_NAME     = ".narrating.lock"
@@ -136,14 +137,14 @@ def is_narrated( directory ):
     Whether narrated.mp4 is current.
 
     Ensures:
-        - True only when narrated.mp4 exists and is no older than the video, narration, timeline and cards file that are there
-        - a re-recorded video, a rewritten narration, a newer timeline or a newer cards file makes it False, so it can be bought again
+        - True only when narrated.mp4 exists and is no older than the video, narration, timeline, cards file and scene copy that are there
+        - a re-recorded video, a rewritten narration, a newer timeline or cards file, or words edited in an explainer's scene copy, makes it False, so it can be bought again
     """
     directory = Path( directory )
     narrated  = directory / NARRATED_NAME
     if not narrated.is_file(): return False
     made   = narrated.stat().st_mtime
-    inputs = [ directory / VIDEO_NAME, directory / NARRATION, directory / TIMELINE, directory / CARDS ]
+    inputs = [ directory / VIDEO_NAME, directory / NARRATION, directory / TIMELINE, directory / CARDS, directory / SCENES_NAME ]
     return all( path.stat().st_mtime <= made for path in inputs if path.is_file() )
 
 

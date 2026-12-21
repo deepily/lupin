@@ -67,8 +67,11 @@ def list_videos( project_root=None, fetch_title=None, clock=time.monotonic ):
     Every demo video, newest first.
 
     Ensures:
-        - returns one { release, name, feature_demo, title, narrated, narrating, recorded_at, video_link, narrated_link, row_link, narrate_link } for each
-          <release>/<name> folder that holds video.webm or narrated.mp4
+        - returns one { release, name, feature_demo, explainer, out_of_date, title, narrated, narrating, recorded_at, video_link, narrated_link,
+          viewer_link, row_link, narrate_link } for each <release>/<name> folder that holds video.webm or narrated.mp4
+        - a process explainer's folder, which also holds its scene copy, is tagged explainer and links its viewer. It has no narrate_link,
+          so the page offers no microphone. A folder holding only a preview is not listed
+        - out_of_date is True when narrated.mp4 exists but an input is newer, such as words edited after the narration
         - newest is by the recording's mtime, or the narrated file's where there is no recording
         - a folder that resolves outside io/demo-videos is left out
         - title is video_folder.read_title's: title.txt, else the row's store title through fetch_title( row_id ) (default: store_title), else the folder name
@@ -88,20 +91,24 @@ def list_videos( project_root=None, fetch_title=None, clock=time.monotonic ):
         if not ( video.is_file() or narrated.is_file() ): continue
         made    = ( video if video.is_file() else narrated ).stat().st_mtime
         current = folders.is_narrated( directory )
+        viewer  = ( directory / folders.SCENES_NAME ).is_file()
         row_id  = row_id_of( directory )
         is_demo = folders.is_feature_demo( path.name )
         found.append( ( made, {
             "release"       : path.parent.name,
             "name"          : path.name,
             "feature_demo"  : is_demo,
+            "explainer"     : viewer,
+            "out_of_date"   : narrated.is_file() and not current,
             "title"         : folders.read_title( directory, row_id, fetch_title ),
             "narrated"      : current,
             "narrating"     : folders.is_narrating( directory ),
             "recorded_at"   : datetime.datetime.fromtimestamp( made, datetime.timezone.utc ).isoformat(),
             "video_link"    : folders.view_link( directory, folders.VIDEO_NAME, "Silent", project_root ) if video.is_file() else None,
             "narrated_link" : folders.view_link( directory, folders.NARRATED_NAME, "Narrated", project_root ) if current else None,
+            "viewer_link"   : f"[Viewer](/app/explainers/preview?id={path.name})" if viewer else None,
             "row_link"      : f"[{path.name}](/app/tasks/view?row={row_id})" if row_id else None,
-            "narrate_link"  : folders.narrate_link( path.name if is_demo else row_id ) if is_demo or row_id else None,
+            "narrate_link"  : folders.narrate_link( path.name if is_demo else row_id ) if not viewer and ( is_demo or row_id ) else None,
         } ) )
     return [ entry for _made, entry in sorted( found, key=lambda pair: pair[ 0 ], reverse=True ) ]
 
@@ -133,7 +140,7 @@ def pr_list( release, base_url, project_root, now, mark=True ):
         return f"## Demo videos\n\nNo demo videos for release {release}. Releases with videos: {others}.\n"
     lines = [ "## Demo videos", "", "Not published yet: these links do not work outside the dev host.", "" ]
     for video in videos:
-        link = video[ "narrated_link" ] or video[ "video_link" ]
+        link = video[ "narrated_link" ] or video[ "video_link" ] or video[ "viewer_link" ]
         line = f"- `{video[ 'name' ]}` ({'narrated' if video[ 'narrated' ] else 'silent'}): {_on_host( link, base_url )}"
         if video[ "row_link" ]: line += f" · {_on_host( '[ticket](' + video[ 'row_link' ].split( '](', 1 )[ 1 ], base_url )}"
         lines.append( line )

@@ -53,7 +53,7 @@ def test_only_an_old_silent_unlisted_folder_is_deleted( tmp_path, capsys ):
     assert narrated.is_dir() and listed.is_dir() and recent.is_dir()
     out = capsys.readouterr().out
     assert "removed io/demo-videos/v1/aaaaaaaa\n" in out
-    assert "(apply, 30 days): narrated 1, listed 1, recent 1, expired 1; removed 1, failed 0" in out
+    assert "(apply, 30 days): narrated 1, listed 1, held 0, recent 1, expired 1; removed 1, failed 0" in out
 
 
 def plant( root, name, age_days ):
@@ -277,3 +277,43 @@ def test_a_link_to_a_folder_inside_the_project_is_refused_too( tmp_path, capsys 
     ( tmp_path / "io/demo-videos" ).symlink_to( tmp_path / "moved" )
     assert run( tmp_path, "--apply" ) == 1
     assert ( tmp_path / "moved/v1/aaaaaaaa" ).is_dir()
+
+
+# ---- a process explainer's folders (row 5.5)
+
+def explainer( root, name, age_days, *extra ):
+    """Make an explainer run folder with a preview and its scene copy, each age_days old."""
+    return make( root, name, age_days, "explainer.scenes.json", "run.json", *extra, video="preview.mp4" )
+
+
+def test_an_old_unnarrated_preview_goes_and_the_kept_kinds_stay( tmp_path, capsys ):
+    old       = explainer( tmp_path, "v1/demo-old", 90 )
+    narrated  = explainer( tmp_path, "v1/demo-narrated", 90, "narrated.mp4" )
+    edited    = explainer( tmp_path, "v1/demo-edited", 90 )
+    ( edited / "run.json" ).write_text( json.dumps( { "edited": True, "copied_back_sha256": "x" } ) )
+    os.utime( edited / "run.json", ( NOW - 90 * DAY, ) * 2 )
+    unanswered = explainer( tmp_path, "v1/demo-notes", 90, "notes.json" )
+    ( unanswered / "notes.json" ).write_text( json.dumps( { "sent_at": "x", "notes": { }, "answered_by": None } ) )
+    os.utime( unanswered / "notes.json", ( NOW - 90 * DAY, ) * 2 )
+    claimed = explainer( tmp_path, "v1/demo-claimed", 90, ".narrating" )
+    os.utime( claimed / ".narrating", ( NOW, NOW ) )
+    os.utime( claimed / "run.json", ( NOW - 90 * DAY, ) * 2 )
+    plain = make( tmp_path, "v1/ordinary", 90, video="notes.txt" )
+    assert run( tmp_path, "--apply" ) == 0
+    assert not old.exists()
+    assert all( folder.is_dir() for folder in ( narrated, edited, unanswered, claimed, plain ) )
+    assert "narrated 1, listed 0, held 3, recent 0, expired 1; removed 1" in capsys.readouterr().out
+
+
+def test_an_answered_note_and_copied_back_words_no_longer_hold_a_folder( tmp_path ):
+    answered = explainer( tmp_path, "v1/demo-answered", 90, "notes.json" )
+    ( answered / "notes.json" ).write_text( json.dumps( { "sent_at": "x", "notes": { }, "answered_by": "demo-next" } ) )
+    os.utime( answered / "notes.json", ( NOW - 90 * DAY, ) * 2 )
+    assert retention.tier_of( answered, 30, NOW ) == "expired"
+    assert retention.is_held( answered ) is False
+
+
+def test_a_folder_with_no_scene_copy_is_never_held( tmp_path ):
+    folder = make( tmp_path, "v1/aaaaaaaa", 90 )
+    ( folder / "notes.json" ).write_text( json.dumps( { "sent_at": "x", "notes": { } } ) )
+    assert retention.is_held( folder ) is False

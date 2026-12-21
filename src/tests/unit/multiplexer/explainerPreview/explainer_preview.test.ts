@@ -774,3 +774,22 @@ test( "a second Send notes while the first is in flight sends once", async () =>
   finish( { sent_at: "x" } );
   await Promise.all( [ first, second ] );
 } );
+
+test( "a second Narrate request while the first is in flight sends nothing", async () => {
+  const posts: unknown[] = [];
+  let finish: ( value: unknown ) => void = () => { /* set when the post starts */ };
+  const api = {
+    get  : async () => structuredClone( runView() ),
+    post : ( path: string, body: unknown ) => { posts.push( [ path, body ] ); return new Promise( ( resolve ) => { finish = resolve; } ); },
+  } as unknown as ApiClient;
+  const { page } = open( api, fakeWindow().win );
+  await flush();
+  narrateButton().dispatchEvent( new Event( "click" ) );
+  const first  = page.narrate();
+  const second = page.narrate();
+  assert.equal( posts.length, 1, "the page is locked while the request is out" );
+  await second;
+  finish( { job_id: "dn-1" } );
+  await first;
+  assert.equal( posts.length, 1 );
+} );
