@@ -57,6 +57,11 @@ def repos( repo ):
     return { REPO: ScopeConfig( name=REPO, root=str( repo ), allowed_prefixes=() ) }
 
 
+def SETTING_SOURCE():
+    """A source that carries a setting, which is what lets a place or an arrow have a status."""
+    return { "setting": { "kernel gate reader": "strings" } }
+
+
 def small( **over ):
     """A valid file with two states: a build, a trace and a morph over two boxes."""
     def at( column, row=1, **more ): return { "column": column, "row": row, "label": "A box", "kind": "cell", **more }
@@ -69,8 +74,8 @@ def small( **over ):
         "grid"          : { "columns": 4, "rows": 2 },
         "misreadings"   : [],
         "states"        : [ "before", "after" ],
-        "elements"      : { "a": { "before": at( 1 ), "after": at( 2 ) }, "b": { "before": at( 3 ), "after": at( 4 ) }, "late": { "after": at( 1, 2 ) } },
-        "arrows"        : { "before": [ { "name": "ab", "from": "a", "to": "b" } ], "after": [] },
+        "elements"      : { "a": { "before": at( 1 ), "after": at( 2 ) }, "b": { "before": at( 3, source=SETTING_SOURCE() ), "after": at( 4 ) }, "late": { "after": at( 1, 2 ) } },
+        "arrows"        : { "before": [ { "name": "ab", "from": "a", "to": "b", "source": SETTING_SOURCE() } ], "after": [] },
         "scenes"        : [ scene( "first", "build", "before" ), scene( "second", "trace", "before", route=[ "a", "b", "a" ] ), scene( "third", "morph", "after" ) ],
         **over,
     }
@@ -177,6 +182,7 @@ OPTIONAL = [
     ( ( "grid", "canvas" ), { "width": 2400, "height": 1800, "captions": False } ),
     ( ( "arrows", "before", 0, "status" ), "planned" ),
     ( ( "elements", "b", "before", "status" ), "built, switched off" ),
+    ( ( "elements", "a", "before", "source" ), { "code": "a-repo:pkg.mod.Klass.method", "setting": { "key": "value" }, "quote": "words" } ),
     ( ( "scenes", 0, "scale_note" ), True ),
     ( ( "scenes", 0, "lines", 0, "on" ), [ "a" ] ),
 ]
@@ -277,6 +283,21 @@ REFUSED = {
     "two_way not a flag"    : ( ( "arrows", "before", 0, "two_way" ), "yes", "arrow 1 in state 'before': 'two_way' must be true or false" ),
     "status unknown"        : ( ( "elements", "a", "before", "status" ), "soon", f"{PLACE}: 'status' must be \"built, switched off\" or \"planned\"" ),
     "arrow status unknown"  : ( ( "arrows", "before", 0, "status" ), "off", "arrow 1 in state 'before': 'status' must be \"built, switched off\" or \"planned\"" ),
+    "source not an object"  : ( ( "elements", "a", "before", "source" ), "x", f"{PLACE}: 'source' must be an object" ),
+    "source left empty"     : ( ( "elements", "a", "before", "source" ), {}, f"{PLACE}: 'source' holds none of code, setting or quote" ),
+    "source with more"      : ( ( "elements", "a", "before", "source" ), { "quote": "q", "page": "p" }, f"{PLACE} source has an unknown field 'page'" ),
+    "code without a repo"   : ( ( "elements", "a", "before", "source" ), { "code": "pkg.mod.fn" }, f"{PLACE} source: 'code' must be a repo, a colon and a dotted name, such as repo:package.module.function" ),
+    "code with a space"     : ( ( "elements", "a", "before", "source" ), { "code": "repo:pkg.mod fn" }, f"{PLACE} source: 'code' must be a repo, a colon and a dotted name, such as repo:package.module.function" ),
+    "code, a trailing dot"  : ( ( "elements", "a", "before", "source" ), { "code": "repo:pkg." }, f"{PLACE} source: 'code' must be a repo, a colon and a dotted name, such as repo:package.module.function" ),
+    "code, not text"        : ( ( "elements", "a", "before", "source" ), { "code": 7 }, f"{PLACE} source: 'code' must be a repo, a colon and a dotted name, such as repo:package.module.function" ),
+    "setting empty"         : ( ( "elements", "a", "before", "source" ), { "setting": {} }, f"{PLACE} source: 'setting' must be an object of at least one setting, each a key and its value as text" ),
+    "setting not text"      : ( ( "elements", "a", "before", "source" ), { "setting": { "key": True } }, f"{PLACE} source: 'setting' must be an object of at least one setting, each a key and its value as text" ),
+    "setting blank key"     : ( ( "elements", "a", "before", "source" ), { "setting": { " ": "v" } }, f"{PLACE} source: 'setting' must be an object of at least one setting, each a key and its value as text" ),
+    "quote blank"           : ( ( "elements", "a", "before", "source" ), { "quote": " " }, f"{PLACE} source: 'quote' must be text, and not blank" ),
+    "arrow source, a list"  : ( ( "arrows", "before", 0, "source" ), [], "arrow 1 in state 'before': 'source' must be an object" ),
+    "arrow source, empty"   : ( ( "arrows", "before", 0, "source" ), {}, "arrow 1 in state 'before': 'source' holds none of code, setting or quote" ),
+    "arrow source, more"    : ( ( "arrows", "before", 0, "source" ), { "quote": "q", "page": "p" }, "arrow 1 in state 'before' source has an unknown field 'page'" ),
+    "status, no source"     : ( ( "elements", "a", "before", "status" ), "planned", f"{PLACE} has a status, so its source needs a setting" ),
     "canvas not an object"  : ( ( "grid", "canvas" ), 5, "grid: 'canvas' must be an object" ),
     "canvas without width"  : ( ( "grid", "canvas" ), { "height": 9 }, "canvas is missing the field 'width'" ),
     "canvas width"          : ( ( "grid", "canvas" ), { "width": 0, "height": 9 }, "canvas: 'width' must be a whole number, 1 or more" ),
@@ -545,6 +566,8 @@ def test_no_other_kind_may_overlap( repos, kind ):
     data = small( scenes=small()[ "scenes" ][ :1 ] )
     data[ "elements" ][ "a" ][ "before" ].update( column=2, width=2, height=2, kind=kind )
     data[ "elements" ][ "b" ][ "before" ].update( row=2, kind=kind )
+    for entry in data[ "elements" ].values():
+        for place in entry.values(): place.setdefault( "source", { "quote": "a quote" } )          # an architecture kind makes the file one that wants a source on every box
     assert problems_of( data, repos ) == [ "scene 'first' shows 'a' and 'b' in the same place" ]
 
 
@@ -673,3 +696,116 @@ def test_a_file_that_cannot_be_read_is_named( tmp_path, repos, content ):
     path = tmp_path / "broken.scenes.json"
     if content is not None: path.write_bytes( content )
     with pytest.raises( ScriptError, match=f"cannot read the scene file {re.escape( str( path ) )}: " ): scenes.load_scenes( path, repos )
+
+
+# ---- where a claim comes from
+
+
+def architecture_file( **sources ):
+    """The small file with one architecture-kind place and the sources given."""
+    data = small()
+    put( data, ( "elements", "a", "before", "kind" ), "service" )
+    for name, source in sources.items():
+        for place in data[ "elements" ][ name ].values(): place[ "source" ] = source
+    return data
+
+
+def test_a_source_of_each_sort_loads_on_an_element_and_on_an_arrow( repos ):
+    for source in ( { "code": "unified-headless-wrapper:uhw_kernel.gate.decide" }, { "setting": { "key": "value" } }, { "quote": "words" },
+                    { "code": "repo:fn", "setting": { "a": "1", "b": "2" }, "quote": "words" } ):
+        data = small()
+        put( data, ( "elements", "a", "before", "source" ), copy.deepcopy( source ) )
+        put( data, ( "arrows", "before", 0, "source" ), copy.deepcopy( source ) )
+        assert scenes.check_scenes( data, repos ) is data
+
+
+def test_a_status_with_a_setting_loads_on_an_element_and_on_an_arrow( repos ):
+    data = small()
+    put( data, ( "elements", "a", "before" ), { **data[ "elements" ][ "a" ][ "before" ], "status": "planned", "source": { "code": "repo:fn", "setting": { "k": "v" } } } )
+    put( data, ( "arrows", "before", 0, "status" ), "built, switched off" )
+    assert scenes.check_scenes( data, repos ) is data
+
+
+def test_an_arrow_with_a_status_and_no_setting_is_refused( repos ):
+    for source in ( DROP, { "code": "repo:fn" }, { "quote": "words" } ):
+        data = small()
+        put( data, ( "arrows", "before", 0, "status" ), "planned" )
+        put( data, ( "arrows", "before", 0, "source" ), source )
+        assert problems_of( data, repos ) == [ "arrow 1 in state 'before' has a status, so its source needs a setting" ]
+
+
+def test_an_element_with_a_status_and_a_source_with_no_setting_is_refused( repos ):
+    for source in ( { "code": "repo:fn" }, { "quote": "words" } ):
+        data = small()
+        put( data, ( "elements", "b", "before", "status" ), "planned" )
+        put( data, ( "elements", "b", "before", "source" ), source )
+        assert problems_of( data, repos ) == [ "element 'b' in state 'before' has a status, so its source needs a setting" ]
+
+
+def test_a_status_over_a_source_that_is_not_an_object_gets_one_message( repos ):
+    data = small()
+    put( data, ( "elements", "a", "before", "status" ), "planned" )
+    put( data, ( "elements", "a", "before", "source" ), "text" )
+    assert problems_of( data, repos ) == [ f"{PLACE}: 'source' must be an object" ]
+
+
+def test_a_status_over_an_empty_source_gets_both_messages( repos ):
+    data = small()
+    put( data, ( "elements", "a", "before", "status" ), "planned" )
+    put( data, ( "elements", "a", "before", "source" ), {} )
+    assert problems_of( data, repos ) == [ f"{PLACE}: 'source' holds none of code, setting or quote", f"{PLACE} has a status, so its source needs a setting" ]
+
+
+def test_a_file_with_no_architecture_kind_needs_no_source_on_any_box( repos ):
+    data = small()
+    assert not any( place.get( "source" ) for name in "a" for place in data[ "elements" ][ name ].values() )
+    assert scenes.check_scenes( data, repos ) is data
+
+
+def test_a_file_with_one_architecture_kind_refuses_every_box_without_a_source( repos ):
+    message = "element '{}' in state '{}' has no source, and every box of an architecture file needs one"
+    assert problems_of( architecture_file(), repos ) == [ message.format( *place ) for place in ( ( "a", "before" ), ( "a", "after" ), ( "b", "after" ), ( "late", "after" ) ) ]
+
+
+def test_an_architecture_file_loads_when_every_box_has_a_source( repos ):
+    data = architecture_file( a={ "code": "repo:fn" }, late={ "quote": "words" } )
+    put( data, ( "elements", "b", "after", "source" ), { "quote": "words" } )
+    assert scenes.check_scenes( data, repos ) is data
+
+
+def test_an_architecture_file_needs_no_source_on_a_group_or_on_an_arrow( repos ):
+    data = architecture_file( a={ "code": "repo:fn" }, late={ "quote": "words" } )
+    put( data, ( "elements", "b", "after" ), { "column": 4, "row": 1, "label": "Frame", "kind": "group" } )
+    assert data[ "arrows" ][ "before" ][ 0 ][ "source" ]
+    del data[ "arrows" ][ "before" ][ 0 ][ "source" ]
+    assert scenes.check_scenes( data, repos ) is data
+
+
+def test_an_architecture_file_with_a_source_in_the_wrong_shape_is_not_also_called_sourceless( repos ):
+    data = architecture_file( a={ "code": "repo:fn" }, late={ "quote": "words" } )
+    put( data, ( "elements", "b", "after", "source" ), "text" )
+    assert problems_of( data, repos ) == [ "element 'b' in state 'after': 'source' must be an object" ]
+
+
+@pytest.mark.parametrize( "kind", scenes.ARCHITECTURE_KINDS )
+def test_each_architecture_kind_makes_a_file_an_architecture_file( repos, kind ):
+    data = small()
+    put( data, ( "elements", "a", "after", "kind" ), kind )
+    assert len( problems_of( data, repos ) ) == 4
+
+
+def test_what_is_not_a_place_does_not_make_a_file_an_architecture_file():
+    assert scenes._is_architecture( { "a": { "before": "service" }, "b": "service", "c": { "before": { "kind": [ "service" ] } }, "d": { "before": { "label": "x" } } } ) is False
+    assert scenes._is_architecture( { "a": { "before": { "kind": "outside" } } } ) is True
+
+
+def test_a_place_that_is_not_an_object_is_not_called_sourceless_in_an_architecture_file( repos ):
+    data = architecture_file( a={ "code": "repo:fn" }, late={ "quote": "words" } )
+    put( data, ( "elements", "b", "after" ), "text" )
+    assert problems_of( data, repos ) == [ "element 'b' in state 'after' must be an object" ]
+
+
+def test_the_wiki_page_says_what_a_source_is_and_when_a_status_needs_a_setting():
+    page = open( WIKI_PAGE, encoding="utf-8" ).read().split( "```json" )[ 0 ]
+    for words in ( "`source`", "`code`", "`setting`", "`quote`", "architecture file", "holds a `setting`", "needs a `source`" ):
+        assert words in page, words

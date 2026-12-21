@@ -44,6 +44,10 @@ _YES_NO      = ( lambda value: isinstance( value, bool ), "must be true or false
 _OBJECT      = ( lambda value: isinstance( value, dict ), "must be an object" )
 _LIST        = ( lambda value: isinstance( value, list ), "must be a list" )
 _STATUS      = ( lambda value: value in STATUSES, "must be " + " or ".join( f'"{status}"' for status in STATUSES ) )
+_CODE        = ( lambda value: isinstance( value, str ) and re.fullmatch( r"[A-Za-z0-9_-]+:[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*", value ) is not None,
+                 "must be a repo, a colon and a dotted name, such as repo:package.module.function" )
+_SETTING     = ( lambda value: isinstance( value, dict ) and bool( value ) and all( _TEXT[ 0 ]( key ) and _TEXT[ 0 ]( item ) for key, item in value.items() ),
+                 "must be an object of at least one setting, each a key and its value as text" )
 _FILLED_LIST = ( lambda value: isinstance( value, list ) and bool( value ), "must be a list with at least one entry" )
 _KIND        = ( lambda value: value in KINDS, f"must be one of {', '.join( KINDS )}" )
 _MOTION      = ( lambda value: value in MOTIONS, f"must be one of {', '.join( MOTIONS )}" )
@@ -57,8 +61,9 @@ _FILE_FIELDS  = ( { "title": _TEXT, "explainer": _TEXT, "target_seconds": _SECON
 _GRID_FIELDS  = ( { "columns": _WHOLE, "rows": _WHOLE }, { "canvas": _OBJECT } )
 _CANVAS_FIELDS = ( { "width": _WHOLE, "height": _WHOLE }, { "captions": _YES_NO } )
 _CARD_FIELDS  = ( { "heading": _TEXT }, { "lines": _TEXTS } )
-_PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KIND }, { "width": _WHOLE, "height": _WHOLE, "splits_from": _TEXT, "detail": _SHOWN, "status": _STATUS } )
-_ARROW_FIELDS = ( { "name": _TEXT, "from": _TEXT, "to": _TEXT }, { "label": _TEXT, "two_way": _YES_NO, "status": _STATUS } )
+_PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KIND }, { "width": _WHOLE, "height": _WHOLE, "splits_from": _TEXT, "detail": _SHOWN, "status": _STATUS, "source": _OBJECT } )
+_ARROW_FIELDS = ( { "name": _TEXT, "from": _TEXT, "to": _TEXT }, { "label": _TEXT, "two_way": _YES_NO, "status": _STATUS, "source": _OBJECT } )
+_SOURCE_FIELDS = ( {}, { "code": _CODE, "setting": _SETTING, "quote": _TEXT } )
 _SCENE_FIELDS = ( { "name": _NAME, "motion": _MOTION, "state": _TEXT, "shows": _SHOWN, "quote": _TEXT, "lines": _FILLED_LIST },
                   { "route": _TEXTS, "scale_note": _YES_NO } )
 _LINE_FIELDS  = ( { "text": _TEXT }, { "on": _TEXTS } )
@@ -219,6 +224,42 @@ def _read_fields( entry, where, fields, problems ):
     return sound
 
 
+def _is_architecture( elements ):
+    """
+    Say whether any element of a file has a place of an architecture kind.
+
+    Requires:
+        - elements is the file's object of elements, in any shape
+
+    Ensures:
+        - returns True when some place names a kind in ARCHITECTURE_KINDS
+        - a place that is not an object, or has no kind, counts for nothing
+    """
+    return any( isinstance( place, dict ) and place.get( "kind" ) in ARCHITECTURE_KINDS
+                for entry in elements.values() if isinstance( entry, dict ) for place in entry.values() )
+
+
+def _read_source( entry, sound, where, problems ):
+    """
+    Check where an element's place or an arrow says its claim comes from.
+
+    Requires:
+        - entry is the place or arrow as the file holds it, and sound is the dict of fields _read_fields passed for it
+        - where names it in a message
+
+    Ensures:
+        - adds a message to problems for a source field that is not an object, is empty, has an unknown field, or has a field of the wrong sort
+        - adds a message to problems for a status with no setting in its source, and none when the source was already refused as not an object
+        - checks the shape of a code name, a setting and a quote, never whether the code or the words exist
+    """
+    if "source" in sound:
+        _read_fields( sound[ "source" ], f"{where} source", _SOURCE_FIELDS, problems )
+        if not sound[ "source" ]: problems.append( f"{where}: 'source' holds none of code, setting or quote" )
+    refused = isinstance( entry, dict ) and "source" in entry and "source" not in sound
+    if "status" in sound and not refused and "setting" not in sound.get( "source", {} ):
+        problems.append( f"{where} has a status, so its source needs a setting" )
+
+
 def _read_places( elements, states, grid, problems ):
     """
     Check where every element stands in each state.
@@ -231,8 +272,10 @@ def _read_places( elements, states, grid, problems ):
           the right and bottom edges outside it, and source is the element it splits from; each is None when it is
           left out or not sound
         - adds a message to problems for each fault, naming the element and the state
+        - in a file where any element has an architecture kind, a place that is not a group and has no source is a fault
     """
-    places = { state: {} for state in states }
+    places       = { state: {} for state in states }
+    architecture = _is_architecture( elements )
     for name, entry in elements.items():
         if not name.strip(): problems.append( "an element has a blank name" )
         if not isinstance( entry, dict ) or not entry:
@@ -244,6 +287,9 @@ def _read_places( elements, states, grid, problems ):
                 continue
             where  = f"element '{name}' in state '{state}'"
             sound  = _read_fields( place, where, _PLACE_FIELDS, problems )
+            _read_source( place, sound, where, problems )
+            if architecture and isinstance( place, dict ) and "source" not in place and sound.get( "kind" ) != "group":
+                problems.append( f"{where} has no source, and every box of an architecture file needs one" )
             source = sound.get( "splits_from" )
             box    = None
             if "detail" in sound and sound.get( "kind" ) in NO_DETAIL_KINDS: problems.append( f"{where}: a {sound[ 'kind' ]} holds no detail" )
@@ -275,6 +321,7 @@ def _check_arrows( arrows, places, problems ):
         for number, entry in enumerate( entries, start=1 ):
             where = f"arrow {number} in state '{state}'"
             arrow = _read_fields( entry, where, _ARROW_FIELDS, problems )
+            _read_source( entry, arrow, where, problems )
             name  = arrow.get( "name" )
             if name in names: problems.append( f"{where} repeats the name '{name}'" )
             if name is not None: names.add( name )
