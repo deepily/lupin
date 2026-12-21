@@ -4,6 +4,7 @@
   "spacing"    : { "margin": 40, "top": 44, "gap": 44, "group_gap": 20, "padding": 10, "max_column": 360, "max_row": 200 },
   "seconds"    : { "fade": 0.5, "move": 1.6, "light": 0.15 },
   "camera"     : { "glide": 1.2, "margin": 80 },
+  "dot"        : { "radius": 11, "fill": "#059669", "stroke": "#FFFFFF" },
   "kinds": {
     "section"  : { "fill": "#FFFFFF", "stroke": "#475569", "stroke_width": 3, "radius": 14, "text": "#1F2328", "size": 36 },
     "reviewer" : { "fill": "#E8EDF6", "stroke": "#3B5B92", "stroke_width": 3, "radius": 40, "text": "#1E3A6B", "size": 34 },

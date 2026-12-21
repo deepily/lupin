@@ -65,7 +65,7 @@ _PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KI
 _ARROW_FIELDS = ( { "name": _TEXT, "from": _TEXT, "to": _TEXT }, { "label": _TEXT, "two_way": _YES_NO, "status": _STATUS, "source": _OBJECT } )
 _SOURCE_FIELDS = ( {}, { "code": _CODE, "setting": _SETTING, "quote": _TEXT } )
 _SCENE_FIELDS = ( { "name": _NAME, "motion": _MOTION, "state": _TEXT, "shows": _SHOWN, "quote": _TEXT, "lines": _FILLED_LIST },
-                  { "route": _TEXTS, "scale_note": _YES_NO, "view": _SHOWN } )
+                  { "route": _TEXTS, "scale_note": _YES_NO, "view": _SHOWN, "dot": _YES_NO } )
 _LINE_FIELDS  = ( { "text": _TEXT }, { "on": _TEXTS } )
 
 
@@ -351,6 +351,8 @@ def _check_scene( entry, number, before, places, problems ):
     if state is not None and state not in places: problems.append( f"{where} is in the state '{state}', which is not in states" )
 
     _check_motion( scene, where, before, places, problems )
+    if "motion" in scene and scene[ "motion" ] != "trace" and "dot" in scene:
+        problems.append( f"{where} has a dot, which only a trace may have" )
     if "motion" in scene and scene[ "motion" ] != "trace" and "route" in entry:
         problems.append( f"{where} has a route, which only a trace may have" )
     if scene.get( "motion" ) == "trace" and not entry.get( "route" ): problems.append( f"{where} is a trace, so it needs a route" )
