@@ -394,6 +394,29 @@ def test_a_failure_gives_the_run_back_with_its_reason( narration ):
     assert ( run[ "stage" ], run[ "stopped_because" ] ) == ( runs.READY, "the narration failed: disk full" )
 
 
+def test_a_claim_taken_when_the_run_asks_whether_to_stop_ends_it_before_anything_more_is_done( narration, monkeypatch ):
+    marker = narration.run / folders.MARKER_NAME
+    def only_asks( scenes, voice, output, on_voiced, on_progress, should_stop ):
+        marker.write_text( "px-other" )
+        return should_stop()
+    monkeypatch.setattr( narrate, "make_video", only_asks )
+    with pytest.raises( ClaimLost ):
+        build().do_all()
+    assert ( marker.read_text(), run_of( narration )[ "claim_lost" ] is not None ) == ( "px-other", True )
+
+
+def test_a_failure_after_the_claim_was_taken_leaves_the_run_to_its_new_holder( narration, monkeypatch ):
+    marker = narration.run / folders.MARKER_NAME
+    def loses_then_fails( scenes, voice, output, on_voiced, on_progress, should_stop ):
+        marker.write_text( "px-other" )
+        raise OSError( "disk full" )
+    monkeypatch.setattr( narrate, "make_video", loses_then_fails )
+    with pytest.raises( Exception, match="disk full" ):
+        build().do_all()
+    run = run_of( narration )
+    assert ( run[ "stage" ], run[ "stopped_because" ], marker.read_text() ) == ( runs.NARRATING, None, "px-other" )
+
+
 # ---- what the view says
 
 def test_the_view_says_whether_the_run_is_narrated_and_links_the_video( narration ):

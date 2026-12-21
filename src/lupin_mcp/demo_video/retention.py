@@ -1,11 +1,12 @@
 """
 Delete old silent demo videos, and keep the narrated and the PR-listed ones.
 
-A demo video folder is io/demo-videos/<release>/<name>/ and holds video.webm. The sweep reads each
-such folder and sorts it into one tier:
+A demo video folder is io/demo-videos/<release>/<name>/ and holds video.webm, or for a process explainer
+its scene copy. The sweep reads each such folder and sorts it into one tier:
 
 - narrated: the folder holds narrated.mp4. It is always kept.
 - listed: the folder holds a file named pr-listed. It is always kept.
+- held: a process explainer's folder with words not copied back, notes nobody answered, or a run working in it. It is always kept.
 - recent: some file in the folder changed within the age limit. It is kept for now.
 - expired: none of the above. The whole folder is deleted.
 
@@ -14,7 +15,7 @@ io/demo-videos/<release>/<name>/pr-listed. It holds one ISO-8601 time. The sweep
 the file exists, so its contents do not matter here.
 
 Age is the newest modification time of any file in the folder. A new recording, a rewritten
-narration or a narration running now therefore keeps the folder. A folder without video.webm,
+narration or a narration running now therefore keeps the folder. A folder with neither video.webm nor a scene copy,
 and a symbolic link, are never touched.
 
 The limit is the INI key `demo video silent retention days`. The run is a dry run unless --apply
@@ -38,7 +39,10 @@ from pathlib import Path
 
 import cosa.utils.util as cu
 from cosa.agents.demo_narration.gallery import PR_LISTED_NAME                       # the PR list writes it
-from cosa.agents.demo_narration.video_folder import DEMO_DIR, NARRATED_NAME, VIDEO_NAME   # the folder layout
+from cosa.agents.demo_narration.video_folder import DEMO_DIR, NARRATED_NAME, SCENES_NAME, VIDEO_NAME, is_narrating   # the folder layout
+from cosa.agents.process_explainer import notes as chart_notes
+from cosa.agents.process_explainer import run_folder as explainer_runs
+from cosa.utils.atomic_json import load_json_dict
 from cosa.agents.process_explainer import CLIPS_DIR                                 # voices.py saves there
 from cosa.config.configuration_manager import ConfigurationManager, MissingConfigKeyError
 
@@ -46,7 +50,7 @@ AGE_KEY        = "demo video silent retention days"
 SECONDS_A_DAY  = 86400
 CLIP_DAYS      = 90
 CLIP_SUFFIXES  = ( ".pcm", ".part" )   # a clip, and one a killed run left half written
-TIERS          = ( "narrated", "listed", "recent", "expired" )
+TIERS          = ( "narrated", "listed", "held", "recent", "expired" )
 
 
 def video_folders( root ):
@@ -57,14 +61,30 @@ def video_folders( root ):
         - root is a Path to io/demo-videos
 
     Ensures:
-        - returns the <release>/<name> folders holding video.webm, sorted
+        - returns the <release>/<name> folders holding video.webm or an explainer's scene copy, sorted
         - skips symbolic links at either level, so nothing outside root is ever reached
         - returns [] when root does not exist
     """
     if not root.is_dir(): return []
     releases = [ path for path in root.iterdir() if path.is_dir() and not path.is_symlink() ]
     folders  = [ path for release in releases for path in release.iterdir() if path.is_dir() and not path.is_symlink() ]
-    return sorted( path for path in folders if ( path / VIDEO_NAME ).is_file() )
+    return sorted( path for path in folders if ( path / VIDEO_NAME ).is_file() or ( path / SCENES_NAME ).is_file() )
+
+
+def is_held( folder ):
+    """
+    Say whether a process explainer's folder is kept for its own sake, whatever its age.
+
+    Requires:
+        - folder is a Path to a demo video folder
+
+    Ensures:
+        - True when a run holds the folder, nobody answered the notes sent about it, or its edited words were not copied back
+        - False for every folder with no scene copy, and for one with none of those
+    """
+    if not ( folder / SCENES_NAME ).is_file(): return False
+    run = load_json_dict( folder / explainer_runs.RUN_NAME, default=None )
+    return is_narrating( folder ) or chart_notes.is_unanswered( chart_notes.read_notes( folder ) ) or ( run is not None and explainer_runs.words_not_copied_back( folder, run ) )
 
 
 def tier_of( folder, max_age_days, now ):
@@ -72,15 +92,17 @@ def tier_of( folder, max_age_days, now ):
     Say which retention tier a demo video folder is in.
 
     Requires:
-        - folder is a Path holding video.webm
+        - folder is a Path holding video.webm or an explainer's scene copy
         - max_age_days is a positive whole number; now is a POSIX time
 
     Ensures:
         - returns "narrated" or "listed" for a folder holding narrated.mp4 or pr-listed, whatever its age
+        - else "held" for a folder is_held says is held
         - else "recent" when the newest file is no older than max_age_days, otherwise "expired"
     """
     if ( folder / NARRATED_NAME ).exists(): return "narrated"
     if ( folder / PR_LISTED_NAME ).exists(): return "listed"
+    if is_held( folder ): return "held"
     newest = max( path.lstat().st_mtime for path in folder.rglob( "*" ) if not path.is_dir() )
     return "recent" if now - newest <= max_age_days * SECONDS_A_DAY else "expired"
 

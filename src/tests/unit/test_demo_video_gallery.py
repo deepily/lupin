@@ -233,3 +233,45 @@ def test_a_feature_demo_is_tagged_and_has_a_narrate_link_without_a_ticket( root 
     assert ( first[ "name" ], first[ "feature_demo" ], first[ "title" ], first[ "row_link" ] ) == ( demo, True, "Logging out", None )
     assert first[ "narrate_link" ] == f"[Narrate ▶](/app/tasks/narrate?demo={demo})"
     assert len( others ) == 3 and not any( video[ "feature_demo" ] for video in others )
+
+
+# ---- a process explainer's folder in the gallery (row 5.5)
+
+def _explainer( root, release, name, files, when ):
+    """One explainer run folder: its scene copy and `files`, all stamped `when`."""
+    return _video( root, release, name, [ "explainer.scenes.json", *files ], when )
+
+
+def test_a_narrated_explainer_is_tagged_linked_to_its_viewer_and_has_no_microphone( tmp_path ):
+    _explainer( tmp_path, "v3", "demo-20261221T150000Z-aaaa", [ "narrated.mp4" ], 5000 )
+    [ entry ] = gallery.list_videos( tmp_path, fetch_title=lambda row_id: None )
+    assert ( entry[ "explainer" ], entry[ "narrated" ], entry[ "out_of_date" ] ) == ( True, True, False )
+    assert entry[ "viewer_link" ] == "[Viewer](/app/explainers/preview?id=demo-20261221T150000Z-aaaa)"
+    assert entry[ "narrate_link" ] is None
+    assert entry[ "narrated_link" ].startswith( "[Narrated](" )
+
+
+def test_an_explainer_edited_after_it_was_narrated_is_out_of_date_and_not_current( tmp_path ):
+    folder = _explainer( tmp_path, "v3", "demo-20261221T150000Z-bbbb", [ "narrated.mp4" ], 5000 )
+    os.utime( folder / "explainer.scenes.json", ( 6000, 6000 ) )
+    [ entry ] = gallery.list_videos( tmp_path, fetch_title=lambda row_id: None )
+    assert ( entry[ "narrated" ], entry[ "out_of_date" ], entry[ "narrated_link" ] ) == ( False, True, None )
+    assert folders.is_narrated( folder ) is False
+
+
+def test_a_folder_holding_only_a_preview_is_not_listed( tmp_path ):
+    _explainer( tmp_path, "v3", "demo-20261221T150000Z-cccc", [ "preview.mp4", "run.json" ], 5000 )
+    assert gallery.list_videos( tmp_path, fetch_title=lambda row_id: None ) == []
+
+
+def test_an_ordinary_video_is_not_an_explainer_and_keeps_its_microphone( root ):
+    entry = next( v for v in gallery.list_videos( root, fetch_title=lambda row_id: None ) if v[ "name" ] == "aaaaaaaa" )
+    assert ( entry[ "explainer" ], entry[ "viewer_link" ], entry[ "out_of_date" ] ) == ( False, None, False )
+
+
+def test_the_pr_list_links_the_viewer_of_an_explainer_with_no_other_link( tmp_path ):
+    _explainer( tmp_path, "v3", "demo-20261221T150000Z-dddd", [ "narrated.mp4" ], 5000 )
+    folder = tmp_path / "io/demo-videos/v3/demo-20261221T150000Z-dddd"
+    os.utime( folder / "explainer.scenes.json", ( 6000, 6000 ) )
+    text = gallery.pr_list( "v3", "http://h", tmp_path, NOW, mark=False )
+    assert "(http://h/app/explainers/preview?id=demo-20261221T150000Z-dddd)" in text

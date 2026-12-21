@@ -19,7 +19,7 @@ from cosa.agents.process_explainer.voices import SavedVoice
 from cosa.utils.atomic_json import load_json_dict
 from lupin_mcp.demo_video.demo_script import ScriptError
 
-COPY_BACK_COMMAND = "python -m cosa.agents.process_explainer.host copy-back {run_id}"
+COPY_BACK_COMMAND = "python -m cosa.agents.process_explainer.host_command copy-back {run_id}"
 LOST_WORDS        = "Another run took over the folder, so this narration stopped before it bought more speech."
 
 

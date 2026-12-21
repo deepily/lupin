@@ -23,7 +23,7 @@ from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from cosa.utils.file_hash import file_sha256
 from lupin_mcp.demo_video.demo_script import ScriptError
 
-SCENES_NAME = "explainer.scenes.json"
+SCENES_NAME = folders.SCENES_NAME
 RUN_NAME    = "run.json"
 NOT_A_RUN   = "There is no process explainer run with that id."
 

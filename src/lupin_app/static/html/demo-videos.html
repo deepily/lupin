@@ -103,7 +103,8 @@
 
             // Words first: the glyph is decoration, so the tooltip and the accessible label carry the state.
             function soundMark( video ) {
-                const state = video.narrated ? [ "🔊", "Narrated" ] : video.narrating ? [ "⏳", "Being narrated" ] : [ "🔇", "Silent" ];
+                const state = video.narrated ? [ "🔊", "Narrated" ] : video.narrating ? [ "⏳", "Being narrated" ]
+                            : video.explainer && video.out_of_date ? [ "⚠️", "Narrated, but out of date: open the viewer to narrate again" ] : [ "🔇", "Silent" ];
                 const mark  = document.createElement( "span" );
                 mark.textContent = state[ 0 ];
                 mark.title       = state[ 1 ];
@@ -186,6 +187,15 @@
                 return tag;
             }
 
+            // A process explainer is narrated in its viewer, so the tag is the whole of what the row says of it.
+            function explainerTag( video ) {
+                const tag = document.createElement( "span" );
+                tag.textContent    = "Explainer";
+                tag.title          = video.name;
+                tag.dataset.testid = "gallery-explainer";
+                return tag;
+            }
+
             function addRow( video, admin ) {
                 const row = document.getElementById( "gallery-rows" ).insertRow();
                 row.dataset.testid  = "gallery-row";
@@ -193,14 +203,14 @@
                 cell( row, video.title ).dataset.testid = "gallery-title";
                 cell( row, LupinAppZone.dateTime( new Date( video.recorded_at ) ) );
                 cell( row, video.release );
-                cell( row, video.row_link ? anchorOf( video.row_link ) : video.feature_demo ? demoTag( video ) : video.name );
+                cell( row, video.row_link ? anchorOf( video.row_link ) : video.explainer ? explainerTag( video ) : video.feature_demo ? demoTag( video ) : video.name );
                 const sound     = soundMark( video );
                 const silent    = !video.narrated && !video.narrating;
                 const soundCell = cell( row, sound );
                 soundCell.className = "actions-cell";       // keeps the microphone on the mark's line
                 if ( admin && silent && video.narrate_link ) soundCell.append( " ", micButton( video, sound ) );
                 const links = cell( row, "" );
-                for ( const markdown of [ video.narrated_link, video.video_link ] ) {
+                for ( const markdown of [ video.narrated_link, video.video_link, video.viewer_link ] ) {
                     if ( markdown ) links.append( anchorOf( markdown ), " " );
                 }
             }
