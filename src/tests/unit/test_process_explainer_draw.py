@@ -343,14 +343,41 @@ def test_a_tag_tries_the_places_along_its_run_in_the_order_of_the_style_constant
     assert draw_module.TAG_PARTS == tuple( place / 1000 for place in expected )
 
 
+def pill_of( data, moment ):
+    """The status tag's box, from the one pill in the picture at the moment."""
+    pill = next( rect for rect in ElementTree.fromstring( draw( data, times_of( data ), moment ) ).iter( "{http://www.w3.org/2000/svg}rect" ) if float( rect.get( "rx", 0 ) ) == STYLE[ "status" ][ "height" ] / 2 )
+    return ( float( pill.get( "x" ) ), float( pill.get( "y" ) ), float( pill.get( "x" ) ) + float( pill.get( "width" ) ), float( pill.get( "y" ) ) + float( pill.get( "height" ) ) )
+
+
+def tagged_chart( state_of_c, group=False ):
+    """A tagged arrow down column 1 and a tall box beside its middle, in each state of the box."""
+    places   = { "a": { state: at( 1, 1, label="A" ) for state in state_of_c }, "b": { state: at( 1, 5, label="B" ) for state in state_of_c }, "c": state_of_c }
+    if group: places[ "g" ] = { state: at( 1, 1, label="G", kind="group", width=3, height=5 ) for state in state_of_c }
+    scenes   = [ scene( "still" if number == 0 else "morph", "abc" + ( "g" if group else "" ), state=state ) for number, state in enumerate( state_of_c ) ]
+    data     = chart( places, scenes, arrows={ state: [ ( "a", "b", None ) ] for state in state_of_c }, columns=14, rows=5 )
+    for entries in data[ "arrows" ].values(): entries[ 0 ][ "status" ] = "built, switched off"
+    return data
+
+
 def test_draw_gives_every_tag_the_boxes_of_the_picture_to_keep_clear_of():
-    data = chart( { "a": { "one": at( 1, 1, label="A" ) }, "b": { "one": at( 1, 5, label="B" ) }, "c": { "one": at( 2, 2, label="C", height=2 ) } },
-                  [ scene( "still", "abc" ) ], arrows={ "one": [ ( "a", "b", None ) ] }, columns=14, rows=5 )
-    data[ "arrows" ][ "one" ][ 0 ][ "status" ] = "built, switched off"
+    data = tagged_chart( { "one": at( 2, 2, label="C", height=2 ) } )
     side = lay_out( data, STYLE )[ 0 ][ "elements" ][ "c" ][ "box" ]
-    pill = next( rect for rect in ElementTree.fromstring( draw( data, times_of( data ), 1 ) ).iter( "{http://www.w3.org/2000/svg}rect" ) if float( rect.get( "rx", 0 ) ) == STYLE[ "status" ][ "height" ] / 2 )
-    tag  = ( float( pill.get( "x" ) ), float( pill.get( "y" ) ), float( pill.get( "x" ) ) + float( pill.get( "width" ) ), float( pill.get( "y" ) ) + float( pill.get( "height" ) ) )
+    tag  = pill_of( data, 1 )
     assert not layout.meets( tag, side ) and tag[ 1 ] > side[ 3 ]
+
+
+def test_a_group_around_the_arrow_is_not_a_box_for_its_tag_to_keep_clear_of():
+    data = tagged_chart( { "one": at( 2, 2, label="C", height=2 ) }, group=True )
+    side = lay_out( data, STYLE )[ 0 ][ "elements" ][ "c" ][ "box" ]
+    tag  = pill_of( data, 1 )
+    assert not layout.meets( tag, side ) and tag[ 1 ] > side[ 3 ]
+
+
+def test_a_tag_keeps_clear_of_the_boxes_where_a_morph_leaves_them_and_not_where_it_found_them():
+    data  = tagged_chart( { "one": at( 2, 2, label="C", height=2 ), "two": at( 10, 2, label="C", height=2 ) } )
+    run   = lay_out( data, STYLE )[ 1 ][ "arrows" ][ 0 ][ "points" ]
+    tag   = pill_of( data, 7 )   # the second scene begins at 4 s and its move takes 1.6 s
+    assert ( tag[ 1 ] + tag[ 3 ] ) / 2 == pytest.approx( ( run[ 0 ][ 1 ] + run[ -1 ][ 1 ] ) / 2 )
 
 
 def test_an_arrows_status_tag_stays_on_the_middle_of_its_run_when_nothing_is_in_the_way():
