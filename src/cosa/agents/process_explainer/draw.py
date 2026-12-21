@@ -15,7 +15,7 @@ import math
 from xml.sax.saxutils import escape, quoteattr
 
 import cosa.utils.util as cu
-from cosa.agents.process_explainer.layout import HEIGHT, ICON_ROOM, WIDTH, meets, surround, find_area, find_frame, find_middle, lay_out, note_middle
+from cosa.agents.process_explainer.layout import HEIGHT, ICON_ROOM, WIDTH, CAPTION_HEIGHT, meets, surround, find_area, find_frame, find_middle, lay_out, note_middle
 from cosa.agents.process_explainer.style import STYLE_FILE, capital_height, embed_font, measure_text
 
 NOTE = "Durations are not to scale"
@@ -55,6 +55,7 @@ def draw( scenes, times, t ):
     nothing = { "elements": {}, "arrows": [] }
     changes = scene[ "motion" ] in ( "build", "morph" )
     before  = now if not changes else laid[ number - 1 ] if number else nothing
+    view    = _find_view( scenes, laid, number, time, t, style )
     steps   = _time_steps( scene, before, now, time, style )
     parts   = _move_elements( before, now, steps, t )
     lit     = _light_up( scene, time, t, { name: arrival[ "line" ] for name, arrival in steps[ "elements" ].items() }, style )
@@ -70,7 +71,7 @@ def draw( scenes, times, t ):
     arrows = [ _draw_arrow( *level, style, boxes ) for level in sorted( levels, key=lambda level: level[ 2 ] ) ]
     note   = scene[ "motion" ] == "trace" or scene.get( "scale_note", False )
     return "\n".join( [
-        *_open_svg( scenes, style ),
+        *_open_svg( scenes, style, view ),
         *write( groups ),
         *arrows,
         *write( others ),
@@ -333,9 +334,51 @@ def _number( value ):
     return f"{round( value, 2 ) + 0:g}"
 
 
-def _open_svg( scenes, style ):
+def _find_view( scenes, laid, number, time, t, style ):
+    """
+    Find the part of the drawing the picture shows at the moment t.
+
+    Requires:
+        - laid holds lay_out's answer for each scene, number is the scene now playing, and time is its start and end
+
+    Ensures:
+        - returns ( left, top, width, height ) in the drawing's own units, in the shape of the frame
+        - a scene with no view shows the whole drawing, and the first scene shows its own view from the start
+        - the picture glides from the scene before's view to this one's in style camera glide seconds, starting with the scene, so one t always gives one view
+    """
+    aim    = lambda index: _aim_camera( scenes[ "scenes" ][ index ], laid[ index ], find_frame( scenes[ "grid" ] ), style )
+    target = aim( number )
+    if number == 0: return target
+    before = aim( number - 1 )
+    done   = ( t - time[ "start" ] ) / style[ "camera" ][ "glide" ]
+    if before == target or done >= 1: return target
+    ease   = 3 * max( done, 0 ) ** 2 - 2 * max( done, 0 ) ** 3
+    return tuple( one + ( two - one ) * ease for one, two in zip( before, target, strict=True ) )
+
+
+def _aim_camera( scene, laid, frame, style ):
+    """
+    Say where the camera looks for a scene: the whole drawing, or its view and a margin.
+
+    Ensures:
+        - returns ( left, top, width, height ), 16 by 9 like the frame
+        - the elements of the view and the margin fit in the frame above the captions, or in all of it when the drawing has none
+    """
+    if "view" not in scene: return frame[ "view" ]
+    boxes  = [ laid[ "elements" ][ name ][ "box" ] for name in scene[ "view" ] ]
+    margin = style[ "camera" ][ "margin" ]
+    left, top, right, bottom = min( box[ 0 ] for box in boxes ) - margin, min( box[ 1 ] for box in boxes ) - margin, max( box[ 2 ] for box in boxes ) + margin, max( box[ 3 ] for box in boxes ) + margin
+    room   = HEIGHT - ( CAPTION_HEIGHT if frame[ "captions" ] else 0 )
+    scale  = min( WIDTH / ( right - left ), room / ( bottom - top ) )
+    return ( ( left + right ) / 2 - WIDTH / scale / 2, ( top + bottom ) / 2 - room / scale / 2, WIDTH / scale, HEIGHT / scale )
+
+
+def _open_svg( scenes, style, view ):
     """
     Write the start of the SVG: its size, its font and its background.
+
+    Requires:
+        - view is the part of the drawing the picture shows now, as ( left, top, width, height )
 
     Ensures:
         - the font holds every character the scene file can draw, so every moment of one video carries the same one
@@ -346,7 +389,6 @@ def _open_svg( scenes, style ):
     labels += [ thing[ "status" ] for things in ( *( states.values() for states in scenes[ "elements" ].values() ), *scenes[ "arrows" ].values() ) for thing in things if "status" in thing ]
     labels += [ arrow[ "label" ] for arrows in scenes[ "arrows" ].values() for arrow in arrows if "label" in arrow ]
     font   = style[ "font" ]
-    view   = find_frame( scenes[ "grid" ] )[ "view" ]
     corner = f' x="{_number( view[ 0 ] )}" y="{_number( view[ 1 ] )}"' if view[ :2 ] != ( 0, 0 ) else ""
     data   = embed_font( "".join( sorted( set( "".join( labels ) + NOTE ) ) ), font[ "file" ] )
     return [
