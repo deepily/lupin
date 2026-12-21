@@ -219,6 +219,14 @@ def test_a_repo_whose_settings_name_a_missing_folder_gives_could_not_check( root
     assert report[ "could_not_check" ][ 0 ][ "message" ].startswith( f"{REPO}: could not check, the index of the repo '{REPO}' could not be built: external repo {REPO} index source dirs" )
 
 
+def test_a_folder_that_is_not_a_git_tree_for_the_index_gives_could_not_check( repos, config, monkeypatch ):
+    def refuse( *args, **kwargs ): raise code_check.sp.NotARepo( "not a git working tree: x" )
+    monkeypatch.setattr( code_check.sp, "spec_for", refuse )
+    report = code_check.check_code( drawing( GATE ), repos, config=config )
+    assert report[ "verdict" ] == code_check.COULD_NOT_CHECK
+    assert report[ "could_not_check" ][ 0 ][ "message" ] == f"{REPO}: could not check, the index of the repo '{REPO}' could not be built: not a git working tree: x"
+
+
 def test_an_unseen_repo_is_said_once_however_many_names_it_holds( config ):
     report = code_check.check_code( drawing( GATE, MATCH, METHOD ), {}, config=config )
     assert len( report[ "could_not_check" ] ) == 1
