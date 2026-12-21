@@ -212,7 +212,7 @@ def copy_back( run_id, repos, project_root=None ):
         - the file at the run's source gets the run's scene copy, byte for byte, in one move
         - run.json records the copy's hash as copied_back_sha256
         - nothing is written, and the reason is returned, when a run is busy with the folder, when the file at the source is
-          not the one the run started from, when the source leaves its repo, or when the run was never edited
+          not the one the run started from, when the source or a link in its folder leads out of its repo, or when the run was never edited
         - a second call after a copy finds the file already holding the copy and changes nothing
         - returns ( True, message ) when the file holds the run's words afterwards, and ( False, reason ) otherwise
 
@@ -226,6 +226,7 @@ def copy_back( run_id, repos, project_root=None ):
     root   = Path( repos[ repo ].root ).resolve()
     target = root / relative
     if os.path.commonpath( [ root, os.path.normpath( target ) ] ) != str( root ): return False, f"the run's source '{run[ 'source' ]}' leaves its repo"
+    if os.path.commonpath( [ root, target.parent.resolve() ] ) != str( root ): return False, f"the folder of {target} is a link that leads out of its repo"
     try:
         if not stat.S_ISREG( target.lstat().st_mode ): return False, f"{target} is not a plain file"
     except OSError as error:

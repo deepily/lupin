@@ -93,6 +93,13 @@ def test_a_still_is_drawn_for_each_scene_at_the_previews_own_timing( site, tmp_p
     assert [ Image.open( path ).size for path in stills ] == [ ( 1920, 1080 ) ] * 2
 
 
+def test_the_stills_are_taken_0_2_seconds_before_each_scene_ends( site, monkeypatch ):
+    taken = []
+    monkeypatch.setattr( hc, "write_stills", lambda data, times, folder, lead: taken.append( lead ) or [] )
+    hc.draw_stills( scenes.load_scenes( site.scene, site.repos ), site.scene.parent )
+    assert taken == [ 0.2 ]
+
+
 def checker( site, agy ):
     """A stand-in for check_explainer that uses the site's own agy stand-in."""
     return lambda scene_path, repos, folder, stills: checks.check_explainer( scene_path, repos, folder, config=site.config, agy_bin=str( site.agy ), runner=agy,
@@ -203,6 +210,19 @@ def test_a_source_that_is_in_no_served_repo_or_leaves_its_repo_is_refused( site,
 def test_a_run_with_no_source_is_refused( site ):
     runs.update_run( site.run, source=None )
     assert hc.copy_back( RUN_ID, site.repos )[ 0 ] is False
+
+
+def test_a_folder_that_is_a_link_out_of_the_repo_is_not_written_through( site, tmp_path ):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    ( outside / "x.scenes.json" ).write_bytes( site.scene.read_bytes() )
+    ( site.root / "docs" / "linked" ).symlink_to( outside )
+    edit_words( site )
+    runs.update_run( site.run, source=f"{REPO}/docs/linked/x.scenes.json" )
+    before = ( outside / "x.scenes.json" ).read_bytes()
+    done, reason = hc.copy_back( RUN_ID, site.repos )
+    assert ( done, "is a link that leads out of its repo" in reason, ( outside / "x.scenes.json" ).read_bytes() ) == ( False, True, before )
+    assert [ path.name for path in outside.iterdir() ] == [ "x.scenes.json" ]
 
 
 def test_a_source_that_is_a_link_or_is_gone_is_refused( site, tmp_path ):
