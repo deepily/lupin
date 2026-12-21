@@ -64,8 +64,10 @@ def draw( scenes, times, t ):
     # under what was there before it, so it hides no label.
     groups = sorted( ( part for part in parts if part[ 1 ][ "kind" ] == "group" ), key=lambda part: -find_area( part[ 2 ] ) )
     others = sorted( ( part for part in parts if part[ 1 ][ "kind" ] != "group" ), key=lambda part: part[ 0 ] not in steps[ "elements" ] or part[ 3 ] == 1 )
-    write  = lambda layer: [ _draw_element( *part, lit[ "elements" ].get( part[ 0 ], 0 ), style ) for part in layer if part[ 3 ] > 0 ]
-    levels = [ ( arrow, opacity, lit[ "arrow" ][ 1 ] if _is_followed( arrow[ "data" ], lit[ "arrow" ][ 0 ] ) else 0,
+    fading = _find_fading( scene, lit, style )
+    write  = lambda layer: [ _draw_element( part[ 0 ], part[ 1 ], part[ 2 ], part[ 3 ] * ( 1 if part[ 1 ][ "kind" ] == "group" else fading( part[ 0 ] ) ), part[ 4 ], lit[ "elements" ].get( part[ 0 ], 0 ), style )
+                             for part in layer if part[ 3 ] > 0 ]
+    levels = [ ( arrow, opacity * fading( None, arrow[ "data" ] ), lit[ "arrow" ][ 1 ] if _is_followed( arrow[ "data" ], lit[ "arrow" ][ 0 ] ) else 0,
                  lit[ "travel" ] if _is_followed( arrow[ "data" ], lit[ "arrow" ][ 0 ] ) else None, lit[ "arrow" ][ 0 ] is not None and lit[ "arrow" ][ 0 ] != ( arrow[ "data" ][ "from" ], arrow[ "data" ][ "to" ] ) )
                for arrow, opacity in _move_arrows( before, now, steps, t ) if opacity > 0 ]
     boxes  = [ element[ "box" ] for element in now[ "elements" ].values() if element[ "kind" ] != "group" ]
@@ -168,6 +170,30 @@ def _keeps_label( old, new ):
     """Say whether an old label may stay until its box has moved: it must fit there too."""
     left, top, right, bottom = old[ "label_box" ]
     return not _reads_differently( old, new ) or ( right - left <= new[ "room" ][ 0 ] and bottom - top <= new[ "room" ][ 1 ] )
+
+
+def _find_fading( scene, lit, style ):
+    """
+    Say how much opacity each element and arrow keeps while a scene dims what its step omits.
+
+    Requires:
+        - lit is what _light_up returned for the moment
+
+    Ensures:
+        - returns a function of an element's name, or of None and an arrow's data, giving a number from the style's dim opacity to 1
+        - a scene without dim true gives 1 to everything
+        - a thing the step does not name is dimmed as far as something is lit, so nothing is dimmed as a scene starts or ends
+        - the two ends of a lit step and the arrow itself keep their full opacity
+    """
+    if not scene.get( "dim", False ): return lambda name, data=None: 1
+    step, level = lit[ "arrow" ]
+    spoken      = max( lit[ "elements" ].values(), default=0 )   # a lit step lights its far end as brightly as its arrow
+    floor       = style[ "dim" ][ "opacity" ]
+    def fading( name, data=None ):
+        own = level if step is not None and ( name in step if data is None else _is_followed( data, step ) ) else 0
+        own = max( own, lit[ "elements" ].get( name, 0 ) ) if data is None else own
+        return 1 - ( 1 - floor ) * spoken * ( 1 - own )
+    return fading
 
 
 def _is_followed( data, step ):

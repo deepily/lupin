@@ -595,6 +595,50 @@ def test_the_dot_is_as_bright_as_its_arrow_is_lit_and_only_a_scene_with_a_dot_ha
     plain = dot_chart( dot=False )
     assert all( dots_at( plain, moment ) == [] for moment in ( 5, 6, 7, 9, 10 ) )
 
+def dim_chart( dim=True, motion="still", route=None ):
+    """Three boxes in a frame, two arrows, and one scene whose lines name a, b and c in turn."""
+    names = { "a": at( 1, 1, label="A" ), "b": at( 5, 1, label="B" ), "c": at( 5, 3, label="C" ), "g": at( 1, 1, label="G", kind="group", width=6, height=3 ) }
+    extra = { "dim": True } if dim else {}
+    if route: extra[ "route" ] = route
+    data  = chart( { name: { "one": place } for name, place in names.items() }, [ scene( motion, "abcg", lines=( ( "a", ), ( "b", ), ( "c", ) ), **extra ) ],
+                   arrows={ "one": [ ( "a", "b", None ), ( "b", "c", None ) ] } )
+    return data
+
+
+def opacities_at( data, moment ):
+    """The opacity of every element and arrow of the picture at the moment, by name."""
+    root = ElementTree.fromstring( draw( data, times_of( data ), moment ) )
+    return { group.get( "data-element" ) or group.get( "data-arrow" ): float( group.get( "opacity" ) ) for group in root.findall( "{*}g" ) if group.get( "opacity" ) is not None }
+
+
+def test_a_scene_that_dims_fades_what_its_line_does_not_name_to_the_style_opacity():
+    floor = STYLE[ "dim" ][ "opacity" ]
+    seen  = opacities_at( dim_chart(), 2 )   # the first line, which names a, is spoken from 0 s to 4 s
+    assert ( seen[ "a" ], seen[ "b" ], seen[ "c" ] ) == ( 1, floor, floor ) and seen[ "g" ] == 1
+    assert seen[ "a-b" ] == floor and seen[ "b-c" ] == floor
+    assert opacities_at( dim_chart(), 6 ) [ "b" ] == 1 and opacities_at( dim_chart(), 6 )[ "a" ] == floor
+
+
+def test_nothing_is_dimmed_as_a_scene_starts_or_ends_and_the_fade_follows_the_light():
+    floor = STYLE[ "dim" ][ "opacity" ]
+    assert set( opacities_at( dim_chart(), 0 ).values() ) == { 1 } and set( opacities_at( dim_chart(), 12 ).values() ) == { 1 }
+    ramp  = opacities_at( dim_chart(), 0.075 )   # the light of the first line is half way up
+    assert ramp[ "a" ] == pytest.approx( 1 - ( 1 - floor ) * 0.5 * ( 1 - 0.5 ), abs=0.01 )   # lit by half, with half of the dimming in force
+    assert ramp[ "b" ] == pytest.approx( 1 - ( 1 - floor ) * 0.5, abs=0.01 ) and floor < ramp[ "b" ] < ramp[ "a" ] < 1
+
+
+def test_a_scene_without_dim_draws_every_element_at_full_opacity():
+    plain = dim_chart( dim=False )
+    assert all( set( opacities_at( plain, moment ).values() ) == { 1 } for moment in ( 0, 2, 6, 10 ) )
+
+
+def test_a_trace_that_dims_keeps_both_ends_of_the_step_and_its_arrow_and_fades_the_rest():
+    floor = STYLE[ "dim" ][ "opacity" ]
+    data  = dim_chart( motion="trace", route=[ "a", "b", "c" ] )
+    seen  = opacities_at( data, 6 )   # the step from a to b runs from 4 s to 8 s
+    assert ( seen[ "a" ], seen[ "b" ], seen[ "a-b" ] ) == ( 1, 1, 1 )
+    assert ( seen[ "c" ], seen[ "b-c" ] ) == ( floor, floor ) and seen[ "g" ] == 1
+
 
 def test_the_embedded_font_holds_every_character_of_the_detail_lines():
     data = chart( { "a": { "one": at( 1, label="Gate", kind="service", width=2, height=2, detail=[ "zq" ] ) } }, [ scene( "still", "a" ) ] )
