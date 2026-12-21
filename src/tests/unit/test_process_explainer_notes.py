@@ -10,7 +10,7 @@ from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.process_explainer import checks
 from cosa.agents.process_explainer import notes
 from cosa.agents.process_explainer import run_folder as runs
-from tests.unit.test_process_explainer_checks import StandIn
+from tests.unit.test_process_explainer_checks import REPO, StandIn
 from tests.unit.test_process_explainer_run_folder import BAD_IDS, RUN_ID, client, site, snapshot  # noqa: F401 -- site is a fixture
 
 SCENES = [ "a-tap", "a-restart" ]
@@ -188,3 +188,42 @@ def test_narrate_is_not_offered_once_notes_were_sent_even_when_the_checks_passed
     body = view( site )
     assert body[ "may_narrate" ] is False and body[ "why_not" ].startswith( "Notes were sent about this run's charts" )
 
+
+
+# ---- a notes.json that is missing a key reads the same everywhere
+
+@pytest.mark.parametrize( "held, texts", [ ( { }, { } ), ( { "sent_at": "x" }, { } ), ( { "notes": "bad" }, { } ), ( { "notes": [ 1 ] }, { } ),
+                                           ( { "notes": { "a-tap": 7, "a-restart": "ok" } }, { "a-tap": "", "a-restart": "ok" } ),
+                                           ( { "answered_by": "demo-new" }, { } ) ], ids=[ "empty", "no notes key", "text for notes", "list for notes", "a note that is no text", "answered only" ] )
+def test_a_notes_file_with_a_missing_key_reads_the_same_in_the_view_and_in_the_narration_rule( site, held, texts ):
+    ( site.run / notes.NOTES_NAME ).write_text( json.dumps( held ) )
+    checks.check_explainer( site.run / runs.SCENES_NAME, site.repos, site.run, config=site.config, agy_bin=str( site.agy ), runner=StandIn() )
+    answer = client().get( "/api/explainers/preview", params={ "id": RUN_ID } )
+    assert answer.status_code == 200
+    shown = answer.json()
+    assert ( shown[ "notes" ][ "texts" ], shown[ "notes" ][ "sent_at" ], shown[ "notes" ][ "answered_by" ] ) == ( texts, held.get( "sent_at" ), held.get( "answered_by" ) )
+    assert ( shown[ "may_narrate" ], shown[ "why_not" ].startswith( "Notes were sent" ) ) == ( False, True )
+    assert runs.narration_refusal( site.run, json.loads( ( site.run / runs.RUN_NAME ).read_text() ), site.repos ).startswith( "Notes were sent" )
+
+
+@pytest.mark.parametrize( "text", [ "[]", "{ not json", "7" ] )
+def test_a_notes_file_that_is_no_object_counts_as_no_notes_in_both_places( site, text ):
+    ( site.run / notes.NOTES_NAME ).write_text( text )
+    checks.check_explainer( site.run / runs.SCENES_NAME, site.repos, site.run, config=site.config, agy_bin=str( site.agy ), runner=StandIn() )
+    assert notes.read_notes( site.run ) is None
+    shown = client().get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()
+    assert ( shown[ "notes" ], shown[ "may_narrate" ] ) == ( None, True )
+
+
+def test_the_run_that_answers_notes_may_be_narrated_and_the_old_run_may_not( site ):
+    checks.check_explainer( site.run / runs.SCENES_NAME, site.repos, site.run, config=site.config, agy_bin=str( site.agy ), runner=StandIn() )
+    send( site )
+    newer = site.root_of_videos / "v1" / "demo-20261217T180000Z-beef"
+    newer.mkdir()
+    runs.start_run( newer, "px-2", f"{REPO}/docs/snooze.scenes.json", site.scene.read_bytes(), RUN_ID, False )
+    checks.check_explainer( newer / runs.SCENES_NAME, site.repos, newer, config=site.config, agy_bin=str( site.agy ), runner=StandIn() )
+    notes.mark_answered( site.run, newer.name )
+    old = client().get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()
+    new = client().get( "/api/explainers/preview", params={ "id": newer.name } ).json()
+    assert ( old[ "may_narrate" ], old[ "notes" ][ "answered_by" ] ) == ( False, newer.name )
+    assert ( new[ "may_narrate" ], new[ "answers" ], new[ "notes" ] ) == ( True, RUN_ID, None )

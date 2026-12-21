@@ -11,8 +11,9 @@
  * The server decides every rule: the length of a sentence, an empty scene, who may accept. This module only shows
  * what the server answers. Each scene has a box for notes about its chart, and Send notes saves them all in the run's
  * folder. Once they are sent the boxes are read-only and show the notes. The page then says whether Claude is working
- * on them, whether to start the skill again, or which new preview answers them. Narrate has its place in the page and
- * no behaviour here yet.
+ * on them, whether to start the skill again, or which new preview answers them. Narrate asks once, yes or no, and only
+ * Yes sends a request, because the narration buys speech. The server decides whether a run may be narrated. The page
+ * offers the button when the server says so, and only while the boxes show the words that were checked.
  */
 
 import { ApiError } from "../api/ApiClient";
@@ -24,6 +25,8 @@ export const VIEW_URL   = "/api/explainers/preview";
 export const REDRAW_URL = "/api/explainers/redraw";
 /** The Accept door: records a person's acceptance of one judged line. */
 export const ACCEPT_URL = "/api/explainers/accept";
+/** The Narrate door: queues the narration job, which buys speech. */
+export const NARRATE_URL = "/api/explainers/narrate";
 /** The notes door: saves one note per scene in the run's folder. */
 export const NOTES_URL  = "/api/explainers/notes";
 /** The address of a viewer, by run id. */
@@ -43,6 +46,7 @@ export const IDS = {
   length  : "explainer-length",
   scenes  : "explainer-scenes",
   redraw  : "explainer-redraw",
+  narrate    : "explainer-narrate",
   notesSend  : "explainer-notes-send",
   notesState : "explainer-notes-state",
 } as const;
@@ -91,7 +95,7 @@ export interface QuoteFault {
 
 /** The notes a run holds: what was sent, and where they stand. */
 export interface NotesView {
-  sent_at        : string;
+  sent_at        : string | null;
   texts          : Record<string, string>;
   answered_by    : string | null;
   claude_working : boolean;
@@ -101,6 +105,7 @@ export interface NotesView {
 export interface RunView {
   notes           : NotesView | null;
   run_id          : string;
+  answers         : string | null;
   title           : string;
   stage           : string;
   stopped_because : string | null;
@@ -109,6 +114,9 @@ export interface RunView {
   target_seconds  : number;
   seconds         : number | null;
   video           : string | null;
+  may_narrate     : boolean;
+  why_not         : string | null;
+  narrated        : boolean;
   claim_lost      : { job_id: string; at: string; because: string } | null;
   scenes_sha256   : string;
   scenes          : SceneView[];
@@ -145,6 +153,7 @@ const STAGE_WORDS: Record<string, string> = {
   "refused"     : "The checks refused some of the words. The reasons are beside them; change the words and press Redraw.",
   "cancelled"   : "This run was cancelled.",
   "dry run"     : "This was a dry run: a stand-in judge passed every sentence and nothing was drawn.",
+  "narrating"   : "Buying the speech, drawing the narrated video and joining it.",
   "interrupted" : "This run stopped part way, perhaps because the server restarted. Press Redraw to try again.",
 };
 
@@ -164,9 +173,25 @@ const FAULT_WORDS: Record<string, string> = {
  */
 export function stageText( view: RunView ): string {
   if ( view.stage === "failed" ) return `This run failed: ${view.stopped_because ?? "no reason was recorded"}.`;
-  if ( view.busy && ![ "queued", "checking", "drawing" ].includes( view.stage ) ) return "Another job is working on this run now, so the words cannot change.";
+  if ( view.busy && ![ "queued", "checking", "drawing", "narrating" ].includes( view.stage ) ) return "Another job is working on this run now, so the words cannot change.";
   if ( view.claim_lost && !view.busy ) return `This run lost its hold on the folder and stopped. ${view.claim_lost.because}`;
   return STAGE_WORDS[ view.stage ] ?? view.stage;
+}
+
+/**
+ * What the page says in place of the Narrate button, or null when the button is offered.
+ *
+ * Ensures:
+ *   - a narrated run says so
+ *   - a run with notes sent, or one that a job is working on, says nothing here, because the page says why elsewhere
+ *   - a run the server says may not be narrated gives the server's reason
+ *   - otherwise null
+ */
+export function narrateWords( view: RunView ): string | null {
+  if ( view.narrated ) return "This video is narrated.";
+  if ( view.notes !== null || view.busy ) return "";
+  if ( !view.may_narrate ) return view.why_not ?? "";
+  return null;
 }
 
 /**
@@ -295,6 +320,7 @@ export interface ExplainerPreview {
   load      : () => Promise<void>;
   redraw    : () => Promise<void>;
   sendNotes : () => Promise<void>;
+  narrate   : () => Promise<void>;
   isDirty   : () => boolean;
   view      : () => RunView | null;
 }
@@ -324,6 +350,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   let videoUrl                = "";
   let posting                 = false;
   let sending                 = false;
+  let asking                  = false;
+  let queued                  = false;
 
   const say = ( text: string ): void => {
     $( IDS.message ).textContent = text;
@@ -338,6 +366,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const enable  = (): void => {
     redrawEl.disabled = locked();
     for ( const box of boxes() ) box.readOnly = locked();
+    doc.querySelectorAll<HTMLButtonElement>( "[data-testid='explainer-narrate-start'], [data-testid='explainer-narrate-yes']" ).forEach( ( button ) => { button.disabled = locked() || isDirty(); } );
     sendEl.disabled = !notesOpen() || noteBoxes().every( ( box ) => box.value.trim() === "" );
     for ( const box of noteBoxes() ) box.readOnly = !notesOpen();
     doc.querySelectorAll<HTMLButtonElement>( "[data-testid='explainer-accept']" ).forEach( ( button ) => { button.disabled = locked() || isDirty(); } );
@@ -452,8 +481,39 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       list.append( section );
     } );
     showNotes( view );
+    showNarrate( view );
     light();
     enable();
+  }
+
+  function showNarrate( view: RunView ): void {
+    const place = $( IDS.narrate );
+    place.replaceChildren();
+    const words = narrateWords( view );
+    if ( words === null && queued ) {
+      place.append( element( "p", "explainer-narrate-queued", "The narration is queued. It buys the speech when its turn comes; reload this page to follow it." ) );
+    } else if ( words === null && asking ) {
+      place.append( element( "p", "explainer-narrate-ask", "Narrating buys speech and cannot be undone. Narrate this video now?" ) );
+      const yes     = element( "button", "explainer-narrate-yes", "Yes, narrate" );
+      yes.type      = "button";
+      yes.className = "btn btn-primary";
+      yes.addEventListener( "click", () => { void narrate(); } );
+      const no      = element( "button", "explainer-narrate-no", "No" );
+      no.type       = "button";
+      no.className  = "btn btn-secondary";
+      no.addEventListener( "click", () => { asking = false; showNarrate( view ); enable(); } );
+      place.append( yes, no );
+    } else if ( words === null ) {
+      const start     = element( "button", "explainer-narrate-start", "Narrate" );
+      start.type      = "button";
+      start.className = "btn btn-primary";
+      start.title     = "Buys speech for the checked words and joins it to the chart";
+      start.addEventListener( "click", () => { asking = true; showNarrate( view ); enable(); } );
+      place.append( start );
+    } else if ( words !== "" ) {
+      place.append( element( "p", "explainer-narrate-words", words ) );
+    }
+    place.hidden = place.childElementCount === 0;
   }
 
   function showNotes( view: RunView ): void {
@@ -501,6 +561,27 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     render( current );
     await showVideo( current );
     if ( current.busy || ( current.notes !== null && current.notes.answered_by === null ) ) timer = win.setTimeout( () => { void load(); }, POLL_MS );
+  }
+
+  async function narrate(): Promise<void> {
+    if ( locked() || isDirty() || !asking ) return;
+    say( "" );
+    posting = true;
+    enable();
+    try {
+      await api.post( `${NARRATE_URL}${query}`, {} );
+    } catch ( error ) {
+      posting = false;
+      asking  = false;
+      await load();   // a refusal means the run is not as the page showed it
+      say( refusalOf( error ).message );
+      return;
+    }
+    posting = false;
+    asking  = false;
+    queued  = true;
+    showNarrate( current as RunView );   // load() has run, so there is a view
+    enable();
   }
 
   async function sendNotes(): Promise<void> {
@@ -569,5 +650,5 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
 
   if ( runId === null || runId === "" ) say( "This page needs a run id. Open it from the link on the preview's card." );
   else void load();
-  return { load, redraw, sendNotes, isDirty, view: () => current };
+  return { load, redraw, sendNotes, narrate, isDirty, view: () => current };
 }

@@ -62,7 +62,7 @@ def _line( number, text, start, **over ):
 
 def _view( **over ):
     return {
-        "run_id": RUN, "notes": None, "title": "How a snooze works", "stage": "ready", "stopped_because": None, "busy": False, "claim_lost": None,
+        "run_id": RUN, "notes": None, "may_narrate": True, "why_not": None, "narrated": False, "title": "How a snooze works", "stage": "ready", "stopped_because": None, "busy": False, "claim_lost": None,
         "checks": { "result": "refused", "cause": None, "detail": None, "quotes": [] }, "target_seconds": 20, "seconds": 12, "video": VIDEO,
         "scenes_sha256": SHA,
         "scenes": [
@@ -83,11 +83,13 @@ class Server:
         self.redraws  = []          # what each Redraw sent
         self.accepts  = []
         self.notes    = []          # what each Send notes sent
+        self.narrates = []          # one entry for each Narrate request that left the page; the route answers it, so no server run starts
         self.answers  = []          # ( status, body ) for each Redraw, in turn
         page.route( re.compile( r".*/api/explainers/preview\?.*" ), self.view )
         page.route( re.compile( r".*/api/explainers/redraw\?.*" ), self.redraw )
         page.route( re.compile( r".*/api/explainers/accept\?.*" ), self.accept )
         page.route( re.compile( r".*/api/explainers/notes\?.*" ), self.send_notes )
+        page.route( re.compile( r".*/api/explainers/narrate\?.*" ), self.narrate )
         page.route( re.compile( r".*/api/docs/file\?.*" ), lambda route: route.fulfill( status=200, content_type="video/mp4", body=b"\x00" * 64 ) )
 
     def view( self, route ):
@@ -98,6 +100,10 @@ class Server:
         self.redraws.append( route.request.post_data_json )
         status, body = self.answers.pop( 0 )
         route.fulfill( status=status, content_type="application/json", body=json.dumps( body ) )
+
+    def narrate( self, route ):
+        self.narrates.append( route.request.url )
+        route.fulfill( status=200, content_type="application/json", body=json.dumps( { "job_id": "dn-e2e", "status": "waiting", "queue_position": 1 } ) )
 
     def send_notes( self, route ):
         sent = route.request.post_data_json
@@ -197,6 +203,26 @@ def test_explainer_preview_accept_sends_what_the_page_shows( page, server ):
     expect( verdict ).to_contain_text( "Accepted by rick@example.com at " )
     assert server.accepts == [ { "scene": "a-tap", "line": 2, "rests_on": "r2", "fault": "adds", "reason": "The page says nothing of keeping." } ]
     expect( page.get_by_test_id( "explainer-accept" ) ).to_have_count( 0 )
+
+
+def test_explainer_preview_narrate_asks_once_no_sends_nothing_and_yes_sends_one_request( page, server ):
+    narrate = page.get_by_test_id( "explainer-narrate-start" )
+    expect( narrate ).to_be_enabled()
+    narrate.click()
+    expect( page.get_by_test_id( "explainer-narrate-ask" ) ).to_contain_text( "buys speech and cannot be undone" )
+    page.get_by_test_id( "explainer-narrate-no" ).click()
+    expect( narrate ).to_be_visible()
+    assert server.narrates == []
+    narrate.click()
+    page.get_by_test_id( "explainer-narrate-yes" ).click()
+    expect( page.get_by_test_id( "explainer-narrate-queued" ) ).to_be_visible( timeout=TIMEOUT_MS )
+    assert len( server.narrates ) == 1 and server.narrates[ 0 ].endswith( f"/api/explainers/narrate?id={RUN}" )
+    expect( narrate ).to_have_count( 0 )
+
+
+def test_explainer_preview_narrate_is_off_while_the_boxes_differ_from_the_checked_words( page, server ):
+    _box( page, "a-tap/1" ).fill( "Something else." )
+    expect( page.get_by_test_id( "explainer-narrate-start" ) ).to_be_disabled()
 
 
 def _notes_of( server, **over ):
