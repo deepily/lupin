@@ -318,6 +318,57 @@ def test_the_embedded_font_holds_the_characters_of_a_status_only_when_one_is_use
     assert ord( "w" ) in letters( with_status ) and ord( "," ) in letters( with_status )
 
 
+def canvas_chart( captions=True, width=2400, height=1800 ):
+    """A chart of 2 by 2 boxes on a canvas of the given size, with a trace so its note shows."""
+    data = chart( { "a": { "one": at( 1, 1, label="A" ) }, "d": { "one": at( 2, 2, label="D" ) } }, [ scene( "trace", "ad", route=[ "a", "d" ], lines=( ( "a", "d" ), ) ) ], columns=2, rows=2 )
+    data[ "grid" ][ "canvas" ] = { "width": width, "height": height, **( {} if captions else { "captions": False } ) }
+    return data
+
+
+def test_the_frame_is_the_picture_without_a_canvas_and_the_canvas_fitted_to_it_with_one():
+    assert layout.find_frame( {} ) == { "width": 1920, "height": 1080, "reserve": 216, "view": ( 0, 0, 1920, 1080 ) }
+    kept = layout.find_frame( canvas_chart()[ "grid" ] )
+    free = layout.find_frame( canvas_chart( captions=False )[ "grid" ] )
+    assert ( kept[ "width" ], kept[ "height" ], kept[ "reserve" ] ) == ( 2400, 1800, 0 ) and kept[ "view" ] == pytest.approx( ( -800, 0, 4000, 2250 ) )
+    assert free[ "view" ] == pytest.approx( ( -400, 0, 3200, 1800 ) )
+
+
+def test_a_canvas_draws_in_its_own_size_and_the_view_fills_the_frame():
+    data = canvas_chart()
+    svg  = draw( data, times_of( data ), 1 )
+    assert 'viewBox="-800 0 4000 2250" width="1920" height="1080"' in svg
+    assert f'<rect x="-800" y="0" width="4000" height="2250" fill="{STYLE[ "background" ]}"/>' in svg
+    assert 'viewBox="0 0 1920 1080"' in draw( chart( { "a": { "one": at( 1 ) } }, [ scene( "still", "a" ) ] ), times_of( data ), 1 )
+
+
+def test_a_canvas_with_captions_ends_above_them_in_the_frame_and_without_them_fills_the_frame():
+    for captions, room in ( ( True, HEIGHT - CAPTION_HEIGHT ), ( False, HEIGHT ) ):
+        data  = canvas_chart( captions )
+        frame = layout.find_frame( data[ "grid" ] )
+        scale = WIDTH / frame[ "view" ][ 2 ]
+        low   = max( element[ "box" ][ 3 ] for element in lay_out( data, STYLE )[ 0 ][ "elements" ].values() )
+        assert low <= frame[ "height" ] and ( low - frame[ "view" ][ 1 ] ) * scale <= room
+        assert frame[ "height" ] * scale == pytest.approx( room )
+
+
+def test_a_canvas_grid_uses_the_whole_canvas_and_the_note_sits_at_the_bottom_of_it():
+    data  = canvas_chart( captions=False )
+    grid  = layout._measure_grid( data[ "grid" ], STYLE )
+    svg   = ElementTree.fromstring( draw( data, times_of( data ), 1 ) )
+    note  = next( text for text in svg.iter( "{http://www.w3.org/2000/svg}text" ) if text.text == NOTE )
+    assert grid[ "left" ] + grid[ "column" ] * grid[ "columns" ] <= 2400 and grid[ "top" ] + grid[ "row" ] * grid[ "rows" ] > HEIGHT
+    assert float( note.get( "x" ) ) == 1200 and float( note.get( "y" ) ) > 1700 and float( note.get( "y" ) ) < 1800
+
+
+def test_an_arrow_label_may_not_cross_the_edge_of_the_canvas_but_may_pass_the_frames():
+    data = canvas_chart( captions=False, width=6000, height=1800 )
+    data[ "grid" ].update( columns=4, rows=2 )
+    data[ "elements" ][ "d" ][ "one" ].update( column=4, row=1 )
+    data[ "arrows" ][ "one" ] = [ { "name": "a-d", "from": "a", "to": "d", "label": "across the wide canvas" } ]
+    label = lay_out( data, STYLE )[ 0 ][ "arrows" ][ 0 ][ "middle" ]
+    assert label is not None and WIDTH < label[ 0 ] < 6000
+
+
 def test_the_embedded_font_holds_every_character_of_the_detail_lines():
     data = chart( { "a": { "one": at( 1, label="Gate", kind="service", width=2, height=2, detail=[ "zq" ] ) } }, [ scene( "still", "a" ) ] )
     face = base64.b64decode( re.search( r"base64,([^)]+)\)", draw( data, times_of( data ), 1 ) ).group( 1 ) )

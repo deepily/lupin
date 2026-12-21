@@ -173,6 +173,8 @@ OPTIONAL = [
     ( ( "elements", "b", "before", "detail" ), [ "runs first", "and last" ] ),
     ( ( "arrows", "before", 0, "label" ), "asks" ),
     ( ( "arrows", "before", 0, "two_way" ), True ),
+    ( ( "grid", "canvas" ), { "width": 2400, "height": 1800 } ),
+    ( ( "grid", "canvas" ), { "width": 2400, "height": 1800, "captions": False } ),
     ( ( "arrows", "before", 0, "status" ), "planned" ),
     ( ( "elements", "b", "before", "status" ), "built, switched off" ),
     ( ( "scenes", 0, "scale_note" ), True ),
@@ -210,8 +212,8 @@ def test_a_speaker_is_a_podcast_voice_and_asking_touches_nothing_that_buys( repo
 
 def test_the_optional_fields_tested_are_all_of_them():
     """The route has tests of its own, because a trace must have one and no other scene may."""
-    tables = ( scenes._FILE_FIELDS, scenes._CARD_FIELDS, scenes._PLACE_FIELDS, scenes._ARROW_FIELDS, scenes._SCENE_FIELDS, scenes._LINE_FIELDS )
-    tested = { path[ -1 ] for path, _ in OPTIONAL } | { "lines", "route" }
+    tables = ( scenes._FILE_FIELDS, scenes._GRID_FIELDS, scenes._CARD_FIELDS, scenes._CANVAS_FIELDS, scenes._PLACE_FIELDS, scenes._ARROW_FIELDS, scenes._SCENE_FIELDS, scenes._LINE_FIELDS )
+    tested = { path[ -1 ] for path, _ in OPTIONAL } | { "lines", "route", "captions" }   # captions is set in the canvas entry above
     assert { name for _, optional in tables for name in optional } == tested
 
 
@@ -275,6 +277,11 @@ REFUSED = {
     "two_way not a flag"    : ( ( "arrows", "before", 0, "two_way" ), "yes", "arrow 1 in state 'before': 'two_way' must be true or false" ),
     "status unknown"        : ( ( "elements", "a", "before", "status" ), "soon", f"{PLACE}: 'status' must be \"built, switched off\" or \"planned\"" ),
     "arrow status unknown"  : ( ( "arrows", "before", 0, "status" ), "off", "arrow 1 in state 'before': 'status' must be \"built, switched off\" or \"planned\"" ),
+    "canvas not an object"  : ( ( "grid", "canvas" ), 5, "grid: 'canvas' must be an object" ),
+    "canvas without width"  : ( ( "grid", "canvas" ), { "height": 9 }, "canvas is missing the field 'width'" ),
+    "canvas width"          : ( ( "grid", "canvas" ), { "width": 0, "height": 9 }, "canvas: 'width' must be a whole number, 1 or more" ),
+    "canvas captions"       : ( ( "grid", "canvas" ), { "width": 9, "height": 9, "captions": "no" }, "canvas: 'captions' must be true or false" ),
+    "canvas unknown field"  : ( ( "grid", "canvas" ), { "width": 9, "height": 9, "zoom": 2 }, "canvas has an unknown field 'zoom'" ),
     "detail not a list"     : ( ( "elements", "a", "before", "detail" ), "text", f"{PLACE}: 'detail' must be a list of text with at least one entry" ),
     "detail left empty"     : ( ( "elements", "a", "before", "detail" ), [], f"{PLACE}: 'detail' must be a list of text with at least one entry" ),
     "detail on a group"     : ( ( "elements", "a", "before" ), { "column": 1, "row": 1, "label": "A box", "kind": "group", "detail": [ "x" ] }, f"{PLACE}: a group holds no detail" ),

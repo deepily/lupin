@@ -15,7 +15,7 @@ import math
 from xml.sax.saxutils import escape, quoteattr
 
 import cosa.utils.util as cu
-from cosa.agents.process_explainer.layout import HEIGHT, ICON_ROOM, WIDTH, find_area, find_middle, lay_out, note_middle
+from cosa.agents.process_explainer.layout import HEIGHT, ICON_ROOM, WIDTH, find_area, find_frame, find_middle, lay_out, note_middle
 from cosa.agents.process_explainer.style import STYLE_FILE, capital_height, embed_font, measure_text
 
 NOTE = "Durations are not to scale"
@@ -72,7 +72,7 @@ def draw( scenes, times, t ):
         *write( groups ),
         *arrows,
         *write( others ),
-        *( [ _write( [ NOTE ], ( WIDTH / 2, note_middle( style ) ), style[ "note" ], style ) ] if note else [] ),
+        *( [ _write( [ NOTE ], ( find_frame( scenes[ "grid" ] )[ "width" ] / 2, note_middle( style, find_frame( scenes[ "grid" ] ) ) ), style[ "note" ], style ) ] if note else [] ),
         "</svg>",
     ] )
 
@@ -344,12 +344,14 @@ def _open_svg( scenes, style ):
     labels += [ thing[ "status" ] for things in ( *( states.values() for states in scenes[ "elements" ].values() ), *scenes[ "arrows" ].values() ) for thing in things if "status" in thing ]
     labels += [ arrow[ "label" ] for arrows in scenes[ "arrows" ].values() for arrow in arrows if "label" in arrow ]
     font   = style[ "font" ]
+    view   = find_frame( scenes[ "grid" ] )[ "view" ]
+    corner = f' x="{_number( view[ 0 ] )}" y="{_number( view[ 1 ] )}"' if view[ :2 ] != ( 0, 0 ) else ""
     data   = embed_font( "".join( sorted( set( "".join( labels ) + NOTE ) ) ), font[ "file" ] )
     return [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" width="{WIDTH}" height="{HEIGHT}" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{' '.join( map( _number, view ) )}" width="{WIDTH}" height="{HEIGHT}" '
         f'style="font-family:\'{font[ "family" ]}\';font-kerning:none;font-variant-ligatures:none;text-rendering:geometricPrecision">',
         f"<style>@font-face{{font-family:'{font[ 'family' ]}';src:url({data}) format('truetype')}}</style>",
-        f'<rect width="{WIDTH}" height="{HEIGHT}" fill="{style[ "background" ]}"/>',
+        f'<rect{corner} width="{_number( view[ 2 ] )}" height="{_number( view[ 3 ] )}" fill="{style[ "background" ]}"/>',
     ]
 
 

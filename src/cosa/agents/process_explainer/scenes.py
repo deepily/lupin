@@ -54,7 +54,8 @@ _SPEAKER     = ( lambda value: isinstance( value, str ) and value.lower() in VOI
 _FILE_FIELDS  = ( { "title": _TEXT, "explainer": _TEXT, "target_seconds": _SECONDS, "grid": _OBJECT, "misreadings": _TEXTS, "states": _TEXTS,
                     "elements": _OBJECT, "arrows": _OBJECT, "scenes": _FILLED_LIST },
                   { "speaker": _SPEAKER, "title_card": _OBJECT, "closing_card": _OBJECT } )
-_GRID_FIELDS  = ( { "columns": _WHOLE, "rows": _WHOLE }, {} )
+_GRID_FIELDS  = ( { "columns": _WHOLE, "rows": _WHOLE }, { "canvas": _OBJECT } )
+_CANVAS_FIELDS = ( { "width": _WHOLE, "height": _WHOLE }, { "captions": _YES_NO } )
 _CARD_FIELDS  = ( { "heading": _TEXT }, { "lines": _TEXTS } )
 _PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KIND }, { "width": _WHOLE, "height": _WHOLE, "splits_from": _TEXT, "detail": _SHOWN, "status": _STATUS } )
 _ARROW_FIELDS = ( { "name": _TEXT, "from": _TEXT, "to": _TEXT }, { "label": _TEXT, "two_way": _YES_NO, "status": _STATUS } )
@@ -105,6 +106,7 @@ def check_scenes( data, repos ):
     if problems: raise ScriptError( "\n".join( problems ) )
     top      = _read_fields( data, "the scene file", _FILE_FIELDS, problems )
     grid     = _read_fields( top[ "grid" ], "grid", _GRID_FIELDS, problems ) if "grid" in top else {}
+    if "canvas" in grid: _read_fields( grid[ "canvas" ], "canvas", _CANVAS_FIELDS, problems )
     for card in ( "title_card", "closing_card" ):
         if card in top: _read_fields( top[ card ], card, _CARD_FIELDS, problems )
     if "explainer" in top:
