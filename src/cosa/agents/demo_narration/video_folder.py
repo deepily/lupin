@@ -178,6 +178,28 @@ def _folder_lock( directory ):
         yield
 
 
+def _read_marker_bytes( marker ):
+    """
+    The first 1024 bytes of a claim marker, exactly as written.
+
+    Requires:
+        - marker is a path-like or string
+
+    Ensures:
+        - returns the raw bytes, unstripped and undecoded
+        - returns None when the marker cannot be opened, is a link, or is not a regular file
+    """
+    try:
+        descriptor = os.open( marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK )
+    except OSError:
+        return None
+    if not stat.S_ISREG( os.fstat( descriptor ).st_mode ):
+        os.close( descriptor )
+        return None
+    with os.fdopen( descriptor, "rb" ) as handle:
+        return handle.read( 1024 )
+
+
 def _holds_claim( directory, owner ):
     """
     Say whether the marker is a file, not a link, whose text is owner.
@@ -189,15 +211,8 @@ def _holds_claim( directory, owner ):
     Ensures:
         - a marker that cannot be read counts as another run's
     """
-    try:
-        descriptor = os.open( Path( directory ) / MARKER_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK )
-    except OSError:
-        return False
-    if not stat.S_ISREG( os.fstat( descriptor ).st_mode ):
-        os.close( descriptor )
-        return False
-    with os.fdopen( descriptor, "rb" ) as handle:
-        return handle.read( 1024 ) == owner.encode( "utf-8" )
+    raw = _read_marker_bytes( Path( directory ) / MARKER_NAME )
+    return raw is not None and raw == owner.encode( "utf-8" )
 
 
 def _checked_owner( owner ):
@@ -289,15 +304,8 @@ def _read_live_marker( marker ):
     Ensures:
         - returns "" when the marker cannot be opened, is a link, or is not a regular file
     """
-    try:
-        descriptor = os.open( marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK )
-    except OSError:
-        return ""
-    if not stat.S_ISREG( os.fstat( descriptor ).st_mode ):
-        os.close( descriptor )
-        return ""
-    with os.fdopen( descriptor, "rb" ) as handle:
-        return handle.read( 1024 ).decode( "utf-8", errors="replace" ).strip()
+    raw = _read_marker_bytes( marker )
+    return "" if raw is None else raw.decode( "utf-8", errors="replace" ).strip()
 
 
 def release_narration( directory, owner ):
