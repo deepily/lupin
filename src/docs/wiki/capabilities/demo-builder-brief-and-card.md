@@ -23,14 +23,14 @@ The first half of [[demo-builder]]. It covers the model call, the clarification 
 
 ## The model call
 - `understand( client, brief, config, previous, kept, added )` asks the model once what the brief means.
-- `build_system_prompt` and `build_user_message` make its prompts. The user message carries the brief, the last reply, what he kept and what he wrote in.
+- `build_system_prompt` and `build_user_message` make its prompts. The user message carries the brief, the last reply, what they kept and what they wrote in.
 - `read_understanding` turns the JSON reply into an `Understanding`. It holds facets and extras, each an `Item`: a short name and a line saying what the video would show.
-- `carry_kept` puts back what he kept and the new reply left out.
+- `carry_kept` puts back what they kept and the new reply left out.
 - `DemoBuilderClient` is the bounded Claude Code client for these calls.
 
 ## The card
 - `build_card` builds the one clarification card.
-- `read_answers` reads the answers into an `Answers`. Its `added_something` is true when he wrote something in or asked for other ideas.
+- `read_answers` reads the answers into an `Answers`. Its `added_something` is true when they wrote something in or asked for other ideas.
 - `length_label` gives the card's name for a length target. `length_seconds` reads a length picked from the card or written in by hand.
 
 ## The settings

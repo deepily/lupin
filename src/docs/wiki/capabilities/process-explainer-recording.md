@@ -35,4 +35,4 @@ pins:
 - Mermaid places the boxes itself, so its picture does not look like the video.
 
 ## Watching the encoder
-- `process_alive( pid )` says whether a process still runs and has not ended as a zombie. `descendants_of( pid )` lists every process under a process at any depth, and is empty when the process is gone or has no children. The recorder uses them to find what to stop when an encoder passes its deadline.
+- `process_alive( pid )` says whether a process still runs and has not ended as a zombie. `descendants_of( pid )` lists every process under a process at any depth, and is empty when the process is gone or has no children. At the end of a recording `process_alive` guards the browser close, so a helper that already ended is not closed again. When a frame passes its deadline, `descendants_of` finds the helper's child processes to stop with it.
