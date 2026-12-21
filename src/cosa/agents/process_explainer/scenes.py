@@ -68,7 +68,7 @@ _PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KI
 _ARROW_FIELDS = ( { "name": _TEXT, "from": _TEXT, "to": _TEXT }, { "label": _TEXT, "two_way": _YES_NO, "status": _STATUS, "source": _OBJECT } )
 _SOURCE_FIELDS = ( {}, { "code": _CODE, "setting": _SETTING, "quote": _TEXT } )
 _SCENE_FIELDS = ( { "name": _NAME, "motion": _MOTION, "state": _TEXT, "shows": _SHOWN, "quote": _TEXT, "lines": _FILLED_LIST },
-                  { "route": _TEXTS, "scale_note": _YES_NO, "view": _SHOWN, "dot": _YES_NO } )
+                  { "route": _TEXTS, "scale_note": _YES_NO, "view": _SHOWN, "dot": _YES_NO, "dim": _YES_NO } )
 _LINE_FIELDS  = ( { "text": _TEXT }, { "on": _TEXTS } )
 
 
