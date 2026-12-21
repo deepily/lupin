@@ -31,13 +31,58 @@ from cosa.agents.process_explainer.record import write_stills
 from cosa.agents.process_explainer.timing import times_for
 from cosa.agents.process_explainer.voices import RATE_KEY
 from cosa.agents.shared.config_loader import required_non_negative_float
+from cosa.config.configuration_manager import ConfigurationManager
+from cosa.rest.routers._scope_registry import build_scope_registry
 from cosa.utils.file_hash import file_sha256
 from lupin_mcp.demo_video.compose import ComposeError
 from lupin_mcp.demo_video.demo_script import ScriptError
 
 OK, REFUSED, UNREADABLE = 0, 1, 2
 
+SERVER_PROJECTS = "/var/external-projects"   # where the server's container sees the folder that holds every project
+PROJECTS_ENV    = "LUPIN_EXTERNAL_PROJECTS"   # the same folder as this host sees it; derived from the project root when unset
 WORK_DIR = "io/process-explainer"   # under the project root: a folder per scene file, holding its stills and its checks.json
+
+
+class _HostConfig:
+    """The configuration manager, with the server's project paths moved to the host's."""
+
+    def __init__( self, config_mgr, projects ):
+        """Wrap config_mgr; projects is the host's folder that holds the projects."""
+        self._config_mgr = config_mgr
+        self._projects   = projects
+
+    def get_keys( self ):
+        """Give the wrapped manager's keys."""
+        return self._config_mgr.get_keys()
+
+    def get( self, key, **options ):
+        """Give the wrapped manager's value, with a server path turned into the host's."""
+        value = self._config_mgr.get( key, **options )
+        if isinstance( value, str ) and ( value == SERVER_PROJECTS or value.startswith( SERVER_PROJECTS + "/" ) ): return self._projects + value[ len( SERVER_PROJECTS ): ]
+        return value
+
+
+def host_repos( config_mgr=None, environ=None ):
+    """
+    Build the served repos as this host sees them.
+
+    Requires:
+        - config_mgr is a ConfigurationManager, or None for the process's own
+        - environ is a mapping standing in for os.environ in tests, or None
+
+    Ensures:
+        - returns what build_scope_registry returns, with each root the server finds under SERVER_PROJECTS moved to the
+          host's folder of projects: PROJECTS_ENV when set, else the folder above the main checkout of this project
+        - a scope whose folder is not on this host is left out, as build_scope_registry leaves it
+    """
+    environ = os.environ if environ is None else environ
+    config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ) if config_mgr is None else config_mgr
+    if environ.get( PROJECTS_ENV ): projects = environ[ PROJECTS_ENV ]
+    else:
+        parts    = Path( cu.get_project_root() ).parts
+        projects = str( Path( *parts[ :parts.index( ".claude" ) ] ).parent if ".claude" in parts else Path( *parts ).parent )
+    return build_scope_registry( _HostConfig( config_mgr, projects ) )
 
 
 def word_budget( target_seconds, card_seconds, words_per_minute ):
@@ -228,7 +273,7 @@ def main( argv=None, repos=None ):
 
     Requires:
         - argv is the command line after the program's name, or None for sys.argv
-        - repos is the served repos, or None for the ones the doc viewer serves
+        - repos is the served repos, or None for host_repos()
 
     Ensures:
         - returns the exit code named at the top of this module
@@ -246,7 +291,7 @@ def main( argv=None, repos=None ):
         args = parser.parse_args( argv )
     except SystemExit as stop:
         return UNREADABLE if stop.code else OK
-    repos = run_folder.served_repos() if repos is None else repos
+    repos = host_repos() if repos is None else repos
     if args.command == "budget":
         try:
             found = read_budget( args.length )

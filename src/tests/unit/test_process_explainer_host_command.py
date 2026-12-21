@@ -261,8 +261,43 @@ def test_the_copy_back_command_says_what_happened_and_exits_by_it( site, capsys 
     assert capsys.readouterr().out.endswith( runs.NOT_A_RUN + "\n" )
 
 
-def test_the_commands_with_no_repos_given_use_the_ones_the_doc_viewer_serves( site, capsys ):
-    assert hc.main( [ "copy-back", RUN_ID ] ) == hc.REFUSED   # served_repos is the site's, by the fixture
+class FakeConfig:
+    """A configuration manager holding a few external repo keys."""
+
+    values = { "external repos": [ "planning-is-prompting", "elsewhere" ], "external repo planning-is-prompting path": "/var/external-projects/planning-is-prompting",
+               "external repo planning-is-prompting allowed prefixes": [ "docs/" ], "external repo elsewhere path": "/srv/elsewhere", "external repo elsewhere allowed prefixes": [] }
+
+    def get_keys( self ): return list( self.values )
+
+    def get( self, key, default=None, **options ): return self.values.get( key, default )
+
+
+def test_the_hosts_repos_are_the_servers_with_each_container_path_moved_to_the_hosts_folder( tmp_path ):
+    ( tmp_path / "planning-is-prompting" ).mkdir()
+    found = hc.host_repos( FakeConfig(), environ={ hc.PROJECTS_ENV: str( tmp_path ) } )
+    assert sorted( found ) == [ "planning-is-prompting" ] and found[ "planning-is-prompting" ].root == str( tmp_path / "planning-is-prompting" )
+    assert found[ "planning-is-prompting" ].allowed_prefixes == ( "docs/", )   # a path that is not under the projects' folder is left as it is, and is not there
+
+
+@pytest.mark.parametrize( "root, expected", [ ( "/p/lupin/.claude/worktrees/seat-x", "/p" ), ( "/p/lupin", "/p" ) ] )
+def test_without_an_environment_setting_the_projects_folder_is_the_one_above_the_main_checkout( monkeypatch, root, expected ):
+    monkeypatch.setattr( cu, "get_project_root", lambda: root )
+    seen = []
+    monkeypatch.setattr( hc, "build_scope_registry", lambda config: seen.append( config.get( "external repo planning-is-prompting path" ) ) or {} )
+    hc.host_repos( FakeConfig(), environ={} )
+    assert seen == [ expected + "/planning-is-prompting" ]
+
+
+def test_with_no_configuration_manager_given_the_process_own_is_read( monkeypatch ):
+    made = []
+    monkeypatch.setattr( hc, "ConfigurationManager", lambda env_var_name: made.append( env_var_name ) or FakeConfig() )
+    monkeypatch.setattr( hc, "build_scope_registry", lambda config: {} )
+    assert hc.host_repos( environ={ hc.PROJECTS_ENV: "/x" } ) == {} and made == [ "LUPIN_CONFIG_MGR_CLI_ARGS" ]
+
+
+def test_the_commands_with_no_repos_given_use_the_hosts_repos( site, monkeypatch ):
+    monkeypatch.setattr( hc, "host_repos", lambda: site.repos )
+    assert hc.main( [ "copy-back", RUN_ID ] ) == hc.REFUSED
 
 
 def test_a_missing_or_unknown_command_is_unreadable_and_help_is_not_an_error( capsys ):
