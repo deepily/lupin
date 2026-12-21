@@ -1284,10 +1284,12 @@ def test_a_gap_between_two_scenes_keeps_the_end_of_the_first():
 
 
 
-def camera_of( names, moment=3.5 ):
+def camera_of( names, moment=3.5, flat=False ):
     """The viewBox near a scene's end, with the view given, and the viewBox of the whole drawing."""
-    data = chart( { "a": { "one": at( 1, 1, label="A" ) }, "c": { "one": at( 8, 1, label="C" ) }, "d": { "one": at( 8, 4, label="D" ) } },
-                  [ scene( "still", "acd", view=names ) ] )
+    data = chart( { "a": { "one": at( 1, 1, label="A" ) }, "c": { "one": at( 8, 1, label="C" ) }, "d": { "one": at( 8, 4, label="D" ) },
+                    "f": { "one": at( 2, 4, label="F" ) }, "g": { "one": at( 7, 4, label="G" ) } },
+                  [ scene( "still", "acdfg", view=names ) ] )
+    if flat: data[ "grid" ][ "canvas" ] = { "width": 3200, "height": 1800, "captions": False }
     plain = copy.deepcopy( data )
     del plain[ "scenes" ][ 0 ][ "view" ]
     box  = lambda drawn, at_: tuple( float( number ) for number in re.search( r'viewBox="([^"]+)"', draw( drawn, times_of( drawn ), at_ ) ).group( 1 ).split() )
@@ -1307,3 +1309,15 @@ def test_a_view_too_wide_for_the_drawing_shows_the_whole_drawing():
 def test_a_view_at_the_left_and_top_edges_starts_at_the_edge_of_the_drawing():
     ( left, top, width, height ), ( x, y, _, _ ) = camera_of( [ "a" ] )
     assert ( left, top ) == ( pytest.approx( x, abs=0.01 ), pytest.approx( y, abs=0.01 ) )
+
+
+def test_a_view_at_the_bottom_right_corner_ends_at_the_bottom_and_right_edges_of_the_drawing():
+    ( left, top, width, height ), ( x, y, whole_width, whole_height ) = camera_of( [ "f", "g" ], flat=True )   # wide, and centred on the bottom row
+    assert width < whole_width and height < whole_height   # so it is a view and not the whole drawing
+    assert top + height == pytest.approx( y + whole_height, abs=0.01 )
+
+
+@pytest.mark.parametrize( "names", [ [ "a", "c" ], [ "c", "d" ] ], ids=[ "wide but not tall", "tall but not wide" ] )
+def test_a_view_too_wide_or_too_tall_alone_shows_the_whole_drawing( names ):
+    seen, whole = camera_of( names )
+    assert seen == pytest.approx( whole, abs=0.01 )
