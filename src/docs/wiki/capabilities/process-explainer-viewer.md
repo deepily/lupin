@@ -24,7 +24,10 @@ The page where Rick reads a preview run ([[process-explainer-preview]]), edits i
   Every refusal above changes no file. When the queue does not take the job, the run says failed and the claim is released (502 `queue_failed`). The page then reads the run again, so its next Redraw sends the new hash.
 - The queued redraw job checks that the claim is still in its `owner` name (`_redraw_folder`), then checks and draws as a new run does. When the claim is gone, it notes `claim_lost` and draws nothing. When it is cancelled first, or its copy cannot be read, it gives the run back (`_give_back`).
 - `POST /api/explainers/accept?id=` (`accept_explainer_line`, admin only) passes `{ scene, line, rests_on, fault, reason }` to `accept_line`, with the login's email as the person. A refusal is 409 `not_accepted`; a false quote can never be accepted.
-- Narrate and the chart notes have hidden places in the page (`explainer-narrate`, `explainer-notes`) and no behaviour yet.
+- Narrate has a hidden place in the page (`explainer-narrate`) and no behaviour yet.
+- **Chart notes** (`cosa/agents/process_explainer/notes.py`). Each scene has a notes box (`explainer-note`). Send notes posts every box to `/api/explainers/notes`, which saves `notes.json` in the run folder and refuses a non-admin and every bad id. Once sent, the boxes are read-only. The run can no longer be narrated, because its chart is the one the person wanted changed.
+- The skill's session waits with `python -m cosa.agents.process_explainer.notes <run folder>`, which refreshes a `waiting` file at every look and prints the notes. The viewer says Claude is working on them when `waiting` is under a minute old. Otherwise it says to start the skill again with the run's id.
+- A new preview run names the run it answers. It writes its own id into the old `notes.json`, and the old viewer then links to it.
 
 ## Don't
 - Don't draw inside the Redraw request. It queues a job, and the folder's claim makes a second Redraw, or a narration, wait its turn.

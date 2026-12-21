@@ -60,10 +60,11 @@ def save_notes( directory, scene_names, texts ):
     kept = { name: texts.get( name, "" ).strip() for name in scene_names }
     if not any( kept.values() ): raise NotesRefused( "There is nothing to send: every note is empty." )
     with folders._folder_lock( directory ):
-        earlier = read_notes( directory )
-        if earlier is not None and earlier.get( "answered_by" ): raise NotesRefused( "A new preview run has already answered the notes on this run, so they cannot be changed." )
-        saved = { "sent_at": datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ), "notes": kept, "answered_by": None }
-        write_json_atomic( Path( directory ) / NOTES_NAME, saved, indent=2, trailing_newline=True )
+        earlier  = read_notes( directory )
+        answered = earlier is not None and bool( earlier.get( "answered_by" ) )
+        saved    = { "sent_at": datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ), "notes": kept, "answered_by": None }
+        if not answered: write_json_atomic( Path( directory ) / NOTES_NAME, saved, indent=2, trailing_newline=True )
+    if answered: raise NotesRefused( "A new preview run has already answered the notes on this run, so they cannot be changed." )
     return saved
 
 
@@ -77,11 +78,12 @@ def mark_answered( directory, run_id ):
     """
     path = Path( directory ) / NOTES_NAME
     with folders._folder_lock( directory ):
-        held = load_json_dict( path, default=None )
-        if held is None or held.get( "answered_by" ): return False
-        held[ "answered_by" ] = run_id
-        write_json_atomic( path, held, indent=2, trailing_newline=True )
-    return True
+        held     = load_json_dict( path, default=None )
+        marking  = held is not None and not held.get( "answered_by" )
+        if marking:
+            held[ "answered_by" ] = run_id
+            write_json_atomic( path, held, indent=2, trailing_newline=True )
+    return marking
 
 
 def is_unanswered( notes ):

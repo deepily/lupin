@@ -13,8 +13,8 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { ApiError } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import type { ApiClient } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import {
-  VIEW_URL, REDRAW_URL, ACCEPT_URL, POLL_MS, IDS,
-  stageText, verdictText, canAccept, lineAt, refusalOf, videoLoader, bindExplainerPreview,
+  VIEW_URL, REDRAW_URL, ACCEPT_URL, NOTES_URL, VIEWER_URL, POLL_MS, IDS,
+  notesText, stageText, verdictText, canAccept, lineAt, refusalOf, videoLoader, bindExplainerPreview,
 } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 import type { LineView, RunView, PreviewWindowLike } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 
@@ -37,7 +37,7 @@ function runView( over: Partial<RunView> = {} ): RunView {
   return {
     run_id: RUN, title: "How a snooze works", stage: "ready", stopped_because: null, busy: false,
     checks: { result: "refused", cause: null, detail: null, quotes: [] }, target_seconds: 20, seconds: 12.4,
-    video: "/api/docs/file?path=preview.mp4", claim_lost: null, scenes_sha256: SHA,
+    video: "/api/docs/file?path=preview.mp4", notes: null, claim_lost: null, scenes_sha256: SHA,
     scenes: [
       { name: "a-tap", quote: "The phone asks the server to wait.", lines: [
         line(),
@@ -134,7 +134,8 @@ function buildPage(): void {
     <p id="${IDS.message}" hidden></p><p id="${IDS.checks}" hidden></p>
     <video id="${IDS.video}" hidden></video><p id="${IDS.length}"></p>
     <div id="${IDS.scenes}"></div>
-    <button id="${IDS.redraw}" disabled>Redraw</button>`;
+    <button id="${IDS.redraw}" disabled>Redraw</button>
+    <button id="${IDS.notesSend}" disabled>Send notes</button><p id="${IDS.notesState}" hidden></p>`;
 }
 beforeEach( buildPage );
 
@@ -233,7 +234,7 @@ test( "a ready run shows its words in boxes, the verdicts beside them, the lengt
   assert.deepEqual( verdicts.map( ( v ) => v.dataset.result ), [ "pass", "refused", "pass" ] );
   assert.equal( all( "explainer-accept" ).length, 1 );
   assert.equal( all( "explainer-accept" )[ 0 ]!.closest( "[data-testid='explainer-line']" )!.getAttribute( "data-key" ), "a-tap/2" );
-  assert.equal( all( "explainer-notes" ).length, 2 );
+  assert.equal( all( "explainer-note" ).length, 2 );
   assert.deepEqual( loaded, [ "/api/docs/file?path=preview.mp4" ] );
   assert.equal( ( $( IDS.video ) as HTMLVideoElement ).getAttribute( "src" ), "blob:/api/docs/file?path=preview.mp4" );
   assert.equal( $( IDS.video ).hidden, false );
@@ -528,4 +529,122 @@ test( "a Redraw that never reached the server says so and reads nothing again", 
   assert.equal( $( IDS.message ).textContent, "The server could not be reached: offline" );
   assert.equal( net.calls.length, 2 );
   assert.equal( page.isDirty(), true );
+} );
+
+// ---- chart notes (step 5.3)
+
+const sentNotes = ( over: Partial<NonNullable<RunView[ "notes" ]>> = {} ): NonNullable<RunView[ "notes" ]> =>
+  ( { sent_at: "2026-12-21T15:00:00+00:00", texts: { "a-tap": "The arrow points the wrong way.", "a-restart": "" }, answered_by: null, claude_working: false, ...over } );
+const noteBox = ( index: number ): HTMLTextAreaElement => all( "explainer-note" )[ index ] as HTMLTextAreaElement;
+const sendButton = (): HTMLButtonElement => $( IDS.notesSend ) as HTMLButtonElement;
+
+test( "the notes doors are written out", () => {
+  assert.deepEqual( [ NOTES_URL, VIEWER_URL ], [ "/api/explainers/notes", "/app/explainers/preview" ] );
+} );
+
+test( "notesText says nothing before notes are sent, and the right thing after", () => {
+  assert.equal( notesText( runView() ), "" );
+  assert.equal( notesText( runView( { notes: sentNotes( { claude_working: true } ) } ) ), "Your notes are sent. Claude is working on your notes." );
+  assert.equal( notesText( runView( { notes: sentNotes() } ) ), `Your notes are saved. Start the skill again with this run's id, ${RUN}.` );
+  assert.equal( notesText( runView( { notes: sentNotes( { answered_by: "demo-2" } ) } ) ), "Your notes were answered by a new preview:" );
+} );
+
+test( "each scene has an empty notes box, and Send notes is off until a box has words", async () => {
+  const net = fakeApi( runView() );
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.deepEqual( all( "explainer-note" ).map( ( box ) => [ ( box as HTMLTextAreaElement ).value, ( box as HTMLTextAreaElement ).readOnly ] ), [ [ "", false ], [ "", false ] ] );
+  assert.equal( sendButton().disabled, true );
+  assert.equal( $( IDS.notesState ).hidden, true );
+  noteBox( 1 ).value = "   ";
+  noteBox( 1 ).dispatchEvent( new Event( "input" ) );
+  assert.equal( sendButton().disabled, true );
+  noteBox( 1 ).value = "Wrong colours.";
+  noteBox( 1 ).dispatchEvent( new Event( "input" ) );
+  assert.equal( sendButton().disabled, false );
+} );
+
+test( "Send notes sends every scene's note, then reads the run again and shows them kept", async () => {
+  const kept = runView( { notes: sentNotes( { texts: { "a-tap": "The arrow points the wrong way.", "a-restart": "Wrong colours." } } ) } );
+  const net = fakeApi( runView(), { sent_at: "x" }, kept );
+  const { win, timers } = fakeWindow();
+  const { page } = open( net.api, win );
+  await flush();
+  noteBox( 0 ).value = "The arrow points the wrong way.";
+  noteBox( 1 ).value = "Wrong colours.";
+  noteBox( 1 ).dispatchEvent( new Event( "input" ) );
+  sendButton().dispatchEvent( new Event( "click" ) );
+  await flush();
+  assert.deepEqual( net.calls[ 1 ], { method: "POST", path: `${NOTES_URL}?id=${RUN}`, body: { notes: [
+    { scene: "a-tap", text: "The arrow points the wrong way." }, { scene: "a-restart", text: "Wrong colours." } ] } } );
+  assert.equal( net.calls.length, 3 );
+  assert.deepEqual( all( "explainer-note" ).map( ( box ) => [ ( box as HTMLTextAreaElement ).value, ( box as HTMLTextAreaElement ).readOnly ] ),
+                    [ [ "The arrow points the wrong way.", true ], [ "Wrong colours.", true ] ] );
+  assert.equal( sendButton().disabled, true );
+  assert.equal( $( IDS.notesState ).hidden, false );
+  assert.match( $( IDS.notesState ).textContent ?? "", /Start the skill again with this run's id/ );
+  assert.equal( page.isDirty(), false );
+  assert.equal( timers.length, 1, "unanswered notes are looked at again" );
+  assert.equal( timers[ 0 ]!.ms, POLL_MS );
+} );
+
+test( "a page whose notes Claude is working on says so", async () => {
+  const net = fakeApi( runView( { notes: sentNotes( { claude_working: true } ) } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.notesState ).textContent, "Your notes are sent. Claude is working on your notes." );
+  assert.equal( all( "explainer-notes-answer" ).length, 0 );
+} );
+
+test( "answered notes link the new preview, and the old page stops looking again", async () => {
+  const net = fakeApi( runView( { notes: sentNotes( { answered_by: "demo-20261221T180000Z-beef" } ) } ) );
+  const { win, timers } = fakeWindow();
+  open( net.api, win );
+  await flush();
+  const link = all( "explainer-notes-answer" )[ 0 ] as HTMLAnchorElement;
+  assert.equal( link.getAttribute( "href" ), "/app/explainers/preview?id=demo-20261221T180000Z-beef" );
+  assert.equal( $( IDS.notesState ).textContent, "Your notes were answered by a new preview: demo-20261221T180000Z-beef" );
+  assert.equal( timers.length, 0 );
+  assert.equal( sendButton().disabled, true );
+} );
+
+test( "a refused Send notes shows the reason, keeps the words, and lets the person send again", async () => {
+  const refused = answer( 409, NOTES_URL, { code: "notes_refused", message: "A new preview run has already answered the notes on this run, so they cannot be changed." } );
+  const net = fakeApi( runView(), refused );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  noteBox( 0 ).value = "Wrong arrow.";
+  noteBox( 0 ).dispatchEvent( new Event( "input" ) );
+  await page.sendNotes();
+  assert.match( $( IDS.message ).textContent ?? "", /already answered the notes/ );
+  assert.equal( noteBox( 0 ).value, "Wrong arrow." );
+  assert.equal( sendButton().disabled, false );
+  assert.equal( net.calls.length, 2 );
+} );
+
+test( "Send notes with nothing to send, or once notes were sent, asks the server nothing", async () => {
+  const net = fakeApi( runView() );
+  const { page } = open( net.api, fakeWindow().win );
+  await page.sendNotes();   // no view yet: the page is still loading
+  await flush();
+  await page.sendNotes();   // every box is empty
+  assert.equal( net.calls.length, 1 );
+  const sent = fakeApi( runView( { notes: sentNotes() } ) );
+  const second = open( sent.api, fakeWindow().win );
+  await flush();
+  await second.page.sendNotes();
+  assert.equal( sent.calls.length, 1 );
+} );
+
+test( "leaving the page with unsent notes asks the browser to warn, and not after they are sent", async () => {
+  const net = fakeApi( runView(), { sent_at: "x" }, runView( { notes: sentNotes() } ) );
+  const { win, leave } = fakeWindow();
+  const { page } = open( net.api, win );
+  await flush();
+  assert.equal( leave().prevented, false );
+  noteBox( 0 ).value = "Wrong arrow.";
+  noteBox( 0 ).dispatchEvent( new Event( "input" ) );
+  assert.equal( leave().prevented, true );
+  await page.sendNotes();
+  assert.equal( leave().prevented, false );
 } );
