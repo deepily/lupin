@@ -20,6 +20,10 @@ from cosa.agents.process_explainer.style import STYLE_FILE, capital_height, embe
 
 NOTE = "Durations are not to scale"
 
+CYLINDER_RIM = 0.14                                                     # the height of the ellipse at each end of a database, as part of its box
+CLOUD_SIZE   = ( 100, 60 )                                              # the cloud's outline is drawn in this space and stretched to the box
+CLOUD        = "M24,58 C8,58 1,47 5,35 C7,25 16,21 25,23 C27,11 40,3 52,8 C60,2 76,3 81,15 C93,13 99,26 96,37 C99,49 93,58 80,57 Z"
+
 
 def draw( scenes, times, t ):
     """
@@ -374,8 +378,7 @@ def _draw_body( element, box, middle, shown, look, style ):
     """Draw an element's box and label, with a person's figure, in the colours of look."""
     left, top, right, bottom = box
     dash  = f' stroke-dasharray="{look[ "dash" ]}"' if "dash" in look else ""
-    body  = ( f'<rect x="{_number( left )}" y="{_number( top )}" width="{_number( right - left )}" height="{_number( bottom - top )}" rx="{_number( look[ "radius" ] )}" '
-              f'fill="{look[ "fill" ]}" stroke="{look[ "stroke" ]}" stroke-width="{_number( look[ "stroke_width" ] )}"{dash}/>' )
+    body  = _draw_shape( look.get( "shape", "box" ), box, look, dash )
     label = ""
     icon  = look.get( "icon", 0 )
     if icon:
@@ -385,6 +388,24 @@ def _draw_body( element, box, middle, shown, look, style ):
         middle = ( middle[ 0 ] + icon * ICON_ROOM / 2, middle[ 1 ] )
     label += _write( element[ "lines" ], middle, look, style )
     return body + ( f'<g opacity="{_number( shown )}">{label}</g>' if shown > 0 else "" )
+
+
+def _draw_shape( shape, box, look, dash ):
+    """Draw an element's outline in the colours of look: a box, a cylinder or a cloud."""
+    left, top, right, bottom = box
+    width, height = right - left, bottom - top
+    paint = f'fill="{look[ "fill" ]}" stroke="{look[ "stroke" ]}" stroke-width="{_number( look[ "stroke_width" ] )}"{dash}'
+    if shape == "box":
+        return f'<rect x="{_number( left )}" y="{_number( top )}" width="{_number( width )}" height="{_number( height )}" rx="{_number( look[ "radius" ] )}" {paint}/>'
+    if shape == "cylinder":
+        rim  = min( height * CYLINDER_RIM, width / 4 )
+        ends = f"{_number( width / 2 )},{_number( rim )} 0 0"
+        return ( f'<path d="M{_number( left )},{_number( top + rim )} A{ends} 1 {_number( right )},{_number( top + rim )} '
+                 f'L{_number( right )},{_number( bottom - rim )} A{ends} 1 {_number( left )},{_number( bottom - rim )} z" {paint}/>'
+                 f'<path d="M{_number( left )},{_number( top + rim )} A{ends} 0 {_number( right )},{_number( top + rim )}" fill="none" '
+                 f'stroke="{look[ "stroke" ]}" stroke-width="{_number( look[ "stroke_width" ] )}"/>' )
+    return ( f'<path d="{CLOUD}" transform="translate({_number( left )},{_number( top )}) scale({_number( width / CLOUD_SIZE[ 0 ] )},{_number( height / CLOUD_SIZE[ 1 ] )})" '
+             f'vector-effect="non-scaling-stroke" {paint}/>' )
 
 
 def _draw_arrow( arrow, opacity, lit, style ):
