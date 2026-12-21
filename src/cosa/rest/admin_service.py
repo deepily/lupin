@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func
 
 from cosa.rest.db.database import get_db
-from cosa.rest.db.repositories import UserRepository, AuthAuditLogRepository, FailedLoginAttemptRepository
+from cosa.rest.db.repositories import UserRepository
 from cosa.rest.user_service import get_user_by_id, get_user_by_email, create_user, mark_email_verified
 from cosa.rest.password_service import hash_password, validate_password_strength
 from cosa.rest.refresh_token_service import revoke_all_user_tokens
@@ -131,19 +131,15 @@ def get_user_details( user_id: str ) -> Optional[Dict]:
         return None
 
     try:
-        # Convert user_id to UUID
+        # Validate the UUID here so a malformed id still prints, as it always did
         user_uuid = uuid.UUID( user_id )
 
+        # Base dict comes from get_user_by_id; a DB failure re-raises so it is printed below
+        user_details = get_user_by_id( user_id, raise_on_db_error=True )
+        if user_details is None:
+            return None
+
         with get_db() as session:
-            user_repo = UserRepository( session )
-            audit_repo = AuthAuditLogRepository( session )
-            failed_repo = FailedLoginAttemptRepository( session )
-
-            # Get user
-            user = user_repo.get_by_id( user_uuid )
-            if not user:
-                return None
-
             # Get audit log count
             from cosa.rest.postgres_models import AuthAuditLog
             audit_count = session.query( AuthAuditLog ).filter(
@@ -153,22 +149,13 @@ def get_user_details( user_id: str ) -> Optional[Dict]:
             # Get failed login count
             from cosa.rest.postgres_models import FailedLoginAttempt
             failed_login_count = session.query( FailedLoginAttempt ).filter(
-                FailedLoginAttempt.email == user.email
+                FailedLoginAttempt.email == user_details[ "email" ]
             ).count()
 
-            user_details = {
-                "id"                  : str( user.id ),
-                "email"               : user.email,
-                "roles"               : user.roles if user.roles else ["user"],
-                "email_verified"      : user.email_verified,
-                "is_active"           : user.is_active,
-                "created_at"          : user.created_at.isoformat() if user.created_at else None,
-                "last_login_at"       : user.last_login_at.isoformat() if user.last_login_at else None,
-                "audit_log_count"     : audit_count,
-                "failed_login_count"  : failed_login_count
-            }
+        user_details[ "audit_log_count" ]    = audit_count
+        user_details[ "failed_login_count" ] = failed_login_count
 
-            return user_details
+        return user_details
 
     except ValueError:
         print( f"Invalid user_id format: {user_id}" )
