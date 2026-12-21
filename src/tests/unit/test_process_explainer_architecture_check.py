@@ -245,3 +245,12 @@ def test_a_repo_that_could_not_be_read_is_named_in_the_failure( tmp_path, config
     folder = tmp_path / "f"; checks_file( folder )
     with pytest.raises( checks.ChecksFailed ) as stopped: ac.check_architecture( path, {}, str( folder ), config )
     assert str( stopped.value ).startswith( f"{REPO}: could not check" )
+
+
+def test_refused_lines_come_before_could_not_check_lines_in_one_failure( tmp_path, config, load ):
+    path, _ = scene_file( tmp_path, GATE, setting=WRONG )
+    folder = tmp_path / "f"; checks_file( folder )
+    with pytest.raises( checks.ChecksFailed ) as stopped: ac.check_architecture( path, {}, str( folder ), config )
+    lines = str( stopped.value ).split( "\n" )
+    assert stopped.value.checks[ "result" ] == checks.REFUSED and len( lines ) == 2
+    assert "kernel gate reader" in lines[ 0 ] and lines[ 1 ].startswith( f"{REPO}: could not check" )
