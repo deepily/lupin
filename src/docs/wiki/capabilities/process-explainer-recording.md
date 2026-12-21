@@ -5,6 +5,8 @@ pins:
   - cosa.agents.process_explainer.mermaid.write_mermaid@1526641a6a
   - cosa.agents.process_explainer.record.check_browser@06f331a8ca
   - cosa.agents.process_explainer.record.record_video@31da3f2028
+  - cosa.agents.process_explainer.record.descendants_of@1988f575fb
+  - cosa.agents.process_explainer.record.process_alive@8b426698d6
 ---
 # Process explainer: the silent video and the Mermaid text
 `record_video( scenes, times, output_path, on_progress, should_stop )` (`src/cosa/agents/process_explainer/record.py`) draws every moment of the [[process-explainer-charts]] into a silent mp4. `write_mermaid( scenes )` (`mermaid.py`) gives the same charts as text.
@@ -31,3 +33,6 @@ pins:
 - An element has the same id, `e1` and up, in every scene. A group is a `subgraph` round what lies wholly inside it.
 - Every mark that could mean something to Mermaid is written as a character code. So a quote, a bracket or the word "end" in a label is only text.
 - Mermaid places the boxes itself, so its picture does not look like the video.
+
+## Watching the encoder
+- `process_alive( pid )` says whether a process still runs and has not ended as a zombie. `descendants_of( pid )` lists every process under a process at any depth, and is empty when the process is gone or has no children. The recorder uses them to find what to stop when an encoder passes its deadline.

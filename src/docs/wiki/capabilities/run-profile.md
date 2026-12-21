@@ -4,8 +4,8 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.run_profile.RunProfileError@5565120950
   - lupin_mcp.run_profile.run_profile_path_from_env@5b9c93b58d
-  - lupin_mcp.run_profile.read_run_profile@324eccfae0
-  - lupin_mcp.run_profile.write_run_profile@2beb6f6337
+  - lupin_mcp.run_profile.read_run_profile@0be8c7ff3a
+  - lupin_mcp.run_profile.write_run_profile@8d91b969e4
   - lupin_mcp.run_profile.seat_deny_rules@ac0ed63832
   - lupin_mcp.run_profile.seat_claude_args@12a80cea72
   - lupin_mcp.run_profile.seat_model@eb479a4204
@@ -20,8 +20,8 @@ pins:
 
 ## The file
 - It is a JSON object with `run_id`, `run_tree`, `model`, `deny_rules` and `may_spawn`.
-- `read_run_profile` checks it. `run_id` is 1 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit. `run_tree` is an absolute path to an existing directory. The model and every deny rule are non-blank text. Anything else raises `RunProfileError`, a `ValueError`, naming the file.
-- `write_run_profile` writes it once and reads it back. A file already at the path raises `FileExistsError`.
+- `read_run_profile( path, seat_tree=None )` checks it. `run_id` is 1 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit. `run_tree` is an absolute path to an existing directory. Given `seat_tree`, `run_tree` must equal it and need not exist, because the reader may not be able to see the seat account's home. The model and every deny rule are non-blank text. Anything else raises `RunProfileError`, a `ValueError`, naming the file.
+- `write_run_profile` writes it once and reads it back, passing its `seat_tree` argument on to the reader. A file already at the path raises `FileExistsError`.
 - `run_profile_path_from_env` returns the stripped `LUPIN_RUN_PROFILE`, or None when it is absent or blank.
 - It may also hold `model_route`, which is `max` or `vertex`. `vertex` is refused today.
 - It may also hold `answer_sheet`, checked by `read_answer_sheet`, which lets the ask tools answer from the run's sheet. The keys are listed in the `run_profile` module docstring, and a measured run must name a freeze point. `src/lupin_mcp/answer_sheet_hook.py` reads it.

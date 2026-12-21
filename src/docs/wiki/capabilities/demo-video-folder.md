@@ -21,6 +21,8 @@ pins:
   - lupin_mcp.demo_video.retention.sweep@c977a6cedd
   - lupin_mcp.demo_video.retention.tier_of@9df84fe1c2
   - lupin_mcp.demo_video.retention.video_folders@a6fbc57396
+  - cosa.agents.demo_narration.video_folder.folder_name_of@e94e13b179
+  - cosa.agents.demo_narration.video_folder.is_feature_demo@ba8e520f94
 ---
 # Demo video folder
 The rules every reader of a demo video folder shares, and the sweep that deletes old ones. The gallery is [[demo-video-gallery-and-narration]].

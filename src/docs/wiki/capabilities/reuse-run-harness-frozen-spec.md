@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.reuse_harness.freeze.feature_ids@e85d28121f
   - lupin_mcp.reuse_harness.freeze.collect_tests@80b38659f6
   - lupin_mcp.reuse_harness.freeze.check_feature_map@95d745bad4
-  - lupin_mcp.reuse_harness.freeze.build_spec@2e87517aaf
+  - lupin_mcp.reuse_harness.freeze.build_spec@2d90b16073
   - lupin_mcp.reuse_harness.gitrepo.GitRepo@9ea9104ce4
   - lupin_mcp.reuse_harness.gitrepo.GitRepo.resolve@9ebbe77b9f
   - lupin_mcp.reuse_harness.gitrepo.GitRepo.is_ancestor@ee333aff62
@@ -19,7 +19,7 @@ This page covers how a run's spec comes from the commit Rick froze. See [[reuse-
 
 ## What it reads
 - `build_spec` reads the test files and the feature list from the frozen commit. It never reads the tip of main.
-- A sha that names no commit, or that main does not hold, is `NOT_FROZEN`.
+- A sha that names no commit, or that the reference line (`main_ref`) does not hold, is `NOT_FROZEN`. So is a clone that has no such reference to ask. A scored run asks `main`; a pilot or a dry run asks the clone's own `HEAD`, since nothing is frozen yet ([[reuse-run-harness-start]]).
 - `GitRepo` answers four questions from the commit. They are its full sha, whether main holds it, the files directly in a folder, and one file's text.
 
 ## What it refuses

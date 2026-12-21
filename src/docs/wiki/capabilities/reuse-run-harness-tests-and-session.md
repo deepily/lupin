@@ -8,7 +8,7 @@ pins:
   - lupin_mcp.reuse_harness.session.blocks_of@e8adeb7fdd
   - lupin_mcp.reuse_harness.session.init_of@2a5948dc75
   - lupin_mcp.reuse_harness.session.surface_listed@0ce85043be
-  - lupin_mcp.reuse_harness.session.surface_answered@7a7b53f83f
+  - lupin_mcp.reuse_harness.session.surface_answered@2072ae9a48
   - lupin_mcp.reuse_harness.session.Sessions@0d424afe8f
   - lupin_mcp.reuse_harness.session.Sessions.bind@8cb4a647b1
   - lupin_mcp.reuse_harness.session.Sessions.probe@f60015607c
@@ -33,7 +33,7 @@ Named gap: no real `claude` command has been started. The deny rules and the hoo
 ## The headless session
 - A session is a headless `claude -p` process with project hooks off. Both arms get the same MCP config.
 - `probe` starts a short session and asks it to call one surface.
-- `surface_answered` reads the init event's tool and skill lists first, so a model that declines the prompt proves nothing. A call that was not refused also counts. A denied tool leaves the tool list. A denied skill stays in the skill list (measured on claude 2.1.310). Only the folder removal hides the reviewer.
+- `surface_answered` reads the init event's tool and skill lists first, so a model that declines the prompt proves nothing. A call that was not refused also counts. A denied tool leaves the tool list. A denied skill stays in the skill list (measured on claude 2.1.310). Only the folder removal hides the reviewer. A call of the reviewer that the Skill tool answers with an unknown-skill error counts as refused, for that surface only.
 - Output with no init event, or none with a tool list, is `PROBE_BLIND`. It is never read as a denial.
 - `work` runs one slice. The first slice starts the session with the brief and later slices resume it.
 - Seat hours are the wall time times the seats. The slice also reports `seats`, the seats plus the most subagent calls in one message. Two own stops in a row mean it has finished.

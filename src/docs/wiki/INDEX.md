@@ -955,6 +955,13 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[rest-cron-job-switches]] — the on/off key of each scheduled job, its read and write module, the GET and PUT endpoint and the legacy accordion. `cosa.rest` (cron_job_switches, routers.cron_jobs)
 - [[cc-hook-cron-switch-guard]] — the PreToolUse guard and the pre-commit check that stop a hand edit of a scheduled-job switch. `lupin_cli.claude_code.hooks.lib` (cron_switch_guard, cron_switch_commit_check)
 - [[web-client-render-chrome-and-settings]] — the nav bar, section toolbar, debug, filter settings and system status panes. `src.lupin_app.static.js.multiplexer.render` (NavBarRenderer, SectionToolbarRenderer, DebugPanelRenderer, FilterSettingsRenderer, SystemStatusRenderer)
+- [[agent-stale-server-advice]] — the plain-words advice for a job error caused by a server running older code than the files on disk. `cosa.agents.shared` (stale_server)
+- [[cc-listener-sessions-script]] — the script that lists the server's WebSocket sessions for every account in a credentials file. `scripts` (cc_listener_sessions)
+- [[demo-builder-brief-and-card]] — the demo builder's model call, clarification card and settings. `cosa.agents.demo_builder` (brief, card, client, config)
+- [[demo-builder-folder-and-script-card]] — the demo builder's folder, scene list and the script card shown before recording. `cosa.agents.demo_builder` (folder, scenes, script_card, job)
+- [[demo-builder-exploration-pieces]] — the records and helpers of a scene exploration. `cosa.agents.demo_builder` (explore)
+- [[demo-video-replay-helpers]] — the script checks, settings and file helpers of the demo replay runner. `lupin_mcp.demo_video` (demo_replay, demo_script)
+- [[rest-websocket-session-refusal]] — the refusal of a session id held by another user. `cosa.rest` (websocket_manager)
 
 ## Draft slugs folded into written pages
 

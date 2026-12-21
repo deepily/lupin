@@ -8,6 +8,7 @@ pins:
   - cosa.agents.shared.config_loader.required_model_id@68bab04a31
   - cosa.agents.shared.config_loader.required_positive_int@9d680bd9bb
   - cosa.agents.shared.config_loader.required_non_negative_float@cec3da842f
+  - cosa.agents.shared.config_loader.required_text@b9456d63a1
 ---
 # Agent INI config loader
 
@@ -32,3 +33,5 @@ The one loop the expediter, swe-team and deep research config dataclasses share 
 - `PodcastConfig` reads its 31 scalar fields through it with `silent=True`; hosts, voices, languages and owner email stay its own.
 - `PresentationConfig` reads through `load_kwargs_from_ini` with a module key map, then turns a blank slide count into `None`.
 - `ResearchConfig` reads through `load_kwargs_from_ini` with `silent=True`, then turns a blank `audience_context` into `None` and prints its own one debug line.
+
+- `required_text( key, config_mgr=None )` reads one INI key that must hold text and has no default in code. It reads when called, and raises `MissingConfigKeyError` naming the key, the block and the file when the key is absent or blank. Building the process's own manager writes its start-up banner to stderr, never stdout.

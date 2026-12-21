@@ -7,9 +7,9 @@ pins:
   - lupin_mcp.reuse_harness.driver.make_key@28fd368a5d
   - lupin_mcp.reuse_harness.driver.build_ports@1c6c1359e4
   - lupin_mcp.reuse_harness.driver.execute@3390406653
-  - lupin_mcp.reuse_harness.driver.dry_run@3af3bdee6c
+  - lupin_mcp.reuse_harness.driver.dry_run@57e0a0189d
   - lupin_mcp.reuse_harness.driver.parse@0dccfa3759
-  - lupin_mcp.reuse_harness.driver.main@308f692e4b
+  - lupin_mcp.reuse_harness.driver.main@6627b9ea5c
   - lupin_mcp.reuse_harness.log.RunLog@bed612fd92
   - lupin_mcp.reuse_harness.log.RunLog.write@d15f7ea029
 ---
@@ -22,7 +22,7 @@ This page covers the command and the files of a run. The run itself is described
 - `main` builds the spec from the frozen commit. It then runs the arm, or with `--dry-run` it only proves the arm.
 - A run needs `--start-reds`, the list of unit tests the starting state reddens, measured at the frozen sha ([[reuse-run-harness-start-reds]]). `main` refuses a run without it, or with a list measured at another commit, with `NO_START_REDS`. It puts the list's ids in the spec as `deselect`. A dry run needs no list.
 - `--pilot` is the unscored first pair: no cap, stopped by the 10-working-day guard. See [[reuse-run-harness-measure]].
-- A dry run cuts the tree and its start commit, probes the four surfaces and removes the tree. It starts no server and no database.
+- A dry run cuts the tree and its start commit, probes the four surfaces and removes the tree. It starts no server and no database. With seats of the seat account it makes that account's tree before the probes, then stops its processes and moves its leftovers aside. It removes the run profile the probes needed. When stopping fails, the refusal also says what the proof gave. A scored run needs its commit on `main`. A pilot or dry run needs it on `HEAD`.
 - `build_ports` makes one fresh sender key per run. The server, the tests and the session share it.
 - Its session port is `FleetSessions`, which starts the first seat through the launcher of the repo root and probes with headless sessions ([[reuse-run-harness-fleet]]). The run profile is written to `run-profile.json` in the run's folder, outside every tree.
 - Further options are on [[reuse-run-harness-options]]. The seat account runs the tests that judge a run ([[reuse-run-harness-seat-account]]).
