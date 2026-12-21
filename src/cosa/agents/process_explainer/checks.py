@@ -109,6 +109,30 @@ def read_checked_files( scene_path, repos ):
     return data, text, hashes, lines
 
 
+def hash_stills( stills ):
+    """
+    Hash a set of stills, in order, as one value.
+
+    Requires:
+        - stills is None, or a list of paths to the pictures the judge will be given
+
+    Ensures:
+        - returns None for None, and otherwise a sha256 over each file's own sha256, so the order counts
+        - no picture is judged unless it was read here first
+
+    Raises:
+        - ScriptError naming a still that cannot be read
+    """
+    if stills is None: return None
+    hashes = []
+    for path in stills:
+        try:
+            hashes.append( file_sha256( path ) )
+        except OSError as error:
+            raise ScriptError( f"cannot read the still {path}: {error}" ) from error
+    return hashlib.sha256( "\n".join( hashes ).encode( "utf-8" ) ).hexdigest()
+
+
 def _read_saved( folder ):
     """
     Read checks.json, whatever files it speaks for.
@@ -245,7 +269,7 @@ def accept_line( scene_path, repos, folder, scene, line, *, rests_on, fault, rea
     return checks
 
 
-def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runner=None, sleep=time.sleep, on_step=None ):
+def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runner=None, sleep=time.sleep, on_step=None, stills=None ):
     """
     Check a scene file's quotes and have its narration judged, and save what was found.
 
@@ -255,8 +279,13 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
         - config is a JudgeConfig, or None to read it from lupin-app.ini
         - agy_bin is as judge.pin_agy takes it; runner and sleep stand in for subprocess.run and time.sleep in tests
         - on_step is None, or takes one of STEP_JUDGE and STEP_RETRY; a caller renews its claim and looks for a cancel there
+        - stills is None, or one PNG, JPEG or WebP path per scene, in the scenes' order; the judge is then shown them
 
     Ensures:
+        - with stills the judge sees each scene's picture as well as its chart as text, and judged holds their hash. A result
+          saved without stills, or with other ones, is not used again, and a change of a still during the check is
+          "could not check", as a change of the scene file is
+        - the stills are read before anything is sent, so one that cannot be read stops the run with nothing written
         - on_step hears STEP_JUDGE before agy is asked its version, STEP_RETRY before the wait between two tries, and
           STEP_JUDGE again after it; a false quote stops the check before on_step is called
         - returns the content of checks.json when may_be_narrated says yes to it. The scene file and the explainer are read
@@ -291,9 +320,12 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
         step( STEP_JUDGE )
 
     data, explainer, hashes, lines = read_checked_files( scene_path, repos )
+    if stills is not None and len( stills ) != len( data[ "scenes" ] ):
+        raise ScriptError( f"there are {len( stills )} stills for {len( data[ 'scenes' ] )} scenes: the judge needs one for each" )
+    seen = hash_stills( stills )
     if config is None: config = judge.JudgeConfig()
     path   = os.path.join( folder, CHECKS_NAME )
-    judged = { **hashes, "stills": None, "model": config.model, "agy_version": None, "prompt_version": judge.PROMPT_VERSION }
+    judged = { **hashes, "stills": seen, "model": config.model, "agy_version": None, "prompt_version": judge.PROMPT_VERSION }
     saved  = _read_saved( folder )
     checks = { "result": COULD_NOT_CHECK, "cause": None, "detail": None, "quotes": [], "lines": lines, "judged": judged, "agy_path": None, "kept_calls": [] }
 
@@ -329,14 +361,18 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
             checks[ "agy_path" ] = fingerprint[ "path" ]
             rulings = None
             if not still_stands( saved ):
-                rulings = judge.ask_judge( judge.build_prompt( data, explainer ), len( lines ), config=config, agy_bin=fingerprint[ "path" ], fingerprint=fingerprint,
-                                           keep=keep, runner=runner, sleep=pause )
+                rulings = judge.ask_judge( judge.build_prompt( data, explainer, stills=stills is not None ), len( lines ), config=config, agy_bin=fingerprint[ "path" ],
+                                           fingerprint=fingerprint, keep=keep, runner=runner, sleep=pause, pictures=stills )
             try:
                 now = read_checked_files( scene_path, repos )[ 2 ]
             except ScriptError:
                 now = None
-            changed = now != hashes
-            if changed: raise judge.CouldNotCheck( judge.CHANGED_FILE, "the scene file or the explainer changed during the check" )
+            try:
+                again = hash_stills( stills )
+            except ScriptError:
+                again = None
+            changed = now != hashes or again != seen
+            if changed: raise judge.CouldNotCheck( judge.CHANGED_FILE, "the scene file, the explainer or a still changed during the check" )
             if rulings is None:
                 checks = saved
             else:

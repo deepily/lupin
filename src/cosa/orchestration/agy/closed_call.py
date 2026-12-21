@@ -26,7 +26,7 @@ class ActionDenied( ClosedCallError ):
     """Raised when agy tried a tool action, so its answer is not a plain text answer."""
 
 
-def run_closed_agy( prompt, *, model, agent, agent_text, may_hold, timeout_seconds, agy_bin, pinned_fingerprint, runner=None, parent=None ):
+def run_closed_agy( prompt, *, model, agent, agent_text, may_hold, timeout_seconds, agy_bin, pinned_fingerprint, runner=None, parent=None, pictures=None ):
     """
     Make one agy call in a new folder that holds only the agent's definition.
 
@@ -35,8 +35,11 @@ def run_closed_agy( prompt, *, model, agent, agent_text, may_hold, timeout_secon
         - may_hold is the sorted list of every file and folder the folder may hold afterwards, as paths relative to it
         - timeout_seconds, agy_bin, pinned_fingerprint and runner are as run_agy takes them
         - parent is an existing folder to make the new one in, or None for the system's temporary folder
+        - pictures is None, or the list run_agy takes; then agent, agent_text and may_hold are the picture agent's own,
+          runtime.PICTURE_AGENT_NAME and PICTURE_AGENT_TEXT, with the folders and file that lead to it
 
     Ensures:
+        - with pictures, run_agy is not given the agent's name, because it writes the picture agent itself, to the same file
         - returns run_agy's AgyResult, with no denied action in it
         - the folder is removed afterwards when it can be; a removal that fails is ignored, so it cannot
           replace the answer or the failure of the call
@@ -62,8 +65,9 @@ def run_closed_agy( prompt, *, model, agent, agent_text, may_hold, timeout_secon
             with open( agent_file, "w", encoding="utf-8" ) as f: f.write( agent_text )
         except OSError as e:
             raise ClosedCallError( f"could not write its agent definition: {e}" ) from e
-        result = runtime.run_agy( prompt, model=model, workspace_dir=folder, timeout_seconds=timeout_seconds, agent=agent,
-                                  agy_bin=agy_bin, pinned_fingerprint=pinned_fingerprint, runner=runner )
+        result = runtime.run_agy( prompt, model=model, workspace_dir=folder, timeout_seconds=timeout_seconds,
+                                  agent=None if pictures is not None else agent, pictures=pictures, agy_bin=agy_bin,
+                                  pinned_fingerprint=pinned_fingerprint, runner=runner )
         try:
             holds = sorted( os.path.relpath( os.path.join( where, name ), folder )
                             for where, folders, files in os.walk( folder, onerror=refuse ) for name in folders + files )
