@@ -57,13 +57,17 @@ class DemoNarrationJob( AgenticJobBase ):
     JOB_PREFIX = "dn"
 
     def __init__( self, folder, user_id, user_email, session_id, row_id=None, compose_fn=None, amend_fn=None,
-                  debug=False, verbose=False ):
+                  needs=None, spoken_fn=None, note_fn=None, debug=False, verbose=False ):
         """
         Build the job.
 
         Requires:
             - folder is relative to io/demo-videos; row_id is a full row id, or None for a video with no row
             - compose_fn and amend_fn are None, or stand-ins for compose and amend_row
+            - needs is None, meaning video.webm and narration.txt, or the names of the files the folder must hold before
+              the job starts; an explainer has no video.webm, so it names its scene file
+            - spoken_fn is None, or takes the folder's path and returns the words that will be voiced, for the length limit
+            - note_fn is None, or takes the folder's path and returns text for the finished card, or ""
 
         Ensures:
             - the job id has the "dn" prefix
@@ -74,6 +78,10 @@ class DemoNarrationJob( AgenticJobBase ):
         self.row_id       = row_id
         self.compose_fn   = compose_fn
         self.amend_fn     = amend_fn
+        self.needs        = folders.NEEDS if needs is None else tuple( needs )
+        self.spoken_fn    = spoken_fn
+        self.note_fn      = note_fn
+        self.loop         = None
         self.cost_summary = None
 
     @property
@@ -121,16 +129,20 @@ class DemoNarrationJob( AgenticJobBase ):
         """
         directory = folders.resolve_folder( self.folder )
         names     = ( folders.VIDEO_NAME, folders.NARRATION, folders.TIMELINE, folders.NARRATED_NAME, folders.CARDS )
-        found     = [ resolve_within_root( str( directory ), name ) for name in names ]
+        wanted    = names + tuple( name for name in self.needs if name not in names )
+        found     = [ resolve_within_root( str( directory ), name ) for name in wanted ]
         for _, error in found:
             if error is not None: raise ValueError( f"{self.folder}: {error}" )
-        video, narration, timeline, narrated, cards = [ Path( path ) for path, _ in found ]
-        for needed in ( video, narration ):
-            if not needed.is_file():
-                raise ValueError( f"{self.folder} has no {needed.name}" )
+        paths = { name: Path( path ) for name, ( path, _ ) in zip( wanted, found ) }
+        video, narration, timeline, narrated, cards = [ paths[ name ] for name in names ]
+        for name in self.needs:
+            if not paths[ name ].is_file():
+                raise ValueError( f"{self.folder} has no {name}" )
+        self.loop = asyncio.get_running_loop()
 
         if self._cancel_requested: return "Narration cancelled before any speech was bought."
-        length, limit = len( narration.read_text( encoding="utf-8" ) ), required_positive_int( "demo narration max characters" )
+        spoken        = narration.read_text( encoding="utf-8" ) if self.spoken_fn is None else self.spoken_fn( directory )
+        length, limit = len( spoken ), required_positive_int( "demo narration max characters" )
         if length > limit:
             refusal = f"{self.folder} has {length} characters of narration; the limit is {limit}, so no speech was bought."
             await self._notify( "The demo video narration is too long.", "high", abstract=refusal )
@@ -161,6 +173,8 @@ class DemoNarrationJob( AgenticJobBase ):
         self.artifacts[ "video_path" ]  = narrated_rel
         self.artifacts[ "report_path" ] = narrated_rel
         note = f"Narrated demo video: {link}"
+        extra = "" if self.note_fn is None else self.note_fn( directory )
+        if extra: note = f"{note}\n\n{extra}"
         if self.row_id is not None:
             try:
                 ( self.amend_fn or amend_row )( self.row_id, note )

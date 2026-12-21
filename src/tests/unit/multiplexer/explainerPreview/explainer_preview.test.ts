@@ -13,8 +13,8 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { ApiError } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import type { ApiClient } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import {
-  VIEW_URL, REDRAW_URL, ACCEPT_URL, NOTES_URL, VIEWER_URL, POLL_MS, IDS,
-  notesText, stageText, verdictText, canAccept, lineAt, refusalOf, videoLoader, bindExplainerPreview,
+  VIEW_URL, REDRAW_URL, ACCEPT_URL, NOTES_URL, NARRATE_URL, VIEWER_URL, POLL_MS, IDS,
+  notesText, narrateWords, stageText, verdictText, canAccept, lineAt, refusalOf, videoLoader, bindExplainerPreview,
 } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 import type { LineView, RunView, PreviewWindowLike } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 
@@ -35,9 +35,9 @@ function line( over: Partial<LineView> = {} ): LineView {
 
 function runView( over: Partial<RunView> = {} ): RunView {
   return {
-    run_id: RUN, title: "How a snooze works", stage: "ready", stopped_because: null, busy: false,
+    run_id: RUN, answers: null, title: "How a snooze works", stage: "ready", stopped_because: null, busy: false,
     checks: { result: "refused", cause: null, detail: null, quotes: [] }, target_seconds: 20, seconds: 12.4,
-    video: "/api/docs/file?path=preview.mp4", notes: null, claim_lost: null, scenes_sha256: SHA,
+    video: "/api/docs/file?path=preview.mp4", notes: null, may_narrate: true, why_not: null, narrated: false, claim_lost: null, scenes_sha256: SHA,
     scenes: [
       { name: "a-tap", quote: "The phone asks the server to wait.", lines: [
         line(),
@@ -58,6 +58,7 @@ test( "stageText says where the run stands in plain words", () => {
   assert.equal( stageText( runView( { stage: "failed", stopped_because: "the drawing broke" } ) ), "This run failed: the drawing broke." );
   assert.equal( stageText( runView( { stage: "failed" } ) ), "This run failed: no reason was recorded." );
   assert.equal( stageText( runView( { stage: "something new" } ) ), "something new" );
+  assert.equal( stageText( runView( { stage: "narrating", busy: true } ) ), "Buying the speech, drawing the narrated video and joining it." );
   const lost = { job_id: "px-1", at: "2026-12-17T22:00:00+00:00", because: "Run x is not held for this redraw any more." };
   assert.equal( stageText( runView( { stage: "interrupted", claim_lost: lost } ) ), "This run lost its hold on the folder and stopped. Run x is not held for this redraw any more." );
   assert.equal( stageText( runView( { stage: "checking", busy: true, claim_lost: lost } ) ), "Checking the quotes and the narration." );
@@ -134,6 +135,7 @@ function buildPage(): void {
     <p id="${IDS.message}" hidden></p><p id="${IDS.checks}" hidden></p>
     <video id="${IDS.video}" hidden></video><p id="${IDS.length}"></p>
     <div id="${IDS.scenes}"></div>
+    <div id="${IDS.narrate}" hidden></div>
     <button id="${IDS.redraw}" disabled>Redraw</button>
     <button id="${IDS.notesSend}" disabled>Send notes</button><p id="${IDS.notesState}" hidden></p>`;
 }
@@ -647,4 +649,128 @@ test( "leaving the page with unsent notes asks the browser to warn, and not afte
   assert.equal( leave().prevented, true );
   await page.sendNotes();
   assert.equal( leave().prevented, false );
+} );
+
+
+// ---- Narrate (step 5.4)
+
+const narrateButton = (): HTMLButtonElement => all( "explainer-narrate-start" )[ 0 ] as HTMLButtonElement;
+
+test( "the Narrate door is written out", () => {
+  assert.equal( NARRATE_URL, "/api/explainers/narrate" );
+} );
+
+test( "narrateWords offers Narrate only for a checked run that nobody works on and nothing blocks", () => {
+  assert.equal( narrateWords( runView() ), null );
+  assert.equal( narrateWords( runView( { narrated: true } ) ), "This video is narrated." );
+  assert.equal( narrateWords( runView( { notes: sentNotes() } ) ), "" );
+  assert.equal( narrateWords( runView( { busy: true, stage: "drawing" } ) ), "" );
+  assert.equal( narrateWords( runView( { may_narrate: false, why_not: "This run was a dry run." } ) ), "This run was a dry run." );
+  assert.equal( narrateWords( runView( { may_narrate: false, why_not: null } ) ), "" );
+} );
+
+test( "a checked run offers Narrate; No sends nothing and Yes sends one request, then Narrate is gone", async () => {
+  const net = fakeApi( runView(), { job_id: "dn-1", status: "waiting" } );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.narrate ).hidden, false );
+  assert.equal( narrateButton().disabled, false );
+  narrateButton().dispatchEvent( new Event( "click" ) );
+  assert.match( all( "explainer-narrate-ask" )[ 0 ]!.textContent ?? "", /buys speech and cannot be undone/ );
+  all( "explainer-narrate-no" )[ 0 ]!.dispatchEvent( new Event( "click" ) );
+  await flush();
+  assert.equal( net.calls.length, 1, "No sends nothing" );
+  assert.equal( all( "explainer-narrate-ask" ).length, 0 );
+  await page.narrate();   // nobody asked, so nothing is sent
+  assert.equal( net.calls.length, 1 );
+  narrateButton().dispatchEvent( new Event( "click" ) );
+  all( "explainer-narrate-yes" )[ 0 ]!.dispatchEvent( new Event( "click" ) );
+  await flush();
+  assert.deepEqual( net.calls[ 1 ], { method: "POST", path: `${NARRATE_URL}?id=${RUN}`, body: { } } );
+  assert.equal( net.calls.length, 2 );
+  assert.equal( all( "explainer-narrate-start" ).length, 0 );
+  assert.match( all( "explainer-narrate-queued" )[ 0 ]!.textContent ?? "", /The narration is queued/ );
+  await page.narrate();   // a second request cannot follow
+  assert.equal( net.calls.length, 2 );
+} );
+
+test( "a narrated run, a run with notes and a run that may not be narrated show their sentence and no button", async () => {
+  const net = fakeApi( runView( { narrated: true } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( all( "explainer-narrate-start" ).length, 0 );
+  assert.equal( all( "explainer-narrate-words" )[ 0 ]!.textContent, "This video is narrated." );
+  const refused = fakeApi( runView( { may_narrate: false, why_not: "The narration has not passed its checks as it stands now, so it cannot be narrated." } ) );
+  buildPage();
+  open( refused.api, fakeWindow().win );
+  await flush();
+  assert.match( all( "explainer-narrate-words" )[ 0 ]!.textContent ?? "", /has not passed its checks/ );
+  const noted = fakeApi( runView( { notes: sentNotes() } ) );
+  buildPage();
+  open( noted.api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.narrate ).hidden, true );
+} );
+
+test( "boxes that differ from the checked words switch Narrate and Yes off", async () => {
+  const net = fakeApi( runView() );
+  open( net.api, fakeWindow().win );
+  await flush();
+  narrateButton().dispatchEvent( new Event( "click" ) );
+  const box = all( "explainer-box" )[ 0 ] as HTMLTextAreaElement;
+  box.value = "Changed.";
+  box.dispatchEvent( new Event( "input" ) );
+  assert.equal( ( all( "explainer-narrate-yes" )[ 0 ] as HTMLButtonElement ).disabled, true );
+  all( "explainer-narrate-yes" )[ 0 ]!.dispatchEvent( new Event( "click" ) );
+  await flush();
+  assert.equal( net.calls.length, 1 );
+} );
+
+test( "a refused Narrate reads the run again and shows the reason", async () => {
+  const refused = answer( 409, NARRATE_URL, { code: "not_narratable", message: "The narration has not passed its checks as it stands now, so it cannot be narrated." } );
+  const net = fakeApi( runView(), refused, runView( { may_narrate: false, why_not: "The narration has not passed its checks as it stands now, so it cannot be narrated." } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  narrateButton().dispatchEvent( new Event( "click" ) );
+  all( "explainer-narrate-yes" )[ 0 ]!.dispatchEvent( new Event( "click" ) );
+  await flush();
+  assert.equal( net.calls.length, 3 );
+  assert.match( $( IDS.message ).textContent ?? "", /cannot be narrated/ );
+  assert.equal( all( "explainer-narrate-start" ).length, 0 );
+} );
+
+
+// ---- the two ends of an answered note (rows 5.3 and 5.4)
+
+test( "the run that answers notes offers Narrate, and the old run whose notes were answered does not", async () => {
+  const fresh = fakeApi( runView( { answers: "demo-20261221T150000Z-0ld0" } ) );
+  open( fresh.api, fakeWindow().win );
+  await flush();
+  assert.equal( narrateButton().textContent, "Narrate", "the new run offers Narrate" );
+  const older = fakeApi( runView( { notes: sentNotes( { answered_by: "demo-20261221T180000Z-beef" } ) } ) );
+  buildPage();
+  open( older.api, fakeWindow().win );
+  await flush();
+  assert.equal( all( "explainer-narrate-start" ).length, 0, "the old run, whose notes were answered, offers none" );
+  assert.equal( all( "explainer-notes-answer" ).length, 1 );
+} );
+
+test( "a second Send notes while the first is in flight sends once", async () => {
+  const posts: unknown[] = [];
+  let finish: ( value: unknown ) => void = () => { /* set when the first post starts */ };
+  const api = {
+    get  : async () => structuredClone( runView() ),
+    post : ( path: string, body: unknown ) => { posts.push( [ path, body ] ); return new Promise( ( resolve ) => { finish = resolve; } ); },
+  } as unknown as ApiClient;
+  const { page } = open( api, fakeWindow().win );
+  await flush();
+  noteBox( 0 ).value = "Wrong arrow.";
+  noteBox( 0 ).dispatchEvent( new Event( "input" ) );
+  const first  = page.sendNotes();
+  const second = page.sendNotes();
+  sendButton().dispatchEvent( new Event( "click" ) );
+  assert.equal( posts.length, 1, "one request while the first is in flight" );
+  assert.equal( sendButton().disabled, true );
+  finish( { sent_at: "x" } );
+  await Promise.all( [ first, second ] );
 } );

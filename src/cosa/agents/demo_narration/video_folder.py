@@ -27,6 +27,7 @@ NARRATION     = "narration.txt"
 TIMELINE      = "timeline.json"
 CARDS         = "cards.json"
 NARRATED_NAME = "narrated.mp4"
+NEEDS         = ( VIDEO_NAME, NARRATION )   # the files an ordinary demo video must hold before it can be narrated
 MARKER_NAME   = ".narrating"
 LOCK_NAME     = ".narrating.lock"
 TITLE_NAME    = "title.txt"

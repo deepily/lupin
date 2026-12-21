@@ -746,6 +746,8 @@ def _build_demo_narration( command, args_dict, user_id, user_email, session_id, 
     Requires:
         - args_dict carries folder, relative to io/demo-videos, and may carry row_id
         - a row_id is a full row id whose first eight characters name the folder
+        - args_dict may carry explainer, the demo id of a process explainer run whose folder this is; the job then voices
+          the run's scene file, checks the run again under the claim, and needs no video.webm
 
     Ensures:
         - the job is built only for an admin person
@@ -764,6 +766,14 @@ def _build_demo_narration( command, args_dict, user_id, user_email, session_id, 
     row_id    = args_dict.get( "row_id" ) or None
     if row_id is not None and ( not ROW_ID_RE.fullmatch( str( row_id ) ) or directory.name != row_id[ :8 ] ):
         raise ValueError( f"row {row_id!r} does not belong to the demo video folder {folder!r}" )
+    explainer = args_dict.get( "explainer" ) or None
+    options   = { }
+    if explainer is not None:
+        from cosa.agents.process_explainer import narrate
+        from cosa.agents.process_explainer.run_folder import SCENES_NAME
+        if directory.name != explainer or not ( directory / SCENES_NAME ).is_file():
+            raise ValueError( f"{folder!r} is not the folder of the process explainer run {explainer!r}" )
+        options = { "needs": ( SCENES_NAME, ), "spoken_fn": narrate.spoken_text, "note_fn": narrate.copy_back_note }
     job = DemoNarrationJob(
         folder     = folder,
         row_id     = row_id,
@@ -771,8 +781,10 @@ def _build_demo_narration( command, args_dict, user_id, user_email, session_id, 
         user_email = user_email,
         session_id = session_id,
         debug      = debug,
-        verbose    = verbose
+        verbose    = verbose,
+        **options
     )
+    if explainer is not None: job.compose_fn = narrate.make_compose( job, directory )
     return _finish( job, command, args_dict, scheduled_at, monopolize, spawned_by_id_hash )
 
 

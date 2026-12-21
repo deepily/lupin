@@ -30,13 +30,14 @@ NOT_A_RUN   = "There is no process explainer run with that id."
 QUEUED      = "queued"     # Redraw saved the words and the new preview job waits for its turn
 CHECKING    = "checking"
 DRAWING     = "drawing"
+NARRATING   = "narrating"  # the narrate run buys speech, draws the narrated video and joins it
 READY       = "ready"
 REFUSED     = "refused"
 FAILED      = "failed"
 CANCELLED   = "cancelled"
 DRY_RUN     = "dry run"
 INTERRUPTED = "interrupted"   # never written: the view says it for a running stage whose claim is gone
-RUNNING     = ( QUEUED, CHECKING, DRAWING )
+RUNNING     = ( QUEUED, CHECKING, DRAWING, NARRATING )
 
 
 class RunNotFound( ValueError ):
@@ -150,13 +151,31 @@ def save_words( directory, data, job_id ):
         - the scene copy holds data as JSON, replaced whole
         - run.json says job_id, stage queued, no reason to stop, no lost claim, and no times, title time or length,
           because the old preview's times belong to the old words; every other field, the source's hash included, stays
+        - run.json says edited True once any save has changed the words, and keeps saying so until the words are copied back
         - returns what run.json holds now
 
     Raises:
         - OSError when a file cannot be written; ValueError as update_run raises it
     """
-    write_json_atomic( Path( directory ) / SCENES_NAME, data, indent=2, trailing_newline=True )
-    return update_run( directory, job_id=job_id, stage=QUEUED, stopped_because=None, claim_lost=None, times=None, title_seconds=None, seconds=None )
+    copy    = Path( directory ) / SCENES_NAME
+    changed = load_json_dict( copy, default=None ) != data
+    edited  = bool( load_json_dict( Path( directory ) / RUN_NAME, default={ } ).get( "edited" ) ) or changed
+    write_json_atomic( copy, data, indent=2, trailing_newline=True )
+    return update_run( directory, job_id=job_id, stage=QUEUED, stopped_because=None, claim_lost=None, times=None, title_seconds=None, seconds=None, edited=edited )
+
+
+def words_not_copied_back( directory, run ):
+    """
+    Say whether the viewer edited the run's words and they are still not copied back.
+
+    Requires:
+        - directory and run are what find_run_folder returned
+
+    Ensures:
+        - True when run.json says the words were edited and the scene copy is not the one the host command copied back
+        - False for a run never edited, or whose present copy was copied back
+    """
+    return run.get( "edited" ) is True and file_sha256( Path( directory ) / SCENES_NAME ) != run.get( "copied_back_sha256" )
 
 
 def record_claim_lost( directory, job_id, because ):
@@ -226,7 +245,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
 
     Ensures:
         - returns { notes, run_id, folder, title, explainer, source, dry_run, answers, stage, stopped_because, busy, checks,
-          may_narrate, why_not, claim_lost, target_seconds, seconds, video, scenes_sha256, scenes }
+          may_narrate, why_not, narrated, narrated_video, claim_lost, target_seconds, seconds, video, scenes_sha256, scenes }
         - notes is None until notes were sent; then { sent_at, texts (a text per scene name), answered_by (the run id of
           the new preview that answers them, or None), claude_working (unanswered, and the waiting command looked within
           a minute) }
@@ -239,6 +258,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
           A line's result and its reasons are None with no current check, and its times are None before the preview is
           drawn or after Redraw saved new words. Times count from the video's start
         - video is the preview's address, or None when there is no preview.mp4
+        - narrated is what is_narrated says of the folder, and narrated_video is narrated.mp4's address or None
     """
     directory = Path( directory )
     checks    = _current_checks( directory, repos )
@@ -264,7 +284,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
     held    = notes.read_notes( directory )
     return {
         "notes"           : { "sent_at": held[ "sent_at" ], "texts": held[ "notes" ], "answered_by": held[ "answered_by" ],
-                              "claude_working": notes.is_unanswered( held ) and notes.claude_is_working( directory ) } if held else None,
+                              "claude_working": notes.is_unanswered( held ) and notes.claude_is_working( directory ) } if held is not None else None,
         "run_id"          : run[ "run_id" ],
         "folder"          : folders.relative_name( directory, project_root ),
         "title"           : scenes[ "title" ],
@@ -278,6 +298,8 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         "checks"          : { key: checks[ key ] for key in ( "result", "cause", "detail", "quotes" ) } if checks else None,
         "may_narrate"     : refusal is None,
         "why_not"         : refusal,
+        "narrated"        : folders.is_narrated( directory ),
+        "narrated_video"  : docs_file_address( directory, folders.NARRATED_NAME, project_root ) if ( directory / folders.NARRATED_NAME ).is_file() else None,
         "target_seconds"  : scenes[ "target_seconds" ],
         "seconds"         : run.get( "seconds" ),
         "video"           : docs_file_address( directory, PREVIEW_NAME, project_root ) if ( directory / PREVIEW_NAME ).is_file() else None,

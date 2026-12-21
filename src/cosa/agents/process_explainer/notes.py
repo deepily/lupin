@@ -33,9 +33,16 @@ def read_notes( directory ):
     Read the notes a run holds.
 
     Ensures:
-        - returns { sent_at, notes: { scene name: text }, answered_by } as notes.json holds it, or None when none were sent
+        - returns None when notes.json is absent, unreadable, or not a JSON object
+        - otherwise returns { sent_at, notes: { scene name: text }, answered_by } with each key present: sent_at and
+          answered_by None when missing, notes {} when missing or not an object, a note that is not text read as ""
+        - so a file of {} counts as notes sent, the same for the view and for narration_refusal
     """
-    return load_json_dict( Path( directory ) / NOTES_NAME, default=None )
+    held = load_json_dict( Path( directory ) / NOTES_NAME, default=None )
+    if held is None: return None
+    texts = held.get( "notes" )
+    return { "sent_at": held.get( "sent_at" ), "answered_by": held.get( "answered_by" ),
+             "notes": { str( name ): text if isinstance( text, str ) else "" for name, text in texts.items() } if isinstance( texts, dict ) else { } }
 
 
 def save_notes( directory, scene_names, texts ):

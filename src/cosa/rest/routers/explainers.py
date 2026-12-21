@@ -24,6 +24,7 @@ from lupin_mcp.demo_video.demo_script import ScriptError
 
 router  = APIRouter( prefix="/api/explainers", tags=[ "explainers" ] )
 COMMAND = "agent router go to process explainer"
+NARRATE_COMMAND = "agent router go to demo narration"   # the narrate run is the demo narration job, given this run's folder
 
 # How long a redraw's claim stays live while its job waits in the queue, on top of the ordinary stale age. A job that
 # runs renews it at once. A job removed from the queue before it ran leaves the run held until this runs out; the
@@ -91,18 +92,19 @@ class NotesIn( BaseModel ):
     notes : List[ SceneNote ] = Field( ..., min_length=1, max_length=200 )
 
 
-def busy_refusal( holder ):
+def busy_refusal( holder, again="Redraw" ):
     """
     The 409 for a folder another run holds, naming that run.
 
     Requires:
         - holder is what claim_holder returned for a live claim: a job id, or "" when the marker names nobody
+        - again is the name of the button to press once the other job has finished
 
     Ensures:
         - returns an HTTPException whose detail is { code: busy, message, holder }
     """
     who     = f"Job {holder}" if holder else "Another job"
-    message = f"{who} is working on this run now, so nothing was changed. Wait until it finishes, then press Redraw again."
+    message = f"{who} is working on this run now, so nothing was changed. Wait until it finishes, then press {again} again."
     return HTTPException( status_code=409, detail={ "code": "busy", "message": message, "holder": holder } )
 
 
@@ -267,3 +269,47 @@ def send_chart_notes(
         return chart_notes.save_notes( directory, names, { note.scene: note.text for note in body.notes } )
     except chart_notes.NotesRefused as refused:
         raise _refuse( 409, "notes_refused", str( refused ) )
+
+
+@router.post(
+    "/narrate",
+    summary     = "Narrate a checked explainer preview",
+    description = "Queues the narration job for this run. It buys speech, so it needs an admin's click, a run whose words passed "
+                  "their checks as they stand now, and no notes sent. Auth: Bearer JWT of an admin."
+)
+def narrate_explainer(
+    found: Annotated[ tuple, Depends( explainer_run ) ],
+    user: Annotated[ Dict, Depends( require_admin ) ],
+    flow = Depends( get_ask_flow ),
+):
+    """
+    Queue the narration of one run.
+
+    Requires:
+        - explainer_run has refused a non-admin and every bad id, before anything else is read
+
+    Ensures:
+        - returns { job_id, status, queue_position } for the queued job
+        - 409 busy, naming the holder, while another job holds the run; 409 not_narratable with the reason when the run may
+          not be narrated now; 409 already_narrated when narrated.mp4 is current; 403 refused when the job cannot be built
+        - every refusal above buys nothing and changes no file
+        - 502 queue_failed when the queue does not take the job
+        - the job checks the run again under its own claim, so words changed between this click and its start buy nothing
+    """
+    directory, run, _, repos = found
+    holder = folders.claim_holder( directory )
+    if holder is not None: raise busy_refusal( holder, again="Narrate" )
+    refusal = runs.narration_refusal( directory, run, repos )
+    if refusal is not None: raise _refuse( 409, "not_narratable", refusal )
+    if folders.is_narrated( directory ): raise _refuse( 409, "already_narrated", "This video is already narrated; no speech was bought." )
+    session_id = f"process-explainer-narrate-{run[ 'run_id' ]}"
+    try:
+        job = factory.create_agentic_job( NARRATE_COMMAND, { "folder": folders.relative_name( directory ), "explainer": run[ "run_id" ] },
+                                          user[ "uid" ], user[ "email" ], session_id )
+    except factory.SubmitRefused as refused:
+        raise _refuse( 403, "refused", str( refused ) )
+    result = flow.submit( job=job, user_id=user[ "uid" ], user_email=user[ "email" ], session_id=session_id, websocket_id=session_id, speak=False )
+    if result.get( "status" ) != "waiting" or not result.get( "job_id" ):
+        print( f"[explainers] narrate {run[ 'run_id' ]} not queued: {result.get( 'status' )!r} {result.get( 'error' )}" )
+        raise _refuse( 502, "queue_failed", "The narration could not be queued. Nothing was bought; press Narrate again." )
+    return { "job_id": result[ "job_id" ], "status": result[ "status" ], "queue_position": result.get( "queue_position" ) }
