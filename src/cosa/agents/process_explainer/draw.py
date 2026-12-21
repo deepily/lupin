@@ -410,6 +410,7 @@ def _draw_shape( shape, box, look, dash ):
                  f'L{_number( right )},{_number( bottom - rim )} A{ends} 1 {_number( left )},{_number( bottom - rim )} z" {paint}/>'
                  f'<path d="M{_number( left )},{_number( top + rim )} A{ends} 0 {_number( right )},{_number( top + rim )}" fill="none" '
                  f'stroke="{look[ "stroke" ]}" stroke-width="{_number( look[ "stroke_width" ] )}"/>' )
+    if shape != "cloud": raise ValueError( f"The style file gives the shape '{shape}', which is not box, cylinder or cloud" )
     return ( f'<path d="{CLOUD}" transform="translate({_number( left )},{_number( top )}) scale({_number( width / CLOUD_SIZE[ 0 ] )},{_number( height / CLOUD_SIZE[ 1 ] )})" '
              f'vector-effect="non-scaling-stroke" {paint}/>' )
 

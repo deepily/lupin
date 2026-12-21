@@ -187,6 +187,44 @@ def test_detail_lines_sit_under_the_label_in_smaller_text_inside_the_box():
     assert all( text.get( "fill" ) == STYLE[ "kinds" ][ "service" ][ "text" ] for text in texts )
 
 
+def one_box( kind ):
+    """The SVG of one settled box of a kind, 2 cells wide and 2 high, and the box it stands in."""
+    data = chart( { "a": { "one": at( 1, label="Box", kind=kind, width=2, height=2 ) } }, [ scene( "still", "a" ) ] )
+    return draw( data, times_of( data ), 1 ), settled_box( data, 0, "a" )
+
+
+def test_store_draws_a_cylinder_with_a_rim_path():
+    svg, ( left, top, right, bottom ) = one_box( "store" )
+    n     = draw_module._number
+    rim   = min( ( bottom - top ) * draw_module.CYLINDER_RIM, ( right - left ) / 4 )
+    ends  = f"{n( ( right - left ) / 2 )},{n( rim )} 0 0"
+    paths = re.findall( r'<path d="([^"]+)"', svg )
+    assert paths == [ f"M{n( left )},{n( top + rim )} A{ends} 1 {n( right )},{n( top + rim )} L{n( right )},{n( bottom - rim )} A{ends} 1 {n( left )},{n( bottom - rim )} z",
+                      f"M{n( left )},{n( top + rim )} A{ends} 0 {n( right )},{n( top + rim )}" ]
+    assert "<rect" not in svg.split( "data-element" )[ 1 ] and svg.count( 'fill="none"' ) == 1
+
+
+def test_outside_draws_the_cloud_path_with_a_fixed_stroke():
+    svg, ( left, top, right, bottom ) = one_box( "outside" )
+    n    = draw_module._number
+    look = STYLE[ "kinds" ][ "outside" ]
+    assert ( f'<path d="{draw_module.CLOUD}" transform="translate({n( left )},{n( top )}) '
+             f'scale({n( ( right - left ) / draw_module.CLOUD_SIZE[ 0 ] )},{n( ( bottom - top ) / draw_module.CLOUD_SIZE[ 1 ] )})" '
+             f'vector-effect="non-scaling-stroke" fill="{look[ "fill" ]}" stroke="{look[ "stroke" ]}" stroke-width="{n( look[ "stroke_width" ] )}"/>' ) in svg
+
+
+def test_process_draws_a_rounded_box_of_its_own_radius():
+    svg, ( left, top, right, bottom ) = one_box( "process" )
+    box = ElementTree.fromstring( svg ).find( "{*}g/{*}rect" )
+    assert float( box.get( "rx" ) ) == STYLE[ "kinds" ][ "process" ][ "radius" ] != STYLE[ "kinds" ][ "service" ][ "radius" ]
+    assert ( float( box.get( "x" ) ), float( box.get( "y" ) ) ) == ( left, top ) and float( box.get( "width" ) ) == right - left
+
+
+def test_a_shape_the_style_file_does_not_know_is_refused():
+    look = { **STYLE[ "kinds" ][ "store" ], "shape": "pentagon" }
+    with pytest.raises( ValueError, match = "gives the shape 'pentagon', which is not box, cylinder or cloud" ): draw_module._draw_shape( "pentagon", ( 0, 0, 100, 100 ), look, "" )
+
+
 def test_the_embedded_font_holds_every_character_of_the_detail_lines():
     data = chart( { "a": { "one": at( 1, label="Gate", kind="service", width=2, height=2, detail=[ "zq" ] ) } }, [ scene( "still", "a" ) ] )
     face = base64.b64decode( re.search( r"base64,([^)]+)\)", draw( data, times_of( data ), 1 ) ).group( 1 ) )
