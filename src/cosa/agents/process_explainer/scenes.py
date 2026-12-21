@@ -23,6 +23,7 @@ from lupin_mcp.demo_video.demo_script import ScriptError
 PROCESS_KINDS      = ( "section", "reviewer", "cell", "finding", "card", "person", "group" )
 ARCHITECTURE_KINDS = ( "service", "store", "process", "outside" )   # a program, a database, a running activity, and something nobody here runs
 KINDS              = PROCESS_KINDS + ARCHITECTURE_KINDS
+STATUSES           = ( "built, switched off", "planned" )
 NO_DETAIL_KINDS    = ( "group", "person" )   # a group frames others, and a person has a figure beside the label
 MOTIONS         = ( "build", "trace", "morph", "still" )
 MAX_LINE_LENGTH = 140   # what fits in the space every chart leaves clear for the caption
@@ -42,6 +43,7 @@ _SECONDS     = ( lambda value: type( value ) in ( int, float ) and 0 < value < m
 _YES_NO      = ( lambda value: isinstance( value, bool ), "must be true or false" )
 _OBJECT      = ( lambda value: isinstance( value, dict ), "must be an object" )
 _LIST        = ( lambda value: isinstance( value, list ), "must be a list" )
+_STATUS      = ( lambda value: value in STATUSES, "must be " + " or ".join( f'"{status}"' for status in STATUSES ) )
 _FILLED_LIST = ( lambda value: isinstance( value, list ) and bool( value ), "must be a list with at least one entry" )
 _KIND        = ( lambda value: value in KINDS, f"must be one of {', '.join( KINDS )}" )
 _MOTION      = ( lambda value: value in MOTIONS, f"must be one of {', '.join( MOTIONS )}" )
@@ -54,8 +56,8 @@ _FILE_FIELDS  = ( { "title": _TEXT, "explainer": _TEXT, "target_seconds": _SECON
                   { "speaker": _SPEAKER, "title_card": _OBJECT, "closing_card": _OBJECT } )
 _GRID_FIELDS  = ( { "columns": _WHOLE, "rows": _WHOLE }, {} )
 _CARD_FIELDS  = ( { "heading": _TEXT }, { "lines": _TEXTS } )
-_PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KIND }, { "width": _WHOLE, "height": _WHOLE, "splits_from": _TEXT, "detail": _SHOWN } )
-_ARROW_FIELDS = ( { "name": _TEXT, "from": _TEXT, "to": _TEXT }, { "label": _TEXT, "two_way": _YES_NO } )
+_PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KIND }, { "width": _WHOLE, "height": _WHOLE, "splits_from": _TEXT, "detail": _SHOWN, "status": _STATUS } )
+_ARROW_FIELDS = ( { "name": _TEXT, "from": _TEXT, "to": _TEXT }, { "label": _TEXT, "two_way": _YES_NO, "status": _STATUS } )
 _SCENE_FIELDS = ( { "name": _NAME, "motion": _MOTION, "state": _TEXT, "shows": _SHOWN, "quote": _TEXT, "lines": _FILLED_LIST },
                   { "route": _TEXTS, "scale_note": _YES_NO } )
 _LINE_FIELDS  = ( { "text": _TEXT }, { "on": _TEXTS } )

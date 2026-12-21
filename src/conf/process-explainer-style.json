@@ -18,6 +18,9 @@
                    "lit": { "fill": "#E3F4EE", "stroke": "#059669", "stroke_width": 4, "text": "#05603F" } }
   },
   "detail"     : { "size": 26, "gap": 8 },
+  "status"     : { "size": 22, "pad": 10, "height": 30, "dash": "9 6",
+                   "tags": { "built, switched off": { "fill": "#FFEFD5", "stroke": "#C2410C", "text": "#7C2D12" },
+                             "planned"            : { "fill": "#E8EEF9", "stroke": "#64748B", "text": "#334155" } } },
   "lit"        : { "fill": "#059669", "stroke": "#04694A", "text": "#FFFFFF" },
   "arrow"      : { "stroke": "#64748B", "stroke_width": 4, "head": 17, "radius": 14, "text": "#334155", "size": 32, "lit": { "stroke": "#059669", "text": "#05603F" } },
   "note"       : { "text": "#5B6470", "size": 30 }

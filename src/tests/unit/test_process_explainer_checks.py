@@ -1033,6 +1033,16 @@ def test_the_prompt_says_which_arrows_run_both_ways( site ):
     assert f'- arrow from "{arrow[ "from" ]}" to "{arrow[ "to" ]}"' in judge.build_prompt( data, PAGE )
 
 
+def test_the_prompt_says_which_boxes_and_arrows_are_built_but_off_or_planned( site ):
+    data = scene_data()
+    data[ "elements" ][ "server" ][ "now" ][ "status" ] = "built, switched off"
+    data[ "arrows" ][ "now" ][ 0 ][ "status" ] = "planned"
+    said = judge.build_prompt( data, PAGE )
+    assert 'section labelled "Server", marked "built, switched off", column' in said
+    assert f', marked "planned"' in said.split( '- arrow' )[ 1 ].split( "\n" )[ 0 ]
+    assert ", marked" not in judge.build_prompt( scene_data(), PAGE )
+
+
 def test_the_prompt_holds_the_document_the_misreadings_the_charts_and_the_numbered_lines( site ):
     data           = scene_data()
     data[ "scenes" ].append( { "name": "the-end", "motion": "still", "state": "now", "shows": [ "phone" ], "quote": "A snooze.", "scale_note": True, "lines": [ { "text": "Done." } ] } )
