@@ -168,6 +168,7 @@ def test_the_wiki_page_names_every_field_kind_and_motion():
 
 
 OPTIONAL = [
+    ( ( "pins", ), {} ),
     ( ( "speaker", ), "Maria" ),
     ( ( "title_card", ), { "heading": "A heading", "lines": [ "One", "Two" ] } ),
     ( ( "title_card", ), { "heading": "A heading" } ),
@@ -809,3 +810,57 @@ def test_the_wiki_page_says_what_a_source_is_and_when_a_status_needs_a_setting()
     page = open( WIKI_PAGE, encoding="utf-8" ).read().split( "```json" )[ 0 ]
     for words in ( "`source`", "`code`", "`setting`", "`quote`", "architecture file", "holds a `setting`", "needs a `source`" ):
         assert words in page, words
+
+
+# ---- pins
+
+CODE_A = "unified-headless-wrapper:uhw_kernel.gate.decide"
+CODE_B = "unified-headless-wrapper:uhw_trust_gate.act_rules.match_acts"
+
+
+def pinned( **pins ):
+    """small() with a code source on an element and on an arrow, and the given pins."""
+    data = small()
+    put( data, ( "elements", "a", "before", "source" ), { "code": CODE_A } )
+    put( data, ( "arrows", "before", 0, "source" ), { "code": CODE_B } )
+    data[ "pins" ] = pins
+    return data
+
+
+def test_pins_for_names_that_sources_use_load( repos ):
+    data = pinned( **{ CODE_A: "0123456789", CODE_B: "abcdef0123" } )
+    assert scenes.check_scenes( data, repos ) is data
+
+
+def test_a_file_without_pins_loads( repos ):
+    data = pinned(); del data[ "pins" ]
+    assert scenes.check_scenes( data, repos ) is data
+
+
+def test_a_pin_for_a_name_no_source_uses_is_refused( repos ):
+    problems = problems_of( pinned( **{ CODE_A: "0123456789", "repo:other.fn": "0123456789" } ), repos )
+    assert problems == [ "pins names 'repo:other.fn', which no source uses" ]
+
+
+def test_a_pin_must_be_ten_lowercase_hex_digits( repos ):
+    for bad in ( "0123456789a", "012345678", "0123ABCDEF", "short", "", 7, None ):
+        assert any( "pins" in line and "pin of 10 lowercase hex digits" in line for line in problems_of( pinned( **{ CODE_A: bad } ), repos ) )
+
+
+def test_pins_must_be_an_object_of_code_names( repos ):
+    data = pinned(); data[ "pins" ] = [ "x" ]
+    assert any( "pins" in line and "must be an object" in line for line in problems_of( data, repos ) )
+    assert any( "pins" in line and "code names" in line for line in problems_of( pinned( **{ "no repo": "0123456789" } ), repos ) )
+
+
+def test_pins_with_no_sources_at_all_are_refused_by_name( repos ):
+    data = small(); data[ "pins" ] = { CODE_A: "0123456789" }
+    assert problems_of( data, repos ) == [ f"pins names '{CODE_A}', which no source uses" ]
+
+
+def test_a_source_that_is_not_an_object_names_no_pin( repos ):
+    data = pinned( **{ CODE_B: "0123456789" } )
+    put( data, ( "arrows", "before", 0, "source" ), "text" )
+    lines = problems_of( data, repos )
+    assert f"pins names '{CODE_B}', which no source uses" in lines
+    assert f"pins names '{CODE_A}', which no source uses" not in lines

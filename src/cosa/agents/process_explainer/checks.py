@@ -41,7 +41,7 @@ _STRING        = ( lambda value: isinstance( value, str ), "must be a string" )
 _RESULT        = ( lambda value: value in ( PASS, REFUSED, COULD_NOT_CHECK ), "must be one of the three results" )
 _GIVEN         = ( lambda value: value is None or isinstance( value, dict ), "must be an object or null" )
 _CHECKS_FIELDS = ( { "result": _RESULT, "cause": _NOTE, "detail": _NOTE, "quotes": scenes._LIST, "lines": scenes._LIST, "judged": scenes._OBJECT,
-                     "agy_path": _NOTE, "kept_calls": scenes._TEXTS }, {} )
+                     "agy_path": _NOTE, "kept_calls": scenes._TEXTS }, { "architecture": scenes._OBJECT } )
 _JUDGED_FIELDS = ( { "scene_file": scenes._TEXT, "explainer": scenes._TEXT, "stills": _NOTE, "model": scenes._TEXT, "agy_version": _NOTE, "prompt_version": scenes._TEXT }, {} )
 _QUOTE_FIELDS  = ( { "scene": scenes._TEXT, "quote": scenes._TEXT, "fault": scenes._TEXT, "nearest": _STRING }, {} )
 _LINE_FIELDS   = ( { "scene": scenes._TEXT, "line": scenes._WHOLE, "text": scenes._TEXT, "result": _RESULT, "fault": _NOTE, "reason": _NOTE,
@@ -220,6 +220,20 @@ def is_accepted( line ):
     return line[ "acceptance" ] is not None and _BOUND( line[ "acceptance" ] ) == _BOUND( line )
 
 
+def _without_architecture( checks ):
+    """
+    Give a checks.json's content without its architecture record.
+
+    Requires:
+        - checks is the content of a checks.json
+
+    Ensures:
+        - returns a copy with no `architecture` field, so the quotes and the judge are weighed alone
+        - the architecture check runs after this one and writes its own record again
+    """
+    return { name: part for name, part in checks.items() if name != "architecture" }
+
+
 def may_be_narrated( checks ):
     """
     Say whether a checked explainer may be voiced.
@@ -231,10 +245,12 @@ def may_be_narrated( checks ):
     Ensures:
         - returns True when there is a check with no false quote, with lines, and each one passed or has an
           acceptance that is_accepted counts
+        - a checks.json that records an architecture check also needs its result to be a pass
     """
     if checks is None: return False
     lines = checks[ "lines" ]
-    return not checks[ "quotes" ] and bool( lines ) and all( line[ "result" ] == PASS or is_accepted( line ) for line in lines )
+    return ( not checks[ "quotes" ] and bool( lines ) and all( line[ "result" ] == PASS or is_accepted( line ) for line in lines )
+             and checks.get( "architecture", { "result": PASS } )[ "result" ] == PASS )
 
 
 def accept_line( scene_path, repos, folder, scene, line, *, rests_on, fault, reason, person ):
@@ -348,7 +364,7 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
         if found is None: return False
         wanted = { **judged, "agy_version": judged[ "agy_version" ] or found[ "judged" ][ "agy_version" ] }
         return ( found[ "judged" ] == wanted and [ *map( _WHICH, found[ "lines" ] ) ] == [ *map( _WHICH, lines ) ]
-                 and ( found[ "result" ] != COULD_NOT_CHECK or may_be_narrated( found ) ) )
+                 and ( found[ "result" ] != COULD_NOT_CHECK or may_be_narrated( _without_architecture( found ) ) ) )
 
     changed            = False   # an acceptance covers the words it was given for, so a change during this run stops it
     checks[ "quotes" ] = find_false_quotes( data, explainer )
@@ -391,7 +407,7 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
             line[ "acceptance" ] = given.get( line[ "rests_on" ] )
             if line[ "result" ] != COULD_NOT_CHECK and not is_accepted( line ): line[ "acceptance" ] = None
         write_json_atomic( path, checks, indent=2, trailing_newline=True )
-    if may_be_narrated( checks ) and not changed: return checks
+    if may_be_narrated( _without_architecture( checks ) ) and not changed: return checks
 
     faults  = [ f"could not check: {checks[ 'cause' ]}. {checks[ 'detail' ]}" ] if checks[ "result" ] == COULD_NOT_CHECK else []
     faults += [ f"scene '{fault[ 'scene' ]}' quotes \"{fault[ 'quote' ]}\", which {fault[ 'fault' ]}. The nearest text is: {fault[ 'nearest' ]}" for fault in checks[ "quotes" ] ]

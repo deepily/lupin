@@ -18,6 +18,7 @@ from cosa.agents.agentic_job_base import AgenticJobBase
 from cosa.agents.demo_builder.folder import checked_release, make_demo_folder
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.demo_narration.job import CLOSING_KEY, TITLE_KEY
+from cosa.agents.process_explainer import architecture_check
 from cosa.agents.process_explainer import checks as checking
 from cosa.agents.process_explainer import cosa_interface
 from cosa.agents.process_explainer import notes
@@ -218,9 +219,11 @@ class ProcessExplainerJob( AgenticJobBase ):
         Ensures:
             - a dry run checks in a scratch folder
             - a dry run leaves no checks.json in the run folder, so its result can never be read as a real one
+            - a drawing of code or settings is also checked by architecture_check, and its refusal is raised as the checks' own
         """
         if not self.dry_run:
-            return self.check_fn( copy, repos, str( self._directory ), on_step=self._on_step )
+            result = self.check_fn( copy, repos, str( self._directory ), on_step=self._on_step )
+            return architecture_check.check_architecture( copy, repos, str( self._directory ) ) or result
         count = len( checking.read_checked_files( copy, repos )[ 3 ] )
         with tempfile.TemporaryDirectory( prefix="explainer-dry-run-" ) as scratch:
             return self.check_fn( copy, repos, scratch, agy_bin=sys.executable, runner=_stand_in_judge( count ), sleep=lambda seconds: None, on_step=self._on_step )

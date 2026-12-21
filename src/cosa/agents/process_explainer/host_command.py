@@ -25,7 +25,7 @@ from cosa.agents.demo_builder.explore import spoken_seconds
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.demo_narration.job import CLOSING_KEY, TITLE_KEY
 from cosa.agents.podcast_generator.state import strip_prosody_markers
-from cosa.agents.process_explainer import checks, run_folder, scenes
+from cosa.agents.process_explainer import architecture_check, checks, run_folder, scenes
 from cosa.agents.process_explainer.job import STILL_LEAD
 from cosa.agents.process_explainer.record import write_stills
 from cosa.agents.process_explainer.timing import times_for
@@ -171,6 +171,7 @@ def run_checks( scene_path, repos, folder, check=None ):
         - folder holds a still per scene and checks.json; each is replaced by the next run
         - prints one line for the stills and one for every quote and narration line, with the line's result
         - returns 0 when every quote and line passed, and 1 when the check stopped, with the reason printed
+        - a drawing of code or settings is also checked by architecture_check, which can stop it the same way
         - returns 2, with the fault printed, when the scene file, a still or the browser cannot be used
     """
     check  = checks.check_explainer if check is None else check
@@ -181,6 +182,7 @@ def run_checks( scene_path, repos, folder, check=None ):
         stills = draw_stills( data, folder )
         print( f"stills: {len( stills )} written to {folder}" )
         result = check( scene_path, repos, str( folder ), stills=[ str( path ) for path in stills ] )
+        result = architecture_check.check_architecture( scene_path, repos, str( folder ) ) or result
     except checks.ChecksFailed as stopped:
         _print_checks( stopped.checks )
         print( f"STOPPED:\n{stopped}" )
