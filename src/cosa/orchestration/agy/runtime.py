@@ -35,10 +35,10 @@ Design:
       an empty answer all raise `AgyCallError`; the caller owns the retry policy.
 
 The message and result shapes were read from agy 1.2.17, and again, unchanged, from 1.5.25,
-1.5.26, 1.5.27, 1.5.29, 1.5.30, 1.5.32 and 1.6.0. On each of those seven, under
+1.5.26, 1.5.27, 1.5.29, 1.5.30, 1.5.32, 1.6.0 and 1.6.1. On each of those eight, under
 LOCKDOWN_SETTINGS, agy denied a `write_file` and listed it in `denied_actions`. Allow rules
 in the user's settings file still apply under `strict`. The 503 text below was read from
-1.2.17 only, and the picture settings from 1.6.0 only.
+1.2.17 only, and the picture settings from 1.6.0 only. Picture calls were read on 1.6.0 and 1.6.1.
 """
 
 import contextlib
@@ -63,13 +63,13 @@ LOCKDOWN_SETTINGS = { "agentMode" : "", "toolPermission" : "strict" }
 # The agy versions a run may use. model_transport.configure_agy refuses any other before the first
 # call. 1.2.17 is left out: its only capture reports the permission mode "request-review", which
 # parse_result refuses, so it would fail at its first call instead.
-KNOWN_AGY_VERSIONS = ( "1.5.25", "1.5.26", "1.5.27", "1.5.29", "1.5.30", "1.5.32", "1.6.0" )
+KNOWN_AGY_VERSIONS = ( "1.5.25", "1.5.26", "1.5.27", "1.5.29", "1.5.30", "1.5.32", "1.6.0", "1.6.1" )
 DEFAULT_TIMEOUT_SECONDS = 300
 
 # The agy versions a call with pictures may use. A version is here only when somebody has read what it does with
 # the picture settings: its step events, a read outside the picture folder and a refused write. It is a shorter
 # list than KNOWN_AGY_VERSIONS, whose calls have no tools. src/docs/agy-accept-a-new-version.md has the steps.
-PICTURE_AGY_VERSIONS = ( "1.6.0", )
+PICTURE_AGY_VERSIONS = ( "1.6.0", "1.6.1" )
 
 # The outer subprocess timeout exceeds agy's own --print-timeout by this many seconds, so
 # agy reports its timeout itself before the subprocess is killed.
@@ -93,13 +93,16 @@ PICTURE_FOLDER_NAME        = re.compile( re.escape( PICTURE_FOLDER_PREFIX ) + "[
 PICTURE_FOLDER_AGE_SECONDS = 24 * 60 * 60
 
 # The events, the step types and their fields that a call with pictures may show. Each was seen in captured 1.6.0
-# runs, and no captured run showed another. A finished read of a picture carried its path and nothing else. A read
-# of a text file could carry a line range or an output, and a failed read carried an error.
+# and 1.6.1 runs, and no captured run showed another. A finished read of a picture carried its path, and from 1.6.1 on
+# sometimes the option below as well. A read of a text file could carry a line range or an output, and a failed read
+# carried an error.
 PICTURE_EVENT_FIELDS = {
     "init"        : { "event", "conversation_id", "init" },
     "step_update" : { "event", "step_update" },
     "result"      : { "event", "result" }
 }
+# The one option agy 1.6.1 added to a picture read, in 2 of 3 captured runs. Any other value, or any other option, is refused.
+PICTURE_IMAGE_OPTIONS = { "MediaResolution" : "high" }
 PICTURE_STEP_FIELDS = {
     "user_input"     : { "conversation_id", "step_index", "step_type", "state" },
     "agent_response" : { "conversation_id", "step_index", "step_type", "state", "duration_seconds", "text_delta", "usage" },
@@ -536,7 +539,7 @@ def check_pictures_read( stdout, result, copies ):
 
     Ensures:
         - returns None when `denied_actions` is empty and every step is text or a `read_file`
-          that carries the path of one of copies and nothing else
+          that carries the path of one of copies and at most PICTURE_IMAGE_OPTIONS
         - an event, a step type or a field that the two PICTURE_*_FIELDS tables lack is refused
         - a step is judged on each event it has, so one that only started is judged too
         - every step must end in `DONE`, and every path in copies must have been read
@@ -563,7 +566,7 @@ def check_pictures_read( stdout, result, copies ):
             continue
 
         kind    = str( step.get( "step_type" ) )
-        picture = next( ( copy for copy in copies if step.get( "tool_info" ) == { "name" : "read_file", "parameters" : { "Path" : copy } } ), None )
+        picture = next( ( copy for copy in copies if step.get( "tool_info" ) in picture_read_infos( copy ) ), None )
         is_read = step.get( "tool_name" ) == "read_file" and picture is not None
         if kind not in PICTURE_STEP_FIELDS or not PICTURE_STEP_FIELDS[ kind ].issuperset( step ) or ( kind == "tool" and not is_read ): others.append( step )
 
@@ -582,6 +585,19 @@ def check_pictures_read( stdout, result, copies ):
     unread = [ copy for copy in copies if copy not in read ]
     if unread:
         raise AgyCallError( f"agy never read {len( unread )} of {len( copies )} pictures: {unread}" )
+
+
+def picture_read_infos( copy ):
+    """
+    List the two forms a read of the picture file copy may take in a step's tool_info.
+
+    Ensures:
+        - the path alone, or the path with PICTURE_IMAGE_OPTIONS beside it, and nothing else
+    """
+    return [
+        { "name" : "read_file", "parameters" : { "Path" : copy } },
+        { "name" : "read_file", "parameters" : { "Path" : copy, "ImageOptions" : PICTURE_IMAGE_OPTIONS } }
+    ]
 
 
 def stream_events( stdout ):
