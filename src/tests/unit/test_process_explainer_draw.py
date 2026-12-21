@@ -527,6 +527,74 @@ def test_a_view_on_a_canvas_without_captions_uses_the_whole_frame_height():
     left, top, width, height = view_of( draw( data, times_of( data ), 6 ) )
     assert ( top + height / 2 ) == pytest.approx( ( box[ 1 ] + box[ 3 ] ) / 2 )
 
+def dot_chart( route=( "a", "b", "c" ), dot=True, two_way=False, second=( 5, 3 ) ):
+    """A trace along two arrows, the second of which bends when its end is off the first row."""
+    data = chart( { "a": { "one": at( 1, 1, label="A" ) }, "b": { "one": at( 5, 1, label="B" ) }, "c": { "one": at( *second, label="C" ) } },
+                  [ scene( "trace", "abc", route=list( route ), lines=( ( "a", ), ( "b", ), ( "c", ) ), **( { "dot": True } if dot else {} ) ) ], arrows={ "one": [ ( "a", "b", None ), ( "b", "c", None ) ] } )
+    if two_way: data[ "arrows" ][ "one" ][ 0 ][ "two_way" ] = True
+    return data
+
+
+def dots_at( data, moment ):
+    """The ( progress, x, y, opacity ) of every dot in the picture at the moment."""
+    return [ tuple( float( part ) for part in found ) for found in re.findall( r'<circle data-dot="([^"]+)" cx="([^"]+)" cy="([^"]+)"[^>]*opacity="([^"]+)"', draw( data, times_of( data ), moment ) ) ]
+
+
+def test_a_dot_runs_along_the_lit_arrow_from_its_start_to_its_end_in_the_time_of_the_step():
+    data   = dot_chart()
+    points = lay_out( data, STYLE )[ 0 ][ "arrows" ][ 0 ][ "points" ]
+    for moment, part in ( ( 5, 0.25 ), ( 6, 0.5 ), ( 7, 0.75 ) ):   # the step from a to b is the second line, 4 s to 8 s
+        found = dots_at( data, moment )
+        assert len( found ) == 1 and found[ 0 ][ 0 ] == pytest.approx( part )
+        assert found[ 0 ][ 1:3 ] == pytest.approx( ( points[ 0 ][ 0 ] + part * ( points[ -1 ][ 0 ] - points[ 0 ][ 0 ] ), points[ 0 ][ 1 ] ), abs=0.01 )
+    assert dots_at( data, 2 ) == [] and dots_at( data, 3.99 ) == []
+
+
+def test_a_dot_goes_at_one_speed_round_a_bend():
+    data   = dot_chart( second=( 7, 3 ) )
+    data[ "arrows" ][ "one" ][ 1 ] = { "name": "bend", "from": "b", "to": "c" }
+    points = lay_out( data, STYLE )[ 0 ][ "arrows" ][ 1 ][ "points" ]
+    legs   = [ abs( one[ 0 ] - other[ 0 ] ) + abs( one[ 1 ] - other[ 1 ] ) for one, other in itertools.pairwise( points ) ]
+    assert len( points ) >= 3
+    found  = dots_at( data, 10 )[ 0 ]   # half way through the step from b to c, which runs 8 s to 12 s
+    gone, spot = sum( legs ) / 2, None
+    for ( one, other ), leg in zip( itertools.pairwise( points ), legs, strict=True ):
+        if gone <= leg: spot = ( one[ 0 ] + ( other[ 0 ] - one[ 0 ] ) * gone / leg, one[ 1 ] + ( other[ 1 ] - one[ 1 ] ) * gone / leg ); break
+        gone -= leg
+    assert found[ 1:3 ] == pytest.approx( spot, abs=0.01 )
+
+
+def test_a_dot_runs_back_along_a_two_way_arrow_when_the_trace_goes_the_other_way():
+    data   = dot_chart( route=( "b", "a", "c" ), two_way=True )
+    points = lay_out( data, STYLE )[ 0 ][ "arrows" ][ 0 ][ "points" ]
+    found  = dots_at( data, 6.5 )   # the step from b to a runs from 6 s to 8 s
+    assert len( found ) == 1 and found[ 0 ][ 0 ] == pytest.approx( 0.25 )
+    assert found[ 0 ][ 1 ] == pytest.approx( points[ -1 ][ 0 ] - 0.25 * ( points[ -1 ][ 0 ] - points[ 0 ][ 0 ] ), abs=0.01 )
+
+
+def test_the_dot_has_the_radius_and_colours_of_the_style_file():
+    data = dot_chart()
+    root = ElementTree.fromstring( draw( data, times_of( data ), 6 ) )
+    dot  = next( circle for circle in root.iter( "{http://www.w3.org/2000/svg}circle" ) if circle.get( "data-dot" ) )
+    assert STYLE[ "dot" ] == { "radius": 11, "fill": "#059669", "stroke": "#FFFFFF" }
+    assert ( dot.get( "r" ), dot.get( "fill" ), dot.get( "stroke" ) ) == ( "11", "#059669", "#FFFFFF" )
+
+
+def test_a_repeated_point_on_a_line_does_not_stop_the_dot_where_it_starts_or_ends():
+    assert draw_module._find_dot( [ ( 0, 0 ), ( 0, 0 ), ( 100, 0 ) ], 0, False ) == ( 0, 0 )
+    assert draw_module._find_dot( [ ( 0, 0 ), ( 100, 0 ), ( 100, 0 ), ( 100, 100 ) ], 0.75, False ) == ( 100, 50 )
+    assert draw_module._find_dot( [ ( 0, 0 ), ( 100, 0 ), ( 100, 0 ), ( 100, 100 ) ], 0.75, True ) == ( 50, 0 )
+    assert draw_module._find_dot( [ ( 0, 0 ), ( 100, 0 ), ( 100, 100 ) ], 1, False ) == ( 100, 100 )
+
+
+def test_the_dot_is_as_bright_as_its_arrow_is_lit_and_only_a_scene_with_a_dot_has_one():
+    data = dot_chart()
+    root = ElementTree.fromstring( draw( data, times_of( data ), 4.05 ) )
+    lit  = float( root.find( ".//{*}g[@data-arrow='a-b']/{*}g[@data-lit]" ).get( "data-lit" ) )
+    assert 0 < lit < 1 and dots_at( data, 4.05 )[ 0 ][ 3 ] == pytest.approx( lit, abs=0.01 )
+    plain = dot_chart( dot=False )
+    assert all( dots_at( plain, moment ) == [] for moment in ( 5, 6, 7, 9, 10 ) )
+
 
 def test_the_embedded_font_holds_every_character_of_the_detail_lines():
     data = chart( { "a": { "one": at( 1, label="Gate", kind="service", width=2, height=2, detail=[ "zq" ] ) } }, [ scene( "still", "a" ) ] )

@@ -65,10 +65,11 @@ def draw( scenes, times, t ):
     groups = sorted( ( part for part in parts if part[ 1 ][ "kind" ] == "group" ), key=lambda part: -find_area( part[ 2 ] ) )
     others = sorted( ( part for part in parts if part[ 1 ][ "kind" ] != "group" ), key=lambda part: part[ 0 ] not in steps[ "elements" ] or part[ 3 ] == 1 )
     write  = lambda layer: [ _draw_element( *part, lit[ "elements" ].get( part[ 0 ], 0 ), style ) for part in layer if part[ 3 ] > 0 ]
-    levels = [ ( arrow, opacity, lit[ "arrow" ][ 1 ] if _is_followed( arrow[ "data" ], lit[ "arrow" ][ 0 ] ) else 0 )
+    levels = [ ( arrow, opacity, lit[ "arrow" ][ 1 ] if _is_followed( arrow[ "data" ], lit[ "arrow" ][ 0 ] ) else 0,
+                 lit[ "travel" ] if _is_followed( arrow[ "data" ], lit[ "arrow" ][ 0 ] ) else None, lit[ "arrow" ][ 0 ] is not None and lit[ "arrow" ][ 0 ] != ( arrow[ "data" ][ "from" ], arrow[ "data" ][ "to" ] ) )
                for arrow, opacity in _move_arrows( before, now, steps, t ) if opacity > 0 ]
     boxes  = [ element[ "box" ] for element in now[ "elements" ].values() if element[ "kind" ] != "group" ]
-    arrows = [ _draw_arrow( *level, style, boxes ) for level in sorted( levels, key=lambda level: level[ 2 ] ) ]
+    arrows = [ _draw_arrow( *level[ :3 ], style, boxes, level[ 3 :] ) for level in sorted( levels, key=lambda level: level[ 2 ] ) ]
     note   = scene[ "motion" ] == "trace" or scene.get( "scale_note", False )
     return "\n".join( [
         *_open_svg( scenes, style, view ),
@@ -258,7 +259,8 @@ def _light_up( scene, time, t, arriving, style ):
         - arriving maps each new element to the number of the line it arrives in
 
     Ensures:
-        - returns { "elements": { name: level }, "arrow": ( ( from, to ), level ) }, levels from 0 to 1
+        - returns { "elements": { name: level }, "arrow": ( ( from, to ), level ), "travel": how far along the arrow its step has gone,
+          from 0 to 1, or None when no step is lit or the scene has no dot }, levels from 0 to 1
         - an element is lit while a line that names it is spoken, except the line it arrives in; lines that follow
           each other share one light
         - in a trace, the elements of the route are lit by the route alone, one at a time, with the arrow that leads
@@ -282,14 +284,17 @@ def _light_up( scene, time, t, arriving, style ):
                 start = span[ "start" ] if start is None else start
                 levels.append( level( start, span[ "end" ] ) )
         lit[ name ] = max( levels )
-    arrow = ( None, 0 )
+    arrow  = ( None, 0 )
+    travel = None
     if route:
         starts = _time_route( tuple( route ), tuple( frozenset( line.get( "on", [] ) ) for line in scene[ "lines" ] ), tuple( ( span[ "start" ], span[ "end" ] ) for span in spans ) )
         turns  = [ level( *turn ) for turn in itertools.pairwise( ( *starts, time[ "end" ] ) ) ]
         here   = max( range( len( route ) ), key=lambda number: turns[ number ] )
         lit[ route[ here ] ] = turns[ here ]
         arrow  = ( ( route[ here - 1 ], route[ here ] ) if here else None, turns[ here ] )
-    return { "elements": lit, "arrow": arrow }
+        stops  = ( *starts, time[ "end" ] )
+        travel = min( max( ( t - stops[ here ] ) / ( stops[ here + 1 ] - stops[ here ] ), 0 ), 1 ) if here and scene.get( "dot", False ) else None
+    return { "elements": lit, "arrow": arrow, "travel": travel }
 
 
 @functools.lru_cache( maxsize=32 )
@@ -472,13 +477,14 @@ def _draw_shape( shape, box, look, dash ):
              f'vector-effect="non-scaling-stroke" {paint}/>' )
 
 
-def _draw_arrow( arrow, opacity, lit, style, boxes=() ):
+def _draw_arrow( arrow, opacity, lit, style, boxes=(), dot=() ):
     """
     Draw one arrow, its head and its label.
 
     Requires:
         - arrow is as lay_out describes it, and opacity and lit are from 0 to 1
         - boxes are the boxes a status tag must keep clear of, besides the arrow's own label
+        - dot is empty, or ( how far along the arrow the lit step has gone, from 0 to 1, and whether it runs against the arrow ), or ( None, False )
 
     Ensures:
         - returns a group with the arrow, and over it, when it is lit, the same in the lit colours
@@ -486,12 +492,41 @@ def _draw_arrow( arrow, opacity, lit, style, boxes=() ):
     look = style[ "arrow" ]
     body = _draw_line( arrow, look, style )
     if lit > 0: body += f'<g data-lit="{_number( lit )}" opacity="{_number( lit )}">{_draw_line( arrow, { **look, **look[ "lit" ] }, style )}</g>'
+    if lit > 0 and dot and dot[ 0 ] is not None: body += _draw_dot( arrow[ "points" ], dot[ 0 ], dot[ 1 ], lit, style )
     if "status" in arrow[ "data" ]:
         tag    = style[ "status" ]
         size   = ( measure_text( arrow[ "data" ][ "status" ], tag[ "size" ], style[ "font" ][ "file" ] ) + 2 * tag[ "pad" ], tag[ "height" ] )
         words  = None if arrow[ "middle" ] is None else surround( arrow[ "middle" ], measure_text( arrow[ "data" ][ "label" ], look[ "size" ], style[ "font" ][ "file" ] ), look[ "size" ] )
         body  += _draw_tag( arrow[ "data" ][ "status" ], _find_tag_spot( arrow[ "points" ], size, [ *boxes, *( [] if words is None else [ words ] ) ] ), style )
     return f'<g data-arrow={quoteattr( arrow[ "data" ][ "name" ] )} opacity="{_number( opacity )}">{body}</g>'
+
+
+def _find_dot( points, progress, backwards ):
+    """
+    Find where the dot is when it has gone a part of the way along a line.
+
+    Requires:
+        - progress is from 0 to 1, and backwards says the dot runs from the last point to the first
+
+    Ensures:
+        - returns the point that far along the line's length, so the dot goes at one speed round every corner
+    """
+    way    = [ here for here, _ in itertools.groupby( points ) ]
+    if backwards: way.reverse()
+    legs   = [ math.dist( one, other ) for one, other in itertools.pairwise( way ) ]
+    gone   = progress * sum( legs )
+    for ( one, other ), leg in zip( itertools.pairwise( way ), legs, strict=True ):
+        if gone <= leg: return _between( one, other, gone / leg )
+        gone -= leg
+    return way[ -1 ]
+
+
+def _draw_dot( points, progress, backwards, lit, style ):
+    """Draw the travelling dot on a lit arrow, as bright as the arrow is lit."""
+    look  = style[ "dot" ]
+    where = _find_dot( points, progress, backwards )
+    return ( f'<circle data-dot="{_number( progress )}" cx="{_number( where[ 0 ] )}" cy="{_number( where[ 1 ] )}" r="{_number( look[ "radius" ] )}" '
+             f'fill="{look[ "fill" ]}" stroke="{look[ "stroke" ]}" stroke-width="3" opacity="{_number( lit )}"/>' )
 
 
 def _draw_line( arrow, look, style ):

@@ -185,6 +185,7 @@ OPTIONAL = [
     ( ( "elements", "a", "before", "source" ), { "code": "a-repo:pkg.mod.Klass.method", "setting": { "key": "value" }, "quote": "words" } ),
     ( ( "scenes", 0, "scale_note" ), True ),
     ( ( "scenes", 0, "view" ), [ "a" ] ),
+    ( ( "scenes", 1, "dot" ), True ),
     ( ( "scenes", 0, "lines", 0, "on" ), [ "a" ] ),
 ]
 
@@ -348,6 +349,8 @@ REFUSED = {
     "on outside shows"      : ( ( "scenes", 0, "lines", 0, "on" ), [ "late" ], "scene 'first', line 1 has 'late' in its on list but not in the scene's shows" ),
     "view outside shows"    : ( ( "scenes", 1, "view" ), [ "a", "late" ], "scene 'second' has 'late' in its view but not in its shows" ),
     "view empty"            : ( ( "scenes", 0, "view" ), [], "scene 'first': 'view' must be a list of text with at least one entry" ),
+    "dot on a build"        : ( ( "scenes", 0, "dot" ), True, "scene 'first' has a dot, which only a trace may have" ),
+    "dot not yes or no"     : ( ( "scenes", 1, "dot" ), "yes", "scene 'second': 'dot' must be true or false" ),
     "route outside shows"   : ( ( "scenes", 1, "route" ), [ "a", "late" ], "scene 'second' has 'late' in its route but not in its shows" ),
     "route on a build"      : ( ( "scenes", 0, "route" ), [ "a" ], "scene 'first' has a route, which only a trace may have" ),
     "trace with no route"   : ( ( "scenes", 1, "route" ), DROP, "scene 'second' is a trace, so it needs a route" ),
