@@ -484,16 +484,17 @@ def test_a_scene_with_a_view_frames_its_elements_with_the_margin_above_the_capti
     margin, room = STYLE[ "camera" ][ "margin" ], HEIGHT - CAPTION_HEIGHT
     scale = min( WIDTH / ( box[ 2 ] - box[ 0 ] + 2 * margin ), room / ( box[ 3 ] - box[ 1 ] + 2 * margin ) )
     assert width / height == pytest.approx( WIDTH / HEIGHT ) and width == pytest.approx( WIDTH / scale )
-    assert ( box[ 0 ] - margin >= left - 0.01 and box[ 2 ] + margin <= left + width + 0.01 )
+    assert ( box[ 0 ] - margin >= left - 0.01 and box[ 2 ] <= left + width + 0.01 )   # the margin on the right is cut off by the edge
     assert ( box[ 1 ] - margin >= top - 0.01 and box[ 3 ] + margin <= top + room / scale + 0.01 )
-    assert ( left + width / 2 ) == pytest.approx( ( box[ 0 ] + box[ 2 ] ) / 2 ) and ( top + room / scale / 2 ) == pytest.approx( ( box[ 1 ] + box[ 3 ] ) / 2 )
+    assert left + width == pytest.approx( WIDTH )   # centred it would pass the right edge of the drawing, so it is moved in as far as the edge
+    assert ( top + room / scale / 2 ) == pytest.approx( ( box[ 1 ] + box[ 3 ] ) / 2 )
 
 
 def test_the_view_of_a_scene_is_pinned_to_numbers_written_out_here():
     data = camera_chart()
     box  = lay_out( data, STYLE )[ 1 ][ "elements" ][ "c" ][ "box" ]
     assert box == ( 1672.0, 636.0, 1858.0, 782.0 )   # so the frame is 346 by 306: the height limits the scale, 864 / 306, to 2.82
-    assert view_of( draw( data, times_of( data ), 6 ) ) == ( 1425.0, 556.0, 680.0, 382.5 )   # the box and 80 on each side, in 864 of the 1080 pixels
+    assert view_of( draw( data, times_of( data ), 6 ) ) == ( 1240.0, 556.0, 680.0, 382.5 )   # the box and 80 on each side, in 864 of the 1080 pixels; centred it would start at 1425 and pass the edge
 
 
 def test_the_camera_glides_from_the_view_before_to_the_new_one_in_the_style_glide_time():
@@ -1236,3 +1237,29 @@ def test_a_gap_between_two_scenes_keeps_the_end_of_the_first():
     times = times_of( data )
     times[ 1 ] = { "start": 9, "end": 13, "lines": [ { "start": 9, "end": 13 } ] }
     assert draw( data, times, 6 ) == draw( data, times, 4 ) and 'data-element="b"' not in draw( data, times, 9 )
+
+
+
+def camera_of( names, moment=3.5 ):
+    """The viewBox near a scene's end, with the view given, and the viewBox of the whole drawing."""
+    data = chart( { "a": { "one": at( 1, 1, label="A" ) }, "c": { "one": at( 8, 1, label="C" ) }, "d": { "one": at( 8, 4, label="D" ) } },
+                  [ scene( "still", "acd", view=names ) ] )
+    plain = copy.deepcopy( data )
+    del plain[ "scenes" ][ 0 ][ "view" ]
+    box  = lambda drawn, at_: tuple( float( number ) for number in re.search( r'viewBox="([^"]+)"', draw( drawn, times_of( drawn ), at_ ) ).group( 1 ).split() )
+    return box( data, moment ), box( plain, 0 )
+
+
+def test_a_view_near_the_edge_of_the_drawing_is_moved_in_and_never_shows_blank_space_beyond_it():
+    ( left, top, width, height ), ( x, y, whole_width, whole_height ) = camera_of( [ "c" ] )
+    assert width < whole_width and left == pytest.approx( x + whole_width - width, abs=0.01 ) and top >= y - 0.01 and top + height <= y + whole_height + 0.01
+
+
+def test_a_view_too_wide_for_the_drawing_shows_the_whole_drawing():
+    seen, whole = camera_of( [ "a", "d" ] )
+    assert seen == pytest.approx( whole, abs=0.01 )
+
+
+def test_a_view_at_the_left_and_top_edges_starts_at_the_edge_of_the_drawing():
+    ( left, top, width, height ), ( x, y, _, _ ) = camera_of( [ "a" ] )
+    assert ( left, top ) == ( pytest.approx( x, abs=0.01 ), pytest.approx( y, abs=0.01 ) )
