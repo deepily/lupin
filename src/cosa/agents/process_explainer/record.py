@@ -89,6 +89,40 @@ def record_video( scenes, times, output_path, on_progress, should_stop ):
     return result
 
 
+def write_stills( scenes, times, folder, lead ):
+    """
+    Draw one still of each scene as a PNG, for the judge.
+
+    Requires:
+        - scenes and times are as draw takes them; folder exists
+        - lead is how many seconds before a scene ends its still is taken, so every light has come up
+        - the caller runs it in a thread with no running event loop, as record_video
+
+    Ensures:
+        - returns the paths scene-1.png, scene-2.png and so on in folder, one per scene, 1920 by 1080
+        - a still is taken at its scene's end less lead, and never before the scene starts
+        - the browser is gone on every path
+
+    Raises:
+        - ScriptError as draw raises it, before the browser starts
+        - ComposeError when Chromium does not start, or a still takes longer than FRAME_SECONDS, naming the scene
+    """
+    moments = [ max( time[ "start" ], time[ "end" ] - lead ) for time in times ]
+    drawn   = [ draw( scenes, times, moment ) for moment in moments ]
+    paths   = []
+    with _watch( None ) as deadline, _open_page( deadline ) as page:
+        for number, svg in enumerate( drawn, start=1 ):
+            deadline.renew()
+            try:
+                page.evaluate( SHOW_SVG, svg )
+                picture = page.screenshot()
+            except Exception as error:   # whatever went wrong, the message must say which scene
+                raise ComposeError( f"The still of scene {number} could not be drawn: {deadline.reason or error}" ) from error
+            paths.append( Path( folder ) / f"scene-{number}.png" )
+            paths[ -1 ].write_bytes( picture )
+    return paths
+
+
 def check_browser():
     """
     Open and close a page as the recorder does, to show that Chromium starts here.

@@ -70,6 +70,17 @@ in the document supports it; for the others, name what is added or which misread
 Answer with one JSON object and nothing else, in this shape:
 { "lines": [ { "id": 1, "verdict": "ok", "reason": "..." }, { "id": 2, "verdict": "adds", "reason": "..." } ] }"""
 
+# What the picture agent's folder may hold when the call has stills: the agent's definition, and nothing else.
+PICTURE_SCRATCH_ENTRIES = sorted( [ ".agents", os.path.join( ".agents", "agents" ), agy_runtime.PICTURE_AGENT_PATH ] )
+
+# Added to the prompt when stills come with it. It says how to read them, and what in a picture is a fault.
+STILLS_NOTE = """Pictures come with this prompt: the still of each scene, in the order of the scenes, drawn as a viewer sees it at the
+end of the scene. Picture 1 is the first scene. Open every one before you answer. A picture can show what the description
+of the chart does not: a label that is cut off or runs out of its box, boxes that cover each other, an arrow that
+seems to end at another box than the one it names, words too small to read, or a box that is not where the line puts it.
+When a line's scene shows such a fault and a viewer would take a wrong meaning from it, the line's verdict is
+"misleads", and its reason names the picture and what is wrong in it. A picture that shows no such fault changes no verdict."""
+
 MOTION_WORDS = {
     "build" : "The boxes marked new appear on the chart of the scene before.",
     "trace" : "The chart stands still while the boxes of the route light up one at a time.",
@@ -124,15 +135,17 @@ def pin_agy( agy_bin=None, runner=None ):
     return version, fingerprint
 
 
-def build_prompt( data, explainer ):
+def build_prompt( data, explainer, stills=False ):
     """
     Lay out everything the judge rules on as one prompt.
 
     Requires:
         - data is a scene file's data, as load_scenes returns it
         - explainer is the explainer's text
+        - stills is True when a picture of every scene goes with the prompt
 
     Ensures:
+        - with stills the system prompt ends with STILLS_NOTE; without them the prompt is as it was before stills existed
         - the narration lines are numbered from 1 across all scenes, in the order they are spoken
         - each scene's chart is given as text: the boxes on show with their places, the arrows between them, the route and the motion
         - every block uses one random tag suffix that occurs in none of the texts, so no text can end its block early
@@ -169,7 +182,8 @@ def build_prompt( data, explainer ):
         "lines"       : "\n".join( lines )
     }
     suffix = model_transport.new_suffix( *blocks.values() )
-    return model_transport.AGY_PROMPT_JOIN.join( [ SYSTEM_PROMPT ] + [ model_transport.wrap( label, suffix, body ) for label, body in blocks.items() ] )
+    system = SYSTEM_PROMPT + ( model_transport.AGY_PROMPT_JOIN + STILLS_NOTE if stills else "" )
+    return model_transport.AGY_PROMPT_JOIN.join( [ system ] + [ model_transport.wrap( label, suffix, body ) for label, body in blocks.items() ] )
 
 
 def parse_judgements( raw, count ):
@@ -217,7 +231,7 @@ def parse_judgements( raw, count ):
     return [ found[ number ] for number in range( 1, count + 1 ) ]
 
 
-def ask_judge( prompt, count, *, config, agy_bin, fingerprint, keep, runner=None, sleep=time.sleep ):
+def ask_judge( prompt, count, *, config, agy_bin, fingerprint, keep, runner=None, sleep=time.sleep, pictures=None ):
     """
     Ask the judge once, and once more after a wait when the service answers unavailable.
 
@@ -226,9 +240,11 @@ def ask_judge( prompt, count, *, config, agy_bin, fingerprint, keep, runner=None
         - fingerprint is what pin_agy returned, and agy_bin is the file it names
         - keep( cause, detail, call ) stores one call that could not be trusted; call has returncode, stdout and stderr
         - runner and sleep stand in for subprocess.run and time.sleep in tests
+        - pictures is None, or the stills' paths, one per scene, in order; the call then runs as the agent that can only read files
 
     Ensures:
         - returns what parse_judgements returns
+        - reading a still is not a denied action; only an action agy was refused counts as one
         - every call that could not be trusted is handed to keep as agy printed it, also the first of two that were unavailable
           and the part printed before a time limit; output that is not UTF-8 is handed over as stdout
 
@@ -238,6 +254,8 @@ def ask_judge( prompt, count, *, config, agy_bin, fingerprint, keep, runner=None
     run   = subprocess.run if runner is None else runner
     call  = {}
     tries = 2
+    agent = { "agent": model_transport.AGY_AGENT_NAME, "agent_text": model_transport.AGY_AGENT_TEXT, "may_hold": model_transport.AGY_SCRATCH_ENTRIES }
+    look  = { "agent": agy_runtime.PICTURE_AGENT_NAME, "agent_text": agy_runtime.PICTURE_AGENT_TEXT, "may_hold": PICTURE_SCRATCH_ENTRIES }
 
     def recorded( argv, **options ):
         call.update( returncode=None, stdout="", stderr="" )
@@ -256,9 +274,8 @@ def ask_judge( prompt, count, *, config, agy_bin, fingerprint, keep, runner=None
         call.clear()
         tries -= 1
         try:
-            result = closed_call.run_closed_agy( prompt, model=config.model, agent=model_transport.AGY_AGENT_NAME, agent_text=model_transport.AGY_AGENT_TEXT,
-                                                 may_hold=model_transport.AGY_SCRATCH_ENTRIES, timeout_seconds=config.timeout_seconds, agy_bin=agy_bin,
-                                                 pinned_fingerprint=fingerprint, runner=recorded )
+            result = closed_call.run_closed_agy( prompt, model=config.model, timeout_seconds=config.timeout_seconds, agy_bin=agy_bin, pinned_fingerprint=fingerprint,
+                                                 runner=recorded, pictures=pictures, **( agent if pictures is None else look ) )
             return parse_judgements( result.response, count )
         except CouldNotCheck as error:
             cause, detail = error.args
@@ -278,11 +295,12 @@ def _name_cause( error, call ):
 
     Ensures:
         - returns one of the causes; AGY_FAILED when no other one fits
-        - a blank answer that agy reports with a refused action is a denied action
+        - a blank answer that agy reports with a refused action is a denied action, and so is a call with pictures that run_agy refused for one
     """
     if isinstance( error, agy_runtime.AgyUnavailable ): return UNAVAILABLE
     if isinstance( error, closed_call.ActionDenied ): return DENIED_ACTION
     if isinstance( error, closed_call.FolderChanged ): return CHANGED_FOLDER
+    if "denied an action in a call with pictures" in str( error ): return DENIED_ACTION   # run_agy refuses these itself, before closed_call looks
     if "returned a blank answer" in str( error ):
         return DENIED_ACTION if agy_runtime.parse_result( call[ "stdout" ] ).get( "denied_actions" ) else BLANK_ANSWER
     if call.get( "returncode" ) and any( mark in call[ "stderr" ].lower() for mark in SIGNED_OUT_MARKS ): return NOT_SIGNED_IN

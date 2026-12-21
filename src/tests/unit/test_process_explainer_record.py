@@ -503,3 +503,35 @@ def test_the_descendants_are_found_at_every_depth_and_none_for_a_gone_process():
         shell.kill()
         shell.wait()
     assert mod.descendants_of( shell.pid ) == []
+
+
+def test_a_still_of_each_scene_is_a_png_of_the_videos_size_taken_before_the_scene_ends( tmp_path ):
+    paths = mod.write_stills( CHART, TIMES, tmp_path, 0.2 )
+    assert [ path.name for path in paths ] == [ "scene-1.png", "scene-2.png", "scene-3.png" ]
+    images = [ Image.open( path ) for path in paths ]
+    assert [ image.size for image in images ] == [ ( WIDTH, HEIGHT ) ] * 3 and [ image.format for image in images ] == [ "PNG" ] * 3
+    assert ImageChops.difference( images[ 0 ].convert( "RGB" ), images[ 1 ].convert( "RGB" ) ).getbbox() is not None   # the scenes differ
+    ( tmp_path / "late" ).mkdir()
+    late = mod.write_stills( CHART, TIMES, tmp_path / "late", 0.0 )
+    assert Image.open( late[ 0 ] ).tobytes() != images[ 0 ].tobytes()   # the lead matters: a light that is still coming up shows differently
+
+
+def test_a_still_is_drawn_at_the_scenes_end_less_the_lead_and_never_before_it_starts( tmp_path ):
+    taken = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr( mod, "draw", lambda scenes, times, moment: taken.append( moment ) or draw( scenes, times, moment ) )
+        mod.write_stills( CHART, times_of( 0.1, 1.6, 2.4 ), tmp_path, 0.2 )
+    assert taken == pytest.approx( [ 0, 1.4, 2.2 ] )
+
+
+def test_a_still_that_cannot_be_drawn_names_its_scene_and_leaves_no_browser( tmp_path, monkeypatch ):
+    monkeypatch.setattr( mod, "SHOW_SVG", "svg => { throw new Error( 'no font' ); }" )
+    with pytest.raises( compose.ComposeError, match="The still of scene 1 could not be drawn: .*no font" ): mod.write_stills( CHART, TIMES, tmp_path, 0.2 )
+    assert offspring() == {} or not any( name.startswith( "chrom" ) for name in offspring().values() )
+
+
+def test_a_fault_in_the_scene_file_stops_the_stills_before_the_browser_starts( tmp_path, monkeypatch ):
+    monkeypatch.setattr( mod, "_open_page", None )
+    bad = { **CHART, "elements": { **CHART[ "elements" ], "b": { "one": at( 5, "Incomprehensibilities" ) } } }
+    with pytest.raises( ScriptError, match="element 'b' in state 'one'" ): mod.write_stills( bad, TIMES, tmp_path, 0.2 )
+    assert list( tmp_path.iterdir() ) == []
