@@ -8,6 +8,12 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.21 - Session e6841b0b (Mr. Radio 🦉, manager; crew Rachel, Maya, Rio, chloe) | Process explainer build merged; first video preview approved
+
+- The first six build phases and the architecture diagrams are merged to the working branch. Tip is bf5f16807, census guards 2744 passed.
+- Stills now reach the judge (45b4d1600). The dev server runs image 1.1.10-candidate with agy 1.6.1 (bf1bf55eb).
+- Rick approved preview `bb0f` at about 20:55 EST and began narrating; gate row 7c0cc2d5 stays open for the narration, speaking rate and pin. Open: bug b5a87df0 (repeated "Drawing scene" line), dev container Claude login signed out. Nothing pushed.
+
 ## 2026.12.18 - Session e4b48fb6 (Mr. Radio 🦉, solo, skeleton crew) | Kernel P0 landed on the test VM, tree-sitter installed on both servers
 
 - Row 7bed3c0a: `kernel gate box enabled = true` in `src/conf/lupin-app.ini`, committed d62c6ede2 and deployed to the test VM by hand at Rick's word, skipping promotion. The commit also carries Rick's `cron job test-promotion enabled = false`.
