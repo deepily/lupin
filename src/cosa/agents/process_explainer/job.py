@@ -15,9 +15,11 @@ import time
 from pathlib import Path
 
 from cosa.agents.agentic_job_base import AgenticJobBase
+from cosa.agents.demo_builder.explore import spoken_seconds
 from cosa.agents.demo_builder.folder import checked_release, make_demo_folder
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.demo_narration.job import CLOSING_KEY, TITLE_KEY
+from cosa.agents.podcast_generator.state import strip_prosody_markers
 from cosa.agents.process_explainer import architecture_check
 from cosa.agents.process_explainer import checks as checking
 from cosa.agents.process_explainer import cosa_interface
@@ -25,15 +27,18 @@ from cosa.agents.process_explainer import notes
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.agents.process_explainer.draw import draw
 from cosa.agents.process_explainer.mermaid import write_mermaid
+from cosa.agents.process_explainer.record import write_stills
 from cosa.agents.process_explainer.scenes import load_scenes
+from cosa.agents.process_explainer.timing import times_for
 from cosa.agents.process_explainer.video import PREVIEW_NAME, make_video
-from cosa.agents.process_explainer.voices import PacingVoice
+from cosa.agents.process_explainer.voices import RATE_KEY, PacingVoice
 from cosa.agents.shared.config_loader import required_non_negative_float
 from cosa.agents.shared.stale_server import describe_failure
 from cosa.orchestration.agy.runtime import KNOWN_AGY_VERSIONS
 from lupin_mcp.demo_video.demo_script import ScriptError
 
 PROGRESS_SECONDS = 20     # the least time between two progress cards from inside a long step
+STILLS_NAME      = "stills"   # the folder inside a run folder that holds the stills the judge was given
 STILL_LEAD       = 0.2    # a still is taken this long before its scene ends, when every light has come up
 VIEW_PAGE        = "/app/explainers/preview?id={run_id}"
 STEP_WORDS       = { checking.STEP_JUDGE: "Asking the judge about the narration.", checking.STEP_RETRY: "The judge was busy; asking again shortly." }
@@ -45,6 +50,25 @@ class _Cancelled( Exception ):
 
 class ClaimLost( RuntimeError ):
     """Another run holds the folder now, so this run stopped where it was."""
+
+
+def draw_stills( data, folder, config_mgr=None ):
+    """
+    Draw one PNG still of each scene, at the times the preview's own voice gives its lines.
+
+    Requires:
+        - data is a scene file's data, as load_scenes returns it; folder exists
+        - the caller runs it in a thread with no running event loop, as write_stills
+
+    Ensures:
+        - returns the paths scene-1.png, scene-2.png and so on, one per scene, taken STILL_LEAD seconds before the scene ends
+
+    Raises:
+        - ScriptError as draw raises it; ComposeError as write_stills raises it
+    """
+    rate      = required_non_negative_float( RATE_KEY, config_mgr )
+    durations = [ spoken_seconds( strip_prosody_markers( line[ "text" ] ), rate ) for scene in data[ "scenes" ] for line in scene[ "lines" ] ]
+    return write_stills( data, times_for( data, durations ), folder, STILL_LEAD )
 
 
 def page_link( run_id ):
@@ -219,10 +243,14 @@ class ProcessExplainerJob( AgenticJobBase ):
         Ensures:
             - a dry run checks in a scratch folder
             - a dry run leaves no checks.json in the run folder, so its result can never be read as a real one
+            - a real check gives the judge one still of each scene, drawn into a stills folder inside the run folder
             - a drawing of code or settings is also checked by architecture_check, and its refusal is raised as the checks' own
         """
         if not self.dry_run:
-            result = self.check_fn( copy, repos, str( self._directory ), on_step=self._on_step )
+            stills_folder = self._directory / STILLS_NAME
+            stills_folder.mkdir( exist_ok=True )
+            stills = [ str( path ) for path in draw_stills( load_scenes( copy, repos ), stills_folder ) ]
+            result = self.check_fn( copy, repos, str( self._directory ), on_step=self._on_step, stills=stills )
             return architecture_check.check_architecture( copy, repos, str( self._directory ) ) or result
         count = len( checking.read_checked_files( copy, repos )[ 3 ] )
         with tempfile.TemporaryDirectory( prefix="explainer-dry-run-" ) as scratch:

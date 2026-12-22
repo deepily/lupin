@@ -10,9 +10,11 @@ import pytest
 from PIL import Image
 
 import cosa.utils.util as cu
+from cosa.agents.podcast_generator.length import count_spoken_words
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.process_explainer import checks, scenes
 from cosa.agents.process_explainer import host_command as hc
+from cosa.agents.process_explainer import job as job_mod
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.agents.process_explainer.voices import PacingVoice
 from lupin_mcp.demo_video.compose import ComposeError
@@ -88,16 +90,29 @@ def test_the_preview_of_a_script_of_the_budget_comes_to_within_five_percent_of_n
 
 def test_a_still_is_drawn_for_each_scene_at_the_previews_own_timing( site, tmp_path ):
     data   = scenes.load_scenes( site.scene, site.repos )
-    stills = hc.draw_stills( data, tmp_path )
+    stills = job_mod.draw_stills( data, tmp_path )
     assert [ path.name for path in stills ] == [ "scene-1.png", "scene-2.png" ]
     assert [ Image.open( path ).size for path in stills ] == [ ( 1920, 1080 ) ] * 2
 
 
 def test_the_stills_are_taken_0_2_seconds_before_each_scene_ends( site, monkeypatch ):
     taken = []
-    monkeypatch.setattr( hc, "write_stills", lambda data, times, folder, lead: taken.append( lead ) or [] )
-    hc.draw_stills( scenes.load_scenes( site.scene, site.repos ), site.scene.parent )
+    monkeypatch.setattr( job_mod, "write_stills", lambda data, times, folder, lead: taken.append( lead ) or [] )
+    job_mod.draw_stills( scenes.load_scenes( site.scene, site.repos ), site.scene.parent )
     assert taken == [ 0.2 ]
+
+
+def test_the_stills_are_timed_from_the_voices_own_rate_and_the_spoken_words( site, monkeypatch ):
+    taken = []
+    monkeypatch.setattr( job_mod, "write_stills", lambda data, times, folder, lead: taken.append( times ) or [] )
+    monkeypatch.setattr( job_mod, "required_non_negative_float", lambda key, config_mgr=None: { job_mod.RATE_KEY: 60.0 }[ key ] )
+    data = scenes.load_scenes( site.scene, site.repos )
+    said = [ "one *[sighs]* two" for scene in data[ "scenes" ] for line in scene[ "lines" ] ]
+    for scene in data[ "scenes" ]:
+        for line in scene[ "lines" ]: line[ "text" ] = "one *[sighs]* two"
+    assert count_spoken_words( said[ 0 ] ) != 2
+    job_mod.draw_stills( data, site.scene.parent )
+    assert taken[ 0 ][ -1 ][ "end" ] == pytest.approx( 2.0 * len( said ), abs=0.001 )
 
 
 def checker( site, agy ):
@@ -144,7 +159,7 @@ def test_a_scene_file_that_cannot_be_read_and_a_browser_that_will_not_start_are_
     assert hc.run_checks( tmp_path / "missing.json", site.repos, tmp_path / "out" ) == hc.UNREADABLE
     assert "cannot check: " in capsys.readouterr().out
     def no_browser( *_ ): raise ComposeError( "Chromium did not start" )
-    monkeypatch.setattr( hc, "write_stills", no_browser )
+    monkeypatch.setattr( job_mod, "write_stills", no_browser )
     assert hc.run_checks( site.scene, site.repos, tmp_path / "out" ) == hc.UNREADABLE
     assert "cannot check: Chromium did not start" in capsys.readouterr().out
 

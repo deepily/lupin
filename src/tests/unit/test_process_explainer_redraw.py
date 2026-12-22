@@ -24,7 +24,7 @@ from cosa.rest.routers.v2_ask import get_ask_flow
 from cosa.rest.job_state import JobState
 from cosa.rest.routers import explainers, pages
 from cosa.utils.file_hash import file_sha256
-from tests.unit.test_process_explainer_checks import REPO, StandIn, rulings, said, scene_data
+from tests.unit.test_process_explainer_checks import REPO, Looker, StandIn, rulings, said, scene_data
 from cosa.agents.process_explainer.timing import times_for
 from tests.unit.test_process_explainer_job import cards  # noqa: F401 -- cards is a fixture
 from tests.unit.test_process_explainer_run_folder import ADMIN, BAD_IDS, RUN_ID, client, site, snapshot  # noqa: F401 -- site is a fixture
@@ -342,7 +342,7 @@ def queued( door, **over ):
     assert redraw( door, scenes=boxes( first=[ "The phone asks. The server waits.", LINES[ 1 ] ] ) ).status_code == 200
     job = door.flow.given[ 0 ][ "job" ]
     job.check_fn = over.get( "check_fn", functools.partial( checks.check_explainer, config=door.config, agy_bin=str( door.agy ),
-                                                            runner=StandIn( said( json.dumps( rulings( "ok", "ok", "ok", "ok" ) ) ) ) ) )
+                                                            runner=Looker( json.dumps( rulings( "ok", "ok", "ok", "ok" ) ) ) ) )
     job.video_fn = over.get( "video_fn", four_lines )
     return job
 
