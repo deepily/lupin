@@ -175,7 +175,12 @@ services:
     # Rollback: put lupin:1.1.7-candidate back here, warn the fleet, then run
     # `docker compose up -d --force-recreate --no-deps lupin-rest-dev`. The volume can stay. Do not rely on
     # bounce-dev-server.sh for it: the script does not compare images, so it restarts the container on 1.1.9.
-    image: lupin:1.1.9-candidate  # rollback: lupin:1.1.7-candidate
+    # 2026-12-21 (Mr. Radio, row d81cf61d): 1.1.10-candidate is the 1.1.9 Dockerfile with AGY 1.6.1, which sees
+    # a picture through its read_file step. Built from the main checkout's Dockerfile, with the layers of 1.1.9
+    # reused. The binary in the image measured 1.6.1 with sha256 93a2c733b736b700109b4efe9455e553fd97727d69f3dd3974cda0229b899a57.
+    # Rollback: put lupin:1.1.9-candidate back here, warn the fleet, then run
+    # `docker compose up -d --force-recreate --no-deps lupin-rest-dev`. The agy-login-dev volume can stay.
+    image: lupin:1.1.10-candidate  # rollback: lupin:1.1.9-candidate
     container_name: lupin-rest-dev
     # Row 4b99211e (2026-11-30): with no options the one json log grows without bound, and the NUL bytes a host
     # crash left in it broke every `docker logs` read until the container was recreated. Rotation bounds it: a
