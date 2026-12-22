@@ -99,15 +99,21 @@ class DemoNarrationJob( AgenticJobBase ):
         """
         return self._run_execute( "DemoNarrationJob", self.folder, "Narration failed" )
 
-    async def _notify( self, message, priority, abstract=None ):
-        """Send one card for this job, under this job's sender and owner."""
+    async def _notify( self, message, priority, abstract=None, progress_group_id=None ):
+        """
+        Send one card for this job, under this job's sender and owner.
+
+        Ensures:
+            - cards that share a progress_group_id update one line in place; None adds no keyword
+        """
         from cosa.agents.demo_narration import cosa_interface
         sender_id                  = f"{cosa_interface._dispatcher.build_sender_id()}#{self.base_id}"
         cosa_interface.SENDER_ID   = sender_id
         cosa_interface.TARGET_USER = self.user_email
         # Per-task identity, because the module globals are shared by every job in the pool.
         set_dispatch_context( sender_id=sender_id, target_user=self.user_email )
-        await cosa_interface.notify_progress( message, priority=priority, abstract=abstract, job_id=self.id_hash )
+        grouped = {} if progress_group_id is None else { "progress_group_id": progress_group_id }
+        await cosa_interface.notify_progress( message, priority=priority, abstract=abstract, job_id=self.id_hash, **grouped )
 
     async def _execute( self ):
         """
