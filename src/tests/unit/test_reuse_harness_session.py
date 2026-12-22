@@ -93,6 +93,15 @@ def code_of( call ):
     return caught.value.code
 
 
+def test_events_of_keeps_a_unicode_line_separator_inside_one_line():
+    assert session.events_of( json.dumps( { "text" : "a\u2028b" }, ensure_ascii=False ) + "\n" ) == [ { "text" : "a\u2028b" } ]
+
+
+def test_events_of_skips_a_deeply_nested_line_and_takes_none():
+    assert session.events_of( "[" * 100000 + "\n" + json.dumps( { "ok" : 1 } ) ) == [ { "ok" : 1 } ]
+    assert session.events_of( None ) == []
+
+
 def test_events_of_keeps_only_json_objects_in_order():
     assert session.events_of( stream( { "type" : "a" }, { "type" : "b" } ) ) == [ init(), { "type" : "a" }, { "type" : "b" } ]
 

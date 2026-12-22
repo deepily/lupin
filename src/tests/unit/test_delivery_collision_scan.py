@@ -32,6 +32,7 @@ import types
 
 import pytest
 
+import cosa.utils.main_checkout as main_checkout
 import cosa.utils.util as cu
 
 SCAN_PATH = cu.get_project_root() + "/src/scripts/delivery-collision-scan.py"
@@ -823,6 +824,8 @@ def test_each_git_call_that_fails_refuses_the_run( scan, repo, monkeypatch, caps
         return subprocess.run( argv, **kwargs )
 
     monkeypatch.setattr( scan, "subprocess", types.SimpleNamespace( run=run, CalledProcessError=subprocess.CalledProcessError ) )
+    # _git now runs through the shared main_checkout.run_git, which holds its own subprocess name
+    monkeypatch.setattr( main_checkout, "subprocess", types.SimpleNamespace( run=run ) )
 
     assert scan.main( [ "--quiet", "--mine", "seat-a" ] ) == 2
     assert f"git {verb} failed: fatal: injected" in capsys.readouterr().err

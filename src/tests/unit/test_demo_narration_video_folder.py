@@ -335,3 +335,16 @@ def test_only_an_id_the_runner_makes_is_a_feature_demo( name ):
 
 def test_the_runners_own_ids_are_feature_demos():
     assert folders.is_feature_demo( make_demo_id() )
+
+
+def test_the_marker_reader_returns_raw_bytes_unstripped_and_none_for_a_link_a_directory_or_a_missing_file( tmp_path ):
+    """_holds_claim compares these bytes exactly; _read_live_marker strips and decodes them."""
+    from cosa.agents.demo_narration import video_folder as vf
+    marker = tmp_path / "marker"
+    marker.write_bytes( b" job-1\n" )
+    assert vf._read_marker_bytes( marker ) == b" job-1\n"
+    assert vf._read_live_marker( marker ) == "job-1"
+    ( tmp_path / "link" ).symlink_to( marker )
+    assert vf._read_marker_bytes( tmp_path / "link" ) is None
+    assert vf._read_marker_bytes( tmp_path ) is None
+    assert vf._read_marker_bytes( tmp_path / "missing" ) is None

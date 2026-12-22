@@ -9,21 +9,24 @@ import subprocess
 from pathlib import Path
 
 
-def run_git( argv, cwd=None, timeout=10, env=None ):
+def run_git( argv, cwd=None, timeout=10, env=None, encoding=None, errors=None ):
     """
     Run one git command and capture its text output.
 
     Requires:
         - argv is a non-empty list whose first element is "git"
         - env is None or a dict of variables laid over the inherited environment
+        - encoding and errors are None (the locale default, strict) or the names subprocess.run accepts
 
     Ensures:
         - returns the CompletedProcess; a non-zero exit does not raise
+        - errors="replace" reads a byte that is not valid text as the replacement character
         - an empty or None env inherits the environment unchanged
         - raises only on timeout or an OS error, as subprocess.run does
     """
     return subprocess.run(
         argv, cwd=cwd, capture_output=True, text=True, timeout=timeout,
+        encoding=encoding, errors=errors,
         env=( { **os.environ, **env } if env else None ),
     )
 

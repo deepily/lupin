@@ -29,6 +29,7 @@ import os
 import time
 import uuid
 
+from cosa.orchestration.agy.runtime import stream_events
 from lupin_cli.claude_code.hooks.lib import hook_common
 from lupin_cli.claude_code.hooks.lib import session_bridge
 from lupin_cli.claude_code.hooks.lib import transcript_reader
@@ -104,17 +105,15 @@ def events_of( output ):
     """
     Read the JSON events out of a stream-json output.
 
+    Requires:
+        - output is the captured standard output of a print-mode call, or None
+
     Ensures:
         - returns the lines that parse as JSON objects, in order; any other line is skipped
+        - the reading is `stream_events`', so lines split on the newline character only and
+          a deeply nested line is skipped, never raised
     """
-    events = []
-    for line in output.splitlines():
-        try:
-            event = json.loads( line )
-        except ValueError:
-            continue
-        if isinstance( event, dict ): events.append( event )
-    return events
+    return stream_events( output )
 
 
 def blocks_of( events, kind ):

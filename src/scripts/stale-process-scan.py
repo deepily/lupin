@@ -51,6 +51,9 @@ from pathlib import Path
 # that steering from purge-pycache.sh after it cleaned the main checkout from
 # inside a worktree and printed its success banner.
 REPO_ROOT = Path( __file__ ).resolve().parents[ 2 ]
+sys.path.insert( 0, str( REPO_ROOT / "src" ) )
+
+from cosa.utils.main_checkout import run_git
 
 # Long-lived process classes and the entry module each one actually runs. The entry
 # point is what makes stage 2 possible: reachability is meaningless without a root
@@ -90,9 +93,7 @@ def _git( *args ):
     Ensures:
         - returns stdout as str, empty on failure
     """
-    return subprocess.run(
-        [ "git", "-C", str( REPO_ROOT ), *args ], capture_output=True, text=True
-    ).stdout
+    return run_git( [ "git", "-C", str( REPO_ROOT ), *args ], timeout=None ).stdout
 
 
 def running_processes():
