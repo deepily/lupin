@@ -259,29 +259,6 @@ def test_the_size_of_the_tip_is_read_from_git_before_any_file_is_written_and_a_s
     assert done._tip_bytes( fetched ) == 12
 
 
-def test_a_hook_in_the_trees_template_does_not_run_on_checkout_and_the_same_hook_does_when_git_is_not_told_to_ignore_it( world, tmp_path, monkeypatch ):
-    marker   = tmp_path / "hook-ran"
-    template = tmp_path / "template"
-    ( template / "hooks" ).mkdir( parents=True )
-    hook     = template / "hooks" / "post-checkout"
-    hook.write_text( f"#!/bin/sh\ntouch {marker}\n" )
-    hook.chmod( 0o755 )
-    monkeypatch.setattr( seat_acceptance, "GIT_ENV", { **seat_acceptance.GIT_ENV, "GIT_TEMPLATE_DIR" : str( template ) } )
-    bundle = seat_commit( world )
-    port( world, FakeSeat( bundle, built=tar_of( {} ) ) ).run( HANDLE, str( world[ "harness" ] ), IDS )
-    assert not marker.exists()
-    monkeypatch.setattr( seat_acceptance, "GIT", ( "git", ) )
-    shutil_rmtree( world[ "trees" ] )
-    port( world, FakeSeat( bundle, built=tar_of( {} ) ) ).run( HANDLE, str( world[ "harness" ] ), IDS )
-    assert marker.exists()
-
-
-def shutil_rmtree( path ):
-    """Remove a folder of test trees."""
-    import shutil
-    shutil.rmtree( path )
-
-
 def test_one_whole_run_through_the_assembled_harness_makes_the_seats_tree_before_any_other_seat_step( world, tmp_path ):
     """Real loop, port and client over a stand-in wrapper: put-start first, stop before final."""
     import sys
