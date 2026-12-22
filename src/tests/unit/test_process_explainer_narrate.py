@@ -335,7 +335,26 @@ def test_the_job_card_says_where_the_run_is( narration ):
     words = [ ( message, kwargs[ "priority" ] ) for message, kwargs in narration.cards ]
     assert words == [ ( "Narrating the demo video.", "low" ), ( "Voiced sentence 1 of 3; 0 came from saved clips.", "low" ),
                       ( "Voiced sentence 2 of 3; 0 came from saved clips.", "low" ), ( "Voiced sentence 3 of 3; 0 came from saved clips.", "low" ),
-                      ( "Drawing scene 1 of 2.", "low" ), ( "Drawing scene 2 of 2. The joining follows.", "low" ), ( "The narrated demo video is ready.", "low" ) ]
+                      ( "Drawing scene 1 of 2, 75 percent.", "low" ), ( "Drawing scene 2 of 2, 100 percent. The joining follows.", "low" ), ( "The narrated demo video is ready.", "low" ) ]
+
+
+def test_the_drawing_lines_share_one_progress_group_so_the_card_updates_one_line_in_place( narration ):
+    build().do_all()
+    groups = [ kwargs.get( "progress_group_id" ) for message, kwargs in narration.cards if message.startswith( "Drawing scene" ) ]
+    assert len( groups ) == 2 and groups[ 0 ] is not None and groups[ 0 ] == groups[ 1 ] and groups[ 0 ].startswith( "pg-" )
+    others = [ kwargs for message, kwargs in narration.cards if not message.startswith( "Drawing scene" ) ]
+    assert others and all( "progress_group_id" not in kwargs for kwargs in others )
+
+
+def test_a_second_narration_draws_into_its_own_progress_group( narration ):
+    build().do_all()
+    first = { kwargs[ "progress_group_id" ] for message, kwargs in narration.cards if "progress_group_id" in kwargs }
+    ( narration.run / folders.NARRATED_NAME ).unlink()
+    narration.cards.clear()
+    ( narration.run / folders.NARRATION ).write_text( "x" )
+    build().do_all()
+    second = { kwargs[ "progress_group_id" ] for message, kwargs in narration.cards if "progress_group_id" in kwargs }
+    assert len( first ) == len( second ) == 1 and first != second
 
 
 def test_clips_already_saved_are_counted_on_the_card( narration ):

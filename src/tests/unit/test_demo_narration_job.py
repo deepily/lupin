@@ -272,3 +272,19 @@ def test_a_run_finishing_just_before_the_claim_is_not_bought_again( folder, card
     calls = [ ]
     assert "already narrated" in _job( compose_fn=_compose( calls ) ).do_all()
     assert calls == [ ] and cards == [ ] and not ( folder / ".narrating" ).exists()
+
+
+def test_a_progress_group_id_reaches_the_card_and_none_adds_no_keyword( cards ):
+    job = _job()
+    asyncio.run( job._notify( "one", "low", progress_group_id="pg-abc" ) )
+    asyncio.run( job._notify( "two", "low" ) )
+    assert cards[ 0 ][ 1 ][ "progress_group_id" ] == "pg-abc" and "progress_group_id" not in cards[ 1 ][ 1 ]
+
+
+def test_the_demo_narration_interface_forwards_a_progress_group_id( monkeypatch ):
+    seen = { }
+    class Dispatcher:
+        async def notify_progress( self, message, **kwargs ): seen.update( kwargs )
+    monkeypatch.setattr( cosa_interface, "_dispatcher", Dispatcher() )
+    asyncio.run( cosa_interface.notify_progress( "m", progress_group_id="pg-1" ) )
+    assert seen[ "progress_group_id" ] == "pg-1"

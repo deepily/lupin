@@ -11,4 +11,4 @@ SENDER_ID   = _dispatcher.build_sender_id()
 # The job owner's address, set by the job when it runs.
 TARGET_USER : Optional[ str ] = None
 
-notify_progress, _ask_confirmation, _get_feedback, _present_choices = make_interface_functions( globals(), push_session_name=False )
+notify_progress, _ask_confirmation, _get_feedback, _present_choices = make_interface_functions( globals(), notify_extras=( "progress_group_id", ), push_session_name=False )

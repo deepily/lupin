@@ -8,6 +8,7 @@ the claim after the checks, after each sentence, after the drawing and after the
 """
 
 import asyncio
+import uuid
 
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.podcast_generator.tts_client import PodcastTTSClient
@@ -103,7 +104,7 @@ def make_compose( job, directory, voice=None, make=None, repos=None ):
         - it records itself in run.json as the run's job while it works, and restores the stage ready at the end
         - the claim is renewed after the checks, after each sentence, after the drawing and after the joining
         - a run whose claim another took stops before the next sentence, notes that in run.json and leaves the other claim
-        - progress goes on the job's card at low priority
+        - progress goes on the job's card at low priority; the drawing's lines share one progress group, so the card shows one line that updates in place with a percentage
 
     Raises (from the function):
         - ValueError when the run may not be narrated now, or its scene file does not pass
@@ -115,8 +116,10 @@ def make_compose( job, directory, voice=None, make=None, repos=None ):
         served = runs.served_repos() if repos is None else repos
         owner  = job.id_hash
 
-        def tell( message ):
-            asyncio.run_coroutine_threadsafe( job._notify( message, "low" ), job.loop ).result()
+        drawing = f"pg-{uuid.uuid4().hex[ :8 ]}"
+
+        def tell( message, group=None ):
+            asyncio.run_coroutine_threadsafe( job._notify( message, "low", progress_group_id=group ), job.loop ).result()
 
         def hold():
             if folders.renew_narration( directory, owner ): return
@@ -141,7 +144,7 @@ def make_compose( job, directory, voice=None, make=None, repos=None ):
 
         def on_progress( scene, scene_count, frame, frames ):
             hold()
-            tell( f"Drawing scene {scene} of {scene_count}." + ( " The joining follows." if scene == scene_count else "" ) )
+            tell( f"Drawing scene {scene} of {scene_count}, {round( 100 * frame / frames )} percent." + ( " The joining follows." if scene == scene_count else "" ), drawing )
 
         def should_stop():
             if job._cancel_requested: return True
