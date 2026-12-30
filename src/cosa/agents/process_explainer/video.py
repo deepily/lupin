@@ -28,6 +28,19 @@ class _StopAsked( Exception ):
     """The caller asked to stop between two sentences."""
 
 
+def list_sentences( scenes ):
+    """
+    Give the sentences of a scene file as they are voiced.
+
+    Requires:
+        - scenes is a scene file that passed scenes.check_scenes
+
+    Ensures:
+        - returns every line's text in file order, with its white space made single
+    """
+    return [ " ".join( line[ "text" ].split() ) for scene in scenes[ "scenes" ] for line in scene[ "lines" ] ]
+
+
 def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop ):
     """
     Make the video of a checked scene file, in the run folder that output_path is in.
@@ -68,7 +81,7 @@ def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop 
     output    = resolve_output_path( output_path, cu.get_project_root() )
     folder    = output.parent
     # Spaced as compose() will read them back, so that both passes ask the voice for the same words.
-    sentences = [ " ".join( line[ "text" ].split() ) for scene in scenes[ "scenes" ] for line in scene[ "lines" ] ]
+    sentences = list_sentences( scenes )
     speaker   = narrator_of( scenes )
     lengths   = { "title_seconds": required_non_negative_float( TITLE_KEY ), "closing_seconds": required_non_negative_float( CLOSING_KEY ) }
     texts     = { NARRATION: "\n\n".join( sentences ) + "\n", CARDS: json.dumps( { "title": scenes.get( "title_card" ), "closing": scenes.get( "closing_card" ) }, indent=2 ) }

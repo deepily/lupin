@@ -372,3 +372,8 @@ def test_an_exception_in_a_callback_comes_through_unchanged( folder, pacing ):
 
 def test_the_preview_s_name_is_not_one_the_gallery_or_the_narrate_door_look_for():
     assert Path( mod.PREVIEW_NAME ).suffix == ".mp4" and mod.PREVIEW_NAME not in ( "narrated.mp4", "video.webm" )
+
+
+def test_the_sentences_are_every_line_in_file_order_with_single_spaces():
+    scenes = scenes_of( ( "Ann  asks.", " Bob reads\nwhat she wrote. ", "He answers.", "Both are done." ) )
+    assert mod.list_sentences( scenes ) == SENTENCES
