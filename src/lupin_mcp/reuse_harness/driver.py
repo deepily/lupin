@@ -37,6 +37,7 @@ from lupin_mcp.reuse_harness import server
 from lupin_mcp.reuse_harness import session
 from lupin_mcp.reuse_harness import sheet_config
 from lupin_mcp.reuse_harness import start_reds
+from lupin_mcp.reuse_harness import status as run_status
 from lupin_mcp.reuse_harness import worktree
 
 COMPOSE_FILE   = "docker-compose.yml"
@@ -89,13 +90,14 @@ def make_password():
     return secrets.token_urlsafe( KEY_BYTES )
 
 
-def local_sessions( spec, key, run_dir, repo_root, mcp_config, environ ):
+def local_sessions( spec, key, run_dir, repo_root, mcp_config, environ, status=None ):
     """Return the session port whose seats are this account's, for a machine without one."""
     return session.FleetSessions( spec[ "arm" ], spec[ "run_id" ], os.path.join( run_dir, PROFILE_FILE ), session.FleetLauncher( os.path.join( repo_root, LAUNCHER ) ),
-                                  session.Sessions( key, mcp_config=mcp_config, environ=environ ), answer_sheet=spec.get( "answer_sheet" ), model_route=spec.get( "model_route" ) )
+                                  session.Sessions( key, mcp_config=mcp_config, environ=environ ), answer_sheet=spec.get( "answer_sheet" ), model_route=spec.get( "model_route" ),
+                                  status=status )
 
 
-def seat_sessions( spec, key, password, client, run_dir ):
+def seat_sessions( spec, key, password, client, run_dir, status=None ):
     """
     Return the session port of a run whose seats are the seat account's.
 
@@ -108,10 +110,10 @@ def seat_sessions( spec, key, password, client, run_dir ):
     return session.FleetSessions( spec[ "arm" ], spec[ "run_id" ], os.path.join( seat_fleet.PROFILE_ROOT, f"{spec[ 'run_id' ]}.json" ), fleet,
                                   seat_fleet_client.SeatProbes( client, spec[ "run_id" ] ), head=fleet.head, stamp=fleet.stamp, read_events=fleet.read_events,
                                   answer_sheet=spec.get( "answer_sheet" ), model_route=spec.get( "model_route" ), seat=SEAT_FILES,
-                                  run_tree=f"{SEAT_HOME}/runs/{spec[ 'run_id' ]}/tree" )
+                                  run_tree=f"{SEAT_HOME}/runs/{spec[ 'run_id' ]}/tree", status=status )
 
 
-def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=None, zone=None, local_seats=False ):
+def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=None, zone=None, local_seats=False, status_dir=None ):
     """
     Build the real ports of one run.
 
@@ -128,6 +130,7 @@ def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=Non
           its run profile goes to PROFILE_FILE in the run's folder, outside every tree, and the arm is probed with headless sessions
         - the profile holds spec's answer_sheet when it has one
         - unless local_seats, the seats are the seat account's, started and probed through the wrapper, and the run's account has its own random password
+        - with status_dir the ports hold a status port that writes <status_dir>/<run id>.json, shared with the session port
 
     Raises:
         - HarnessError DB_UNAVAILABLE if there is no test-role login
@@ -140,16 +143,20 @@ def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=Non
     key      = make_key()
     password = None if local_seats else make_password()
     client   = seat_client.SeatClient()
-    removed = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )[ "remove_paths" ]
+    config  = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
+    removed = config[ "remove_paths" ]
+    clock   = measure.Clock( zone )
+    status  = run_status.NoStatus() if status_dir is None else run_status.RunStatus( status_dir, spec[ "run_id" ], config[ "arm_label" ], clock )
     return types.SimpleNamespace(
+        status   = status,
         worktree = worktree.Worktrees( repo_root ),
         server   = server.Servers( databases.Databases( databases.maintenance_url() ), image, key, sender_password=password, environ=environ, model_route=spec.get( "model_route" ) ),
-        session  = ( local_sessions( spec, key, run_dir, repo_root, mcp_config, environ ) if local_seats else seat_sessions( spec, key, password, client, run_dir ) ),
+        session  = ( local_sessions( spec, key, run_dir, repo_root, mcp_config, environ, status ) if local_seats else seat_sessions( spec, key, password, client, run_dir, status ) ),
         tests    = seat_acceptance.SeatAcceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), client, spec[ "run_id" ], TEST_ROOT,
                                                    removed=removed ),
         boot_tests = acceptance.Acceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), environ=environ, removed=removed ),
         meter    = measure.Meter(),
-        clock    = measure.Clock( zone ),
+        clock    = clock,
         log      = log.RunLog( run_dir ) )
 
 
@@ -233,6 +240,7 @@ def parse( argv ):
     cap.add_argument( "--cap-working-days", type=float, help="the cap of a scored run, in working days of the clock whatever the number of seats" )
     cap.add_argument( "--pilot", action="store_true", help="the unscored pilot: no cap, stopped by the 10-working-day guard" )
     parser.add_argument( "--mcp-config" )
+    parser.add_argument( "--status-dir", help="keep <run id>.json there, saying how the run is doing; it must exist" )
     parser.add_argument( "--hold-dir", help=f"keep a hold file there while the run or dry run lasts; on the test VM it is {hold.VM_FOLDER}" )
     parser.add_argument( "--workflow-stamp", help="the file push-repo wrote beside the workflow documents; its commit is recorded at each verdict" )
     parser.add_argument( "--sheet-config", help="the answer sheet settings both arms of a pair share; without it the run answers from no sheet" )
@@ -263,6 +271,7 @@ def main( argv, factory=build_ports, environ=None ):
         - with --workflow-stamp the run's records hold the stamped commit; with --sheet-config the run profile holds the answer_sheet key
         - a stamp with no commit, or a sheet config sheet_config.load refuses, exits 2 before anything is made
         - with --hold-dir a hold file named by the run id is there from before the ports are built until the run or dry run ends
+        - with --status-dir the run writes its status file there; a dry run writes none
 
     Raises:
         - nothing for a HarnessError, which becomes exit code 2
@@ -288,7 +297,10 @@ def main( argv, factory=build_ports, environ=None ):
             spec[ "answer_sheet" ] = sheet_config.load( args.sheet_config, args.repo_root, label, freeze=args.sheet_freeze )
         servers = args.mcp_config or mcp_config.write_config( args.repo_root, args.data_root, environ )
         with hold.held( args.hold_dir, args.run_id ):
-            ports   = ( functools.partial( factory, local_seats=True ) if args.local_seats else factory )( spec, args.repo_root, args.data_root, image, servers, environ )
+            options = {}
+            if args.local_seats: options[ "local_seats" ] = True
+            if args.status_dir and not args.dry_run: options[ "status_dir" ] = args.status_dir
+            ports   = factory( spec, args.repo_root, args.data_root, image, servers, environ, **options )
             if args.dry_run: outcome = { **dry_run( spec, ports ), "metadata_server_reachable": ports.server.reaches_metadata( args.run_id ) }
             else:
                 # Only a container that answered and could not connect is proof. No answer is not.
