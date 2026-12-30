@@ -781,7 +781,7 @@ def reattach_running_jobs():
         - each `RUNNING` row of a type in REATTACHABLE_JOB_TYPES is `PENDING`
         - its metadata says reattached, which restore_pending_jobs() passes to the job, so the job knows
           that it may have asked for its work to start already
-        - its scheduled_at is removed, because that moment has passed and the job is due now
+        - its scheduled_at and paused are removed, because a job that was running is due now
         - returns the number of rows; prints a line for each
         - never raises: a failure prints a warning, returns 0 and leaves the rows `RUNNING` for the next boot
     """
@@ -792,7 +792,7 @@ def reattach_running_jobs():
                 .where( JobHistory.status == JobState.RUNNING.value, JobHistory.job_type.in_( REATTACHABLE_JOB_TYPES ) )
             ).scalars().all()
             for row in rows:
-                kept = { key: value for key, value in ( row.metadata_json or {} ).items() if key != "scheduled_at" }
+                kept = { key: value for key, value in ( row.metadata_json or {} ).items() if key not in ( "scheduled_at", "paused" ) }
                 row.metadata_json = { **kept, "reattached": True }
                 row.status        = JobState.PENDING.value
                 row.updated_at    = datetime.now( timezone.utc )
@@ -974,8 +974,8 @@ def restore_pending_jobs( restorable, job_factory, ask_flow, register_scoped_job
           durable row (pending -> running -> terminal) and cannot resurrect on a
           later boot (one row, one identity, one restore)
         - scheduled_at rides through verbatim (None => immediate)
-        - a job that was paused before the bounce is re-held (state = `PAUSED`) before
-          push, so it is never eligible and comes back paused; a re-attached one gets reattached = True
+        - a job paused before the bounce is re-held (state = `PAUSED`) before push, so it is never eligible
+        - re-attached jobs are pushed before all others, with reattached = True; the rest keep their order
         - a row missing routing_command, whose factory returns None, or whose builder raises SubmitRefused,
           is skipped with a logged reason — never a hard failure that strands the rest
         - a row whose builder refuses is also marked failed with the reason, so the next boot does not retry it
@@ -985,7 +985,8 @@ def restore_pending_jobs( restorable, job_factory, ask_flow, register_scoped_job
         - nothing from a single job; the caller wraps the whole restore in a guard
     """
     restored = 0
-    for job_data in restorable:
+    # A re-attached job goes first. Its lane holds one job, so a waiting one ahead of it would take the lane from live work.
+    for job_data in sorted( restorable, key=lambda one: not ( one.get( "metadata_json" ) or {} ).get( "reattached" ) ):
         routing_cmd = job_data[ "routing_command" ]
         if not routing_cmd:
             print( f"[CJ-PERSIST] Cannot restore {job_data[ 'id_hash' ]}: no routing_command" )

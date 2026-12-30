@@ -3,7 +3,7 @@ capability: cj-flow-follow-lane
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.job_persistence.is_reattachable_job_type@09ccdcf03f
-  - cosa.rest.job_persistence.reattach_running_jobs@791e0a4069
+  - cosa.rest.job_persistence.reattach_running_jobs@c200d10e25
   - cosa.agents.agentic_job_base.JobDetached@f69cfd2026
   - cosa.agents.agentic_job_base.AgenticJobBase.detach@f4b9b0ac1b
 ---
@@ -17,7 +17,7 @@ For a job that only follows work running outside the server, such as a systemd u
 - A second one fails at once and names the first. It does not wait behind it.
 - A monopolize job does not wait for it. While a monopolize job runs, a new or restored follower waits in the todo queue like any other job.
 - At shutdown the queue calls `detach()`. The job raises `JobDetached`, and its row stays `running`.
-- At startup `reattach_running_jobs` puts that row back to `pending`. The restore queues it under its old id with `reattached` set to true.
+- At startup `reattach_running_jobs` puts that row back to `pending`. The restore queues it before all other jobs, under its old id and with `reattached` set to true. So a waiting follower cannot take the lane from it.
 
 ## How to add one
 - Add the type to `REATTACHABLE_JOB_TYPES`. Look at `_detach_requested` at least once a second, and raise `JobDetached` when it is set.

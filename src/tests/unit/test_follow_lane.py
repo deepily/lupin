@@ -196,6 +196,31 @@ def test_a_running_follower_comes_back_under_its_own_id_and_knows_it( job_table,
         assert [ ( one.id_hash, one.reattached, one.scheduled_at ) for one in back ] == [ ( job.id_hash, True, None ) ]
 
 
+@pytest.mark.parametrize( "scheduled_at", [ None, "2020-01-01T00:00:00+00:00" ] )
+def test_the_job_of_a_live_run_gets_the_lane_before_a_follower_that_was_waiting( rq, monkeypatch, scheduled_at ):
+    monkeypatch.setattr( job_persistence, "_is_within_downtime", lambda *given: True )    # so the past time is a catch-up and comes back
+    waiting, running = FollowerJob(), FollowerJob()
+    save( waiting, JobState.QUEUED, scheduled_at )    # saved first, so it is read first
+    save( running, JobState.RUNNING )
+    assert [ row[ "id_hash" ] for row in job_persistence.get_restorable_jobs() ] == [ waiting.id_hash ]
+
+    for job in boot(): rq.jobs_todo_queue.push( job )
+    assert rq.jobs_todo_queue.size() == 2
+    first, second = ( rq.start( rq.jobs_todo_queue.pop_next_eligible() ) for _ in range( 2 ) )
+
+    assert ( first.id_hash, first.reattached ) == ( running.id_hash, True ) and rq.get_pool_status()[ "follow_id" ] == running.id_hash
+    assert second.id_hash == waiting.id_hash and list( rq.jobs_dead_queue.queue_dict ) == [ waiting.id_hash ]
+
+
+def test_an_old_pause_does_not_hold_back_the_job_of_a_live_run( job_table ):  # noqa: F811
+    job = FollowerJob()
+    save( job, JobState.RUNNING )
+    with job_persistence.get_db() as session:
+        row = session.get( job_persistence.JobHistory, job.id_hash )
+        row.metadata_json = { **row.metadata_json, "paused" : True }
+    assert [ one.state for one in boot() ] == [ JobState.PENDING ]
+
+
 def test_a_follower_that_never_ran_comes_back_as_a_first_attempt( job_table ):  # noqa: F811
     job = FollowerJob()
     save( job, JobState.QUEUED )
