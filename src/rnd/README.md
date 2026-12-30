@@ -414,6 +414,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Demo builder intake job (2026-12-17)**](v0.2.6/2026.12.17-demo-builder-intake-reuse-review.md) — row `e33d7c42`
 
+**Code reuse review**: [**The arbiter's answering-blocker check (2026-12-30)**](v0.2.6/2026.12.30-arbiter-blocker-renudge-reuse-review.md) — row `a33b7f17`. Outcome lines for its three new functions.
+
 **Code reuse review**: [**The expired ask's typed default (2026-12-16)**](v0.2.6/2026.12.16-expired-ask-typed-default-reuse-review.md) — row `431fa814`. Rulings and outcome lines for its seven new methods, written after the merge.
 
 **Code reuse review**: [**An answered ask on the sender card (2026-12-16)**](v0.2.6/2026.12.16-answered-ask-on-sender-card-reuse-review.md) — row `d0fbb53e`. Ruling and outcome line for one new method.

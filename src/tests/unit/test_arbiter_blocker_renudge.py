@@ -214,3 +214,12 @@ def test_a_live_edge_with_no_active_blocker_is_nudged_beside_one_that_has( tmp_p
 def test_an_item_blocked_on_its_own_owner_is_not_a_blocker_edge():
     owed = { "Ann": [ { "id": "a1", "blocked_by": [ { "kind": "item", "id": "a2" } ] }, { "id": "a2", "status": "in_progress" } ] }
     assert dependency_graph.build_store_active_blocker_index( owed ) == { }
+
+
+def test_two_waiters_on_one_item_of_an_answering_blocker_are_each_nudged( tmp_path ):
+    fleet = _Fleet( tmp_path, bob_hold=True )
+    fleet.owed[ "Cara" ] = [ { "id": "row-2", "status": "blocked", "blocked_by": [ { "kind": "item", "id": "item-9" } ] } ]
+    for seconds in ( 0, 66 ):
+        _write_events( fleet.dir, "s-cara", _event( "s-cara", "honored", awaiting="peer:Bob", persona="Cara", ts=_at( seconds ) ) )
+        fleet.poll( seconds )
+    assert sorted( "worker Cara" in body for body in fleet.nudges() ) == [ False, True ]
