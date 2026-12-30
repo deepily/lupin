@@ -37,7 +37,7 @@ function runView( over: Partial<RunView> = {} ): RunView {
   return {
     run_id: RUN, answers: null, title: "How a snooze works", stage: "ready", stopped_because: null, busy: false,
     checks: { result: "refused", cause: null, detail: null, quotes: [] }, target_seconds: 20, seconds: 12.4,
-    video: "/api/docs/file?path=preview.mp4", notes: null, may_narrate: true, why_not: null, narrated: false, narrated_video: null, claim_lost: null, scenes_sha256: SHA,
+    video: "/api/docs/file?path=preview.mp4", notes: null, may_narrate: true, why_not: null, narrator_note: null, narrated: false, narrated_video: null, claim_lost: null, scenes_sha256: SHA,
     scenes: [
       { name: "a-tap", quote: "The phone asks the server to wait.", lines: [
         line(),
@@ -710,6 +710,15 @@ test( "a narrated run, a run with notes and a run that may not be narrated show 
   open( noted.api, fakeWindow().win );
   await flush();
   assert.equal( $( IDS.narrate ).hidden, true );
+} );
+
+test( "a preview whose narrator was not recorded says so on the page", async () => {
+  const net = fakeApi( runView( { narrator_note: "The narrator of this preview was not recorded." } ) );
+  buildPage();
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.checks ).textContent, "The narrator of this preview was not recorded." );
+  assert.equal( $( IDS.checks ).hidden, false );
 } );
 
 test( "boxes that differ from the checked words switch Narrate and Yes off", async () => {

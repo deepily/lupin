@@ -102,6 +102,7 @@ def make_compose( job, directory, voice=None, make=None, repos=None ):
     Ensures:
         - the function checks the run again, buying nothing when it may not be narrated now
         - it records itself in run.json as the run's job while it works, and restores the stage ready at the end
+        - a run with no narrator in run.json is narrated, and the card says it was not recorded
         - a finished video's own sentence times go to run.json as narrated_times and narrated_title_seconds
         - the claim is renewed after the checks, after each sentence, after the drawing and after the joining
         - a run whose claim another took stops before the next sentence, notes that in run.json and leaves the other claim
@@ -136,6 +137,7 @@ def make_compose( job, directory, voice=None, make=None, repos=None ):
         refusal = runs.narration_refusal( directory, run, served )
         if refusal is not None: raise ValueError( refusal )
         hold()
+        if run.get( "narrator" ) is None: tell( runs.NARRATOR_NOT_RECORDED )
         runs.update_run( directory, job_id=owner, stage=runs.NARRATING, stopped_because=None, claim_lost=None )
         counting = _CountingVoice( voice if voice is not None else SavedVoice( PodcastTTSClient() ) )
 

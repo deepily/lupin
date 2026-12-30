@@ -122,6 +122,7 @@ export interface RunView {
   video           : string | null;
   may_narrate     : boolean;
   why_not         : string | null;
+  narrator_note   : string | null;
   narrated        : boolean;
   narrated_video  : string | null;
   claim_lost      : { job_id: string; at: string; because: string } | null;
@@ -499,6 +500,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     $( IDS.stage ).textContent = stageText( view );
     const checks = view.checks;
     const notes  = checks?.result === "could not check" ? [ `The judge could not check the narration: ${checks.cause}. ${checks.detail ?? ""}`.trim() ] : [];
+    if ( view.narrator_note !== null ) notes.push( view.narrator_note );
     $( IDS.checks ).textContent = notes.join( " " );
     $( IDS.checks ).hidden      = notes.length === 0;
     $( IDS.length ).textContent = view.seconds === null

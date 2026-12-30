@@ -126,6 +126,7 @@ def test_a_run_copies_checks_draws_and_links_the_viewer( site, cards ):
     run = run_of( directory )
     assert ( run[ "stage" ], run[ "source" ], run[ "job_id" ], run[ "dry_run" ], run[ "answers" ], run[ "seconds" ], run[ "title_seconds" ] ) == (
         runs.READY, SOURCE, job.id_hash, False, "demo-20261217T000000Z-abcd", 4.5, 0.0 )
+    assert run[ "narrator" ] == mod.narrator_of( json.loads( site.scene.read_bytes() ) )
     assert run[ "source_sha256" ] == hashlib.sha256( site.scene.read_bytes() ).hexdigest()
     names = sorted( path.name for path in directory.iterdir() )
     assert names == sorted( [ ".narrating.lock", "checks.json", "explainer.scenes.json", "preview.mp4", "run.json", "scene-1.mmd", "scene-1.svg",
