@@ -402,6 +402,22 @@ class FifoQueue:
             self.queue_dict.clear()
             self.push_counter = 0
     
+    def take_all( self ) -> list[Any]:
+        """
+        Remove every item in one step under the queue lock, and return them.
+
+        Ensures:
+            - the queue is empty and push_counter is 0, as after clear()
+            - returns the items it removed: one popped earlier or pushed later is not among them
+
+        Returns:
+            list[Any]: the removed items, oldest first
+        """
+        with self._lock:
+            taken = self.queue_list.copy()
+            self.clear()
+            return taken
+
     def get_jobs_for_user( self, user_id: str ) -> list[Any]:
         """
         Get raw job objects for a specific user (no authorization, no formatting).

@@ -43,6 +43,7 @@ def _client( identity=None ):
 
     fake_queue = MagicMock()
     fake_queue.size.return_value = 0
+    fake_queue.take_all.return_value = [ ]
     for dep in ( queues.get_todo_queue, queues.get_running_queue, queues.get_done_queue,
                  queues.get_dead_queue, queues.get_notification_queue ):
         app.dependency_overrides[ dep ] = lambda: fake_queue
@@ -106,4 +107,5 @@ def test_reset_queues_answers_admin():
     resp   = client.post( "/api/reset-queues" )
     assert resp.status_code == 200
     assert resp.json()[ "status" ] == "success"
-    assert client.fake_queue.clear.call_count == 5
+    assert client.fake_queue.clear.call_count     == 4
+    assert client.fake_queue.take_all.call_count == 1

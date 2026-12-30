@@ -516,6 +516,43 @@ async def get_queue(
         "total_jobs": len( structured_jobs )
     }
 
+def _require_cancels_written( uncancelled_ids ):
+    """
+    Refuse to report success when a removed job's saved row could not be cancelled.
+
+    Ensures:
+        - returns None when uncancelled_ids is empty
+
+    Raises:
+        - HTTPException 500 naming every job id in uncancelled_ids
+    """
+    if not uncancelled_ids: return
+    detail = (
+        "Removed from the queue, but these jobs are still saved as waiting, so a restart would queue them again: "
+        + ", ".join( uncancelled_ids )
+    )
+    print( f"[ERROR] {detail}" )
+    raise HTTPException( status_code=500, detail=detail )
+
+
+def _clear_queue_cancelling_rows( queue, queue_name ):
+    """
+    Empty one queue, and mark the saved row of each waiting job it held as cancelled.
+
+    Requires:
+        - queue_name is 'todo', 'run', 'done' or 'dead', and queue is that queue
+
+    Ensures:
+        - the queue is empty
+        - for a queue in CANCELLABLE_QUEUES, each job taken out is persisted as cancelled, and no other
+        - returns the ids whose cancel write failed
+    """
+    if queue_name not in CANCELLABLE_QUEUES:
+        queue.clear()
+        return [ ]
+    return [ job.id_hash for job in queue.take_all() if not persist_job_cancelled( job.id_hash ) ]
+
+
 @router.post(
     "/reset-queues",
     summary     = "Reset all queues",
@@ -538,6 +575,7 @@ async def reset_queues(
         
     Ensures:
         - All queues are emptied
+        - Each waiting job's saved row is marked cancelled, so a restart does not restore it
         - WebSocket notifications are sent for queue updates
         - Returns summary of reset operation
         
@@ -558,7 +596,7 @@ async def reset_queues(
     
     try:
         # Clear all queues (they will automatically emit updates)
-        todo_queue.clear()
+        uncancelled_ids = _clear_queue_cancelling_rows( todo_queue, "todo" )
         running_queue.clear()
         done_queue.clear()
         dead_queue.clear()
@@ -579,12 +617,13 @@ async def reset_queues(
             "total_items_cleared": sum( initial_counts.values() )
         }
         
-        print( f"[API] Successfully reset all queues - cleared {result['total_items_cleared']} total items" )
-        return result
-        
     except Exception as e:
         print( f"[ERROR] Failed to reset queues: {e}" )
         raise HTTPException( status_code=500, detail=f"Failed to reset queues: {str(e)}" )
+
+    _require_cancels_written( uncancelled_ids )
+    print( f"[API] Successfully reset all queues - cleared {result['total_items_cleared']} total items" )
+    return result
 
 
 @router.get(
@@ -1051,9 +1090,10 @@ async def cancel_job(
     # runs it. Measured 2026-08-28: a cancelled job returned across a bounce 26
     # minutes later. Marking it CANCELLED (terminal) is what makes the message below
     # true of the SYSTEM and not just of this process.
-    persist_job_cancelled( job_id )
+    cancel_written = persist_job_cancelled( job_id )
 
     _emit_job_removed( user_id, job_id, "todo" )
+    _require_cancels_written( [ ] if cancel_written else [ job_id ] )
 
     print( f"[API] Queued job {job_id} cancelled before starting, by user {user_id}" )
 
@@ -1117,17 +1157,10 @@ async def delete_all_queue_jobs(
 
     print( f"[API] DELETE /api/queue/{queue_name}/all - user: {user_id}, admin: {is_admin( current_user )}" )
 
+    uncancelled_ids = [ ]
     if is_admin( current_user ):
-        # Read the ids BEFORE clear() — after it there is nothing left to name, and an
-        # admin clear that leaves every row `pending` restores the whole queue on the
-        # next start. This is the widest-blast-radius path of the three.
-        cancelled_ids = ( [ j.id_hash for j in queue.get_all_jobs() ]
-                          if queue_name in CANCELLABLE_QUEUES else [] )
-        count = queue.size()
-        queue.clear()
-        for id_hash in cancelled_ids:
-            persist_job_cancelled( id_hash )
-        items_deleted = count
+        items_deleted = queue.size()
+        uncancelled_ids = _clear_queue_cancelling_rows( queue, queue_name )
     else:
         jobs = queue.get_jobs_for_user( user_id )
         items_deleted = 0
@@ -1136,9 +1169,11 @@ async def delete_all_queue_jobs(
                 job.request_cancel()
             deleted = queue.delete_by_id_hash( job.id_hash )
             if deleted:
-                if queue_name in CANCELLABLE_QUEUES:
-                    persist_job_cancelled( job.id_hash )
+                if queue_name in CANCELLABLE_QUEUES and not persist_job_cancelled( job.id_hash ):
+                    uncancelled_ids.append( job.id_hash )
                 items_deleted += 1
+
+    _require_cancels_written( uncancelled_ids )
 
     print( f"[API] Deleted {items_deleted} jobs from {queue_name} queue by user {user_id}" )
 
@@ -1237,13 +1272,13 @@ async def delete_queue_job(
     # Same ledger write as the /cancel door — a delete from `todo` IS a cancellation,
     # whichever endpoint the caller used. Guarded by queue because done/dead rows are
     # already terminal and `run` deletes on its normal completion path.
-    if queue_name in CANCELLABLE_QUEUES:
-        persist_job_cancelled( job_id )
+    cancel_written = queue_name not in CANCELLABLE_QUEUES or persist_job_cancelled( job_id )
 
     # Emit WebSocket event for UI synchronization (canonical dual-emit:
     # owner + watching admins, deduplicated). See
     # WebSocketManager.emit_to_user_and_admins_sync for the rationale.
     _emit_job_removed( user_id, job_id, queue_name )
+    _require_cancels_written( [ ] if cancel_written else [ job_id ] )
 
     print( f"[API] Job {job_id} removed from {queue_name} queue by user {user_id}" )
 
