@@ -1,3 +1,4 @@
+import itertools
 from collections import OrderedDict
 from datetime import datetime
 from typing import Any, Optional
@@ -45,6 +46,7 @@ class FifoQueue:
         
         self.queue_list      = [ ]
         self.queue_dict      = OrderedDict()
+        self._arrivals       = itertools.count()
         self.push_counter    = 0
         self.last_queue_size = 0
         # used to track if the queue is in focus mode or not, in the future. We're going to have to tackle multitasking mode.
@@ -107,6 +109,7 @@ class FifoQueue:
             raise TypeError( f"Job must implement QueueableJob protocol, got {type( item ).__name__}" )
 
         with self._lock:
+            item.queue_arrival = next( self._arrivals )   # where put_back() returns it to
             self.queue_list.append( item )
             self.queue_dict[ item.id_hash ] = item
             self.push_counter += 1
@@ -426,18 +429,20 @@ class FifoQueue:
                 self.queue_list = list( self.queue_dict.values() )
             return taken
 
-    def put_back( self, placed ) -> None:
+    def put_back( self, items ) -> None:
         """
-        Return items that take_all() removed to the places they held.
+        Return items that take_all() removed to their places among the ones queued now.
 
         Requires:
-            - placed is a list of ( position, item ) pairs in ascending position
+            - each item was added by push()
 
         Ensures:
-            - each item is at its position, or at the end of a queue that is now shorter
+            - each item sits before every item pushed after it, and after every item pushed before it
         """
         with self._lock:
-            for position, item in placed: self.queue_list.insert( position, item )
+            for item in items:
+                later = ( at for at, other in enumerate( self.queue_list ) if other.queue_arrival > item.queue_arrival )
+                self.queue_list.insert( next( later, len( self.queue_list ) ), item )
             self.queue_dict = OrderedDict( ( item.id_hash, item ) for item in self.queue_list )
 
     def get_jobs_for_user( self, user_id: str ) -> list[Any]:

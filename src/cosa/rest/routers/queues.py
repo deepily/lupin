@@ -6,7 +6,7 @@ pushing jobs to todo queue, retrieving queue contents with user filtering,
 and resetting all queues.
 """
 
-import itertools
+import threading
 import asyncio
 
 from fastapi import APIRouter, Query, HTTPException, Depends, Request, Body
@@ -536,6 +536,10 @@ def _require_cancels_written( uncancelled_ids ):
     raise HTTPException( status_code=500, detail=detail )
 
 
+# One removal at a time, so none answers while another still holds a job it may put back.
+_REMOVAL_LOCK = threading.Lock()
+
+
 def _cancel_and_take( queue, job_ids=None ):
     """
     Remove waiting jobs, cancel their saved rows, and put back any whose write failed.
@@ -547,23 +551,18 @@ def _cancel_and_take( queue, job_ids=None ):
     Ensures:
         - the jobs leave the queue before any write, so none starts while its row is written
         - no queue lock is held during a write
+        - a second removal waits until this one has put its failed jobs back
         - a job whose write failed is back in its old place
         - returns ( jobs removed for good, ids whose write failed )
     """
-    positions, seen = [ ], itertools.count()
-
-    def _wanted( job ):
-        position = next( seen )
-        if job_ids is not None and job.id_hash not in job_ids: return False
-        positions.append( position )
-        return True
+    def _wanted( job ): return job_ids is None or job.id_hash in job_ids
 
     removed, failed = [ ], [ ]
-    for position, job in zip( positions, queue.take_all( _wanted ) ):
-        if persist_job_cancelled( job.id_hash ): removed.append( job )
-        else: failed.append( ( position, job ) )
-    if failed: queue.put_back( failed )
-    return removed, [ job.id_hash for _, job in failed ]
+    with _REMOVAL_LOCK:
+        for job in queue.take_all( _wanted ):
+            ( removed if persist_job_cancelled( job.id_hash ) else failed ).append( job )
+        if failed: queue.put_back( failed )
+    return removed, [ job.id_hash for job in failed ]
 
 
 def _clear_queue_cancelling_rows( queue, queue_name ):

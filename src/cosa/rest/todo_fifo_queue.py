@@ -1408,14 +1408,14 @@ class TodoFifoQueue( FifoQueue ):
             self.condition.notify()
             return taken
 
-    def put_back( self, placed ) -> None:
+    def put_back( self, items ) -> None:
         """
         Return taken jobs to their places, and wake the consumer for them.
 
         Overrides the parent's put_back.
         """
         with self.condition:
-            super().put_back( placed )
+            super().put_back( items )
             self.condition.notify()
 
     def delete_by_id_hash( self, id_hash: str ) -> bool:

@@ -329,7 +329,7 @@ def persist_job_created_from_metadata( job_id, user_id, metadata ):
     Ensures:
         - Row inserted into job_history with status='pending'
         - on PostgreSQL, a statement waiting past CREATE_WRITE_TIMEOUT_MS is abandoned and warned about
-        - Never raises — logs warning on failure
+        - Never raises; a failed write prints an error naming the job and saying a restart would lose it
     """
     if not _is_persistence_enabled():
         return
@@ -361,7 +361,7 @@ def persist_job_created_from_metadata( job_id, user_id, metadata ):
             )
             session.add( job )
     except Exception as e:
-        print( f"[WARN] persist_job_created_from_metadata failed for {job_id}: {e}" )
+        print( f"[ERROR] {job_id} is queued and will run, but its row was not saved, so a restart would lose it: {e}" )
 
 
 def persist_job_paused_state( job_id, paused ):
