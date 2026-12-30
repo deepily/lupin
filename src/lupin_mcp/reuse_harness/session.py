@@ -41,6 +41,7 @@ from lupin_mcp.reuse_harness import commands
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import start_tree
+from lupin_mcp.reuse_harness import status as run_status
 
 PROFILE_MODE   = 0o644
 SLICE_HOURS     = 2.0
@@ -414,7 +415,7 @@ class FleetSessions:
 
     def __init__( self, arm, run_id, profile_path, fleet, probes, head=tree_head, clock=time.monotonic, sleep=time.sleep,
                   read_events=transcript_reader.read_transcript, stamp=transcript_stamp, slice_hours=SLICE_HOURS, poll_seconds=POLL_SECONDS,
-                  quiet_seconds=QUIET_SECONDS, boot_seconds=BOOT_SECONDS, answer_sheet=None, model_route=None, seat=None, run_tree=None ):
+                  quiet_seconds=QUIET_SECONDS, boot_seconds=BOOT_SECONDS, answer_sheet=None, model_route=None, seat=None, run_tree=None, status=None ):
         """
         Remember the run and its ports.
 
@@ -427,6 +428,7 @@ class FleetSessions:
               transcript_reader.read_transcript does; stamp( path ) is its modification time, as transcript_stamp gives it
             - seat, when given, holds the settings_file, mcp_file and setting_sources of seats that are another account's; the profile then names
               the run server's address as well. run_tree, when given, is the seat account's own tree, which the profile names instead of the harness's
+            - status, when given, is told the live seats and the run's seat hours at each poll
 
         Ensures:
             - nothing is started; the brief is the arm's
@@ -439,6 +441,7 @@ class FleetSessions:
         self.model_route   = model_route
         self.seat          = seat
         self.run_tree      = run_tree
+        self.status        = run_status.NoStatus() if status is None else status
         self.brief         = BRIEFS[ arm ]
         self.run_id        = run_id
         self.profile_path  = profile_path
@@ -533,6 +536,7 @@ class FleetSessions:
             - the first slice writes the run profile from config, for the run's tree, unless a probe already did, then starts the first seat in path with the arm's
               brief; an answer_sheet given to the port goes into the profile with start_commit, the tree's head before that seat starts; a slice after a ready commit first wakes it once. Both prompts name the run server's address
             - the crew is sampled every poll: seat_hours are the seat-hours since the last sample of the previous slice, and seats the most seats seen
+            - each poll tells status the live seats and the seat hours of the whole run
             - a new commit at the head of path whose message holds READY_WORD ends the slice; the same commit never ends a second one
             - a first seat whose transcript has not changed for quiet_seconds, with no ready commit, is a quiet stop. It is woken with
               FLEET_RESUME, and STOPS_TO_FINISH quiet stops in a row end the run (finished); a ready commit resets the count, and so
@@ -565,6 +569,7 @@ class FleetSessions:
             now  = self.clock()
             crew = self._sample( now )
             peak = max( peak, len( crew ) )
+            self.status.update( live_seats=len( crew ), seat_hours=self.meter.seat_hours )
             sha, message = self.head( path )
             if READY_WORD in message and sha != self.last_ready:
                 self.last_ready, self.stops, self.nudged_at, self.wake_pending = sha, 0, None, True
