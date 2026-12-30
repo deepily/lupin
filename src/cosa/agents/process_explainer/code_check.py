@@ -104,7 +104,9 @@ def read_repo_index( repo, repos, config ):
         found     = build.collect( spec )
     except ( chs.CodeHealthSettingError, sp.NotARepo, OSError ) as error:
         return None, [], None, f"the index of the repo '{repo}' could not be built: {error}"
-    return { record[ "id" ]: record[ "pin" ] for record in found[ "all_symbols" ] }, found[ "unparsed" ], read_commit( root ), None
+    prefix  = build.id_prefix( spec )
+    symbols = { f"{repo}:{record[ 'id' ].removeprefix( prefix )}": record[ "pin" ] for record in found[ "all_symbols" ] }
+    return symbols, found[ "unparsed" ], read_commit( root ), None
 
 
 def check_code( data, repos, approved=None, config=None ):
