@@ -284,6 +284,23 @@ DETECTED_BUT_DOES_NOT_BREAK = {
         "the MCP config, built from the made-up root `/srv/lupin`. No server or interpreter is started. Measured "
         "three ways on 14 December 2026 at 0eef6536e, the `.venv` symlink removed and restored, the interpreter "
         "pinned to the main checkout, on a host with no /opt/venv: 5 passed with, 5 passed without, 5 passed with again.",
+    "test_reuse_harness_seat_account.py":
+        "the `.venv/bin/python` strings are a stub the test writes into a clone under tmp_path and a path in the "
+        "expected layout of the experiment folder. Neither reads this tree's `.venv`. "
+        "Measured three ways on 30 December 2026 at ceca88b1b, the three reuse-harness files run together, the `.venv` "
+        "symlink moved aside and restored, the interpreter pinned to the main checkout: 236 passed with a `.venv`, "
+        "236 passed without, 236 passed with again.",
+    "test_reuse_harness_seat_wrapper.py":
+        "the one `.venv/bin/python` is the expected first word of the argv, under a fixed VM path. Nothing opens or "
+        "runs it. "
+        "Measured three ways on 30 December 2026 at ceca88b1b, the three reuse-harness files run together, the `.venv` "
+        "symlink moved aside and restored, the interpreter pinned to the main checkout: 236 passed with a `.venv`, "
+        "236 passed without, 236 passed with again.",
+    "test_reuse_harness_vm_provision.py":
+        "the one `.venv/bin/python` is a recording stub the test plants in its own tmp_path clone. "
+        "Measured three ways on 30 December 2026 at ceca88b1b, the three reuse-harness files run together, the `.venv` "
+        "symlink moved aside and restored, the interpreter pinned to the main checkout: 236 passed with a `.venv`, "
+        "236 passed without, 236 passed with again.",
 }
 
 KNOWN_VENV_PATH_BUILDERS = BREAKS_WITHOUT_VENV | set( DETECTED_BUT_DOES_NOT_BREAK )
