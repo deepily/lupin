@@ -24,7 +24,7 @@ COMMAND = "agent router go to a followed run"
 class FollowerJob( AgenticJobBase ):
     """Follows a run until it ends, or until it is told to detach."""
 
-    JOB_TYPE   = "reuse_harness_run"
+    JOB_TYPE   = "host_run_follower"
     JOB_PREFIX = "rh"
 
     def __init__( self, ended=None, deaf=False ):

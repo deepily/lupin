@@ -79,7 +79,7 @@ from cosa.config.configuration_manager import ConfigurationManager
 # This one list decides four things: the row goes back in the queue at startup, and in RunningFifoQueue the job gets
 # the follow lane, is told to detach at shutdown, and does not hold up a monopolize job.
 REATTACHABLE_JOB_TYPES = frozenset( {
-    "reuse_harness_run",  # follows a systemd unit on the VM host (row a38f4c8b)
+    "host_run_follower",  # follows a systemd unit on the VM host (row a38f4c8b)
 } )
 
 AGENTIC_JOB_TYPES = REATTACHABLE_JOB_TYPES | frozenset( {
