@@ -369,7 +369,7 @@ class PoweredClient:
             why = f"the app server could not be reached: {error}"
         except ( RuntimeError, ValueError, KeyError ) as error:
             missing = "answered 404" in str( error )
-            why = f"the app server has no /api/embeddings/upstream route yet: {error}" if missing else f"the app server could not say where it embeds: {error}"
+            why = f"the app server has no upstream route yet, so it runs older code: {error}" if missing else f"the app server could not say where it embeds: {error}"
         else:
             if self._upstream is None: why = "the app server embeds by itself"
             elif self.power is not None and not serves( self._upstream, self.power.service.name ): why = f"the app server embeds through another host, {self._upstream}"

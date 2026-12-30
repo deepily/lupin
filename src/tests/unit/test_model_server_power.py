@@ -349,7 +349,7 @@ def test_only_the_named_service_on_cloud_run_counts( url, expected ):
     ( LOCAL, "embeds through another host, http://lupin-model-server:7998" ),
     ( "https://other-1.run.app", "embeds through another host" ),
     ( None, "embeds by itself" ),
-    ( RuntimeError( "embeddings upstream answered 404: Not Found" ), "has no /api/embeddings/upstream route yet" ),
+    ( RuntimeError( "embeddings upstream answered 404: Not Found" ), "has no upstream route yet" ),
     ( RuntimeError( "embeddings upstream answered 500: boom" ), "could not say where it embeds" ),
     ( KeyError( "model_server_url" ), "could not say where it embeds" ),
     ( ConnectionError( "refused" ), "could not be reached" )
