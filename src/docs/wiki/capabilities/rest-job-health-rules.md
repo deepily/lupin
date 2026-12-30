@@ -5,7 +5,7 @@ pins:
   - cosa.rest.job_health.grace_of@7d36fde368
   - cosa.rest.job_health.covered@b1d1c08698
   - cosa.rest.job_health.recents@9f1d8f3fdd
-  - cosa.rest.job_health.silence@7c39fdbc92
+  - cosa.rest.job_health.silence@8b9ebba595
   - cosa.rest.job_health.strip_of@0b1216a7c5
   - cosa.rest.job_health.reasons_for@00e34c0dc5
   - cosa.rest.job_health.assess@5c6009dc72

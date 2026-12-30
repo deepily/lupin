@@ -14,6 +14,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[util-jsonl-file]] — the reader of JSON Lines files: skips blank lines, raises on a bad line, and can treat a missing file as empty. `cosa.utils` (jsonl_file)
 - [[util-csv-text]] — the one reading of an operator-typed comma list: strip each entry, drop blanks, optionally lowercase. `cosa.utils` (csv_text)
 - [[util-local-data-tier]] — the `local_data` test tier: a skip that names the missing file, a ledger of ran and skipped, and `--require-local-data`. `cosa.utils` (local_data_tier)
+- [[util-shared-hooks-guard]] — fails a pytest run that changes the repository's shared git hooks folder. `cosa.utils` (shared_hooks_guard)
 - [[util-agreement-stats]] — the exact two-sided McNemar p and the interpolated percentile, shared by the duplicate check proof and the reuse tools. `cosa.utils` (agreement_stats)
 - [[agents-xml-models-field-validators]] — the two shared checks of the xml_models files: None to empty string, and refuse an empty field. `cosa.agents.io_models` (field_validators)
 - [[bounded-claude-code-jobs]] — running a Claude Code task as a bounded or interactive CJ Flow job, and dispatching it. `cosa.agents.claude_code`, `cosa.orchestration.claude_code`
@@ -387,6 +388,8 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[process-explainer-recording]] — records a process explainer's charts as a silent mp4, and writes them as Mermaid text. `cosa.agents.process_explainer` (record, mermaid)
 - [[process-explainer-preview]] — the queue job that checks a scene file and draws its silent preview, its run folder, and the view door. `cosa.agents.process_explainer` (job, run_folder), `cosa.rest` (routers.explainers)
 - [[process-explainer-viewer]] — the preview viewer page, its Redraw that saves edited words and draws again, and Accept. `cosa.agents.process_explainer` (edits), `cosa.rest` (routers.explainers, routers.pages), `cosa.agents.demo_narration` (video_folder.claim_holder), the explainerPreview page module
+- [[process-explainer-host-command]] — the skill's host command: checks, word budget, copy-back and pins. `cosa.agents.process_explainer` (host_command, run_folder)
+- [[process-explainer-narration-and-notes]] — the narration compose step and the notes about charts. `cosa.agents.process_explainer` (narrate, notes)
 - [[demo-video-replay]] — replays a JSON demo script of named steps into a silent video and a step-named timeline, with venue, login and an action deny-list. `lupin_mcp` (demo_video)
 - [[demo-seeded-recording]] — records a demo that writes, as an account made for it on the test server and removed afterwards. `cosa` (demo_seed)
 - [[embedding-cost-and-training-distribution]] — the query-embedding cost measurement and the training-data distribution analysis. `scripts` (v2_embedding_cost, analyze-training-distribution)

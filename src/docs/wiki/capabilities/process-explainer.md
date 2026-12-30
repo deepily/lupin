@@ -2,7 +2,7 @@
 capability: process-explainer
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.process_explainer.scenes.check_scenes@4c93f1c753
+  - cosa.agents.process_explainer.scenes.check_scenes@d14bf7da4c
   - cosa.agents.process_explainer.scenes.find_explainer@0655f05521
   - cosa.agents.process_explainer.scenes.load_scenes@a10394dfb1
 ---

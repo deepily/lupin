@@ -3,7 +3,10 @@ capability: process-explainer-voices
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.podcast_generator.tts_client.PodcastTTSClient.describe_request@5a2be47aad
-  - cosa.agents.process_explainer.voices.PacingVoice@ceb44234f8
+  - cosa.agents.process_explainer.voices.PacingVoice@725ec4de85
+  - cosa.agents.process_explainer.voices.narrator_of@bd24dc0ecf
+  - cosa.agents.process_explainer.voices.rate_key@882599fa58
+  - cosa.agents.process_explainer.voices.words_per_minute_of@2ae54d61ea
   - cosa.agents.process_explainer.voices.SavedVoice@370c453275
   - lupin_mcp.demo_video.retention.sweep_clips@06c3673181
 ---
@@ -19,7 +22,7 @@ The two voices of a process explainer video ([[process-explainer]]). `PacingVoic
 - The service can close normally without saying the speech is complete. The result then has `success` True and `final_seen` False, and `SavedVoice` does not save it on disk. Its set `unconfirmed` holds the index of each such sentence, from 0. They may be cut off. Narrating again, with a new `SavedVoice`, buys only those.
 - `PacingVoice( config_mgr=None )` returns silence as long as `explore.spoken_seconds` says at the rate of the sentence's speaker. A line with no word in it fails, so a preview finds it before any speech is bought. Its `unconfirmed` is always empty.
 - `narrator_of( scenes, config_mgr=None )` returns the scene file's `speaker`. A file without one gets the INI key `process explainer default speaker`, shipped as Mr. Radio. A key that names no podcast voice raises `ValueError` before any speech is bought. Ordinary demo videos do not read the key and keep Maria.
-- `words_per_minute_of( speaker, config_mgr=None )` reads the rate of the speaker's voice. Maria's key is `process explainer words per minute female voice`, shipped as 182.9. Mr. Radio's is `process explainer words per minute male voice`, shipped as 203.9. The preview, the stills and the word budget use these rates.
+- `words_per_minute_of( speaker, config_mgr=None )` reads the rate of the speaker's voice, from the key `rate_key` names. Maria's key is `process explainer words per minute female voice`, shipped as 182.9. Mr. Radio's is `process explainer words per minute male voice`, shipped as 203.9. The preview, the stills and the word budget use these rates.
 - `retention.sweep_clips` deletes a `.pcm` or `.part` file no video has used for 90 days. It runs in the demo video sweep ([[demo-video-folder]]). Reading a clip sets its modification time, which is the age the sweep reads.
 
 ## Don't

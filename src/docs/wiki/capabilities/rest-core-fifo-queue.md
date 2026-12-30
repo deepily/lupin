@@ -2,7 +2,7 @@
 capability: rest-core-fifo-queue
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.rest.fifo_queue.FifoQueue@a61ada1e1a
+  - cosa.rest.fifo_queue.FifoQueue@cace6165a8
   - cosa.rest.job_state.assert_valid_transition@3b51d5f458
 ---
 # FifoQueue and the job state matrix
@@ -14,6 +14,8 @@ pins:
 - `pop` and `head` return the first item or `None`. `pop_next_eligible( now, predicate )` takes the first job that is not `PAUSED`, whose `scheduled_at` is empty or past, and which passes `predicate`. Jobs it skips keep their place.
 - An unparseable `scheduled_at` counts as immediate. A timezone-aware one is converted to naive local time before the comparison.
 - `earliest_scheduled_at` is the soonest `scheduled_at` among non-paused jobs, or `None`. The consumer waits no longer than that, capped by its idle wake interval.
+- `take_all( may_take=None )` removes every job, or those `may_take` accepts, in one locked step, oldest first.
+- `put_back( items )` returns taken jobs to their old places, ahead of anything pushed later.
 - `get_by_id_hash` raises `KeyError` when absent. `delete_by_id_hash` returns `False` when absent and `True` after deleting.
 - `get_jobs_for_user`, `get_jobs_excluding_user` and `get_all_jobs` return raw jobs. They check no authorization.
 - `has_changed` compares the size with the size at the last call, and updates it.

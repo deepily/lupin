@@ -3,7 +3,7 @@ capability: process-explainer-architecture-check
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins: [
   cosa.agents.process_explainer.architecture_check.is_architecture@021dc84bcd, cosa.agents.process_explainer.architecture_check.read_architecture@bf76268ca1,
-  cosa.agents.process_explainer.architecture_check.check_architecture@d20226bd12, cosa.agents.process_explainer.architecture_check.pin_architecture@3678ba2ae7
+  cosa.agents.process_explainer.architecture_check.check_architecture@d20226bd12, cosa.agents.process_explainer.architecture_check.pin_architecture@46b7fd4611
 ]
 ---
 # Process explainer: the architecture check and the pins

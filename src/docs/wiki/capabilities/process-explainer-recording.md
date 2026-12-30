@@ -2,8 +2,9 @@
 capability: process-explainer-recording
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.process_explainer.mermaid.write_mermaid@1526641a6a
+  - cosa.agents.process_explainer.mermaid.write_mermaid@1c919ca066
   - cosa.agents.process_explainer.record.check_browser@06f331a8ca
+  - cosa.agents.process_explainer.record.write_stills@8485c8446b
   - cosa.agents.process_explainer.record.record_video@31da3f2028
   - cosa.agents.process_explainer.record.descendants_of@1988f575fb
   - cosa.agents.process_explainer.record.process_alive@8b426698d6
@@ -25,11 +26,12 @@ pins:
 - A faulty scene file raises `ScriptError` before anything starts. Every later fault raises `ComposeError`, which names the second it stopped at and gives ffmpeg's own words. What a callback raises passes through unchanged.
 - It refuses the name `narrated.mp4`, because the gallery would list the video as narrated ([[demo-video-folder]]).
 - On 17 December 2026 a 90-second video took 73 s in the server's image, with 2 processors and 4 GB. 454 of its 2250 frames were drawn.
+- `write_stills( scenes, times, folder, lead )` draws one PNG per scene, for the judge.
 - A light takes 0.15 s to come up or go out. Take a still at least 0.2 s before a scene ends.
 
 ## The Mermaid text
 - It returns one flowchart per scene, of what the scene shows when it ends, and calls no model.
-- A comment above each element gives its name, kind, place in the grid and size in cells. A comment above each arrow gives its name.
+- A comment above each element gives its name, kind, place in the grid and size in cells. A comment above each arrow gives its name and any status. A `two_way` arrow is written `<-->`.
 - An element has the same id, `e1` and up, in every scene. A group is a `subgraph` round what lies wholly inside it.
 - Every mark that could mean something to Mermaid is written as a character code. So a quote, a bracket or the word "end" in a label is only text.
 - Mermaid places the boxes itself, so its picture does not look like the video.
