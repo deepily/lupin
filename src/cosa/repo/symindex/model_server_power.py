@@ -39,6 +39,7 @@ READY_PAUSE      = 10
 WATCH_PAUSE      = 5
 REPAIR_TRIES     = 10
 REPAIR_PAUSE     = 60
+LATE_SECONDS     = 900                     # how long an unanswered switch-on may still land
 SNAP_GCLOUD      = "/snap/bin/gcloud"            # where the test VM has it, which cron's search path does not reach
 
 
@@ -48,6 +49,10 @@ class PowerError( RuntimeError ):
 
 class ServerOff( PowerError ):
     """The model server is switched off, and nothing has asked for it to be switched on."""
+
+
+class Refused( PowerError ):
+    """The service refused the call outright, so no change is on its way."""
 
 
 class CloudRunService:
@@ -84,7 +89,7 @@ class CloudRunService:
         if done.returncode == 0: return done.stdout
         said = done.stderr.strip()[ -400: ]
         if "PERMISSION_DENIED" in said or "does not have permission" in said:
-            raise PowerError( f"this account may not {verb} the Cloud Run service {self.name}. It needs run.services.get and run.services.update, which Rick grants; no seat grants it. gcloud said: {said}" )
+            raise Refused( f"this account may not {verb} the Cloud Run service {self.name}. It needs run.services.get and run.services.update, which Rick grants; no seat grants it. gcloud said: {said}" )
         raise PowerError( f"gcloud {verb} of {self.name} failed with exit {done.returncode}: {said}" )
 
     def read( self ):
@@ -138,9 +143,10 @@ class Power:
     The state file holds { "found_off": bool, "holders": { pid: start time } }.
     It is changed only under the folder lock.
     found_off true means a build switched the server on and nobody has switched it back yet.
+    "asked" is the time of a switch-on that gcloud has not confirmed. It may still land.
     """
 
-    def __init__( self, service, folder, spawn=subprocess.Popen, sleep=time.sleep, clock=time.monotonic, log=print ):
+    def __init__( self, service, folder, spawn=subprocess.Popen, sleep=time.sleep, clock=time.monotonic, log=print, now=time.time ):
         """
         Hold the service and the shared folder.
 
@@ -155,6 +161,7 @@ class Power:
         self._sleep   = sleep
         self._clock   = clock
         self._log     = log
+        self._now     = now
 
     @contextlib.contextmanager
     def _locked( self ):
@@ -196,6 +203,7 @@ class Power:
             - a server that was on before any build asked is left alone, and no hold is recorded
             - otherwise the state records that the server was found off before it is switched on, this process is a
               holder, a watcher is running, and ready() has returned
+            - until gcloud confirms the switch-on, the state holds the time it was asked for
 
         Raises:
             - PowerError when the setting cannot be read or changed, or the server does not answer in time
@@ -209,13 +217,25 @@ class Power:
             me = str( os.getpid() )
             state[ "found_off" ]     = True
             state[ "holders" ][ me ] = process_started( me )
+            if off: state[ "asked" ] = self._now()
             self._save( state )
             self.acquired = True
             self._watch( me, state[ "holders" ][ me ] )
             if off:
                 self._log( "model server: it was off; switching it on for this build" )
-                self.service.set_instances( ON_COUNT )
+                self._switch_on( state )
         self._wait( ready )
+
+    def _switch_on( self, state ):
+        """Switch the server on, and forget "asked" once gcloud confirms or refuses it."""
+        try:
+            self.service.set_instances( ON_COUNT )
+        except Refused:
+            del state[ "asked" ]
+            self._save( state )
+            raise
+        del state[ "asked" ]
+        self._save( state )
 
     def _watch( self, pid, started ):
         """Start the process that restores the setting when this one ends without releasing."""
@@ -248,6 +268,12 @@ class Power:
         self.acquired = False
         return self._restore( str( os.getpid() ) )
 
+    def pending( self ):
+        """Say whether a switch-on nobody confirmed is still being watched for."""
+        try: state = json.loads( ( self.folder / STATE_NAME ).read_text( encoding="utf-8" ) )
+        except FileNotFoundError: return False
+        return "asked" in state and state[ "found_off" ]
+
     def repair( self ):
         """Restore the setting when no build is left; release describes the answer."""
         return self._restore( None )
@@ -258,6 +284,8 @@ class Power:
 
         Ensures:
             - a setting somebody changed to something other than ON_COUNT instances is left alone and named
+            - after an unconfirmed switch-on, "off" is sent even to a server that reads off, and the record
+              is kept until LATE_SECONDS have passed since the switch-on was asked for
         """
         if not ( self.folder / STATE_NAME ).exists(): return None
         with self._locked() as state:
@@ -270,16 +298,21 @@ class Power:
         """Do _restore's work on the locked state, and give its answer."""
         if not state[ "found_off" ]: return None
         if state[ "holders" ]: return f"model server: left on for {len( state[ 'holders' ] )} other build(s)"
-        now = self.service.read()
-        if is_off( now ):
+        now  = self.service.read()
+        late = "asked" in state
+        if is_off( now ) and not late:
             said = "model server: it is off, as it was found"
-        elif now == ( "manual", ON_COUNT ):
+        elif is_off( now ) or now == ( "manual", ON_COUNT ):
             self.service.set_instances( 0 )
             if not self.is_off(): raise PowerError( f"the model server is still on after switching it off; it reads {self.service.read()}" )
             said = "model server: switched off again, as it was found"
         else:
             said = f"model server: somebody changed the setting to {now} during the build, so it is left as it is"
-        state[ "found_off" ] = False
+        if late and self._now() - state[ "asked" ] < LATE_SECONDS and is_off( self.service.read() ):
+            said = "model server: switched off; the switch-on was never confirmed, so it will be checked again"
+        else:
+            state[ "found_off" ] = False
+            state.pop( "asked", None )
         self._save( state )
         self._log( said )
         return said
@@ -456,17 +489,19 @@ def watch( power, pid, started, sleep=time.sleep ):
     Wait for a build to end, then repair what it left.
 
     Ensures:
-        - returns 0 once repair() has run, trying REPAIR_TRIES times
-        - returns 1 when every try failed; each failure is logged
+        - returns 0 once repair() has run and no unconfirmed switch-on is left to check
+        - returns 1 after REPAIR_TRIES failures; each failure is logged
     """
     while process_started( pid ) == started: sleep( WATCH_PAUSE )
-    for attempt in range( 1, REPAIR_TRIES + 1 ):
+    failures = 0
+    while failures < REPAIR_TRIES:
         try:
             power.repair()
-            return 0
+            if not power.pending(): return 0
         except PowerError as error:
-            print( f"model server: restore attempt {attempt} of {REPAIR_TRIES} failed, and it may still be on and billed: {error}", flush=True )
-            sleep( REPAIR_PAUSE )
+            failures += 1
+            print( f"model server: restore attempt {failures} of {REPAIR_TRIES} failed, and it may still be on and billed: {error}", flush=True )
+        sleep( REPAIR_PAUSE )
     return 1
 
 

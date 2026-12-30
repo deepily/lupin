@@ -42,7 +42,7 @@ class FakeService:
         return self.setting
 
     def set_instances( self, count ):
-        if self.refuse: raise msp.PowerError( self.refuse )
+        if self.refuse: raise msp.Refused( self.refuse )
         self.writes.append( count )
         if not ( self.stuck and count == 0 ): self.setting = ( "manual", count )
 
@@ -209,6 +209,72 @@ def test_process_started_knows_a_live_a_missing_and_an_ended_process():
     assert msp.process_started( child.pid ) is None                  # ended and not yet collected
     child.wait()
     assert msp.process_started( child.pid ) is None and msp.process_started( os.getpid() ).isdigit()
+
+
+class TimesOut( FakeService ):
+    """A switch-on that raises before gcloud confirms it; the change may land later, by land()."""
+
+    def set_instances( self, count ):
+        if count:
+            self.writes.append( count )
+            raise msp.PowerError( "gcloud update of svc did not run: TimeoutExpired" )
+        super().set_instances( count )
+
+    def land( self ): self.setting = ON
+
+
+def unconfirmed( tmp_path, clock ):
+    service = TimesOut()
+    p       = power( tmp_path, service, now=lambda: clock[ 0 ] )
+    with pytest.raises( msp.PowerError, match="TimeoutExpired" ):
+        p.acquire( ready )
+    return service, p
+
+
+def test_an_unconfirmed_switch_on_that_lands_late_is_switched_off( tmp_path ):
+    clock      = [ 1000.0 ]
+    service, p = unconfirmed( tmp_path, clock )
+    assert "will be checked again" in p.release() and service.writes == [ 1, 0 ]     # off is sent though it reads off
+    assert p.pending() and state( p )[ "found_off" ] and state( p )[ "asked" ] == 1000.0
+    service.land()
+    clock[ 0 ] += 300
+    assert "will be checked again" in p.repair() and service.writes == [ 1, 0, 0 ] and service.setting == OFF
+    clock[ 0 ] += msp.LATE_SECONDS
+    assert p.repair() == "model server: switched off again, as it was found"
+    assert not p.pending() and not state( p )[ "found_off" ] and "asked" not in state( p )
+    assert p.repair() is None
+
+
+def test_a_build_killed_while_switching_on_leaves_the_mark_that_says_so( tmp_path ):
+    service = FakeService()
+    p       = power( tmp_path, service, now=lambda: 5.0 )
+    seen    = []
+    real    = service.set_instances
+    service.set_instances = lambda n: ( seen.append( state( p )[ "asked" ] ), real( n ) )
+    p.acquire( ready )
+    assert seen == [ 5.0 ] and "asked" not in state( p ) and not p.pending()
+
+
+def test_a_refused_switch_on_is_not_waited_for( tmp_path ):
+    p = power( tmp_path, FakeService( refuse="no" ) )
+    with pytest.raises( msp.Refused ):
+        p.acquire( ready )
+    assert not p.pending() and "asked" not in state( p )
+
+
+def test_nothing_is_pending_before_any_state_is_written( tmp_path ):
+    assert not power( tmp_path, FakeService() ).pending()
+
+
+def test_the_watcher_keeps_checking_until_nothing_is_pending():
+    naps, answers = [], [ True, True, False ]
+
+    class Waits:
+        def repair( self ): return "sent"
+        def pending( self ): return answers.pop( 0 )
+
+    assert msp.watch( Waits(), "999999999", "1", sleep=naps.append ) == 0
+    assert naps == [ msp.REPAIR_PAUSE ] * 2
 
 
 # ── gcloud ──────────────────────────────────────────────────────────────────
@@ -389,6 +455,8 @@ class Repairs:
         self.calls += 1
         if self.calls <= self.failures: raise msp.PowerError( "no" )
         return "done"
+
+    def pending( self ): return False
 
 
 def test_the_watcher_waits_for_the_build_to_end_then_retries_a_failed_restore( monkeypatch, capsys ):
