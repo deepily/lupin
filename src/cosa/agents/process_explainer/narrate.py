@@ -75,18 +75,18 @@ def spoken_text( directory, repos=None ):
 
 def copy_back_note( directory ):
     """
-    Say on the finished card that edited words are not in git yet, and how to copy them back.
+    Say on the finished card that the changed scene file is not in git, and how to copy it.
 
     Requires:
         - directory is a run folder
 
     Ensures:
-        - returns "" when the words were not edited in the viewer, or were copied back since
-        - otherwise returns a sentence naming the run and the command that copies the words back
+        - returns "" when the viewer changed neither words nor pins, or they were copied back since
+        - otherwise returns a sentence naming the run and the command that copies the scene file back
     """
     run = load_json_dict( directory / runs.RUN_NAME, default=None )
     if run is None or not runs.words_not_copied_back( directory, run ): return ""
-    return ( "The words were edited in the viewer and are not in git yet. Copy them back beside the explainer with: "
+    return ( "The viewer changed the scene file (words or pins), and it is not in git yet. Copy it back beside the explainer with: "
              f"{COPY_BACK_COMMAND.format( run_id=run[ 'run_id' ] )}" )
 
 

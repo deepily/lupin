@@ -228,6 +228,36 @@ def copy_back( run_id, repos, project_root=None ):
     return outcome
 
 
+def pin_narrated( run_id, repos, project_root=None, config=None ):
+    """
+    Pin the drawing of a run that was narrated before the Narrate click wrote pins.
+
+    Requires:
+        - run_id names a process explainer run; repos and config are as pin_approved takes them
+
+    Ensures:
+        - only a run with a narrated video is pinned, because its Narrate click is the approval
+        - returns ( True, message ) when the scene copy holds its pins afterwards, or has no code source
+        - returns ( False, reason ) with nothing written when the run was never narrated, is busy, or cannot be pinned
+
+    Raises:
+        - RunNotFound for an id that names no run
+        - OSError when a file cannot be written
+    """
+    directory, _, _ = run_folder.find_run_folder( run_id, repos, project_root )
+    if not ( directory / folders.NARRATED_NAME ).is_file(): return False, "this run was never narrated, so nothing has approved its drawing. Press Narrate on its page instead"
+    owner = f"pin-{run_id}"
+    if not folders.claim_narration( directory, owner ): return False, "a run is busy with this folder, so nothing was pinned. Try again when it ends"
+    try:
+        changed = run_folder.pin_approved( directory, repos, config )
+    except ( ValueError, ScriptError ) as error:
+        return False, str( error )
+    finally:
+        folders.release_narration( directory, owner )
+    if not changed: return True, "there is nothing to pin: the drawing has no code source, or already holds these pins"
+    return True, f"pinned the run's scene copy. Now copy it beside the explainer with: copy-back {run_id}"
+
+
 def _replace_file( target, content ):
     """
     Replace a file with new bytes in one move, keeping its permissions.
@@ -262,7 +292,7 @@ def main( argv=None, repos=None ):
     Ensures:
         - returns the exit code named at the top of this module
     """
-    parser = argparse.ArgumentParser( prog="process_explainer.host_command", description="Stills, checks, word budget and copy-back for a process explainer." )
+    parser = argparse.ArgumentParser( prog="process_explainer.host_command", description="Stills, checks, word budget, pins and copy-back for a process explainer." )
     sub    = parser.add_subparsers( dest="command", required=True )
     check  = sub.add_parser( "check", help="draw a still per scene and run the checks" )
     check.add_argument( "scene_file" )
@@ -272,6 +302,8 @@ def main( argv=None, repos=None ):
     budget.add_argument( "--speaker", choices=sorted( VOICE_TYPE_BY_SPEAKER ), type=str.lower, help="who will narrate; left out, the default narrator" )
     back   = sub.add_parser( "copy-back", help="copy a run's edited scene file beside the explainer" )
     back.add_argument( "run_id" )
+    pins   = sub.add_parser( "pin", help="write the pins of a run narrated before the Narrate click wrote them" )
+    pins.add_argument( "run_id" )
     try:
         args = parser.parse_args( argv )
     except SystemExit as stop:
@@ -290,7 +322,7 @@ def main( argv=None, repos=None ):
         out  = Path( args.out ) if args.out else Path( cu.get_project_root() ) / WORK_DIR / f"{path.stem}-{hashlib.sha256( str( path ).encode( 'utf-8' ) ).hexdigest()[ :8 ]}"
         return run_checks( path, repos, out )
     try:
-        done, message = copy_back( args.run_id, repos )
+        done, message = { "copy-back": copy_back, "pin": pin_narrated }[ args.command ]( args.run_id, repos )
     except run_folder.RunNotFound as error:
         print( str( error ) )
         return UNREADABLE

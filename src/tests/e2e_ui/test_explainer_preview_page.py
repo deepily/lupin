@@ -11,6 +11,9 @@ planning-is-prompting, which the test server serves. The run is a dry run. So th
 judge pass every line, and draws nothing: no AGY call and no speech. Each test removes the job it queued. These tests
 sign in as the e2e admin, because the explainer doors answer only an admin.
 
+One run is not a dry run: its drawing names a function, and its checks are passed by the stand-in judge. Narrate on it
+writes the pins into the run's scene copy and queues the narration, which teardown removes before the queue is free.
+
 The second Redraw is refused because the first Redraw's job holds the run. The job holds it while it waits in the
 queue. It waits for the whole test, because this suite holds the test server's queue in monopolize mode.
 
@@ -22,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -29,7 +33,8 @@ import requests
 from playwright.sync_api import expect
 
 import cosa.utils.util as cu
-from cosa.agents.process_explainer import run_folder as runs
+from cosa.agents.process_explainer import architecture_check, checks, run_folder as runs
+from cosa.agents.process_explainer.job import _stand_in_judge
 
 from .conftest import BASE_URL
 
@@ -309,6 +314,7 @@ REAL_RELEASE = "e2e-explainer-viewer"
 REAL_RUN     = "demo-20200101T000000Z-e2e2"
 REAL_URL     = f"{BASE_URL}/app/explainers/preview?id={REAL_RUN}"
 REAL_SOURCE  = "lupin/src/tests/unit/fixtures/process_explainer/cascaded-review.scenes.json"
+REAL_CODE    = "planning-is-prompting:workflow.scripts.memento_io.PointerCollision"
 
 
 class RealRun:
@@ -413,3 +419,31 @@ def test_explainer_preview_real_notes_are_kept_in_the_folder_and_the_viewer_foll
     ( real_run.folder / "notes.json" ).write_text( json.dumps( kept ), encoding="utf-8" )
     page.reload( wait_until="networkidle" )
     expect( page.get_by_test_id( "explainer-notes-answer" ) ).to_have_attribute( "href", "/app/explainers/preview?id=demo-20261221T180000Z-beef", timeout=TIMEOUT_MS )
+
+
+def _make_narratable_with_code( run ):
+    """Turn the seeded folder into a checked run, not a dry one, whose drawing names a function."""
+    copy = run.folder / runs.SCENES_NAME
+    data = json.loads( copy.read_text( encoding="utf-8" ) )
+    data[ "elements" ][ "plan" ][ "one-at-a-time" ][ "source" ] = { "code": REAL_CODE }
+    copy.write_text( json.dumps( data, indent=2 ) + "\n", encoding="utf-8" )
+    runs.update_run( run.folder, stage=runs.READY, dry_run=False )
+    repos = runs.served_repos()
+    count = len( checks.read_checked_files( copy, repos )[ 3 ] )
+    checks.check_explainer( copy, repos, str( run.folder ), agy_bin=sys.executable, runner=_stand_in_judge( count ), sleep=lambda seconds: None )
+    architecture_check.check_architecture( copy, repos, str( run.folder ) )
+    return copy
+
+
+def test_explainer_preview_real_narrate_writes_the_pins_of_the_drawing( admin_page, real_run ):
+    page = admin_page
+    copy = _make_narratable_with_code( real_run )
+    _open_real( page )
+    assert "pins" not in json.loads( copy.read_text( encoding="utf-8" ) )
+    page.get_by_test_id( "explainer-narrate-start" ).click()
+    with page.expect_response( re.compile( r".*/api/explainers/narrate\\?.*" ), timeout=TIMEOUT_MS ) as answer:
+        page.get_by_test_id( "explainer-narrate-yes" ).click()
+    body = answer.value.json()
+    if answer.value.status == 200: real_run.queued.append( body[ "job_id" ] )
+    assert answer.value.status == 200, body
+    assert list( json.loads( copy.read_text( encoding="utf-8" ) )[ "pins" ] ) == [ REAL_CODE ]
