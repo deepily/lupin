@@ -104,13 +104,15 @@ def seat_sessions( spec, key, password, client, run_dir, status=None ):
     Ensures:
         - the profile goes to the folder the seat account can read and not write, named by the run id
         - the profile names the seat account's own tree and the two root-owned files its seats start with
-        - the probes, the seats, the heads of the commits and the transcripts all reach the seat account only through the client
+        - the probes, the seats, the heads of the commits, the transcripts and the token figures all reach the seat account only through the client
+        - token figures are read only when status writes a file
     """
     fleet = seat_fleet_client.SeatFleet( client, spec[ "run_id" ], key, password )
+    usage = ( lambda session_id : client.usage( spec[ "run_id" ], session_id ) ) if isinstance( status, run_status.RunStatus ) else None
     return session.FleetSessions( spec[ "arm" ], spec[ "run_id" ], os.path.join( seat_fleet.PROFILE_ROOT, f"{spec[ 'run_id' ]}.json" ), fleet,
                                   seat_fleet_client.SeatProbes( client, spec[ "run_id" ] ), head=fleet.head, stamp=fleet.stamp, read_events=fleet.read_events,
                                   answer_sheet=spec.get( "answer_sheet" ), model_route=spec.get( "model_route" ), seat=SEAT_FILES,
-                                  run_tree=f"{SEAT_HOME}/runs/{spec[ 'run_id' ]}/tree", status=status )
+                                  run_tree=f"{SEAT_HOME}/runs/{spec[ 'run_id' ]}/tree", status=status, usage=usage )
 
 
 def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=None, zone=None, local_seats=False, status_dir=None ):
