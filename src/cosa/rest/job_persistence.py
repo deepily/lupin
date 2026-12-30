@@ -312,7 +312,22 @@ def _build_metadata_json( metadata ):
 # ---------------------------------------------------------------------------
 
 # The todo queue writes the new row while it holds its lock, so PostgreSQL gives that write this long.
-CREATE_WRITE_TIMEOUT_MS = 2000
+WRITE_TIMEOUT_MS = 2000
+
+
+def _limit_write( session ):
+    """
+    Cap the statements of this transaction on PostgreSQL, so a blocked write gives up.
+
+    Requires:
+        - session has not yet run a statement in its transaction
+
+    Ensures:
+        - on PostgreSQL each later statement is cancelled after WRITE_TIMEOUT_MS
+        - the limit ends with the transaction; other databases get none
+    """
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute( text( f"SET LOCAL statement_timeout = {WRITE_TIMEOUT_MS}" ) )
 
 
 def persist_job_created_from_metadata( job_id, user_id, metadata ):
@@ -328,7 +343,7 @@ def persist_job_created_from_metadata( job_id, user_id, metadata ):
 
     Ensures:
         - Row inserted into job_history with status='pending'
-        - on PostgreSQL, a statement waiting past CREATE_WRITE_TIMEOUT_MS is abandoned and warned about
+        - on PostgreSQL, a statement waiting past WRITE_TIMEOUT_MS is abandoned and warned about
         - Never raises; a failed write prints an error naming the job and saying a restart would lose it
     """
     if not _is_persistence_enabled():
@@ -336,8 +351,7 @@ def persist_job_created_from_metadata( job_id, user_id, metadata ):
 
     try:
         with get_db() as session:
-            if session.get_bind().dialect.name == "postgresql":
-                session.execute( text( f"SET LOCAL statement_timeout = {CREATE_WRITE_TIMEOUT_MS}" ) )
+            _limit_write( session )
             # Idempotent create (row 2817b0f5): on restart the durable-queue restore
             # re-pushes preserved jobs under their ORIGINAL id_hash, which re-fires the
             # PENDING->QUEUED transition and reaches here again. id_hash is the PK, so a
@@ -443,6 +457,7 @@ def persist_job_cancelled( job_id ):
 
     try:
         with get_db() as session:
+            _limit_write( session )
             row = session.get( JobHistory, job_id )
             if row is None:
                 return True

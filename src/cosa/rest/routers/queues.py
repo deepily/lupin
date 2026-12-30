@@ -10,6 +10,7 @@ import threading
 import asyncio
 
 from fastapi import APIRouter, Query, HTTPException, Depends, Request, Body
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from datetime import datetime
 from typing import Dict, Any, Optional
@@ -552,6 +553,7 @@ def _cancel_and_take( queue, job_ids=None ):
         - the jobs leave the queue before any write, so none starts while its row is written
         - no queue lock is held during a write
         - a second removal waits until this one has put its failed jobs back
+        - the caller runs this in a worker thread, so a slow write or that wait holds up no other request
         - a job whose write failed is back in its old place
         - returns ( jobs removed for good, ids whose write failed )
     """
@@ -628,7 +630,7 @@ async def reset_queues(
     
     try:
         # Clear all queues (they will automatically emit updates)
-        _, uncancelled_ids = _clear_queue_cancelling_rows( todo_queue, "todo" )
+        _, uncancelled_ids = await run_in_threadpool( _clear_queue_cancelling_rows, todo_queue, "todo" )
         running_queue.clear()
         done_queue.clear()
         dead_queue.clear()
@@ -1112,7 +1114,7 @@ async def cancel_job(
     # A cancellation is two things: the job leaves memory, and its job_history row is marked
     # cancelled. get_restorable_jobs() selects only pending rows, so a row left pending is
     # queued again at the next start.
-    taken, uncancelled_ids = _cancel_and_take( todo_queue, { job_id } )
+    taken, uncancelled_ids = await run_in_threadpool( _cancel_and_take, todo_queue, { job_id } )
     _require_cancels_written( uncancelled_ids )
     if not taken:
         raise HTTPException(
@@ -1187,9 +1189,9 @@ async def delete_all_queue_jobs(
 
     uncancelled_ids = [ ]
     if is_admin( current_user ):
-        items_deleted, uncancelled_ids = _clear_queue_cancelling_rows( queue, queue_name )
+        items_deleted, uncancelled_ids = await run_in_threadpool( _clear_queue_cancelling_rows, queue, queue_name )
     elif queue_name in CANCELLABLE_QUEUES:
-        taken, uncancelled_ids = _cancel_and_take( queue, { job.id_hash for job in queue.get_jobs_for_user( user_id ) } )
+        taken, uncancelled_ids = await run_in_threadpool( _cancel_and_take, queue, { job.id_hash for job in queue.get_jobs_for_user( user_id ) } )
         items_deleted = len( taken )
     else:
         jobs = queue.get_jobs_for_user( user_id )
@@ -1294,7 +1296,7 @@ async def delete_queue_job(
     # A delete from `todo` is a cancellation, so the job stays unless its row is written.
     # done/dead rows are already terminal and `run` deletes on its normal completion path.
     if queue_name in CANCELLABLE_QUEUES:
-        taken, uncancelled_ids = _cancel_and_take( queue, { job_id } )
+        taken, uncancelled_ids = await run_in_threadpool( _cancel_and_take, queue, { job_id } )
         _require_cancels_written( uncancelled_ids )
         deleted = bool( taken )
     else:

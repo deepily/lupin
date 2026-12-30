@@ -375,3 +375,50 @@ def test_a_job_whose_row_was_not_saved_stays_queued_and_says_so( job_table, monk
 
     assert _queued( todo ) == [ job.id_hash ]
     assert f"[ERROR] {job.id_hash} is queued and will run, but its row was not saved, so a restart would lose it" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize( "door", sorted( DOORS ) )
+def test_other_requests_are_answered_during_a_cancel_write( door, job_table, monkeypatch ):   # noqa: F811
+    identity, verb, path = DOORS[ door ]
+    todo = _lane( TodoFifoQueue )
+    job  = _waiting_job( "demo_narration" )
+    todo.push( job )
+    client, answered = _app( identity, todo ), [ ]
+    real = queues.persist_job_cancelled
+
+    async def _ping(): return { }
+    client.app.add_api_route( "/ping", _ping )
+
+    def _write( job_id ):
+        other = threading.Thread( target=lambda: client.get( "/ping" ) )
+        other.start()
+        other.join( 2 )
+        answered.append( not other.is_alive() )
+        return real( job_id )
+
+    monkeypatch.setattr( queues, "persist_job_cancelled", _write )
+
+    with client:
+        response = getattr( client, verb )( path.format( job_id=job.id_hash ) )
+
+    assert response.status_code == 200, response.text
+    assert answered == [ True ]
+
+
+@pytest.mark.parametrize( "dialect, expected", [ ( "postgresql", [ "SET LOCAL statement_timeout = 2000" ] ), ( "sqlite", [ ] ) ] )
+def test_the_cancel_write_has_a_statement_timeout( dialect, expected, monkeypatch ):
+    events  = [ ]
+    session = SimpleNamespace(
+        get_bind = lambda: SimpleNamespace( dialect=SimpleNamespace( name=dialect ) ),
+        execute  = lambda statement: events.append( str( statement ) ),
+        get      = lambda model, key: events.append( "read" ),
+    )
+
+    @contextmanager
+    def _get_db(): yield session
+
+    monkeypatch.setattr( job_persistence, "get_db", _get_db )
+    monkeypatch.setattr( job_persistence, "_is_persistence_enabled", lambda: True )
+
+    assert job_persistence.persist_job_cancelled( "dn-1" ) is True
+    assert events == expected + [ "read" ]
