@@ -416,6 +416,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The process explainer's default narrator (2026-12-30)**](v0.2.6/2026.12.30-explainer-narrator-reuse-review.md) — row `54475a23`. Rulings and outcome lines for its three new functions.
 
+**Code reuse review**: [**The shared hooks guard (2026-12-30)**](v0.2.6/2026.12.30-shared-hooks-guard-reuse-review.md) — row `2a7ef907`. Rulings and search lines for the guard's new definitions.
+
 **Code reuse review**: [**The arbiter's answering-blocker check (2026-12-30)**](v0.2.6/2026.12.30-arbiter-blocker-renudge-reuse-review.md) — row `a33b7f17`. Outcome lines for its three new functions.
 
 **Code reuse review**: [**The expired ask's typed default (2026-12-16)**](v0.2.6/2026.12.16-expired-ask-typed-default-reuse-review.md) — row `431fa814`. Rulings and outcome lines for its seven new methods, written after the merge.
