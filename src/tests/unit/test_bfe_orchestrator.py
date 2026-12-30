@@ -264,7 +264,7 @@ class TestAgentOptions:
     def test_build_lead_options_read_only( self, orchestrator ):
         opts = orchestrator._build_lead_options()
         assert opts.permission_mode == "plan"
-        assert opts.model == "claude-opus-5-5"  # model-literal: pins the id the INI tier resolves to today
+        assert opts.model == "claude-opus-5-6"  # model-literal: pins the id the INI tier resolves to today
         assert "Read" in opts.tools
         assert "Glob" in opts.tools
         assert "Grep" in opts.tools
