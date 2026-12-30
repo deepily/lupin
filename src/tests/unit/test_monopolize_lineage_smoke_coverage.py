@@ -18,7 +18,8 @@ site and silent about the population is how this class of gap survives a green s
 WHAT THIS ASSERTS
 -----------------
 The endpoint set is DERIVED, never hand-listed: a POST door is lineage-aware when the
-request model in ITS OWN handler signature declares `parent_id_hash`. Any test file that
+request model in ITS OWN handler signature declares `parent_id_hash`, or the handler takes a
+parameter of that name itself (an embedded `Body`, a query value). Any test file that
 POSTs to one of those doors must also read `LUPIN_TEST_MONOPOLIZE_PARENT_ID`. Add a seventh
 lineage-aware door tomorrow, or a new smoke against an existing one, and this holds the line
 without anyone remembering to update a list.
@@ -308,7 +309,8 @@ def lineage_aware_endpoints( router_dir ):
     Ensures:
         - returns ( endpoints, unmatched )
         - endpoints is { full_path: router_filename } for each POST handler whose
-          annotated request model declares `parent_id_hash`, joining `prefix=` to the
+          annotated request model declares `parent_id_hash`, or which takes a parameter
+          named `parent_id_hash`, joining `prefix=` to the
           post path; a router with no prefix contributes its post paths verbatim
         - unmatched is [ ( "file::path", why ) ] per DOOR that accepts a body this
           checker cannot read — never per file, never gated on the file's models
@@ -354,7 +356,9 @@ def lineage_aware_endpoints( router_dir ):
             annotated = { arg.annotation.id
                           for arg in list( node.args.args ) + list( node.args.kwonlyargs )
                           if isinstance( arg.annotation, ast.Name ) }
-            if annotated & models:
+            # A parameter of that name is the field itself, however FastAPI delivers it.
+            takes_it  = any( arg.arg == LINEAGE_FIELD for arg in list( node.args.args ) + list( node.args.kwonlyargs ) )
+            if annotated & models or takes_it:
                 for path in paths: endpoints[ path ] = name
             elif paths[ 0 ] in NOT_A_DOOR:
                 continue                                 # ruled not a door — see NOT_A_DOOR
@@ -397,10 +401,13 @@ def names_endpoint_in_code( text, endpoint ):
           not match `/api/v2/ask-audio`, while `/api/v2/ask?x=1` and `/api/v2/ask"` do)
         - docstrings and any string inside a comparison (`"..." in detail`, `== "..."`) do not
           count: neither one posts anywhere
+        - a `{name}` in the endpoint matches any one path segment, so a concrete URL or an
+          f-string counts; a URL built by `+` or `.format` is not seen
         - a file that does not parse is read as raw text, strictly, as before — never silently
           dropped from the check
     """
-    pattern = re.compile( re.escape( endpoint ) + r"(?![\w-])" )
+    literal = re.split( r"\{[^{}/]*\}", endpoint )
+    pattern = re.compile( r"[^/\s?#]+".join( re.escape( part ) for part in literal ) + r"(?![\w-])" )
     try:
         tree = ast.parse( text )
     except SyntaxError:
@@ -413,9 +420,13 @@ def names_endpoint_in_code( text, endpoint ):
                 skipped.add( id( body[ 0 ].value ) )
         if isinstance( node, ast.Compare ):
             skipped.update( id( sub ) for sub in ast.walk( node ) )
-    return any( isinstance( node, ast.Constant ) and isinstance( node.value, str )
-                and id( node ) not in skipped and pattern.search( node.value )
-                for node in ast.walk( tree ) )
+    strings = [ node.value for node in ast.walk( tree )
+                if isinstance( node, ast.Constant ) and isinstance( node.value, str ) and id( node ) not in skipped ]
+    if len( literal ) > 1:
+        # An f-string splits around each value, so put a stand-in segment back where one was.
+        strings += [ "".join( v.value if isinstance( v, ast.Constant ) else "X" for v in node.values )
+                     for node in ast.walk( tree ) if isinstance( node, ast.JoinedStr ) and id( node ) not in skipped ]
+    return any( pattern.search( string ) for string in strings )
 
 
 def _helper_threads_the_parent_id( root ):
@@ -1028,3 +1039,40 @@ def test_every_lineage_aware_caller_threads_the_parent_id():
         + "; ".join( f"{f} -> {e}" for f, e in offenders )
         + " — copy the three lines at src/tests/smoke/test_presentation_live_smoke.py:265-267 (row 5ed4f187)."
     )
+
+
+# ── a door that takes the field as its own parameter ─────────────────────────
+NARRATE = "/api/demo-videos/{video_id}/narrate"
+
+
+def test_a_door_taking_the_field_as_an_embedded_body_parameter_is_watched( tmp_path ):
+    """The demo-video narrate door: no request model, one `Body( embed=True )` value."""
+    ( tmp_path / "videos.py" ).write_text(
+        'router = APIRouter( prefix="/api/demo-videos" )\n'
+        '@router.post( "/{video_id}/narrate" )\n'
+        "def narrate( video_id: VideoId, user: Annotated[ Dict, Depends( require_admin ) ],\n"
+        f"             {LINEAGE_FIELD}: Annotated[ Optional[ str ], Body( embed=True ) ] = None ): pass\n"
+    )
+    assert lineage_aware_endpoints( str( tmp_path ) ) == ( { NARRATE: "videos.py" }, [] )
+
+
+def test_the_real_narrate_door_is_watched():
+    """The tree's own narrate door is in the watched set."""
+    endpoints, _unmatched = lineage_aware_endpoints( ROUTER_DIR )
+    assert endpoints[ NARRATE ] == "demo_videos.py"
+
+
+@pytest.mark.parametrize( "url, posts", [
+    ( 'f"{BASE_URL}/api/demo-videos/{row}/narrate"',   True ),
+    ( '"/api/demo-videos/4aa1c6a2/narrate"',           True ),
+    ( '"/api/demo-videos/{video_id}/narrate"',         True ),
+    ( 'f"{BASE_URL}/api/demo-videos/{row}"',           False ),
+    ( 'f"{BASE_URL}/api/demo-videos/{row}/narrated"',  False ),
+    ( '"/api/demo-videos/narrate"',                    False ),
+] )
+def test_an_untagged_post_to_a_path_with_a_parameter_is_caught( tmp_path, url, posts ):
+    """A concrete or formatted URL posts to the door; a neighbouring path does not."""
+    ( tmp_path / "smoke" ).mkdir()
+    ( tmp_path / "smoke" / "test_it.py" ).write_text( f"requests.post( {url} )\n" )
+    wanted = [ ( "smoke/test_it.py", NARRATE ) ] if posts else [ ]
+    assert untagged_callers( { NARRATE: "demo_videos.py" }, str( tmp_path ), ( "smoke", ) ) == wanted
