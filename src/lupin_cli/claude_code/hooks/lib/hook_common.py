@@ -668,6 +668,9 @@ def format_backlog_header( count, threshold=BACKLOG_HEADER_THRESHOLD ):
 # "Heartbeat arbiter (" family is exactly how a match silently drifts from its source.
 PEER_DM_FRAME_PREFIX = "PEER DM from "
 
+# The sender name the arbiter puts on its DMs. It has no inbox, so a frame from it never offers a reply.
+ARBITER_DM_PERSONA = "heartbeat-arbiter"
+
 
 # Rick's brevity mandate, 2026-07-19 (canonical: planning-is-prompting →
 # workflow/brevity-mandate.md). The compact carrier form of KISS · Say 3LoL ·
@@ -738,6 +741,7 @@ def build_peer_dm_reminder( body, persona=None, icon=None, msg_id=None, thread_i
         - the default affordance would be a false promise on arbiter pokes: each poked session burns a turn on an impossible reply
         - resuming work is the real signal, since bridge, hold and store freshness is the acknowledgment the arbiter reads
         - genuine peer DMs keep the default one_way=False affordance untouched
+        - a persona of ARBITER_DM_PERSONA is one-way whatever one_way says, so every delivery path frames it alike
 
     Args:
         body: The inline DM body
@@ -755,13 +759,13 @@ def build_peer_dm_reminder( body, persona=None, icon=None, msg_id=None, thread_i
     msg_id       = msg_id or ""
     thread_id    = thread_id or ""
     sender_label = f"{persona} {icon}".strip()
-    if one_way:
+    if one_way or persona == ARBITER_DM_PERSONA:
         # bug 8894e597: the arbiter has no inbox — state the honest signal path
         # instead of a dm_send affordance that cannot be delivered.
         reply_affordance = (
             "↳ This is a ONE-WAY advisory — the arbiter is an observer with no inbox "
-            "and cannot receive a reply. Do NOT reply; signal by resuming work "
-            "(your bridge / hold / store-transition freshness IS the acknowledgment)."
+            "and cannot receive a reply. Do NOT reply; signal by posting status to the presence topic or "
+            "resuming work (your bridge / hold / store-transition freshness IS the acknowledgment)."
         )
     else:
         reply_affordance = (

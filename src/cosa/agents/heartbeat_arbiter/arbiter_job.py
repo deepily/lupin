@@ -44,7 +44,7 @@ from cosa.agents.heartbeat_arbiter.arbiter_state import (
 )
 from cosa.agents.heartbeat_arbiter.fleet_data_model import build_fleet_view
 from cosa.agents.heartbeat_arbiter.dependency_graph import (
-    build_graph, build_store_wait_edges, build_store_blocked_item_index,
+    build_graph, build_store_wait_edges, build_store_active_blocker_index, build_store_blocked_item_index,
     cycle_is_store_backed, hold_is_stale,
     hold_contradicts_peer_edge, build_wait_edges, find_deadlock_cycles, session_is_stale,
     edge_is_store_backed,
@@ -120,7 +120,7 @@ DECISION_TOPIC        = "fleet-decision-needed"
 # 2b-2 Part-6 #4 rewrite: the ping goes to the BLOCKER (`awaited`), naming the
 # blocked worker (`holder`) and the ASK — not the old vague "where are we?".
 PING_MESSAGE_TEMPLATE = ( "You're blocking worker {holder} — they're waiting on you. "
-                          "Post your status or unblock them." )
+                          "Post your status to the presence topic or unblock them." )
 # build_graph edges are persona→persona; a richer "reason" is not well-sourced
 # from the event stream (the holder's `awaiting` is just "peer:<awaited>",
 # circular), so the throttle key uses a stable constant — one ping per
@@ -1114,6 +1114,9 @@ class ArbiterConsumerJob( AgenticJobBase ):
         # `_until` gates re-fire; `_suppressed` is the running suppression count fed to
         # the arbiter_advisory_suppressed_cooldown journal event (observability rider).
         self._advisory_cooldown_until     = { }   # (family, persona) -> datetime the cooldown expires
+        # Row a33b7f17: (awaited|holder|blocking items) -> last nudge time. Unlike the ping ledger it survives
+        # an edge that drops out and comes back, so a flapping hold cannot restart the backoff.
+        self._blocker_nudged_at           = { }
         self._advisory_suppressed_count   = { }   # (family, persona) -> count of re-fires suppressed this window
         # v2.2 B3 state: decision-needed tail cursor (ISO ts; baselined on first
         # poll so a pre-arbiter backlog isn't re-escalated) + whole-fleet-stall
@@ -1347,7 +1350,8 @@ class ArbiterConsumerJob( AgenticJobBase ):
         # per-poll owed read (empty when the store read failed → the cc dedup falls
         # back to a persona-only key + clear-on-resume).
         edge_items  = build_store_blocked_item_index( owed_items )
-        pings_fired = self._auto_ping( ping_edges, now, persona_to_sid, edge_items )  # #4 blocker + cc mgr (store-backed only)
+        blockers    = self._classify_active_blockers( ping_edges, owed_items, fleet_view, now )
+        pings_fired = self._auto_ping( ping_edges, now, persona_to_sid, edge_items, blockers=blockers )  # #4 blocker + cc mgr (store-backed only)
         roster      = build_roster( fleet_view, now, self.quiet_threshold_seconds,
                                      alive_threshold_seconds=self.alive_threshold_seconds )  # free-count fix: live-idle only (session_is_stale gate)
         # #6 roster broadcast DROPPED (Part-6 cut) — the fleet roster is PULL-state,
@@ -2198,7 +2202,61 @@ class ArbiterConsumerJob( AgenticJobBase ):
         sig = "+".join( sorted( ( edge_items or { } ).get( ( ch, ca ), () ) ) )
         return f"{ca}|{ch}|{sig}"
 
-    def _auto_ping( self, edges, now, persona_to_sid=None, edge_items=None ):
+    def _classify_active_blockers( self, edges, owed_items, fleet_view, now ):
+        """
+        Key each edge blocked only by in-progress items, and say if its blocker is answering.
+
+        Requires:
+            - edges is {holder: awaited}; owed_items is the per-poll owed read or None
+            - fleet_view is { session_id: view }; now is an aware datetime
+
+        Ensures:
+            - returns { (holder, awaited): (nudge_key, reason) } for edges whose blocking items are all in progress
+            - reason is "hold" for an honored hold, "status" for a presence post within
+              manager_advisory_cooldown_seconds, else None
+            - a cooldown of 0 or an unknown store read yields {}; an unreadable hold or presence topic yields a
+              None reason, so the nudge still goes; never raises
+        """
+        window = self.manager_advisory_cooldown_seconds
+        index  = build_store_active_blocker_index( owed_items )
+        if window <= 0 or not index:
+            return { }
+        since = ( now - datetime.timedelta( seconds=window ) ).astimezone( datetime.timezone.utc )
+        try:
+            posts = self._commons.read( "presence", since=since.isoformat( timespec="microseconds" ), limit=1000 )
+            posted = { canonical_persona_key( e.get( "persona_name" ) ) for e in posts }
+        except Exception:
+            posted = set()
+        blockers = { }
+        for holder, awaited in edges.items():
+            ch, ca = canonical_persona_key( holder ) or holder, canonical_persona_key( awaited ) or awaited
+            ids    = index.get( ( ch, ca ) )
+            if ids is None:
+                continue
+            reason = "hold" if self._holds_honored_hold( ca, fleet_view, now ) else "status" if ca in posted else None
+            blockers[ ( holder, awaited ) ] = ( f"{ca}|{ch}|{'+'.join( sorted( ids ) )}", reason )
+        return blockers
+
+    def _holds_honored_hold( self, persona_key, fleet_view, now ):
+        """
+        Tell whether any session of this persona holds an honored hold.
+
+        Ensures:
+            - returns False when the hold reader is unwired or raises; never raises
+        """
+        if self._hold_reader_fn is None:
+            return False
+        for sid, view in fleet_view.items():
+            if canonical_persona_key( view.get( "persona" ) ) != persona_key:
+                continue
+            try:
+                if is_honored( self._hold_reader_fn( sid ), now ):
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def _auto_ping( self, edges, now, persona_to_sid=None, edge_items=None, blockers=None ):
         """
         Ping each blocker under backoff and a global cap, cc its manager, clear resumed edges.
 
@@ -2211,8 +2269,11 @@ class ArbiterConsumerJob( AgenticJobBase ):
             - persona_to_sid maps persona to session_id (for the manager cc) or None
             - edge_items is build_store_blocked_item_index output { (canonical_holder, canonical_awaited):
               frozenset(item_ids) } or None; it supplies the blocked_item part of the cc idempotency key
+            - blockers is _classify_active_blockers output or None
 
         Ensures:
+            - an edge whose blocker is answering is nudged at most once per manager_advisory_cooldown_seconds, even when the
+              edge drops out and comes back; a different blocking item is a new nudge
             - pings at most one DM per (holder, awaited) edge per backoff window, and never more than
               ping_global_cap within the cap window
             - the DM goes to the blocker (awaited), naming the blocked worker (holder) and the ask, and cc's the
@@ -2229,12 +2290,20 @@ class ArbiterConsumerJob( AgenticJobBase ):
         """
         self._prune_recent_pings( now )
         persona_to_sid = persona_to_sid or { }
+        blockers       = blockers or { }
+        window         = datetime.timedelta( seconds=self.manager_advisory_cooldown_seconds )
+        self._blocker_nudged_at = { k: at for k, at in self._blocker_nudged_at.items() if now - at < window }
         fired       = 0
         active_keys = set()
 
         for holder, awaited in edges.items():
             key = ping_throttle.edge_key( holder, awaited, PING_REASON )
             active_keys.add( key )
+
+            nudge_key, reason = blockers.get( ( holder, awaited ), ( None, None ) )
+            if reason and nudge_key in self._blocker_nudged_at:
+                self._log( "arbiter_blocker_nudge_suppressed", holder=holder, awaited=awaited, reason=reason )
+                continue
 
             attempt   = self._ping_attempts.get( key, 0 )
             # `attempt` is the count of pings ALREADY fired for this edge, so the
@@ -2264,6 +2333,9 @@ class ArbiterConsumerJob( AgenticJobBase ):
                 self._ledger.record_ping( key, now )
                 self._ping_attempts[ key ] = attempt + 1
                 self._recent_pings.append( now )
+                # Stamped even while the blocker is silent, so a status posted after this nudge counts at once.
+                if nudge_key:
+                    self._blocker_nudged_at[ nudge_key ] = now
                 fired += 1
 
         # clear-on-resume: forget edges no longer present
@@ -2301,7 +2373,7 @@ class ArbiterConsumerJob( AgenticJobBase ):
             manager = res.get( "manager_persona" ) if isinstance( res, dict ) else None
         except Exception:
             manager = None
-        if not manager or manager == blocker:
+        if not manager or ( canonical_persona_key( manager ) or manager ) == ( canonical_persona_key( blocker ) or blocker ):
             return None, None
         # e8eee4c4 (family-close): derive the "Heartbeat arbiter (" prefix from the shared
         # ARBITER_POKE_SENTINEL (b33c8e96 one-source-of-truth) so every arbiter body has a
