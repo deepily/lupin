@@ -12,6 +12,7 @@ admin_reset_password · admin_create_user · admin_delete_user.
 """
 
 import unittest
+import uuid
 from datetime import datetime
 from unittest.mock import patch, MagicMock
 
@@ -167,34 +168,32 @@ class TestGetUserDetails( unittest.TestCase ):
     def test_not_found( self ):
         """
         Ensures:
-            - get_by_id None -> None
+            - get_user_by_id None -> None, and no count query is made
         """
-        with patch( f"{MODULE}.get_db" ) as mock_db, patch( f"{MODULE}.uuid" ), \
-             patch( f"{MODULE}.UserRepository" ) as mock_repo_cls, \
-             patch( f"{MODULE}.AuthAuditLogRepository" ), patch( f"{MODULE}.FailedLoginAttemptRepository" ):
-            _session_on( mock_db )
-            mock_repo_cls.return_value.get_by_id.return_value = None
-            self.assertIsNone( get_user_details( "uid" ) )
+        with patch( f"{MODULE}.get_db" ) as mock_db, patch( f"{MODULE}.get_user_by_id", return_value=None ):
+            self.assertIsNone( get_user_details( str( uuid.uuid4() ) ) )
+            mock_db.assert_not_called()
 
     def test_success_full_and_bare( self ):
         """
         Ensures:
             - Returns enhanced details with audit + failed-login counts ( both row arms )
         """
-        with patch( f"{MODULE}.get_db" ) as mock_db, patch( f"{MODULE}.uuid" ), \
-             patch( f"{MODULE}.UserRepository" ) as mock_repo_cls, \
-             patch( f"{MODULE}.AuthAuditLogRepository" ), patch( f"{MODULE}.FailedLoginAttemptRepository" ):
+        user_id = str( uuid.uuid4() )
+        with patch( f"{MODULE}.get_db" ) as mock_db, \
+             patch( "cosa.rest.user_service.get_db" ), \
+             patch( "cosa.rest.user_service.UserRepository" ) as mock_repo_cls:
             _, q = _session_on( mock_db )
             q.count.return_value = 5
             mock_repo_cls.return_value.get_by_id.return_value = _user( roles=[ "admin" ] )
-            full = get_user_details( "uid" )
+            full = get_user_details( user_id )
             self.assertEqual( full[ "audit_log_count" ], 5 )
             self.assertEqual( full[ "failed_login_count" ], 5 )
             self.assertEqual( full[ "roles" ], [ "admin" ] )
             self.assertEqual( full[ "created_at" ], "2025-09-29T12:00:00" )
 
             mock_repo_cls.return_value.get_by_id.return_value = _user( roles=[], created_at=None, last_login_at=None )
-            bare = get_user_details( "uid" )
+            bare = get_user_details( user_id )
             self.assertEqual( bare[ "roles" ], [ "user" ] )
             self.assertIsNone( bare[ "created_at" ] )
             self.assertIsNone( bare[ "last_login_at" ] )
@@ -204,13 +203,10 @@ class TestGetUserDetails( unittest.TestCase ):
         Ensures:
             - A non-ValueError exception -> None
         """
-        with patch( f"{MODULE}.get_db" ) as mock_db, patch( f"{MODULE}.uuid" ), \
-             patch( f"{MODULE}.UserRepository" ) as mock_repo_cls, \
-             patch( f"{MODULE}.AuthAuditLogRepository" ), patch( f"{MODULE}.FailedLoginAttemptRepository" ), \
-             patch( "builtins.print" ):
-            _session_on( mock_db )
-            mock_repo_cls.return_value.get_by_id.side_effect = Exception( "db error" )
-            self.assertIsNone( get_user_details( "uid" ) )
+        with patch( f"{MODULE}.get_user_by_id", side_effect=Exception( "db error" ) ), \
+             patch( "builtins.print" ) as mock_print:
+            self.assertIsNone( get_user_details( str( uuid.uuid4() ) ) )
+            mock_print.assert_called_once_with( "Error getting user details: db error" )
 
 
 class TestUpdateUserRoles( unittest.TestCase ):
