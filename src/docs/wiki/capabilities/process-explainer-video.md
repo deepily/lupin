@@ -3,7 +3,7 @@ capability: process-explainer-video
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.process_explainer.timing.times_for@1c4bdff937
-  - cosa.agents.process_explainer.video.make_video@3a73dad195
+  - cosa.agents.process_explainer.video.make_video@19788d112d
 ---
 # Process explainer: the video
 `make_video` (`src/cosa/agents/process_explainer/video.py`) turns a checked scene file ([[process-explainer]]) into a captioned video. A preview and a narrated video are the same call with another voice ([[process-explainer-voices]]) and another file name.
@@ -17,7 +17,7 @@ pins:
 5. Join everything in the working folder with `compose()` ([[demo-video]]). Then move the files in: `narration.txt` and `cards.json` only when their bytes changed, and the video last.
 
 - `output_path` is `preview.mp4` (`PREVIEW_NAME`) or `narrated.mp4` in a run folder under `io/demo-videos`. The folder also gains `drawn.mp4`, the silent chart. It never gets `video.webm` or `timeline.json`.
-- It returns `times`, `unconfirmed`, `frames` and `drawn`. `unconfirmed` holds the numbers, from 1, of the sentences whose speech may be cut off. `SavedVoice.unconfirmed` counts them from 0.
+- It returns `times`, `title_seconds`, `unconfirmed`, `frames` and `drawn`. The speaker is `narrator_of( scenes )`. `unconfirmed` holds the numbers, from 1, of the sentences whose speech may be cut off. `SavedVoice.unconfirmed` counts them from 0.
 - `should_stop` is asked before each sentence, each frame, and once the joining ends. `compose()` takes no stop, so a stop asked while it joins waits for it. After a yes it returns `None`, and the folder is as it was.
 - A failed sentence, drawing or joining raises `ComposeError`, which names the sentence, the time or the cause. So does a run folder that takes no files, or a missing tool. The folder is then as it was too.
 - A redraw with the same words and cards leaves `narration.txt` and `cards.json` untouched, so a narrated folder stays narrated (`is_narrated`).

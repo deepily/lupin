@@ -2,8 +2,9 @@
 capability: heartbeat-arbiter
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
+  - cosa.agents.heartbeat_arbiter.dependency_graph.build_store_active_blocker_index@5169fa53c2
   - lupin_arbiter_app.fleet_arbiter_loop.FleetArbiterLoop@f658361fd6
-  - cosa.agents.heartbeat_arbiter.arbiter_job.ArbiterConsumerJob@0b14326ffd
+  - cosa.agents.heartbeat_arbiter.arbiter_job.ArbiterConsumerJob@b5fac04e8a
   - cosa.agents.heartbeat_arbiter.arbiter_routing.tier_for@810e74e825
   - cosa.rest.arbiter_bootstrap.submit_arbiter_if_enabled@23da8f20f5
   - cosa.rest.routers.arbiter.get_fleet_state@10c8ded44d
@@ -20,13 +21,12 @@ The arbiter polls the fleet's heartbeat events and tells Rick or the managers wh
 - `FleetArbiterLoop` builds an `ArbiterConsumerJob`, runs it, and builds a fresh one when the job reaches its time cap or crashes. The job hands three values per seat to the fleet snapshot. The project comes from the seat's bridge cwd. The spawn time comes from the bridge's tmux session joined to its manager's spawn manifest. What an honoured hold waits for comes from the hold file. `ArbiterConsumerJob` takes an optional `switch`. A tick where `switch.allowed()` is false skips the poll, and so the janitor and pokes inside it, and still sleeps. The error streak is left as it was.
 - Among the switches that ship `false` are in-process bootstrap, follow-through escalation, hwm and bookmark deletion and the orphan-bridge sweep. `submit_arbiter_if_enabled` reads the first and, when it is `false`, logs and returns.
 - `/health` always says `ok`. Its `loops` map marks each loop alive, `DEAD` or not started, and `degraded` is true when any loop is `DEAD`.
-
 ## One poll
 - A poll runs every 60 seconds. It reads new heartbeat events, who is on the commons and the bridges. From the task store it reads owed work, known owners and operator gates. Sent-DM activity is read when `arbiter count dm as liveness` is true.
 - It checks, in order: deadlock cycles, blocker pings, manager taps and their acknowledgement, decisions needed, a whole-fleet stall and auto-pokes. Then it publishes the snapshot. The staleness, fleet-dark, gate and outreach checks and the follow-through sweep come after.
 - Shipped limits in seconds: alive 600, tap acknowledgement 600, fleet stall 1800. Stale-manager pokes run from 2700 up to 7200.
 - A stall needs an unchanged fleet signature, live owed work and no recent bridge, DM or hold write by any live session.
-- `tier_for` sends each of the twenty numbered cases to one of six routes, mostly Rick alone or Rick with the active managers. One case is dropped. Blocker pings back off per edge; other cases have their own throttles.
+- `tier_for` sends each of the twenty numbered cases to one of six routes, mostly Rick alone or Rick with the active managers. One case is dropped. Blocker pings back off per edge and name the waiting rows. An answering blocker, per `build_store_active_blocker_index`, is nudged once per cooldown. Other cases have their own throttles.
 - Mostly it notifies and sends DMs. Its auto-poke can inject into tmux panes, the worktree janitor removes worktrees, and the hold-file sweep deletes prunable hold files.
 
 ## Separate loops
