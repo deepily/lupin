@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_harness.acceptance.Acceptance@394dd0c537
   - lupin_mcp.reuse_harness.acceptance.Acceptance.run@54eb8e0275
-  - lupin_mcp.reuse_harness.session.events_of@ba73a03d6e
+  - lupin_mcp.reuse_harness.session.events_of@121a323880
   - lupin_mcp.reuse_harness.session.blocks_of@e8adeb7fdd
   - lupin_mcp.reuse_harness.session.init_of@2a5948dc75
   - lupin_mcp.reuse_harness.session.surface_listed@0ce85043be
