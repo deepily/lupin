@@ -119,7 +119,7 @@ ROSTER_TOPIC          = "fleet-arbiter"
 DECISION_TOPIC        = "fleet-decision-needed"
 # 2b-2 Part-6 #4 rewrite: the ping goes to the BLOCKER (`awaited`), naming the
 # blocked worker (`holder`) and the ASK — not the old vague "where are we?".
-PING_MESSAGE_TEMPLATE = ( "You're blocking worker {holder} — they're waiting on you. "
+PING_MESSAGE_TEMPLATE = ( "You're blocking worker {holder} — they're waiting on you.{rows} "
                           "Post your status to the presence topic or unblock them." )
 # build_graph edges are persona→persona; a richer "reason" is not well-sourced
 # from the event stream (the holder's `awaiting` is just "peer:<awaited>",
@@ -233,7 +233,7 @@ def _default_owed_work_fn( personas ):   # pragma: no cover - production store-r
     """
     Read each persona's non-terminal owed items from the task store.
 
-    Returns { persona: [ { id, status, gate_class, blocked_by }, ... ] } of the
+    Returns { persona: [ { id, title, status, gate_class, blocked_by }, ... ] } of the
     items whose status is not in {done, dropped}. It uses one DB session per poll.
     See src/docs/fleet-liveness-and-task-store-architecture.md.
 
@@ -283,6 +283,7 @@ def _default_owed_work_fn( personas ):   # pragma: no cover - production store-r
             out[ persona ] = [
                 { "id"            : str( it.id ),
                   "status"        : it.status,
+                  "title"         : it.title,
                   "gate_class"    : it.gate_class,
                   "blocked_by"    : it.blocked_by,
                   # be56bff8: the per-USER gate-deferral source. The resurface leg
@@ -1351,7 +1352,7 @@ class ArbiterConsumerJob( AgenticJobBase ):
         # back to a persona-only key + clear-on-resume).
         edge_items  = build_store_blocked_item_index( owed_items )
         blockers    = self._classify_active_blockers( ping_edges, owed_items, fleet_view, now )
-        pings_fired = self._auto_ping( ping_edges, now, persona_to_sid, edge_items, blockers=blockers )  # #4 blocker + cc mgr (store-backed only)
+        pings_fired = self._auto_ping( ping_edges, now, persona_to_sid, edge_items, blockers=blockers, owed_items=owed_items )  # #4 blocker + cc mgr (store-backed only)
         roster      = build_roster( fleet_view, now, self.quiet_threshold_seconds,
                                      alive_threshold_seconds=self.alive_threshold_seconds )  # free-count fix: live-idle only (session_is_stale gate)
         # #6 roster broadcast DROPPED (Part-6 cut) — the fleet roster is PULL-state,
@@ -2202,16 +2203,37 @@ class ArbiterConsumerJob( AgenticJobBase ):
         sig = "+".join( sorted( ( edge_items or { } ).get( ( ch, ca ), () ) ) )
         return f"{ca}|{ch}|{sig}"
 
+    @staticmethod
+    def _describe_waiting_rows( holder, awaited, edge_items, owed_items ):
+        """
+        Name the holder's rows that wait on this blocker, for the nudge text.
+
+        Ensures:
+            - returns "" when no row is known, else one sentence per row, " Waiting row <full id>: <title>."
+            - at most three rows are named, in id order, and the rest are counted; a title is cut at 100 characters
+            - a row with no title is named by its id alone; never raises
+        """
+        ids = sorted( ( edge_items or { } ).get( ( canonical_persona_key( holder ) or holder, canonical_persona_key( awaited ) or awaited ), () ) )
+        titles = { str( it.get( "id" ) ): it.get( "title" )
+                   for items in ( owed_items or { } ).values() for it in items if isinstance( it, dict ) }
+        said = ""
+        for row_id in ids[ :3 ]:
+            title = str( titles.get( row_id ) or "" ).strip()
+            if len( title ) > 100: title = title[ :100 ] + "…"
+            said += f" Waiting row {row_id}: {title}." if title else f" Waiting row {row_id}."
+        if len( ids ) > 3: said += f" and {len( ids ) - 3} more."
+        return said
+
     def _classify_active_blockers( self, edges, owed_items, fleet_view, now ):
         """
-        Key each edge blocked only by in-progress items, and say if its blocker is answering.
+        Key each edge an answering blocker may quieten, and say if its blocker is answering.
 
         Requires:
             - edges is {holder: awaited}; owed_items is the per-poll owed read or None
             - fleet_view is { session_id: view }; now is an aware datetime
 
         Ensures:
-            - returns { (holder, awaited): (nudge_key, reason) } for edges whose blocking items are all in progress
+            - returns { (holder, awaited): (nudge_key, reason) } for the edges build_store_active_blocker_index gives
             - reason is "hold" for an honored hold, "status" for a presence post within
               manager_advisory_cooldown_seconds, else None
             - a cooldown of 0 or an unknown store read yields {}; an unreadable hold or presence topic yields a
@@ -2256,7 +2278,7 @@ class ArbiterConsumerJob( AgenticJobBase ):
                 continue
         return False
 
-    def _auto_ping( self, edges, now, persona_to_sid=None, edge_items=None, blockers=None ):
+    def _auto_ping( self, edges, now, persona_to_sid=None, edge_items=None, blockers=None, owed_items=None ):
         """
         Ping each blocker under backoff and a global cap, cc its manager, clear resumed edges.
 
@@ -2270,10 +2292,12 @@ class ArbiterConsumerJob( AgenticJobBase ):
             - edge_items is build_store_blocked_item_index output { (canonical_holder, canonical_awaited):
               frozenset(item_ids) } or None; it supplies the blocked_item part of the cc idempotency key
             - blockers is _classify_active_blockers output or None
+            - owed_items is the per-poll owed read or None; it supplies the row titles
 
         Ensures:
             - an edge whose blocker is answering is nudged at most once per manager_advisory_cooldown_seconds, even when the
-              edge drops out and comes back; a different blocking item is a new nudge
+              edge drops out and comes back; a different blocking item, or another waiting row, is a new nudge
+            - the DM and the cc name the holder's waiting rows by full id and title
             - pings at most one DM per (holder, awaited) edge per backoff window, and never more than
               ping_global_cap within the cap window
             - the DM goes to the blocker (awaited), naming the blocked worker (holder) and the ask, and cc's the
@@ -2315,6 +2339,8 @@ class ArbiterConsumerJob( AgenticJobBase ):
             under_cap = ping_throttle.under_global_cap( len( self._recent_pings ), self.ping_global_cap )
             if under_cap and ping_throttle.should_ping( self._ledger.get_last( key ), now, backoff ):
                 manager, cc_msg = self._blocker_manager_cc( awaited, holder, persona_to_sid )
+                rows = self._describe_waiting_rows( holder, awaited, edge_items, owed_items )
+                if cc_msg is not None: cc_msg += rows
                 # bug ce13b134: the blocker PING re-fires on its escalating backoff
                 # (a silent blocker SHOULD keep being nudged), but the owning-manager
                 # cc must NOT re-fire every ping — that flooded the manager with
@@ -2328,7 +2354,7 @@ class ArbiterConsumerJob( AgenticJobBase ):
                         cc_msg = None                                     # suppress cc; blocker ping still fires
                     else:
                         self._stamp_advisory_cooldown( "blocker-cc", cc_key, now )
-                self._route( 4, PING_MESSAGE_TEMPLATE.format( holder=holder ),   # Part-6 #4
+                self._route( 4, PING_MESSAGE_TEMPLATE.format( holder=holder, rows=rows ),   # Part-6 #4
                              blocker=awaited, owning_manager=manager, cc_message=cc_msg )
                 self._ledger.record_ping( key, now )
                 self._ping_attempts[ key ] = attempt + 1
