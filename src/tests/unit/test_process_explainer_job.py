@@ -358,7 +358,7 @@ def test_a_dry_run_still_refuses_a_false_quote( site, cards ):
 
 def test_the_stand_in_judge_answers_as_agy_does():
     judge = mod._stand_in_judge( 2 )
-    assert judge( [ "agy", "--version" ] ).stdout == "1.6.1\n"
+    assert judge( [ "agy", "--version" ] ).stdout == "1.6.6\n"
     answer = json.loads( judge( [ "agy", "-p" ] ).stdout.splitlines()[ 1 ] )[ "result" ][ "response" ]
     assert [ line[ "verdict" ] for line in json.loads( answer )[ "lines" ] ] == [ "ok", "ok" ]
 

@@ -35,10 +35,10 @@ Design:
       an empty answer all raise `AgyCallError`; the caller owns the retry policy.
 
 The message and result shapes were read from agy 1.2.17, and again, unchanged, from 1.5.25,
-1.5.26, 1.5.27, 1.5.29, 1.5.30, 1.5.32, 1.6.0 and 1.6.1. On each of those eight, under
-LOCKDOWN_SETTINGS, agy denied a `write_file` and listed it in `denied_actions`. Allow rules
-in the user's settings file still apply under `strict`. The 503 text below was read from
-1.2.17 only, and the picture settings from 1.6.0 only. Picture calls were read on 1.6.0 and 1.6.1.
+1.5.26, 1.5.27, 1.5.29, 1.5.30, 1.5.32, 1.6.0, 1.6.1 and 1.6.6. On each of those nine, under
+LOCKDOWN_SETTINGS, agy denied a `write_file` and listed it in `denied_actions`; in 1.6.6 the
+step also ends in `ERROR`. Allow rules in the user's settings file still apply under `strict`.
+The 503 text is from 1.2.17 only, the picture settings from 1.6.0, picture calls from 1.6.0 and 1.6.1.
 """
 
 import contextlib
@@ -63,7 +63,7 @@ LOCKDOWN_SETTINGS = { "agentMode" : "", "toolPermission" : "strict" }
 # The agy versions a run may use. model_transport.configure_agy refuses any other before the first
 # call. 1.2.17 is left out: its only capture reports the permission mode "request-review", which
 # parse_result refuses, so it would fail at its first call instead.
-KNOWN_AGY_VERSIONS = ( "1.5.25", "1.5.26", "1.5.27", "1.5.29", "1.5.30", "1.5.32", "1.6.0", "1.6.1" )
+KNOWN_AGY_VERSIONS = ( "1.5.25", "1.5.26", "1.5.27", "1.5.29", "1.5.30", "1.5.32", "1.6.0", "1.6.1", "1.6.6" )
 DEFAULT_TIMEOUT_SECONDS = 300
 
 # The agy versions a call with pictures may use. A version is here only when somebody has read what it does with

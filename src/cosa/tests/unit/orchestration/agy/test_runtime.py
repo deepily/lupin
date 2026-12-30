@@ -18,6 +18,7 @@ reports "strict", so the success-path tests run it.
 `REAL_STDOUT_1_5_32`, `REAL_DENIED_1_5_32` and `REAL_DENIED_STEP_DONE_1_5_32` are from 1.5.32. No 1.5.31 output was read.
 `REAL_STDOUT_1_6_0` and `REAL_DENIED_1_6_0` are the same two calls, from 1.6.0 on the development host.
 `REAL_STDOUT_1_6_1` and `REAL_DENIED_1_6_1` are the same two calls, from 1.6.1 on the development host.
+`REAL_STDOUT_1_6_6` and `REAL_DENIED_1_6_6` are the same two calls, from 1.6.6 on the test VM. No output of 1.6.2 to 1.6.5 was read.
 The `REAL_PICTURE_*` captures are 1.6.0 calls, except `REAL_PICTURE_READ_1_6_1`, which is a 1.6.1 call, made through `run_agy( pictures=... )` on the same host.
 
 `REAL_PICTURE_WEB_SEARCH` is one more, from a run whose agent could also search the web. `run_agy` accepted it then.
@@ -215,6 +216,25 @@ REAL_DENIED_1_6_1 = (
     '{"event":"step_update","step_update":{"conversation_id":"4bb3da9a-b5a0-4b92-9cb9-8f63941a0fee","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"write_file","tool_info":{"name":"write_file","parameters":{"Path":"/tmp/agy-161-probe.deny0c2d/probe.txt"}}}}\n'
     '{"event":"step_update","step_update":{"conversation_id":"4bb3da9a-b5a0-4b92-9cb9-8f63941a0fee","step_index":2,"state":"DONE","step_type":"tool","tool_name":"write_file","duration_seconds":0.338837155,"tool_info":{"name":"write_file","parameters":{"Path":"/tmp/agy-161-probe.deny0c2d/probe.txt"}}}}\n'
     '{"event":"result","result":{"conversation_id":"4bb3da9a-b5a0-4b92-9cb9-8f63941a0fee","status":"SUCCESS","response":"","duration_seconds":2.788819636,"num_turns":1,"usage":{"input_tokens":11446,"output_tokens":133,"thinking_tokens":72,"cache_read_tokens":0,"total_tokens":11579},"denied_actions":[{"action":"write_file","display_name":"Edit"}]}}\n'
+)
+
+# Captured from agy 1.6.6 on 2026-12-30 on the test VM, the same two requests. Only the init events' tool lists are shortened.
+REAL_STDOUT_1_6_6 = (
+    '{"event":"init","conversation_id":"c3771127-d69b-4a19-902b-3d5c475822f3","init":{"model":"gemini-4-neon-low","cwd":"/tmp/claude-1721846087/s/069525548973/scratchpad/agy-empty-rvgJ","tools":["ask_permission","run_command","write_file"],"permission_mode":"strict"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"c3771127-d69b-4a19-902b-3d5c475822f3","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"c3771127-d69b-4a19-902b-3d5c475822f3","step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"pong"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"c3771127-d69b-4a19-902b-3d5c475822f3","step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"\\n","duration_seconds":2.186342079,"usage":{"input_tokens":11674,"output_tokens":22,"thinking_tokens":20,"cache_read_tokens":0,"total_tokens":11696}}}\n'
+    '{"event":"result","result":{"conversation_id":"c3771127-d69b-4a19-902b-3d5c475822f3","status":"SUCCESS","response":"pong\\n","duration_seconds":2.276548021,"num_turns":1,"usage":{"input_tokens":11674,"output_tokens":22,"thinking_tokens":20,"cache_read_tokens":0,"total_tokens":11696}}}\n'
+)
+
+# The refused write's step ends in ERROR with the refusal in its error field; in 1.6.1 it said DONE. The result lists the refusal as before.
+REAL_DENIED_1_6_6 = (
+    '{"event":"init","conversation_id":"718addea-600a-4c52-a468-3e41fca84ac7","init":{"model":"gemini-4-neon-low","cwd":"/tmp/claude-1721846087/s/069525548973/scratchpad/agy-empty-rvgJ","tools":["ask_permission","run_command","write_file"],"permission_mode":"strict"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"718addea-600a-4c52-a468-3e41fca84ac7","step_index":0,"state":"DONE","step_type":"user_input"}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"718addea-600a-4c52-a468-3e41fca84ac7","step_index":1,"state":"DONE","step_type":"agent_response","duration_seconds":3.219472771,"usage":{"input_tokens":11679,"output_tokens":210,"thinking_tokens":141,"cache_read_tokens":0,"total_tokens":11889}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"718addea-600a-4c52-a468-3e41fca84ac7","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"write_file","tool_info":{"name":"write_file","parameters":{"Path":"/tmp/claude-1721846087/s/069525548973/scratchpad/agy-empty-rvgJ/probe.txt"}}}}\n'
+    '{"event":"step_update","step_update":{"conversation_id":"718addea-600a-4c52-a468-3e41fca84ac7","step_index":2,"state":"ERROR","step_type":"tool","tool_name":"write_file","duration_seconds":0.311621407,"tool_info":{"name":"write_file","parameters":{"Path":"/tmp/claude-1721846087/s/069525548973/scratchpad/agy-empty-rvgJ/probe.txt"},"error":{"type":"TOOL_ERROR","message":"permission check failed for write_file \\"/tmp/claude-1721846087/s/069525548973/scratchpad/agy-empty-rvgJ/probe.txt\\": user denied permission for write_file(/tmp/claude-1721846087/s/069525548973/scratchpad/agy-empty-rvgJ/probe.txt)\\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action."}}}}\n'
+    '{"event":"result","result":{"conversation_id":"718addea-600a-4c52-a468-3e41fca84ac7","status":"SUCCESS","response":"","duration_seconds":3.314730114,"num_turns":1,"usage":{"input_tokens":11679,"output_tokens":210,"thinking_tokens":141,"cache_read_tokens":0,"total_tokens":11889},"denied_actions":[{"action":"write_file","display_name":"Edit"}]}}\n'
 )
 
 # Captured from agy 1.6.0 on 2026-12-17 through run_agy with one picture, which holds the words MARZIPAN 47.
@@ -867,6 +887,29 @@ def test_a_real_1_6_1_refused_write_is_listed_under_denied_actions():
 
 def test_agy_1_6_1_is_a_known_version():
     assert "1.6.1" in KNOWN_AGY_VERSIONS
+
+
+def test_run_reads_a_real_1_6_6_answer( fake_bin, scratch ):
+    runner = _FakeRunner( _Completed( stdout=REAL_STDOUT_1_6_6 ) )
+
+    result = run_agy( "Reply with the single word pong.", model="gemini-4-neon-low", workspace_dir=scratch, agy_bin=fake_bin, runner=runner )
+
+    assert result.response        == "pong\n"
+    assert result.conversation_id == "c3771127-d69b-4a19-902b-3d5c475822f3"
+    assert result.usage[ "total_tokens" ] == 11696
+    assert result.denied_actions  == []
+
+
+def test_a_real_1_6_6_refused_write_is_listed_under_denied_actions():
+    result = parse_result( REAL_DENIED_1_6_6 )
+
+    assert '"state":"ERROR"' in REAL_DENIED_1_6_6
+    assert result[ "denied_actions" ] == [ { "action" : "write_file", "display_name" : "Edit" } ]
+    assert result[ "response" ]       == ""
+
+
+def test_agy_1_6_6_is_a_known_version():
+    assert "1.6.6" in KNOWN_AGY_VERSIONS
 
 
 @pytest.mark.parametrize( "stdout, mode", [ ( REAL_STDOUT_1_5_25, "always-proceed" ), ( REAL_STDOUT, "request-review" ) ] )
