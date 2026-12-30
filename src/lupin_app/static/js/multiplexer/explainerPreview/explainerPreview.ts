@@ -410,8 +410,9 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     $( IDS.message ).textContent = text;
     $( IDS.message ).hidden      = text === "";
   };
-  const boxes   = (): HTMLTextAreaElement[] => Array.from( doc.querySelectorAll<HTMLTextAreaElement>( "[data-testid='explainer-box']" ) );
-  const noteBoxes = (): HTMLTextAreaElement[] => Array.from( doc.querySelectorAll<HTMLTextAreaElement>( "[data-testid='explainer-note']" ) );
+  const areas     = ( testid: string ): HTMLTextAreaElement[] => Array.from( doc.querySelectorAll<HTMLTextAreaElement>( `[data-testid='${testid}']` ) );
+  const boxes     = (): HTMLTextAreaElement[] => areas( "explainer-box" );
+  const noteBoxes = (): HTMLTextAreaElement[] => areas( "explainer-note" );
   const isDirty   = (): boolean => boxes().some( ( box ) => box.value !== box.dataset.saved );
   const notesDirty = (): boolean => noteBoxes().some( ( box ) => box.value !== box.dataset.saved );
   const notesOpen = (): boolean => current !== null && current.notes === null && !sending;
