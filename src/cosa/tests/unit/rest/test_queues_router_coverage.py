@@ -594,6 +594,12 @@ class TestCancelJob( unittest.IsolatedAsyncioTestCase ):
         job.request_cancel.assert_called_once()
 
 
+def _holding( queue, job, job_id ):
+    """Ensures: the mock queue's take_all offers the job under job_id, as the real queue does."""
+    job.id_hash = job_id
+    queue.take_all.side_effect = lambda may_take=None: [ j for j in [ job ] if may_take is None or may_take( j ) ]
+
+
 class TestCancelJobReachesQueuedJobs( unittest.IsolatedAsyncioTestCase ):
     """
     Falsification suite for row 4b87fe61: cancel must reach a job that has not
@@ -621,13 +627,14 @@ class TestCancelJobReachesQueuedJobs( unittest.IsolatedAsyncioTestCase ):
             tq.get_by_id_hash.side_effect = KeyError()
         else:
             tq.get_by_id_hash.return_value = todo_job
-            tq.delete_by_id_hash.return_value = True
+            tq.take_all.return_value = [ ]
         return rq, tq
 
     async def test_queued_job_is_cancelled_not_404( self ):
         """A job waiting in todo is cancelled, and the todo queue really loses it."""
         job = _FakeAgenticJob(); job.user_id = "u1"
         rq, tq = self._queues( todo_job=job )
+        _holding( tq, job, "ts-3fc47888" )
 
         mock_main = Mock(); mock_main.websocket_manager = Mock()
         with _patch_fastapi_main( mock_main ), \
@@ -638,13 +645,14 @@ class TestCancelJobReachesQueuedJobs( unittest.IsolatedAsyncioTestCase ):
 
         self.assertEqual( out[ "status" ], "cancelled" )
         self.assertEqual( out[ "queue" ], "todo" )
-        tq.delete_by_id_hash.assert_called_once_with( "ts-3fc47888" )
+        tq.take_all.assert_called_once()
         self.assertEqual( self.database.called( "persist_job_cancelled" ), [ ( ( "ts-3fc47888", ), {} ) ] )
 
     async def test_queued_non_agentic_job_is_also_cancelled( self ):
         """The agentic-only restriction is a RUNNING-queue rule, not a queued-job rule."""
-        job = Mock( spec=[ "user_id" ] ); job.user_id = "u1"   # deliberately not agentic
+        job = Mock( spec=[ "user_id", "id_hash" ] ); job.user_id = "u1"   # deliberately not agentic
         rq, tq = self._queues( todo_job=job )
+        _holding( tq, job, "j" )
 
         mock_main = Mock(); mock_main.websocket_manager = Mock()
         with _patch_fastapi_main( mock_main ), \
@@ -660,6 +668,7 @@ class TestCancelJobReachesQueuedJobs( unittest.IsolatedAsyncioTestCase ):
         """The UI must learn the card is gone, same as the delete path does."""
         job = _FakeAgenticJob(); job.user_id = "u1"
         rq, tq = self._queues( todo_job=job )
+        _holding( tq, job, "j" )
 
         mock_main = Mock(); mock_main.websocket_manager = Mock()
         with _patch_fastapi_main( mock_main ), \
@@ -677,6 +686,7 @@ class TestCancelJobReachesQueuedJobs( unittest.IsolatedAsyncioTestCase ):
         """A broken websocket must not turn a successful cancel into an error."""
         job = _FakeAgenticJob(); job.user_id = "u1"
         rq, tq = self._queues( todo_job=job )
+        _holding( tq, job, "j" )
 
         mock_main = Mock()
         mock_main.websocket_manager.emit_to_user_and_admins_sync.side_effect = RuntimeError( "boom" )
@@ -702,6 +712,7 @@ class TestCancelJobReachesQueuedJobs( unittest.IsolatedAsyncioTestCase ):
         """Admins keep the same override they have on every other job verb."""
         job = _FakeAgenticJob(); job.user_id = "someone_else"
         rq, tq = self._queues( todo_job=job )
+        _holding( tq, job, "j" )
 
         mock_main = Mock(); mock_main.websocket_manager = Mock()
         with _patch_fastapi_main( mock_main ), \
@@ -742,7 +753,7 @@ class TestCancelJobReachesQueuedJobs( unittest.IsolatedAsyncioTestCase ):
         """A delete that reports no-op must not be dressed up as a successful cancel."""
         job = _FakeAgenticJob(); job.user_id = "u1"
         rq, tq = self._queues( todo_job=job )
-        tq.delete_by_id_hash.return_value = False
+        tq.take_all.return_value = [ ]
 
         with patch( "builtins.print" ):
             with self.assertRaises( HTTPException ) as ctx:
@@ -751,7 +762,7 @@ class TestCancelJobReachesQueuedJobs( unittest.IsolatedAsyncioTestCase ):
 
     async def test_running_non_agentic_400_names_the_working_lever( self ):
         """The 400 must say what to do instead, not just what it will not do."""
-        job = Mock( spec=[ "user_id" ] ); job.user_id = "u1"
+        job = Mock( spec=[ "user_id", "id_hash" ] ); job.user_id = "u1"
         rq, tq = self._queues( running_job=job )
 
         with patch( "builtins.print" ):
@@ -800,7 +811,7 @@ class TestDeleteAllQueueJobs( unittest.IsolatedAsyncioTestCase ):
         job = Mock(); job.id_hash = "j1"
         tq = Mock()
         tq.get_jobs_for_user.return_value = [ job ]
-        tq.delete_by_id_hash.return_value = False
+        tq.take_all.return_value = [ ]
         with patch( "cosa.utils.util.get_current_datetime_iso", return_value="t" ), patch( "builtins.print" ):
             out = await delete_all_queue_jobs( queue_name="todo",
                                                current_user={ "uid": "u1", "roles": [ "user" ] },
@@ -841,7 +852,7 @@ class TestDeleteQueueJob( unittest.IsolatedAsyncioTestCase ):
 
     async def test_delete_returns_false_404( self ):
         job = Mock(); job.user_id = "u1"
-        tq = Mock(); tq.get_by_id_hash.return_value = job; tq.delete_by_id_hash.return_value = False
+        tq = Mock(); tq.get_by_id_hash.return_value = job; tq.take_all.return_value = [ ]
         with patch( "builtins.print" ):
             with self.assertRaises( HTTPException ) as ctx:
                 await delete_queue_job( queue_name="todo", job_id="j", current_user=self.user,
@@ -862,7 +873,7 @@ class TestDeleteQueueJob( unittest.IsolatedAsyncioTestCase ):
 
     async def test_ws_manager_none_skips_emit( self ):
         job = Mock(); job.user_id = "u1"
-        tq = Mock(); tq.get_by_id_hash.return_value = job; tq.delete_by_id_hash.return_value = True
+        tq = Mock(); tq.get_by_id_hash.return_value = job; _holding( tq, job, "j" )
         mock_main = Mock(); mock_main.websocket_manager = None
         with _patch_fastapi_main( mock_main ), patch( "builtins.print" ):
             out = await delete_queue_job( queue_name="todo", job_id="j", current_user=self.user,
@@ -872,7 +883,7 @@ class TestDeleteQueueJob( unittest.IsolatedAsyncioTestCase ):
 
     async def test_ws_emit_exception_warned( self ):
         job = Mock(); job.user_id = "u1"
-        tq = Mock(); tq.get_by_id_hash.return_value = job; tq.delete_by_id_hash.return_value = True
+        tq = Mock(); tq.get_by_id_hash.return_value = job; _holding( tq, job, "j" )
         mock_main = Mock()
         ws = Mock(); ws.emit_to_user_and_admins_sync.side_effect = Exception( "ws down" )
         mock_main.websocket_manager = ws

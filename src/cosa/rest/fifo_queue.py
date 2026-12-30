@@ -402,21 +402,43 @@ class FifoQueue:
             self.queue_dict.clear()
             self.push_counter = 0
     
-    def take_all( self ) -> list[Any]:
+    def take_all( self, may_take=None ) -> list[Any]:
         """
-        Remove every item in one step under the queue lock, and return them.
+        Remove items in one step under the queue lock, and return them.
+
+        Requires:
+            - may_take is None, or a callable job -> bool that is called once per item, under the lock
 
         Ensures:
-            - the queue is empty and push_counter is 0, as after clear()
+            - removes every item, or those may_take accepts; the rest stay in their order
+            - push_counter is 0 once the queue is emptied
             - returns the items it removed: one popped earlier or pushed later is not among them
 
         Returns:
             list[Any]: the removed items, oldest first
         """
         with self._lock:
-            taken = self.queue_list.copy()
-            self.clear()
+            taken = [ item for item in self.queue_list if may_take is None or may_take( item ) ]
+            if len( taken ) == len( self.queue_list ):
+                self.clear()
+            else:
+                for item in taken: del self.queue_dict[ item.id_hash ]
+                self.queue_list = list( self.queue_dict.values() )
             return taken
+
+    def put_back( self, placed ) -> None:
+        """
+        Return items that take_all() removed to the places they held.
+
+        Requires:
+            - placed is a list of ( position, item ) pairs in ascending position
+
+        Ensures:
+            - each item is at its position, or at the end of a queue that is now shorter
+        """
+        with self._lock:
+            for position, item in placed: self.queue_list.insert( position, item )
+            self.queue_dict = OrderedDict( ( item.id_hash, item ) for item in self.queue_list )
 
     def get_jobs_for_user( self, user_id: str ) -> list[Any]:
         """

@@ -6,6 +6,7 @@ pushing jobs to todo queue, retrieving queue contents with user filtering,
 and resetting all queues.
 """
 
+import itertools
 import asyncio
 
 from fastapi import APIRouter, Query, HTTPException, Depends, Request, Body
@@ -518,7 +519,7 @@ async def get_queue(
 
 def _require_cancels_written( uncancelled_ids ):
     """
-    Refuse to report success when a removed job's saved row could not be cancelled.
+    Refuse to report success when a job's saved row could not be cancelled.
 
     Ensures:
         - returns None when uncancelled_ids is empty
@@ -528,29 +529,61 @@ def _require_cancels_written( uncancelled_ids ):
     """
     if not uncancelled_ids: return
     detail = (
-        "Removed from the queue, but these jobs are still saved as waiting, so a restart would queue them again: "
+        "Still queued, because the saved record could not be marked cancelled; try again: "
         + ", ".join( uncancelled_ids )
     )
     print( f"[ERROR] {detail}" )
     raise HTTPException( status_code=500, detail=detail )
 
 
+def _cancel_and_take( queue, job_ids=None ):
+    """
+    Remove waiting jobs, cancel their saved rows, and put back any whose write failed.
+
+    Requires:
+        - queue is the waiting queue
+        - job_ids is None for every job, or a collection of the ids wanted
+
+    Ensures:
+        - the jobs leave the queue before any write, so none starts while its row is written
+        - no queue lock is held during a write
+        - a job whose write failed is back in its old place
+        - returns ( jobs removed for good, ids whose write failed )
+    """
+    positions, seen = [ ], itertools.count()
+
+    def _wanted( job ):
+        position = next( seen )
+        if job_ids is not None and job.id_hash not in job_ids: return False
+        positions.append( position )
+        return True
+
+    removed, failed = [ ], [ ]
+    for position, job in zip( positions, queue.take_all( _wanted ) ):
+        if persist_job_cancelled( job.id_hash ): removed.append( job )
+        else: failed.append( ( position, job ) )
+    if failed: queue.put_back( failed )
+    return removed, [ job.id_hash for _, job in failed ]
+
+
 def _clear_queue_cancelling_rows( queue, queue_name ):
     """
-    Empty one queue, and mark the saved row of each waiting job it held as cancelled.
+    Empty one queue, cancelling the saved row of each waiting job it held.
 
     Requires:
         - queue_name is 'todo', 'run', 'done' or 'dead', and queue is that queue
 
     Ensures:
-        - the queue is empty
-        - for a queue in CANCELLABLE_QUEUES, each job taken out is persisted as cancelled, and no other
-        - returns the ids whose cancel write failed
+        - a queue outside CANCELLABLE_QUEUES is emptied
+        - in CANCELLABLE_QUEUES, a job leaves only once its row is cancelled
+        - returns ( number removed, ids whose cancel write failed )
     """
     if queue_name not in CANCELLABLE_QUEUES:
+        removed = queue.size()
         queue.clear()
-        return [ ]
-    return [ job.id_hash for job in queue.take_all() if not persist_job_cancelled( job.id_hash ) ]
+        return removed, [ ]
+    taken, uncancelled_ids = _cancel_and_take( queue )
+    return len( taken ), uncancelled_ids
 
 
 @router.post(
@@ -596,7 +629,7 @@ async def reset_queues(
     
     try:
         # Clear all queues (they will automatically emit updates)
-        uncancelled_ids = _clear_queue_cancelling_rows( todo_queue, "todo" )
+        _, uncancelled_ids = _clear_queue_cancelling_rows( todo_queue, "todo" )
         running_queue.clear()
         done_queue.clear()
         dead_queue.clear()
@@ -1077,23 +1110,19 @@ async def cancel_job(
     if job.user_id != user_id and not is_admin( current_user ):
         raise HTTPException( status_code=403, detail="Not authorized to cancel this job" )
 
-    if not todo_queue.delete_by_id_hash( job_id ):
+    # A cancellation is two things: the job leaves memory, and its job_history row is marked
+    # cancelled. get_restorable_jobs() selects only pending rows, so a row left pending is
+    # queued again at the next start.
+    taken, uncancelled_ids = _cancel_and_take( todo_queue, { job_id } )
+    _require_cancels_written( uncancelled_ids )
+    if not taken:
         raise HTTPException(
             status_code = 409,
             detail      = f"Job {job_id} was queued a moment ago but could not be removed — it has "
                           f"most likely just started. Retry the cancel."
         )
 
-    # The in-memory delete above is only half a cancellation. job_history keeps the
-    # row `pending`, and get_restorable_jobs() selects exactly PENDING — so without
-    # this line the next server start hands the cancelled job back to the queue and
-    # runs it. Measured 2026-08-28: a cancelled job returned across a bounce 26
-    # minutes later. Marking it CANCELLED (terminal) is what makes the message below
-    # true of the SYSTEM and not just of this process.
-    cancel_written = persist_job_cancelled( job_id )
-
     _emit_job_removed( user_id, job_id, "todo" )
-    _require_cancels_written( [ ] if cancel_written else [ job_id ] )
 
     print( f"[API] Queued job {job_id} cancelled before starting, by user {user_id}" )
 
@@ -1159,18 +1188,17 @@ async def delete_all_queue_jobs(
 
     uncancelled_ids = [ ]
     if is_admin( current_user ):
-        items_deleted = queue.size()
-        uncancelled_ids = _clear_queue_cancelling_rows( queue, queue_name )
+        items_deleted, uncancelled_ids = _clear_queue_cancelling_rows( queue, queue_name )
+    elif queue_name in CANCELLABLE_QUEUES:
+        taken, uncancelled_ids = _cancel_and_take( queue, { job.id_hash for job in queue.get_jobs_for_user( user_id ) } )
+        items_deleted = len( taken )
     else:
         jobs = queue.get_jobs_for_user( user_id )
         items_deleted = 0
         for job in jobs:
             if queue_name == "run" and isinstance( job, AgenticJobBase ):
                 job.request_cancel()
-            deleted = queue.delete_by_id_hash( job.id_hash )
-            if deleted:
-                if queue_name in CANCELLABLE_QUEUES and not persist_job_cancelled( job.id_hash ):
-                    uncancelled_ids.append( job.id_hash )
+            if queue.delete_by_id_hash( job.id_hash ):
                 items_deleted += 1
 
     _require_cancels_written( uncancelled_ids )
@@ -1264,21 +1292,21 @@ async def delete_queue_job(
         job.request_cancel()
         print( f"[API] Cancel signaled for running job {job_id} before removal" )
 
-    # Remove from queue
-    deleted = queue.delete_by_id_hash( job_id )
+    # A delete from `todo` is a cancellation, so the job stays unless its row is written.
+    # done/dead rows are already terminal and `run` deletes on its normal completion path.
+    if queue_name in CANCELLABLE_QUEUES:
+        taken, uncancelled_ids = _cancel_and_take( queue, { job_id } )
+        _require_cancels_written( uncancelled_ids )
+        deleted = bool( taken )
+    else:
+        deleted = queue.delete_by_id_hash( job_id )
     if not deleted:
         raise HTTPException( status_code=404, detail=f"Failed to delete job {job_id} from {queue_name} queue" )
-
-    # Same ledger write as the /cancel door — a delete from `todo` IS a cancellation,
-    # whichever endpoint the caller used. Guarded by queue because done/dead rows are
-    # already terminal and `run` deletes on its normal completion path.
-    cancel_written = queue_name not in CANCELLABLE_QUEUES or persist_job_cancelled( job_id )
 
     # Emit WebSocket event for UI synchronization (canonical dual-emit:
     # owner + watching admins, deduplicated). See
     # WebSocketManager.emit_to_user_and_admins_sync for the rationale.
     _emit_job_removed( user_id, job_id, queue_name )
-    _require_cancels_written( [ ] if cancel_written else [ job_id ] )
 
     print( f"[API] Job {job_id} removed from {queue_name} queue by user {user_id}" )
 

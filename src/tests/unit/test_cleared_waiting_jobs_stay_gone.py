@@ -192,4 +192,67 @@ def test_a_failed_cancel_write_is_reported_and_names_the_job( door, job_table, m
     assert response.status_code == 500, response.text
     assert job.id_hash in response.json()[ "detail" ]
     assert "reset" not in response.json()[ "detail" ].lower()
+    assert [ waiting.id_hash for waiting in todo.get_all_jobs() ] == [ job.id_hash ]
     assert _status( job ) == JobState.PENDING.value
+
+    again = getattr( _app( identity, todo ), verb )( path.format( job_id=job.id_hash ) )
+
+    assert again.status_code == 200, again.text
+    assert todo.is_empty()
+    assert _status( job ) == JobState.CANCELLED.value
+
+
+def test_a_clear_removes_the_jobs_it_cancelled_and_keeps_the_one_it_could_not( job_table, monkeypatch ):   # noqa: F811
+    identity, verb, path = DOORS[ "admin clears todo" ]
+    todo = _lane( TodoFifoQueue )
+    jobs = [ _waiting_job( name ) for name in ( "demo_narration", "deep_research", "test_suite" ) ]
+    for job in jobs: todo.push( job )
+    real = queues.persist_job_cancelled
+    monkeypatch.setattr( queues, "persist_job_cancelled", lambda job_id: job_id != jobs[ 1 ].id_hash and real( job_id ) )
+
+    response = getattr( _app( identity, todo ), verb )( path )
+
+    assert response.status_code == 500, response.text
+    assert [ waiting.id_hash for waiting in todo.get_all_jobs() ] == [ jobs[ 1 ].id_hash ]
+    assert todo.get_by_id_hash( jobs[ 1 ].id_hash ) is jobs[ 1 ]
+    assert [ _status( job ) for job in jobs ] == [ "cancelled", "pending", "cancelled" ]
+
+
+@pytest.mark.parametrize( "door", sorted( DOORS ) )
+def test_no_queue_lock_is_held_and_no_job_starts_during_a_cancel_write( door, job_table, monkeypatch ):   # noqa: F811
+    identity, verb, path = DOORS[ door ]
+    todo = _lane( TodoFifoQueue )
+    job  = _waiting_job( "demo_narration" )
+    todo.push( job )
+
+    def _elsewhere():
+        with todo.condition:
+            return todo.pop_next_eligible()
+
+    started, finished_during_write = _on_the_next( monkeypatch, queues, "persist_job_cancelled", _elsewhere ), [ ]
+    wrapped = queues.persist_job_cancelled
+
+    def _write( job_id ):
+        written = wrapped( job_id )
+        finished_during_write.append( started() )
+        return written
+
+    monkeypatch.setattr( queues, "persist_job_cancelled", _write )
+
+    response = getattr( _app( identity, todo ), verb )( path.format( job_id=job.id_hash ) )
+
+    assert response.status_code == 200, response.text
+    assert finished_during_write == [ None ]
+
+
+def test_a_job_that_could_not_be_cancelled_keeps_its_place( job_table, monkeypatch ):   # noqa: F811
+    identity, verb, path = DOORS[ "delete one job" ]
+    todo = _lane( TodoFifoQueue )
+    jobs = [ _waiting_job( name ) for name in ( "demo_narration", "deep_research", "test_suite" ) ]
+    for job in jobs: todo.push( job )
+    monkeypatch.setattr( queues, "persist_job_cancelled", lambda job_id: False )
+
+    response = getattr( _app( identity, todo ), verb )( path.format( job_id=jobs[ 1 ].id_hash ) )
+
+    assert response.status_code == 500, response.text
+    assert [ waiting.id_hash for waiting in todo.get_all_jobs() ] == [ job.id_hash for job in jobs ]
