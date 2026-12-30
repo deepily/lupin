@@ -220,11 +220,14 @@ class TestFromSavedScript:
         m.read.return_value = self._markdown()
         fake_open = MagicMock()
         fake_open.return_value.__enter__.return_value = m
+        config = PodcastConfig()   # built first: it reads the INI through the real open
         with patch.object( builtins, "open", fake_open ):
             agent = _run( PodcastOrchestratorAgent.from_saved_script(
                 script_path = "/io/dr/saved.md",
                 user_id     = "u@test.com",
+                config      = config,
             ) )
+        assert fake_open.call_args_list[ 0 ].args[ 0 ] == "/io/dr/saved.md"
         assert agent.state == OrchestratorState.WAITING_SCRIPT_REVIEW
         assert agent._original_script_path == "/io/dr/saved.md"
         assert agent._podcast_state[ "draft_script_path" ] == "/io/dr/saved.md"
