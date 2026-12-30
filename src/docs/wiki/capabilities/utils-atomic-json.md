@@ -9,7 +9,7 @@ pins:
 ---
 # Atomic file writers and JSON readers
 
-Helpers shared by the arbiter and the process explainer to write a file whole and read JSON back. The hook library keeps its own copies, because a hook must not import `cosa`.
+Shared helpers that write a file whole and read JSON back. Many modules import them. The hook library keeps its own copies, because a hook must not import `cosa`.
 
 ## What it does
 - `write_json_atomic( path, data, indent, trailing_newline, sort_keys, fsync )` writes `data` to a temp file in the same folder, then renames it over the target. A reader sees the old file or the new one. `indent` gives indented JSON, and `trailing_newline` adds one newline after it. `sort_keys` writes every object's keys in sorted order, so equal data gives equal bytes.
