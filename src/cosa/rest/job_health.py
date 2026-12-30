@@ -21,6 +21,9 @@ from lupin_mcp.reap_memento import _parse_iso_aware as parse_time
 STATE_ORDER = ( "unknown", "silent", "failing", "behind", "healthy" )
 FINISHED    = ( "clean", "warned", "carried" )
 STRIP_MAX   = 14
+# The kernel works the boot time out again from the wall clock, so when the clock is corrected after start-up it moves by
+# a few seconds. A run started at boot can then seem to begin before the boot itself.
+BOOT_DRIFT  = datetime.timedelta( seconds=60 )
 
 
 def grace_of( entry ):
@@ -74,6 +77,7 @@ def silence( entry, summary, now, boot_time, lock_age, tune ):
     Ensures:
         - returns { silent, machine_off, running, last_due, next_due }
         - silent needs a schedule, a due time at least one grace ago, and no attempt since it
+        - an attempt up to BOOT_DRIFT before an after_boot due time covers it, because the boot time itself moves by seconds
         - a live lock younger than lock_stale_seconds makes the job running, never silent
         - if the machine booted after the due time and the job has an after_boot entry, the job is not silent: the boot catch-up covers it
         - if it booted after the due time and the job has no after_boot entry, silent carries machine_off
@@ -94,7 +98,8 @@ def silence( entry, summary, now, boot_time, lock_age, tune ):
     if running or not overdue: return out
     due, chosen = max( overdue, key=lambda pair: pair[ 0 ] )
     if now <= due + grace: return out                                  # exactly one grace old is not yet late
-    if "every_seconds" not in chosen and covered( recents( summary ), due, chosen.get( "mode" ) ): return out
+    slack = BOOT_DRIFT if "after_boot_seconds" in chosen else datetime.timedelta( 0 )
+    if "every_seconds" not in chosen and covered( recents( summary ), due - slack, chosen.get( "mode" ) ): return out
     offline = boot_time > due
     if offline and any( "after_boot_seconds" in e for e in schedule ): return out
     out[ "silent" ], out[ "machine_off" ] = True, offline

@@ -176,6 +176,20 @@ def test_machine_off_at_the_due_time_is_a_sub_reason_and_a_boot_entry_defers_lat
     assert run( with_boot, ran, at( 7, 12 ), boot=boot_late )[ "state" ] == "healthy"
 
 
+def test_a_boot_run_that_began_seconds_before_the_corrected_boot_time_is_not_silent():
+    boot = at( 7, 10, 44 ) + datetime.timedelta( seconds=19 )          # the clock was corrected after the run began at 10:44:15
+    both = entry( schedule=[ { "cron": "0 19 * * *" }, { "after_boot_seconds": 0 } ] )
+    ran  = lambda seconds: record( when=boot - datetime.timedelta( seconds=seconds ), previous=record( when=at( 6, 19 ) ) )
+    assert run( both, ran( 4 ), at( 7, 12 ), boot=boot )[ "state" ] == "healthy"
+    assert run( both, ran( 60 ), at( 7, 12 ), boot=boot )[ "state" ] == "healthy"
+    assert run( both, ran( 61 ), at( 7, 12 ), boot=boot )[ "state" ] == "silent"
+
+
+def test_a_cron_due_time_gets_no_boot_drift_allowance():
+    early = record( when=at( 7, 10 ) - datetime.timedelta( seconds=4 ) )
+    assert run( entry(), early, at( 7, 12 ) )[ "state" ] == "silent"
+
+
 def test_a_live_lock_is_running_not_silent_until_it_goes_stale():
     s = record( when=at( 6, 10 ) )
     got = run( entry(), s, at( 7, 12 ), lock_age=600 )
