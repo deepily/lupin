@@ -890,6 +890,10 @@ last -x reboot | head -20      # then read the morning boot times yourself
 
 > ⚠️ **Re-seeded 2026-08-26.** This section was carried out of the live file by TODO archival and never re-created — **67 entries, newest 2026-07-07, now live only in `todo-history/2026-04-15-to-2026-06-16-todo.md`**. Every ruling between then and today went unlogged here. Look there for anything older than this heading.
 
+- 2026-12-30 — **Process explainer, first video** (Rick, by voice and card).
+  - Default narrator → **Mr. Radio** for explainers; demo videos keep Maria (row `54475a23`).
+  - First video → **approved** at 79 seconds, 2 under the plan's minimum (row `7c0cc2d5`).
+  - Workbench copy of Lupin on the test VM → **keep it in sync** (row `603954f4`).
 - 2026-12-17 — **Process explainer to video (row `9993fe2e`): eight decisions** (Rick, by card, 13:05 to 13:25 EST). Why each: `src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-implementation-plan.md`.
   - Preview → **a dedicated viewer with the words in editable boxes**; the gallery is for playback. Chart notes go in the viewer too.
   - Scope → **any process**; the morph only with two states.

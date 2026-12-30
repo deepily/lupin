@@ -10,6 +10,7 @@ File naming: `yyyy.mm.dd-<slug>-post-game.md`. Frontmatter names the manager. Th
 
 | Date | Retro | Manager | Tier | Tags |
 |---|---|---|---|---|
+| 30 Dec 2026 | [Building the process explainer, up to the first approved video: a page that never played the sound, a check that could not find Lupin's own functions, and a fix applied to one of two places](v0.2.6/2026.12.30-process-explainer-build-post-game.md) | Mr. Radio 🦉 | full | crew-run · no-roundtable · from-memento-witness · parts-tested-alone · one-repo-fixture · fix-one-of-two · stale-image · reuse-gate-late |
 | 15 Dec 2026 | [A narrated demo video of a UI fix, made from a Playwright test: the study, the recording permission, the composer, and ten issues on the way](v0.2.6/2026.12.15-demo-video-prototype-post-game.md) | Mr. Radio 🦉 | full | build-explainer · study-before-build · split-by-files · output-folder-is-deleted · test-fails-alone · stale-bundle-caught-by-preflight · caption-markup · fakes-too-uniform · verdict-lost-in-transit · frozen-frame · not-graduated |
 
 ## v0.2.5
