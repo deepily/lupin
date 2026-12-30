@@ -15,6 +15,7 @@ from cosa.config.configuration_manager import ConfigurationManager
 from cosa.repo import code_health_settings as chs
 from cosa.repo.symindex import build
 from cosa.repo.symindex import spec as sp
+from cosa.utils.main_checkout import run_git
 
 PASSED          = "passed"
 REPORTED        = "reported"
@@ -52,11 +53,11 @@ def read_commit( root ):
         - root is a directory
 
     Ensures:
-        - returns the full sha of HEAD, or None when the folder is not a git checkout or git cannot be run
+        - returns the full sha of HEAD, or None when the folder is not a git checkout, or git cannot be run or times out
     """
     try:
-        done = subprocess.run( [ "git", "rev-parse", "HEAD" ], cwd=root, capture_output=True, text=True )
-    except OSError:
+        done = run_git( [ "git", "rev-parse", "HEAD" ], cwd=root )
+    except ( OSError, subprocess.SubprocessError ):
         return None
     return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
 
@@ -70,11 +71,11 @@ def read_clean( root ):
 
     Ensures:
         - returns True when git lists no modified, staged or untracked file, and False when it lists one
-        - returns None when the folder is not a git checkout or git cannot be run, so nothing is known
+        - returns None when the folder is not a git checkout, or git cannot be run or times out, so nothing is known
     """
     try:
-        done = subprocess.run( [ "git", "status", "--porcelain" ], cwd=root, capture_output=True, text=True )
-    except OSError:
+        done = run_git( [ "git", "status", "--porcelain" ], cwd=root )
+    except ( OSError, subprocess.SubprocessError ):
         return None
     return not done.stdout.strip() if done.returncode == 0 else None
 
