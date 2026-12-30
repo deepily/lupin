@@ -41,6 +41,7 @@ import pytest
 # src/tests/unit/deploy/test_db_password_seeded_from_dotenv.py — which loads this file BY
 # PATH and reaches in for this attribute — still guards it.
 from cosa.utils.local_data_tier import LocalDataLedger, add_require_option, REQUIRE_OPTION
+from cosa.utils.shared_hooks_guard import install_guard
 from cosa.utils import dotenv_password as _dotenv_password
 from cosa.utils.dotenv_password import seed_db_password_from_dotenv as _seed_db_password_from_dotenv
 
@@ -312,6 +313,8 @@ def pytest_configure( config ):
           or when LUPIN_ALLOW_SHARED_COVERAGE is set
     """
     _restore_seeded_login( config )
+    # A test that leaves a file in the shared .git/hooks fails the run (row 2a7ef907).
+    install_guard( config.pluginmanager, os.path.dirname( os.path.abspath( __file__ ) ) )
     cov_active = bool( getattr( config.option, "cov_source", None ) ) and \
                  not getattr( config.option, "no_cov", False )
     if not cov_active: return

@@ -222,6 +222,13 @@ def test_git_runs_with_no_hook_path_no_settings_file_and_object_checks_on():
     assert seat_acceptance.GIT_ENV[ "GIT_CONFIG_NOSYSTEM" ] == "1" and seat_acceptance.GIT_ENV[ "GIT_CONFIG_GLOBAL" ] == "/dev/null"
 
 
+def test_every_seat_git_call_names_its_tree_and_is_given_the_bare_environment( monkeypatch ):
+    seen = []
+    monkeypatch.setattr( seat_acceptance.subprocess, "run", lambda argv, **kwargs : seen.append( ( argv, kwargs[ "env" ] ) ) )
+    seat_acceptance.run_seat_git( "/some/tree", "status" )
+    assert seen == [ ( [ *seat_acceptance.GIT, "-C", "/some/tree", "status" ], seat_acceptance.GIT_ENV ) ]
+
+
 def test_the_seat_port_is_an_acceptance_port_that_no_longer_builds_as_the_admin_user():
     assert issubclass( seat_acceptance.SeatAcceptance, acceptance.Acceptance )
     assert not hasattr( acceptance, "BUILD_COMMAND" ) and not hasattr( acceptance, "BUILD_TIMEOUT" )
