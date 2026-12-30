@@ -4,6 +4,7 @@ The seat wrapper over real folders and git, with stand-in processes and pytest.
 No process is signalled, no account is used and no test is run. Venue: :7999 (unit).
 """
 import io
+import json
 import os
 import pwd
 import signal
@@ -524,3 +525,78 @@ def test_a_failure_while_clearing_the_crontab_or_jobs_still_kills_every_process_
     assert host.killed == [ -1, -1 ]
     said = capsys.readouterr().err
     assert "every process is stopped, but the crontab or queued jobs could not be cleared" in said
+
+
+# ---- the usage verb (design 2026.12.30, section 4) ----
+
+REAL_USAGE = Path( __file__ ).parents[ 1 ] / "fixtures" / "reuse_harness" / "real-usage-lines-claude-transcript.jsonl"
+
+
+def reply( message_id, output, role="assistant", **more ):
+    """One transcript line of a reply, as bytes."""
+    used = dict( { "input_tokens" : 1, "cache_creation_input_tokens" : 10, "cache_read_input_tokens" : 100, "output_tokens" : output }, **more )
+    return json.dumps( { "message" : { "id" : message_id, "role" : role, "usage" : used } } ).encode() + b"\n"
+
+
+def seat_transcript( home, data ):
+    """Put one transcript of the session in a seat home."""
+    project = home / ".claude" / "projects" / "p"
+    project.mkdir( parents=True )
+    ( project / f"{SESSION}.jsonl" ).write_bytes( data )
+
+
+def test_a_real_transcript_that_repeats_a_reply_counts_it_once():
+    # Six lines of a Claude Code transcript, its text removed: the third reply is written on four of them. The sums are added by hand.
+    with open( REAL_USAGE, "rb" ) as lines: totals = wrapper.total_usage( lines )
+    assert totals == { "input_tokens" : 8, "cache_creation_input_tokens" : 78115, "cache_read_input_tokens" : 218093, "output_tokens" : 1200, "replies" : 3 }
+
+
+def test_the_last_usage_of_a_reply_is_the_one_counted():
+    assert wrapper.total_usage( [ reply( "a", 5 ), reply( "b", 7 ), reply( "a", 30 ) ] ) == { "input_tokens" : 2, "cache_creation_input_tokens" : 20,
+                                                                                            "cache_read_input_tokens" : 200, "output_tokens" : 37, "replies" : 2 }
+
+
+def test_lines_a_seat_could_write_that_are_no_reply_add_nothing():
+    junk = [ b"", b"not json", b"\xff\xfe", b"[" * 100000, b"[1]", b'{"message": "text"}', reply( "u", 9, role="user" ), reply( None, 9 ), reply( [ "a" ], 9 ),
+             b'{"message": {"id": "x", "role": "assistant", "usage": 5}}' ]
+    assert wrapper.total_usage( junk ) == dict.fromkeys( ( *wrapper.USAGE_FIELDS, "replies" ), 0 )
+
+
+def test_a_count_that_is_not_a_whole_number_of_zero_or_more_is_left_out():
+    totals = wrapper.total_usage( [ reply( "a", "9", input_tokens=True, cache_creation_input_tokens=-4, cache_read_input_tokens=1.5 ), reply( "b", 3 ) ] )
+    assert totals == { "input_tokens" : 1, "cache_creation_input_tokens" : 10, "cache_read_input_tokens" : 100, "output_tokens" : 3, "replies" : 2 }
+
+
+def test_the_usage_verb_writes_the_totals_of_its_session_and_leaves_no_alarm( tmp_path ):
+    seat_transcript( tmp_path, reply( "a", 5 ) + reply( "a", 6 ) )
+    before = signal.getsignal( signal.SIGALRM )
+    code, out = call( tmp_path, "usage", "run-1", SESSION )
+    assert code == 0 and json.loads( out ) == { "input_tokens" : 1, "cache_creation_input_tokens" : 10, "cache_read_input_tokens" : 100, "output_tokens" : 6, "replies" : 1 }
+    assert signal.alarm( 0 ) == 0 and signal.getsignal( signal.SIGALRM ) == before
+
+
+def test_the_usage_verb_reads_a_line_longer_than_its_limit_in_pieces_and_counts_the_rest( tmp_path, monkeypatch ):
+    monkeypatch.setattr( wrapper, "LINE_BYTES", 250 )
+    seat_transcript( tmp_path, b'{"pad": "' + b"x" * 1000 + b'"}\n' + reply( "a", 5 ) )
+    assert json.loads( call( tmp_path, "usage", "run-1", SESSION )[ 1 ] )[ "output_tokens" ] == 5
+
+
+def test_the_usage_verb_refuses_a_session_with_no_transcript( tmp_path, capsys ):
+    assert call( tmp_path, "usage", "run-1", SESSION ) == ( 2, b"" )
+    assert "0 transcripts" in capsys.readouterr().err
+    assert signal.alarm( 0 ) == 0
+
+
+def test_a_usage_read_that_hangs_is_ended_by_its_own_alarm_even_when_the_caller_ignored_it( tmp_path ):
+    seat_transcript( tmp_path, reply( "a", 5 ) )
+    program = f"""
+import signal, sys, time
+from pathlib import Path
+from lupin_mcp.reuse_harness import seat_wrapper
+class Stuck:
+    def write( self, data ): time.sleep( 60 )
+signal.signal( signal.SIGALRM, signal.SIG_IGN )
+seat_wrapper.usage( Path( {str( tmp_path )!r} ), "run-1", {SESSION!r}, None, Stuck(), seconds=1 )
+"""
+    done = subprocess.run( [ sys.executable, "-c", program ], env=dict( os.environ, PYTHONPATH=os.pathsep.join( sys.path ) ), capture_output=True, timeout=30 )
+    assert done.returncode == -signal.SIGALRM
