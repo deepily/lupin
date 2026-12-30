@@ -111,12 +111,16 @@ def test_the_image_installs_an_accepted_agy_that_cannot_update_itself( dockerfil
     assert agy_image_faults( dockerfile ) == [ ]
 
 
+# The version the image names today, so a new image version leaves these breaks with something to change.
+with open( DOCKERFILE, encoding="utf-8" ) as _f: IMAGE_AGY_VERSION = re.search( r"(?m)^ARG AGY_VERSION=(\S+)$", _f.read() ).group( 1 )
+
+
 @pytest.mark.parametrize( "old,new,faults", [
-    ( "ARG AGY_VERSION=1.6.0\n",                         "",
+    ( f"ARG AGY_VERSION={IMAGE_AGY_VERSION}\n",                         "",
       [ "no version", "the comment names another version", "version not accepted", "version not accepted for pictures" ] ),
-    ( "ARG AGY_VERSION=1.6.0\n",                         "ARG AGY_VERSION=1.1.1\n",
+    ( f"ARG AGY_VERSION={IMAGE_AGY_VERSION}\n",                         "ARG AGY_VERSION=1.1.1\n",
       [ "the comment names another version", "version not accepted", "version not accepted for pictures" ] ),
-    ( "CLI (v1.6.0)",                                    "CLI",                  [ "the comment names another version" ] ),
+    ( f"CLI (v{IMAGE_AGY_VERSION})",                                    "CLI",                  [ "the comment names another version" ] ),
     ( "ARG AGY_SHA256=",                                 "ARG AGY_SHA256=none-", [ "no checksum" ] ),
     ( "| sha256sum -c -",                                "| cat",                [ "a refused file names no remedy", "checksum not compared" ] ),
     ( f" To put the right file there, see {STEPS_DOC}",  "",                     [ "a refused file names no remedy" ] ),
