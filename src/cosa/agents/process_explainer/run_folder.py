@@ -16,6 +16,8 @@ from pathlib import Path
 
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.process_explainer import notes
+from cosa.agents.process_explainer.architecture_check import pin_architecture
+from cosa.agents.process_explainer.code_check import read_code_sources
 from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_be_narrated
 from cosa.agents.process_explainer.scenes import load_scenes
 from cosa.agents.process_explainer.video import PREVIEW_NAME
@@ -180,6 +182,33 @@ def words_not_copied_back( directory, run ):
         - False for a run never edited, or whose present copy was copied back
     """
     return run.get( "edited" ) is True and file_sha256( Path( directory ) / SCENES_NAME ) != run.get( "copied_back_sha256" )
+
+
+def pin_approved( directory, repos, config=None ):
+    """
+    Write the pins of the run's drawing, at the Narrate click that approves it.
+
+    Requires:
+        - directory is what find_run_folder returned, and the caller holds its claim
+        - repos and config are as pin_architecture takes them
+
+    Ensures:
+        - a drawing with no code source is left alone
+        - otherwise the scene copy gains `pins`, and run.json says edited True so they are copied back with the words
+        - the scene copy keeps its file times, so a video already narrated from it stays current: pins change no word or picture
+        - returns True when the scene copy changed, False when it did not
+
+    Raises:
+        - ValueError and ScriptError as pin_architecture raises them, with nothing written
+    """
+    copy = Path( directory ) / SCENES_NAME
+    if not read_code_sources( load_scenes( copy, repos ) ): return False
+    before, times = file_sha256( copy ), copy.stat()
+    pin_architecture( copy, repos, str( directory ), config )
+    os.utime( copy, ns=( times.st_atime_ns, times.st_mtime_ns ) )
+    if file_sha256( copy ) == before: return False
+    update_run( directory, edited=True )
+    return True
 
 
 def record_claim_lost( directory, job_id, because ):

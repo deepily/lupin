@@ -4,6 +4,7 @@ The architecture check: code and settings recorded in checks.json, and the pins.
 Venue: :7999-eligible. The design repo is built under the test's temporary folder, and nothing else is written.
 """
 import json
+import os
 import pathlib
 
 import pytest
@@ -11,6 +12,8 @@ import pytest
 from cosa.agents.process_explainer import architecture_check as ac
 from cosa.agents.process_explainer import checks, code_check
 from lupin_mcp.demo_video.demo_script import ScriptError
+from cosa.agents.process_explainer import run_folder as runs
+from cosa.utils.file_hash import file_sha256
 from tests.unit.test_process_explainer_code_check import ( GATE, MATCH, REPO, commit, config, drawing, repos, root, write )  # noqa: F401
 
 SETTING  = { "kernel gate reader": "strings" }
@@ -254,3 +257,35 @@ def test_refused_lines_come_before_could_not_check_lines_in_one_failure( tmp_pat
     lines = str( stopped.value ).split( "\n" )
     assert stopped.value.checks[ "result" ] == checks.REFUSED and len( lines ) == 2
     assert "kernel gate reader" in lines[ 0 ] and lines[ 1 ].startswith( f"{REPO}: could not check" )
+
+
+# ---- the Narrate click
+
+def approved_run( tmp_path, monkeypatch, *codes, pins=None ):
+    """A run folder holding a scene copy of the given codes, its run.json and its checks."""
+    folder = tmp_path / "run"
+    folder.mkdir()
+    copy = scene_file( tmp_path, *codes, pins=pins )[ 0 ].rename( folder / runs.SCENES_NAME )
+    checks_file( folder, scene_hash=file_sha256( copy ) )
+    ( folder / runs.RUN_NAME ).write_text( "{}", encoding="utf-8" )
+    monkeypatch.setattr( runs, "load_scenes", lambda path, repos: json.loads( pathlib.Path( path ).read_text( encoding="utf-8" ) ) )
+    return folder, copy
+
+
+def test_the_click_pins_the_run_copy_and_marks_it_for_copying_back( tmp_path, repos, config, load, monkeypatch ):
+    folder, copy = approved_run( tmp_path, monkeypatch, GATE, MATCH )
+    os.utime( copy, ns=( 5_000, 5_000 ) )
+    assert runs.pin_approved( folder, repos, config ) is True
+    assert copy.stat().st_mtime_ns == 5_000
+    assert sorted( json.loads( copy.read_text() )[ "pins" ] ) == sorted( [ GATE, MATCH ] )
+    assert json.loads( ( folder / runs.RUN_NAME ).read_text() )[ "edited" ] is True
+    assert saved( folder )[ "judged" ][ "scene_file" ] == file_sha256( copy )
+    ( folder / runs.RUN_NAME ).write_text( "{}", encoding="utf-8" )
+    assert runs.pin_approved( folder, repos, config ) is False
+    assert json.loads( ( folder / runs.RUN_NAME ).read_text() ) == {}
+
+
+def test_the_click_leaves_a_drawing_with_no_code_alone( tmp_path, repos, config, load, monkeypatch ):
+    folder, copy = approved_run( tmp_path, monkeypatch )
+    before = copy.read_bytes()
+    assert runs.pin_approved( folder, repos, config ) is False and copy.read_bytes() == before

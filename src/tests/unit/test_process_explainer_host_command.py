@@ -377,3 +377,45 @@ def test_the_host_command_prints_the_record_the_architecture_check_returns( site
     monkeypatch.setattr( hc.architecture_check, "check_architecture", lambda *args, **kwargs: record )
     code = hc.run_checks( site.scene, site.repos, tmp_path / "out", check=checker( site, Looker( json.dumps( rulings( "ok", "ok", "ok" ) ) ) ) )
     assert code == hc.OK and "checks: pass" in capsys.readouterr().out
+
+
+# ---- pins for a run narrated before the click wrote them
+
+def narrated( site ):
+    ( site.run / folders.NARRATED_NAME ).write_bytes( b"mp4" )
+
+
+def test_pin_refuses_a_run_that_was_never_narrated( site, monkeypatch ):
+    monkeypatch.setattr( runs, "pin_approved", lambda *a: pytest.fail( "nothing may be pinned" ) )
+    done, reason = hc.pin_narrated( RUN_ID, site.repos )
+    assert done is False and "never narrated" in reason
+
+
+def test_pin_refuses_a_busy_run( site, monkeypatch ):
+    narrated( site )
+    folders.claim_narration( site.run, "other-job" )
+    monkeypatch.setattr( runs, "pin_approved", lambda *a: pytest.fail( "nothing may be pinned" ) )
+    done, reason = hc.pin_narrated( RUN_ID, site.repos )
+    assert done is False and "busy" in reason and folders.claim_holder( site.run ) == "other-job"
+
+
+@pytest.mark.parametrize( "changed, word", [ ( True, "copy-back" ), ( False, "nothing to pin" ) ] )
+def test_pin_pins_a_narrated_run_under_a_claim_and_gives_it_back( site, monkeypatch, changed, word ):
+    narrated( site )
+    held = []
+    monkeypatch.setattr( runs, "pin_approved", lambda directory, repos, config: held.append( folders.claim_holder( directory ) ) or changed )
+    done, message = hc.pin_narrated( RUN_ID, site.repos )
+    assert done is True and word in message and held == [ f"pin-{RUN_ID}" ] and folders.claim_holder( site.run ) is None
+
+
+def test_pin_says_why_a_drawing_cannot_be_pinned( site, monkeypatch ):
+    narrated( site )
+    def refuse( *a ): raise ValueError( "a code name is made up" )
+    monkeypatch.setattr( runs, "pin_approved", refuse )
+    assert hc.pin_narrated( RUN_ID, site.repos ) == ( False, "a code name is made up" )
+    assert folders.claim_holder( site.run ) is None
+
+
+def test_the_pin_command_prints_its_answer_and_exits_by_it( site, capsys ):
+    assert hc.main( [ "pin", RUN_ID ], repos=site.repos ) == hc.REFUSED
+    assert "never narrated" in capsys.readouterr().out

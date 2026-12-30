@@ -23,6 +23,7 @@ from cosa.rest import user_service
 from cosa.rest.auth_middleware import require_admin
 from cosa.rest.routers import demo_videos
 from cosa.rest.routers.v2_ask import get_ask_flow
+from lupin_mcp.demo_video.demo_script import ScriptError
 from tests.unit.test_process_explainer_checks import REPO, StandIn
 from tests.unit.test_process_explainer_redraw import Flow, door  # noqa: F401 -- door is a fixture
 from tests.unit.test_process_explainer_run_folder import ADMIN, BAD_IDS, RUN_ID, client, site, snapshot  # noqa: F401 -- site is a fixture
@@ -560,3 +561,30 @@ def test_an_old_run_with_no_narrator_is_narrated_and_the_page_and_card_say_so( n
     narration.flow.given[ 0 ][ "job" ].do_all()
     assert runs.NARRATOR_NOT_RECORDED in [ message for message, _ in narration.cards ]
     assert view_of( narration )[ "narrator_note" ] is None
+
+
+# ---- the click approves the drawing
+
+def test_narrate_pins_the_drawing_under_a_claim_before_it_queues( narration, monkeypatch ):
+    held = []
+    monkeypatch.setattr( runs, "pin_approved", lambda directory, repos: held.append( ( folders.claim_holder( directory ) is not None, len( narration.flow.given ) ) ) )
+    assert post( narration ).status_code == 200
+    assert held == [ ( True, 0 ) ]
+    assert folders.claim_holder( narration.run ) is None
+
+
+@pytest.mark.parametrize( "failure", [ ValueError( "the drawing cannot be pinned until it passes" ), ScriptError( "there is no usable checks.json" ) ] )
+def test_narrate_queues_nothing_when_the_drawing_cannot_be_pinned( narration, monkeypatch, failure ):
+    def refuse( directory, repos ): raise failure
+    monkeypatch.setattr( runs, "pin_approved", refuse )
+    answer = post( narration )
+    assert ( answer.status_code, answer.json()[ "detail" ][ "code" ] ) == ( 409, "not_pinned" )
+    assert str( failure ) in answer.json()[ "detail" ][ "message" ]
+    assert narration.flow.given == [] and folders.claim_holder( narration.run ) is None
+
+
+def test_narrate_that_loses_the_race_for_the_claim_pins_and_queues_nothing( narration, monkeypatch ):
+    monkeypatch.setattr( folders, "claim_narration", lambda directory, owner, wait_seconds=0: False )
+    answer = post( narration )
+    assert ( answer.status_code, answer.json()[ "detail" ][ "code" ] ) == ( 409, "busy" )
+    assert narration.flow.given == []

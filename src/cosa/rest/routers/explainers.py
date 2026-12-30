@@ -292,6 +292,8 @@ def narrate_explainer(
         - returns { job_id, status, queue_position } for the queued job
         - 409 busy, naming the holder, while another job holds the run; 409 not_narratable with the reason when the run may
           not be narrated now; 409 already_narrated when narrated.mp4 is current; 403 refused when the job cannot be built
+        - this click approves the drawing, so a drawing of code gets its pins written before the job is queued
+        - 409 not_pinned, with the reason, when the drawing cannot be pinned; nothing is queued
         - every refusal above buys nothing and changes no file
         - 502 queue_failed when the queue does not take the job
         - the job checks the run again under its own claim, so words changed between this click and its start buy nothing
@@ -308,6 +310,13 @@ def narrate_explainer(
                                           user[ "uid" ], user[ "email" ], session_id )
     except factory.SubmitRefused as refused:
         raise _refuse( 403, "refused", str( refused ) )
+    if not folders.claim_narration( directory, job.id_hash ): raise busy_refusal( folders.claim_holder( directory ) or "", again="Narrate" )
+    try:
+        runs.pin_approved( directory, repos )
+    except ( ValueError, ScriptError ) as error:
+        raise _refuse( 409, "not_pinned", f"The drawing could not be pinned, so nothing was narrated or bought. {error}" )
+    finally:
+        folders.release_narration( directory, job.id_hash )
     result = flow.submit( job=job, user_id=user[ "uid" ], user_email=user[ "email" ], session_id=session_id, websocket_id=session_id, speak=False )
     if result.get( "status" ) != "waiting" or not result.get( "job_id" ):
         print( f"[explainers] narrate {run[ 'run_id' ]} not queued: {result.get( 'status' )!r} {result.get( 'error' )}" )

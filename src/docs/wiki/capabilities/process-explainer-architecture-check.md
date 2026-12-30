@@ -17,4 +17,4 @@ One function checks the code and the settings of an architecture drawing, and a 
 - `architecture_check.pin_architecture( scene_path, repos, folder, config=None )` writes `pins`, each `code` name with its pin, into the scene file. It refuses a drawing that does not pass, and writes nothing then.
 - Pinning moves the scene file hash in `checks.json`, because a pin reaches no judged line, so the judge is not asked again.
 - The job and the host command each add one call after `check_explainer` returns: `architecture_check.check_architecture( scene_path, repos, folder )`.
-- The approval step calls `architecture_check.pin_architecture` once. Rick's click on the stills is that step.
+- Rick's Narrate click approves the drawing. `run_folder.pin_approved` then calls `pin_architecture` on the run's scene copy, and the pins are copied back with the words. For a run narrated before that: `host_command pin <run id>`, then `copy-back <run id>`.
