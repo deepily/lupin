@@ -413,8 +413,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const areas     = ( testid: string ): HTMLTextAreaElement[] => Array.from( doc.querySelectorAll<HTMLTextAreaElement>( `[data-testid='${testid}']` ) );
   const boxes     = (): HTMLTextAreaElement[] => areas( "explainer-box" );
   const noteBoxes = (): HTMLTextAreaElement[] => areas( "explainer-note" );
-  const isDirty   = (): boolean => boxes().some( ( box ) => box.value !== box.dataset.saved );
-  const notesDirty = (): boolean => noteBoxes().some( ( box ) => box.value !== box.dataset.saved );
+  const isDirty   = ( found = boxes ): boolean => found().some( ( box ) => box.value !== box.dataset.saved );
   const notesOpen = (): boolean => current !== null && current.notes === null && !sending;
   const locked  = (): boolean => posting || current === null || current.busy;
   const enable  = (): void => {
@@ -712,7 +711,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   sendEl.addEventListener( "click", () => { void sendNotes(); } );
   video.addEventListener( "timeupdate", light );
   win.addEventListener( "beforeunload", ( event ) => {
-    if ( !isDirty() && !notesDirty() ) return;
+    if ( !isDirty() && !isDirty( noteBoxes ) ) return;
     event.preventDefault();
     event.returnValue = "";   // older browsers show their warning only when this is set
   } );
