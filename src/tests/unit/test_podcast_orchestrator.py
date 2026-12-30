@@ -236,14 +236,17 @@ class TestFromSavedScript:
         m.read.return_value = self._markdown()
         fake_open = MagicMock()
         fake_open.return_value.__enter__.return_value = m
+        config = PodcastConfig()   # built first: it reads the INI under the real project root
         with patch.object( builtins, "open", fake_open ), \
              patch( "cosa.utils.util.get_project_root", return_value="/proj" ):
             agent = _run( PodcastOrchestratorAgent.from_saved_script(
                 script_path = "io/dr/saved.md",
                 user_id     = "u@test.com",
+                config      = config,
                 debug       = True,
             ) )
         # relative path resolved against project root
+        assert fake_open.call_args_list[ 0 ].args[ 0 ] == "/proj/io/dr/saved.md"
         assert agent._original_script_path == "/proj/io/dr/saved.md"
         out = capsys.readouterr().out
         assert "Loaded script from" in out
