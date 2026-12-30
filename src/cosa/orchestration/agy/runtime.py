@@ -31,9 +31,9 @@ Design:
       binary that has changed, and refuses an answer when the binary changed during
       the call.
     - `pictures` lets the model look at pictures, under `picture_settings`.
+      Every agy process runs under `agy_env`, so cron, systemd and SSH read the same file login.
     - There is no retry here. A timeout, a non-zero exit, a missing or failed result, and
       an empty answer all raise `AgyCallError`; the caller owns the retry policy.
-
 The message and result shapes were read from agy 1.2.17, and again, unchanged, from 1.5.25,
 1.5.26, 1.5.27, 1.5.29, 1.5.30, 1.5.32, 1.6.0, 1.6.1 and 1.6.6. On each of those nine, under
 LOCKDOWN_SETTINGS, agy denied a `write_file` and listed it in `denied_actions`; in 1.6.6 the
@@ -65,6 +65,14 @@ LOCKDOWN_SETTINGS = { "agentMode" : "", "toolPermission" : "strict" }
 # parse_result refuses, so it would fail at its first call instead.
 KNOWN_AGY_VERSIONS = ( "1.5.25", "1.5.26", "1.5.27", "1.5.29", "1.5.30", "1.5.32", "1.6.0", "1.6.1", "1.6.6" )
 DEFAULT_TIMEOUT_SECONDS = 300
+
+# Makes agy keep its login in a file and not in the desktop keyring, however the process was
+# started. Without it, the test VM's cron runs answered "authentication required" unless the SSH
+# variables were set. Google's documentation does not name it (searched 30 December 2026). The name is in the
+# agy program, 1.6.1 and 1.6.6, and on 1.6.6 it signed in under an empty cron-like environment
+# that failed without it. So no SSH variable is faked. If a new agy drops it, a run under cron
+# fails with "authentication required" again.
+FILE_LOGIN_VARIABLE = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"
 
 # The agy versions a call with pictures may use. A version is here only when somebody has read what it does with
 # the picture settings: its step events, a read outside the picture folder and a refused write. It is a shorter
@@ -127,6 +135,21 @@ PICTURE_AGENT_TEXT = (
     "---\n"
     "You read the picture files the prompt names with your file-reading tool, then answer. You have no other tools.\n"
 )
+
+
+def agy_env( **extra ):
+    """
+    Build the environment of one agy process.
+
+    Requires:
+        - extra holds variables to set on top, all strings
+
+    Ensures:
+        - returns a copy of this process's environment; os.environ is not changed
+        - FILE_LOGIN_VARIABLE is "1" unless this process already has a value for it
+        - the variables in extra are set last
+    """
+    return { FILE_LOGIN_VARIABLE : "1", **os.environ, **extra }
 
 
 class AgyCallError( Exception ):
@@ -237,7 +260,7 @@ def agy_version( agy_bin=DEFAULT_AGY_BIN, runner=None ):
     runner = runner if runner is not None else subprocess.run
 
     try:
-        result = runner( [ agy_bin, "--version" ], capture_output=True, text=True, timeout=60 )
+        result = runner( [ agy_bin, "--version" ], capture_output=True, text=True, timeout=60, env=agy_env() )
     except subprocess.TimeoutExpired:
         raise AgyCallError( "agy --version timed out after 60s" )
     except OSError as error:
@@ -267,7 +290,7 @@ def agy_models( agy_bin=DEFAULT_AGY_BIN, runner=None ):
     runner = runner if runner is not None else subprocess.run
 
     try:
-        result = runner( [ agy_bin, "models" ], capture_output=True, text=True, timeout=60 )
+        result = runner( [ agy_bin, "models" ], capture_output=True, text=True, timeout=60, env=agy_env() )
     except subprocess.TimeoutExpired:
         raise AgyCallError( "agy models timed out after 60s" )
     except OSError as error:
@@ -736,6 +759,7 @@ def run_agy( prompt, *, model, workspace_dir, timeout_seconds=DEFAULT_TIMEOUT_SE
         - with a pin, refuses the answer when the binary changed while the call ran
         - starts the binary by the resolved path that was fingerprinted
         - the prompt is passed on standard input, encoded as UTF-8
+        - agy runs under agy_env, so it reads its login from a file
         - returns an AgyResult only for exit 0 with a `SUCCESS` result and a non-blank answer
 
     Raises:
@@ -783,13 +807,13 @@ def run_agy( prompt, *, model, workspace_dir, timeout_seconds=DEFAULT_TIMEOUT_SE
 
     runner   = runner if runner is not None else subprocess.run
     settings = LOCKDOWN_SETTINGS
-    extra    = {}
+    env      = agy_env()
 
     with contextlib.nullcontext( [] ) if pictures is None else copied_pictures( pictures ) as copies:
         if copies:
             settings   = picture_settings( os.path.dirname( copies[ 0 ] ) )
             stdin_text = build_stdin( picture_prompt( prompt, copies ) )
-            extra      = { "env" : dict( os.environ, TMPDIR=OPEN_READ_FOLDER ) }
+            env        = agy_env( TMPDIR=OPEN_READ_FOLDER )
             agent      = write_picture_agent( workspace_dir )
 
         # The resolved path, so the file that was fingerprinted is the file that runs. A
@@ -800,7 +824,7 @@ def run_agy( prompt, *, model, workspace_dir, timeout_seconds=DEFAULT_TIMEOUT_SE
         started       = time.monotonic()
 
         try:
-            completed = runner( argv, input=stdin_text, capture_output=True, text=True, encoding="utf-8", timeout=outer_timeout, cwd=workspace_dir, **extra )
+            completed = runner( argv, input=stdin_text, capture_output=True, text=True, encoding="utf-8", timeout=outer_timeout, cwd=workspace_dir, env=env )
         except subprocess.TimeoutExpired:
             raise AgyCallError( f"agy timed out after {outer_timeout}s (model {model})" )
         except OSError as error:

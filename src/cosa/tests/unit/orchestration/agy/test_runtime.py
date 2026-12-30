@@ -437,7 +437,7 @@ def test_version_returns_first_line_stripped():
     runner = _FakeRunner( _Completed( stdout="  1.2.17 \nextra line\n" ) )
 
     assert agy_version( "agy-x", runner=runner ) == "1.2.17"
-    assert runner.calls == [ ( [ "agy-x", "--version" ], { "capture_output" : True, "text" : True, "timeout" : 60 } ) ]
+    assert runner.calls == [ ( [ "agy-x", "--version" ], { "capture_output" : True, "text" : True, "timeout" : 60, "env" : runtime.agy_env() } ) ]
 
 
 def test_version_defaults_to_subprocess_run( monkeypatch ):
@@ -945,7 +945,8 @@ def test_run_passes_prompt_on_stdin_and_runs_in_the_scratch_dir( fake_bin, scrat
         "text"           : True,
         "encoding"       : "utf-8",
         "timeout"        : 100,
-        "cwd"            : scratch
+        "cwd"            : scratch,
+        "env"            : runtime.agy_env()
     }
 
 
@@ -1461,7 +1462,7 @@ def test_run_without_pictures_is_the_command_input_and_options_it_always_was( fa
         [ os.path.realpath( fake_bin ), "-p=", "--model", "m", "--print-timeout", "40s", "--new-project", "--disable-slash-commands",
           "--input-format", "stream-json", "--output-format", "stream-json", "--settings", '{"agentMode": "", "toolPermission": "strict"}' ],
         { "input" : '{"event": "user", "message": {"role": "user", "content": "the prompt"}}\n', "capture_output" : True, "text" : True,
-          "encoding" : "utf-8", "timeout" : 100, "cwd" : scratch }
+          "encoding" : "utf-8", "timeout" : 100, "cwd" : scratch, "env" : runtime.agy_env() }
     ) ]
     assert os.listdir( scratch ) == []
     assert _picture_folders()    == []
@@ -1501,7 +1502,7 @@ def test_run_with_a_picture_returns_the_real_answer( fake_bin, scratch, picture,
     assert result.response == "MARZIPAN 47\n"
     assert argv            == build_argv( model="m", timeout_seconds=300, agent="lupin-picture-reader", agy_bin=os.path.realpath( fake_bin ), settings=picture_settings( runner.folder ) )
     assert kwargs[ "input" ] == build_stdin( picture_prompt( "What words?", [ runner.folder + "/picture-1.png" ] ) )
-    assert kwargs[ "env" ]   == dict( os.environ, TMPDIR=runtime.OPEN_READ_FOLDER )
+    assert kwargs[ "env" ]   == dict( runtime.agy_env(), TMPDIR=runtime.OPEN_READ_FOLDER )
     assert runner.asked      == [ ( os.path.realpath( fake_bin ), [] ) ]
     assert kwargs[ "cwd" ]   == scratch
     assert runner.held       == { "picture-1.png" : PNG_BYTES }
@@ -1816,3 +1817,40 @@ def test_check_pictures_read_reads_a_denial_before_the_steps():
 def test_stream_events_skips_what_is_not_an_object_and_takes_none():
     assert stream_events( '{"a":1}\n[2]\nnope\n{"b":"x\u2028y"}\n' ) == [ { "a" : 1 }, { "b" : "x\u2028y" } ]
     assert stream_events( None ) == []
+
+
+# =========================================================================== #
+# Where agy looks for its login
+# =========================================================================== #
+LOGIN_VAR = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"
+
+
+def _env_of_each_call( fake_bin, scratch ):
+    """Make one call through each of the three doors and return the environment each gave agy."""
+    version = _FakeRunner( _Completed( stdout="1.6.6\n" ) )
+    models  = _FakeRunner( _Completed( stdout="m-one\tOne\n" ) )
+    prompt  = _FakeRunner( _Completed( stdout=REAL_STDOUT_LOCKED ) )
+    runtime.agy_version( "agy", runner=version )
+    agy_models( "agy", runner=models )
+    run_agy( "p", model="m", workspace_dir=scratch, agy_bin=fake_bin, runner=prompt )
+    return [ runner.calls[ 0 ][ 1 ].get( "env" ) for runner in ( version, models, prompt ) ]
+
+
+@pytest.mark.parametrize( "ssh", [ False, True ] )
+def test_every_agy_process_is_told_to_keep_its_login_in_a_file_over_ssh_or_not( ssh, fake_bin, scratch, monkeypatch ):
+    monkeypatch.delenv( LOGIN_VAR, raising=False )
+    for name in ( "SSH_CONNECTION", "SSH_CLIENT" ):
+        if ssh: monkeypatch.setenv( name, "10.0.0.1 1 22" )
+        else:   monkeypatch.delenv( name, raising=False )
+
+    found = _env_of_each_call( fake_bin, scratch )
+
+    assert [ env[ LOGIN_VAR ] for env in found ] == [ "1", "1", "1" ]
+    assert all( env[ "PATH" ] == os.environ[ "PATH" ] for env in found )
+    assert LOGIN_VAR not in os.environ   # set for agy's process only
+
+
+def test_a_value_the_caller_set_is_left_alone( fake_bin, scratch, monkeypatch ):
+    monkeypatch.setenv( LOGIN_VAR, "false" )
+
+    assert [ env[ LOGIN_VAR ] for env in _env_of_each_call( fake_bin, scratch ) ] == [ "false", "false", "false" ]
