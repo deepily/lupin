@@ -526,15 +526,12 @@ def _clear_queue_cancelling_rows( queue, queue_name ):
     Ensures:
         - the queue is empty
         - for a queue in CANCELLABLE_QUEUES, every job it held is persisted as cancelled, so no restart restores it
-        - returns the number of jobs the queue held
     """
     # Read the ids before clear(): afterwards there is nothing left to name.
     cancelled_ids = [ j.id_hash for j in queue.get_all_jobs() ] if queue_name in CANCELLABLE_QUEUES else [ ]
-    count = queue.size()
     queue.clear()
     for id_hash in cancelled_ids:
         persist_job_cancelled( id_hash )
-    return count
 
 
 @router.post(
@@ -1140,7 +1137,8 @@ async def delete_all_queue_jobs(
     print( f"[API] DELETE /api/queue/{queue_name}/all - user: {user_id}, admin: {is_admin( current_user )}" )
 
     if is_admin( current_user ):
-        items_deleted = _clear_queue_cancelling_rows( queue, queue_name )
+        items_deleted = queue.size()
+        _clear_queue_cancelling_rows( queue, queue_name )
     else:
         jobs = queue.get_jobs_for_user( user_id )
         items_deleted = 0
