@@ -106,7 +106,8 @@ def make_compose( job, directory, voice=None, make=None, repos=None ):
         - a finished video's own sentence times go to run.json as narrated_times and narrated_title_seconds
         - the claim is renewed after the checks, after each sentence, after the drawing and after the joining
         - a run whose claim another took stops before the next sentence, notes that in run.json and leaves the other claim
-        - progress goes on the job's card at low priority; the drawing's lines share one progress group, so the card shows one line that updates in place with a percentage
+        - progress goes on the job's card at low priority; the voicing lines share one progress group and the drawing's lines another, so each updates one line in place
+        - the drawing's line carries a percentage
 
     Raises (from the function):
         - ValueError when the run may not be narrated now, or its scene file does not pass
@@ -118,6 +119,7 @@ def make_compose( job, directory, voice=None, make=None, repos=None ):
         served = runs.served_repos() if repos is None else repos
         owner  = job.id_hash
 
+        voicing = f"pg-{uuid.uuid4().hex[ :8 ]}"
         drawing = f"pg-{uuid.uuid4().hex[ :8 ]}"
 
         def tell( message, group=None ):
@@ -143,7 +145,7 @@ def make_compose( job, directory, voice=None, make=None, repos=None ):
 
         def on_voiced( sentence, count ):
             hold()
-            tell( f"Voiced sentence {sentence} of {count}; {counting.saved} came from saved clips." )
+            tell( f"Voiced sentence {sentence} of {count}; {counting.saved} came from saved clips.", voicing )
 
         def on_progress( scene, scene_count, frame, frames ):
             hold()

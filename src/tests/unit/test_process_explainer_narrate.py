@@ -357,8 +357,16 @@ def test_the_drawing_lines_share_one_progress_group_so_the_card_updates_one_line
     build().do_all()
     groups = [ kwargs.get( "progress_group_id" ) for message, kwargs in narration.cards if message.startswith( "Drawing scene" ) ]
     assert len( groups ) == 2 and groups[ 0 ] is not None and groups[ 0 ] == groups[ 1 ] and groups[ 0 ].startswith( "pg-" )
-    others = [ kwargs for message, kwargs in narration.cards if not message.startswith( "Drawing scene" ) ]
+    others = [ kwargs for message, kwargs in narration.cards if not message.startswith( ( "Drawing scene", "Voiced sentence" ) ) ]
     assert others and all( "progress_group_id" not in kwargs for kwargs in others )
+
+
+def test_the_voicing_lines_share_one_progress_group_of_their_own( narration ):
+    build().do_all()
+    voiced  = [ kwargs.get( "progress_group_id" ) for message, kwargs in narration.cards if message.startswith( "Voiced sentence" ) ]
+    drawing = { kwargs.get( "progress_group_id" ) for message, kwargs in narration.cards if message.startswith( "Drawing scene" ) }
+    assert len( voiced ) == 3 and len( set( voiced ) ) == 1 and str( voiced[ 0 ] ).startswith( "pg-" )
+    assert voiced[ 0 ] not in drawing
 
 
 def test_a_second_narration_draws_into_its_own_progress_group( narration ):
@@ -369,7 +377,7 @@ def test_a_second_narration_draws_into_its_own_progress_group( narration ):
     ( narration.run / folders.NARRATION ).write_text( "x" )
     build().do_all()
     second = { kwargs[ "progress_group_id" ] for message, kwargs in narration.cards if "progress_group_id" in kwargs }
-    assert len( first ) == len( second ) == 1 and first != second
+    assert len( first ) == len( second ) == 2 and not first & second
 
 
 def test_clips_already_saved_are_counted_on_the_card( narration ):
