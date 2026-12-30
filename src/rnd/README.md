@@ -436,6 +436,10 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Freeing the folders of cut-off narrations (2026-12-30)**](v0.2.6/2026.12.30-demo-jobs-survive-restart-reuse-review.md) — row `984c4aeb`. Rulings and search lines for its two functions.
 
+**Code reuse review**: [**The reuse harness status file (2026-12-30)**](v0.2.6/2026.12.30-reuse-harness-status-file-reuse-review.md) — row `a38f4c8b`. Rulings and outcome lines for nine new definitions.
+
+**Code reuse review**: [**Four duplicate-check rows (2026-12-30)**](v0.2.6/2026.12.30-duplicate-check-30-dec-reuse-review.md) — rows `9310b350`, `16eafed1`, `9b39b568`, `039ff52f`. Rulings and search lines for 41 findings.
+
 **Code reuse review**: [**The expired ask's typed default (2026-12-16)**](v0.2.6/2026.12.16-expired-ask-typed-default-reuse-review.md) — row `431fa814`. Rulings and outcome lines for its seven new methods, written after the merge.
 
 **Code reuse review**: [**An answered ask on the sender card (2026-12-16)**](v0.2.6/2026.12.16-answered-ask-on-sender-card-reuse-review.md) — row `d0fbb53e`. Ruling and outcome line for one new method.

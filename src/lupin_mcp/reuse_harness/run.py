@@ -30,6 +30,7 @@ Everything outside the process comes in through five ports, so the harness is pr
 - meter.read() returns { cpu_seconds, peak_rss_bytes } for the commands the harness has finished
 - clock.now() returns the current timezone-aware moment; clock.zone names the zone working days are counted in
 - log.write( record ) keeps one record
+- status, which a ports object may leave out, is a status.RunStatus: it is told each change of phase and each new figure
 """
 import hashlib
 import re
@@ -37,6 +38,7 @@ import re
 from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import measure
+from lupin_mcp.reuse_harness import status as run_status
 from lupin_mcp.reuse_harness.worktree import HOST_FILES
 
 STOP_ALL_PASS      = "all_pass"
@@ -182,6 +184,11 @@ def _verdict( spec, scored, host, outcome ):
     return sum( 1 for test_id in scored if results[ test_id ] ), sum( 1 for test_id in host if results[ test_id ] )
 
 
+def _counts( passing, scored, host_passing, host ):
+    """Build the last test counts as the status file holds them."""
+    return { "passing" : passing, "total" : len( scored ), "host_passing" : host_passing, "host_total" : len( host ) }
+
+
 def _peak( current, sample, key ):
     """Return the larger of the peak so far and a new reading; None leaves the peak alone."""
     if sample is None: return current
@@ -217,6 +224,7 @@ def run_one( spec, ports ):
         - one log record per verdict, with the run, arm label, model id, server commit, seat hours so far, the scored and host pass counts and the measurements so far, and one stop record that also names working_zone and the notes of measure.NOTES
         - the run stops at the first verdict where every test passes, scored and host (all_pass), else for a pilot when GUARD_WORKING_DAYS are used (guard_working_days), else for a scored run when the working days reach the cap (cap), else when the session reports it has finished (session_ended)
         - the session port's seats are closed, then the server and its database are stopped, on every exit, including a failure
+        - ports.status, when there, is told each phase from preparing to closing, then finished with the stop, or failed with the error's code or type
         - returns { run, passing_tests, pass_rate, scored_tests, host_passing_tests, host_tests, client_builds, stop, seat_hours, pilot, working_days, time_to_all_pass_working_days, wall_hours, cpu_seconds, peak_rss_bytes, server_peak_rss_bytes, server_peak_cpu_percent, server_hit_memory_limit, peak_seats }
           the first three and client_builds being what the scorer reads; passing_tests and pass_rate count only the tests of SCORED_FILE, and the host count is host_passing_tests of host_tests
         - time_to_all_pass_working_days is None unless the stop is all_pass
@@ -233,7 +241,20 @@ def run_one( spec, ports ):
     test_ids     = list( spec[ "test_ids" ] )
     scored, host = split_tests( test_ids )
     if not scored: raise err.HarnessError( err.BAD_SPEC, f"run {spec[ 'run_id' ]}: the spec holds no test of {SCORED_FILE}, so nothing would be scored" )
+    status   = ports.status if hasattr( ports, "status" ) else run_status.NoStatus()
+    try:
+        result = _drive( spec, ports, status, test_ids, scored, host )
+    except BaseException as error:
+        status.phase( run_status.PHASE_FAILED, error=error.code if isinstance( error, err.HarnessError ) else type( error ).__name__ )
+        raise
+    status.phase( run_status.PHASE_FINISHED, stop=result[ "stop" ] )
+    return result
+
+
+def _drive( spec, ports, status, test_ids, scored, host ):
+    """Run the checked spec from worktree to stop, as run_one says, telling status each phase."""
     config   = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
+    status.phase( run_status.PHASE_PREPARING )
     pilot    = spec[ "cap_working_days" ] is None
     limit    = measure.GUARD_WORKING_DAYS if pilot else spec[ "cap_working_days" ]
     config[ "start" ][ "deselect" ] = list( spec.get( "deselect", [] ) )
@@ -247,18 +268,25 @@ def run_one( spec, ports ):
         ports.server.seed( handle )
         if hasattr( ports.tests, "prepare" ): ports.tests.prepare( path )    # the seat test port gives the seat account its tree
         ports.session.bind( path, handle )
+        status.phase( run_status.PHASE_PROVING_ARM )
         arms.verify_arm( spec[ "arm" ], config, ports.session )
         seat_hours = 0.0
+        slices     = 0
         started    = ports.clock.now()
+        status.start_clock( started )
         peaks      = { "server_rss" : None, "server_cpu" : None, "seats" : 0, "limit_hit" : None }
         while True:
             remaining   = ( limit * measure.SECONDS_PER_DAY - measure.working_seconds( started, ports.clock.now(), ports.clock.zone ) ) / 3600
+            slices     += 1
+            status.phase( run_status.PHASE_WORKING, slice=slices )
             work        = ports.session.work( config, path, handle, remaining )
             seat_hours += work[ "seat_hours" ]
+            status.phase( run_status.PHASE_TESTING, seat_hours=seat_hours )
             peaks[ "seats" ] = max( peaks[ "seats" ], work[ "seats" ] )
             if work[ "seat_hours" ] <= 0 and not work[ "finished" ]: raise err.HarnessError( err.NO_PROGRESS, f"run {spec[ 'run_id' ]}: a slice used no seat hours and did not finish" )
             outcome     = ports.tests.run( handle, path, test_ids )
             passing, host_passing = _verdict( spec, scored, host, outcome )
+            status.update( tests=_counts( passing, scored, host_passing, host ) )
             slice_times = { key : outcome[ key ] for key in ( "report_sha256", "build_seconds", "test_seconds" ) if key in outcome }
             now         = ports.clock.now()
             sample      = ports.server.sample( handle )
@@ -288,11 +316,14 @@ def run_one( spec, ports ):
             break
         ports.session.close()
         closed = True
+        status.update( live_seats=0 )
         if hasattr( ports.tests, "finish" ):    # the seat test port; a port without the final run scores the last slice
             ports.tests.stop_seats()
             stopped = True
+            status.phase( run_status.PHASE_FINAL_TESTING )
             outcome = ports.tests.finish( handle, path, test_ids )
             passing, host_passing = _verdict( spec, scored, host, outcome )
+            status.update( tests=_counts( passing, scored, host_passing, host ) )
             if stop == STOP_ALL_PASS and ( passing != len( scored ) or host_passing != len( host ) ): stop = STOP_FINAL_NOT_ALL_PASS
             ports.log.write( _record( spec, config, "final", passing_tests=passing, total_tests=len( scored ), host_passing_tests=host_passing, host_tests=len( host ),
                                       report_sha256=outcome[ "report_sha256" ], build_seconds=outcome[ "build_seconds" ], test_seconds=outcome[ "test_seconds" ] ) )
@@ -303,8 +334,11 @@ def run_one( spec, ports ):
                  "host_passing_tests" : host_passing, "host_tests" : len( host ), "client_builds" : outcome[ "client_builds" ],
                  "stop" : stop, "seat_hours" : seat_hours, "pilot" : pilot, "time_to_all_pass_working_days" : to_pass, **documents, **measured }
     finally:
+        status.phase( run_status.PHASE_CLOSING )
         try:
-            if not closed: ports.session.close()
+            if not closed:
+                ports.session.close()
+                status.update( live_seats=0 )
             if not stopped and hasattr( ports.tests, "stop_seats" ): _stop_seats_after_failure( ports.tests )
         finally:
             ports.server.stop( handle )
