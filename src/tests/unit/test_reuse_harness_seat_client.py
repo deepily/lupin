@@ -7,6 +7,7 @@ Nothing runs sudo or any account verb.
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 from types import SimpleNamespace
@@ -216,6 +217,17 @@ def test_usage_passes_the_two_ids_and_returns_the_totals():
 
 def test_a_usage_read_past_its_time_is_given_up_without_stopping_anything():
     assert code_of( lambda: reader( SLEEPS, seconds={ "usage" : 0.3 } ).usage( "run1", "sid" ) ) == err.SEAT_WRAPPER
+
+
+def test_a_usage_read_past_its_time_kills_the_program_it_started():
+    started = []
+    def popen( *given, **named ):
+        started.append( subprocess.Popen( *given, **named ) )
+        return started[ -1 ]
+    port = reader( SLEEPS, seconds={ "usage" : 0.3 } )
+    port.popen = popen
+    code_of( lambda: port.usage( "run1", "sid" ) )
+    assert [ child.returncode for child in started ] == [ -signal.SIGKILL ]
 
 
 def test_a_usage_read_is_not_kept_waiting_by_a_process_that_still_holds_its_output( tmp_path ):
