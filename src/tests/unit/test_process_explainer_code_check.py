@@ -274,6 +274,16 @@ def test_git_missing_gives_no_commit( root, monkeypatch ):
     assert code_check.read_commit( root ) is None
 
 
+def test_git_that_times_out_gives_no_commit_and_unknown_cleanliness( root, monkeypatch ):
+    seen = []
+    def slow( argv, **kwargs ):
+        seen.append( kwargs[ "timeout" ] )
+        raise subprocess.TimeoutExpired( argv, kwargs[ "timeout" ] )
+    monkeypatch.setattr( code_check.subprocess, "run", slow )
+    assert ( code_check.read_commit( root ), code_check.read_clean( root ) ) == ( None, None )
+    assert seen == [ 10, 10 ]
+
+
 # ---- which verdict wins
 
 

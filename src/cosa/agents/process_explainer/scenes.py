@@ -145,6 +145,28 @@ def check_scenes( data, repos ):
     return data
 
 
+def read_sources( data ):
+    """
+    List the `source` of every element place and arrow, with where each one is.
+
+    Requires:
+        - data is a scene file that passed check_scenes
+
+    Ensures:
+        - returns ( where, source ) pairs, elements first and then arrows, in file order
+        - where is "element 'a' in state 'now'" or "arrow 1 in state 'now'"
+        - a place or an arrow with no `source` adds nothing
+    """
+    found = []
+    for name, entry in data.get( "elements", {} ).items():
+        for state, place in entry.items():
+            if "source" in place: found.append( ( f"element '{name}' in state '{state}'", place[ "source" ] ) )
+    for state, arrows in data.get( "arrows", {} ).items():
+        for number, arrow in enumerate( arrows, start=1 ):
+            if "source" in arrow: found.append( ( f"arrow {number} in state '{state}'", arrow[ "source" ] ) )
+    return found
+
+
 def find_explainer( explainer, repos ):
     """
     Find the explainer a scene file names.

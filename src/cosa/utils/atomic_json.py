@@ -1,5 +1,5 @@
 """
-Atomic JSON file helpers shared by the arbiter and worktree ledgers.
+Atomic file writers and JSON readers shared by the arbiter and the explainer.
 
 The hook library under `lupin_cli/claude_code/hooks/lib` keeps its own copies, because
 a hook must not import `cosa`.
@@ -7,6 +7,7 @@ a hook must not import `cosa`.
 
 import json
 import os
+import stat
 import uuid
 from pathlib import Path
 
@@ -41,15 +42,39 @@ def write_json_atomic( path, data, indent=None, trailing_newline=False, sort_key
         - TypeError or ValueError if `data` cannot be serialised; the target is untouched
     """
     text = json.dumps( data, default=str, indent=indent, sort_keys=sort_keys ) + ( "\n" if trailing_newline else "" )
+    write_bytes_atomic( path, text.encode( "utf-8" ), fsync=fsync )
+
+
+def write_bytes_atomic( path, content, keep_mode=False, fsync=False ) -> None:
+    """
+    Replace a file with `content` in one move.
+
+    Requires:
+        - path is a path-like or string, and content is bytes
+        - keep_mode and fsync are bools
+        - with keep_mode true the file at path already exists
+
+    Ensures:
+        - the file holds exactly `content`, and a reader sees the old bytes or the new, never half
+        - the parent directory is created if absent
+        - with keep_mode true the new file has the old file's permission bits; otherwise the umask decides them
+        - with fsync true the temp file is flushed to disk before the rename
+        - the temp file is named with a per-writer pid and uuid, and is removed if the write or the rename fails
+
+    Raises:
+        - OSError if the file cannot be written or moved into place; the old file is untouched
+    """
     path = Path( path )
     path.parent.mkdir( parents=True, exist_ok=True )
     tmp  = path.parent / f"{path.name}.{os.getpid()}-{uuid.uuid4().hex}.tmp"
     try:
-        with open( tmp, "w" ) as f:
-            f.write( text )
+        if keep_mode: tmp.touch( mode=0o600 )   # never wider than the old file while it is being written
+        with open( tmp, "wb" ) as f:
+            f.write( content )
             if fsync:
                 f.flush()
                 os.fsync( f.fileno() )
+        if keep_mode: tmp.chmod( stat.S_IMODE( path.stat().st_mode ) )
         tmp.replace( path )
     except BaseException:
         tmp.unlink( missing_ok=True )

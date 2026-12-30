@@ -16,7 +16,6 @@ import hashlib
 import os
 import stat
 import sys
-import tempfile
 from pathlib import Path
 
 import cosa.utils.util as cu
@@ -31,6 +30,7 @@ from cosa.agents.process_explainer.voices import narrator_of, words_per_minute_o
 from cosa.agents.shared.config_loader import required_non_negative_float
 from cosa.config.configuration_manager import ConfigurationManager
 from cosa.rest.routers._scope_registry import build_scope_registry
+from cosa.utils.atomic_json import write_bytes_atomic
 from cosa.utils.file_hash import file_sha256
 from lupin_mcp.demo_video.compose import ComposeError
 from lupin_mcp.demo_video.demo_script import ScriptError
@@ -222,7 +222,7 @@ def copy_back( run_id, repos, project_root=None ):
         elif here != run[ "source_sha256" ]: outcome = ( False, f"{target} has changed since the run started, so it was not replaced" )
         elif wanted == run[ "source_sha256" ]: outcome = ( False, "this run's words are the ones it started with, so there is nothing to copy" )
         else:
-            _replace_file( target, ( directory / run_folder.SCENES_NAME ).read_bytes() )
+            write_bytes_atomic( target, ( directory / run_folder.SCENES_NAME ).read_bytes(), keep_mode=True )
             run_folder.update_run( directory, copied_back_sha256=wanted )
             outcome = ( True, f"copied the run's words to {target}" )
     return outcome
@@ -256,29 +256,6 @@ def pin_narrated( run_id, repos, project_root=None, config=None ):
         folders.release_narration( directory, owner )
     if not changed: return True, "there is nothing to pin: the drawing has no code source, or already holds these pins"
     return True, f"pinned the run's scene copy. Now copy it beside the explainer with: copy-back {run_id}"
-
-
-def _replace_file( target, content ):
-    """
-    Replace a file with new bytes in one move, keeping its permissions.
-
-    Requires:
-        - target is a plain file, and its folder can be written
-
-    Ensures:
-        - a reader sees the old bytes or the new, never half; no scratch file is left, also when the write fails
-
-    Raises:
-        - OSError when the file cannot be written or moved into place
-    """
-    handle, made = tempfile.mkstemp( prefix=".copy-back-", dir=target.parent )
-    try:
-        with os.fdopen( handle, "wb" ) as file: file.write( content )
-        os.chmod( made, stat.S_IMODE( target.stat().st_mode ) )
-        os.replace( made, target )
-    except OSError:
-        Path( made ).unlink( missing_ok=True )
-        raise
 
 
 def main( argv=None, repos=None ):
