@@ -150,7 +150,7 @@ def save_words( directory, data, job_id ):
     Ensures:
         - the scene copy holds data as JSON, replaced whole
         - run.json says job_id, stage queued, no reason to stop, no lost claim, and no times, title time or length,
-          because the old preview's times belong to the old words; every other field, the source's hash included, stays
+          of the preview or the narrated video, because the old times belong to the old words; every other field, the source's hash included, stays
         - run.json says edited True once any save has changed the words, and keeps saying so until the words are copied back
         - returns what run.json holds now
 
@@ -161,7 +161,7 @@ def save_words( directory, data, job_id ):
     changed = load_json_dict( copy, default=None ) != data
     edited  = bool( load_json_dict( Path( directory ) / RUN_NAME, default={ } ).get( "edited" ) ) or changed
     write_json_atomic( copy, data, indent=2, trailing_newline=True )
-    return update_run( directory, job_id=job_id, stage=QUEUED, stopped_because=None, claim_lost=None, times=None, title_seconds=None, seconds=None, edited=edited )
+    return update_run( directory, job_id=job_id, stage=QUEUED, stopped_because=None, claim_lost=None, times=None, title_seconds=None, seconds=None, narrated_times=None, narrated_title_seconds=None, edited=edited )
 
 
 def words_not_copied_back( directory, run ):
@@ -254,9 +254,11 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         - stage is run.json's, except interrupted for a running stage whose claim is no longer live
         - checks is None when there is no current check; otherwise its result, cause, detail and quotes
         - each scene gives name, motion, quote, still (an address or None) and lines; each line gives number, text, on,
-          result, fault, reason, acceptance, accepted, rests_on, start and end. accepted is what is_accepted says of it.
+          result, fault, reason, acceptance, accepted, rests_on, start, end, narrated_start and narrated_end.
+          accepted is what is_accepted says of it.
           A line's result and its reasons are None with no current check, and its times are None before the preview is
-          drawn or after Redraw saved new words. Times count from the video's start
+          drawn or after Redraw saved new words. Times count from the video's start. start and end belong to the
+          preview; narrated_start and narrated_end belong to narrated.mp4, and are None when its job recorded none
         - video is the preview's address, or None when there is no preview.mp4
         - narrated is what is_narrated says of the folder, and narrated_video is narrated.mp4's address or None
     """
@@ -265,6 +267,8 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
     judged    = { ( line[ "scene" ], line[ "line" ] ): line for line in checks[ "lines" ] } if checks else {}
     times     = run.get( "times" )
     offset    = run.get( "title_seconds" ) or 0
+    voiced    = run.get( "narrated_times" )
+    lead      = run.get( "narrated_title_seconds" ) or 0
     busy      = folders.is_narrating( directory )
     stage     = INTERRUPTED if run.get( "stage" ) in RUNNING and not busy else run.get( "stage" )
     shown     = []
@@ -273,10 +277,12 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         for number, line in enumerate( scene[ "lines" ], start=1 ):
             verdict = judged.get( ( scene[ "name" ], number ), {} )
             span    = times[ index ][ "lines" ][ number - 1 ] if times else None
+            heard   = voiced[ index ][ "lines" ][ number - 1 ] if voiced else None
             lines.append( { "number": number, "text": line[ "text" ], "on": line.get( "on", [] ),
                             **{ key: verdict.get( key ) for key in ( "result", "fault", "reason", "acceptance", "rests_on" ) },
                             "accepted": is_accepted( verdict ) if verdict else False,
-                            "start": span[ "start" ] + offset if span else None, "end": span[ "end" ] + offset if span else None } )
+                            "start": span[ "start" ] + offset if span else None, "end": span[ "end" ] + offset if span else None,
+                            "narrated_start": heard[ "start" ] + lead if heard else None, "narrated_end": heard[ "end" ] + lead if heard else None } )
         still = f"scene-{index + 1}.svg"
         shown.append( { "name": scene[ "name" ], "motion": scene[ "motion" ], "quote": scene[ "quote" ],
                         "still": docs_file_address( directory, still, project_root ) if ( directory / still ).is_file() else None, "lines": lines } )

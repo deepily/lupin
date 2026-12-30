@@ -133,6 +133,7 @@ def test_a_preview_is_made_without_the_paid_client( folder, pacing, monkeypatch 
     assert names( folder ) == sorted( [ *MADE, "preview.mp4" ] )
     assert [ line[ "end" ] for time in made[ "times" ] for line in time[ "lines" ] ] == pytest.approx( [ sum( words[ :number ] ) * 60 / RATE for number in ( 1, 2, 3, 4 ) ], abs=0.001 )
     assert made[ "unconfirmed" ] == []
+    assert made[ "title_seconds" ] == pytest.approx( 0.6 )
     assert made[ "frames" ] == 30 and 1 < made[ "drawn" ] <= 30
     assert progress.voiced == [ ( 1, 4 ), ( 2, 4 ), ( 3, 4 ), ( 4, 4 ) ]
     assert [ told[ :2 ] for told in progress.drawn ] == [ ( 1, 2 ), ( 2, 2 ), ( 2, 2 ) ]
@@ -151,6 +152,7 @@ def test_a_narration_buys_each_sentence_once_and_draws_to_its_length( folder, tm
     assert names( folder ) == sorted( [ *MADE, "narrated.mp4" ] )
     seconds = [ ( 5000 + 137 * len( text ) ) / compose.SAMPLE_RATE for text in SENTENCES ]
     assert quick_recorder == [ made[ "times" ] ]
+    assert made[ "title_seconds" ] == 0.0   # no title card, so nothing comes before the chart
     assert made[ "times" ][ -1 ][ "end" ] == pytest.approx( sum( seconds ) )
     assert compose.read_video_seconds( folder / "narrated.mp4" ) == pytest.approx( sum( seconds ), abs=FRAME )
     assert is_narrated( folder )

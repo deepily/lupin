@@ -48,6 +48,11 @@ class Paid:
                                  final_seen=True, character_count=len( segment.text ) )
 
 
+# The narrated video's own times: one scene, two lines, then one scene, one line, as the site's scene file has them.
+SPOKEN = [ { "start": 0.0, "end": 3.5, "lines": [ { "start": 0.0, "end": 1.5 }, { "start": 1.5, "end": 3.5 } ] },
+           { "start": 3.5, "end": 5.0, "lines": [ { "start": 3.5, "end": 5.0 } ] } ]
+
+
 class Joined:
     """A make_video stand-in that voices through the real voice and notes the claim's age."""
 
@@ -70,7 +75,7 @@ class Joined:
         on_progress( 2, 2, 4, 4 )
         output.write_bytes( b"mp4" )
         if should_stop(): return None
-        return { "times": [], "unconfirmed": sorted( voice.unconfirmed ), "frames": 4, "drawn": 4 }
+        return { "times": SPOKEN, "title_seconds": 4.0, "unconfirmed": sorted( voice.unconfirmed ), "frames": 4, "drawn": 4 }
 
 
 @pytest.fixture
@@ -216,6 +221,14 @@ def test_a_run_buys_each_sentence_once_and_a_second_request_buys_nothing( narrat
     again = build().do_all()
     assert again == f"v1/{RUN_ID} is already narrated; no speech was bought."
     assert narration.paid.bought == SENTENCES and narration.joined.asked == 1
+
+
+def test_the_view_gives_each_line_its_times_in_the_narrated_video_after_the_title_card( narration ):
+    before = client().get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()
+    assert [ line[ "narrated_start" ] for scene in before[ "scenes" ] for line in scene[ "lines" ] ] == [ None, None, None ]
+    build().do_all()
+    view = client().get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()
+    assert [ ( line[ "narrated_start" ], line[ "narrated_end" ] ) for scene in view[ "scenes" ] for line in scene[ "lines" ] ] == [ ( 4.0, 5.5 ), ( 5.5, 7.5 ), ( 7.5, 9.0 ) ]
 
 
 def test_a_second_run_with_the_clips_saved_buys_nothing_even_when_narrated_is_gone( narration ):

@@ -102,6 +102,7 @@ def make_compose( job, directory, voice=None, make=None, repos=None ):
     Ensures:
         - the function checks the run again, buying nothing when it may not be narrated now
         - it records itself in run.json as the run's job while it works, and restores the stage ready at the end
+        - a finished video's own sentence times go to run.json as narrated_times and narrated_title_seconds
         - the claim is renewed after the checks, after each sentence, after the drawing and after the joining
         - a run whose claim another took stops before the next sentence, notes that in run.json and leaves the other claim
         - progress goes on the job's card at low priority; the drawing's lines share one progress group, so the card shows one line that updates in place with a percentage
@@ -159,7 +160,8 @@ def make_compose( job, directory, voice=None, make=None, repos=None ):
         except BaseException as failure:
             if folders.renew_narration( directory, owner ): runs.update_run( directory, stage=runs.READY, stopped_because=f"the narration failed: {failure}" )
             raise
-        runs.update_run( directory, stage=runs.READY, stopped_because=None )
+        # The narrated video is timed to the bought speech, so its sentences start at other moments than the preview's.
+        runs.update_run( directory, stage=runs.READY, stopped_because=None, narrated_times=made[ "times" ], narrated_title_seconds=made[ "title_seconds" ] )
         return made
 
     return compose_explainer
