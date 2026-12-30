@@ -191,13 +191,14 @@ def test_without_a_stand_in_the_real_check_is_the_one_that_runs( site, tmp_path,
 def test_edited_words_are_copied_beside_the_explainer_and_run_json_records_the_copy( site ):
     wanted = edit_words( site )
     site.scene.chmod( 0o640 )
+    beside = sorted( site.scene.parent.iterdir() )
     before = site.scene.read_bytes()
     done, message = hc.copy_back( RUN_ID, site.repos )
     run = json.loads( ( site.run / runs.RUN_NAME ).read_text() )
     assert done and message.startswith( "copied the run's words to " )
     assert site.scene.read_bytes() == wanted != before
     assert run[ "copied_back_sha256" ] == checks.file_sha256( site.scene ) and run[ "source_sha256" ] != run[ "copied_back_sha256" ]
-    assert oct( site.scene.stat().st_mode & 0o777 ) == "0o640" and [ path.name for path in site.scene.parent.iterdir() if path.name.startswith( ".copy-back" ) ] == []
+    assert oct( site.scene.stat().st_mode & 0o777 ) == "0o640" and sorted( site.scene.parent.iterdir() ) == beside
 
 
 def test_a_second_copy_back_finds_the_words_already_there_and_changes_nothing( site ):
@@ -269,10 +270,11 @@ def test_a_source_that_is_a_link_or_is_gone_is_refused( site, tmp_path ):
 def test_a_write_that_fails_leaves_the_file_run_json_and_no_scratch_file_as_they_were( site, monkeypatch ):
     edit_words( site )
     before = site.scene.read_bytes()
+    beside = sorted( site.scene.parent.iterdir() )
     def broken( *_ ): raise OSError( "disk full" )
-    monkeypatch.setattr( hc.os, "replace", broken )
+    monkeypatch.setattr( Path, "replace", broken )
     with pytest.raises( OSError, match="disk full" ): hc.copy_back( RUN_ID, site.repos )
-    assert site.scene.read_bytes() == before and [ path.name for path in site.scene.parent.iterdir() if path.name.startswith( ".copy-back" ) ] == []
+    assert site.scene.read_bytes() == before and sorted( site.scene.parent.iterdir() ) == beside
     assert json.loads( ( site.run / runs.RUN_NAME ).read_text() )[ "copied_back_sha256" ] is None
 
 
