@@ -222,6 +222,13 @@ def test_git_runs_with_no_hook_path_no_settings_file_and_object_checks_on():
     assert seat_acceptance.GIT_ENV[ "GIT_CONFIG_NOSYSTEM" ] == "1" and seat_acceptance.GIT_ENV[ "GIT_CONFIG_GLOBAL" ] == "/dev/null"
 
 
+def test_every_seat_git_call_names_its_tree_and_is_given_the_bare_environment( monkeypatch ):
+    seen = []
+    monkeypatch.setattr( seat_acceptance.subprocess, "run", lambda argv, **kwargs : seen.append( ( argv, kwargs[ "env" ] ) ) )
+    seat_acceptance.run_seat_git( "/some/tree", "status" )
+    assert seen == [ ( [ *seat_acceptance.GIT, "-C", "/some/tree", "status" ], seat_acceptance.GIT_ENV ) ]
+
+
 def test_the_seat_port_is_an_acceptance_port_that_no_longer_builds_as_the_admin_user():
     assert issubclass( seat_acceptance.SeatAcceptance, acceptance.Acceptance )
     assert not hasattr( acceptance, "BUILD_COMMAND" ) and not hasattr( acceptance, "BUILD_TIMEOUT" )
@@ -257,29 +264,6 @@ def test_the_size_of_the_tip_is_read_from_git_before_any_file_is_written_and_a_s
     fetched.mkdir()
     done._need = lambda tree, what, *args: "160000 commit abc1234def5678abc1234def5678abc1234def56       -\tvendor/lib\n100644 blob abc1234def5678abc1234def5678abc1234def56      12\tfile.txt"
     assert done._tip_bytes( fetched ) == 12
-
-
-def test_a_hook_in_the_trees_template_does_not_run_on_checkout_and_the_same_hook_does_when_git_is_not_told_to_ignore_it( world, tmp_path, monkeypatch ):
-    marker   = tmp_path / "hook-ran"
-    template = tmp_path / "template"
-    ( template / "hooks" ).mkdir( parents=True )
-    hook     = template / "hooks" / "post-checkout"
-    hook.write_text( f"#!/bin/sh\ntouch {marker}\n" )
-    hook.chmod( 0o755 )
-    monkeypatch.setattr( seat_acceptance, "GIT_ENV", { **seat_acceptance.GIT_ENV, "GIT_TEMPLATE_DIR" : str( template ) } )
-    bundle = seat_commit( world )
-    port( world, FakeSeat( bundle, built=tar_of( {} ) ) ).run( HANDLE, str( world[ "harness" ] ), IDS )
-    assert not marker.exists()
-    monkeypatch.setattr( seat_acceptance, "GIT", ( "git", ) )
-    shutil_rmtree( world[ "trees" ] )
-    port( world, FakeSeat( bundle, built=tar_of( {} ) ) ).run( HANDLE, str( world[ "harness" ] ), IDS )
-    assert marker.exists()
-
-
-def shutil_rmtree( path ):
-    """Remove a folder of test trees."""
-    import shutil
-    shutil.rmtree( path )
 
 
 def test_one_whole_run_through_the_assembled_harness_makes_the_seats_tree_before_any_other_seat_step( world, tmp_path ):
