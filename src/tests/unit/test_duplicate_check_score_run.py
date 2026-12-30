@@ -34,6 +34,10 @@ class FakeClient:
     def info( self ):
         return { "engines": { "code": { "revision": "r1" } } }
 
+    def upstream( self ):
+        """Say the server embeds by itself, so no test switches a model server."""
+        return None
+
 
 class FakeBackend:
     """Rule duplicate on a candidate that shares a marker word with the definition, else related."""

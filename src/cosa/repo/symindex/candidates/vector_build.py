@@ -8,6 +8,7 @@ import pathlib
 import time
 
 from cosa.repo.symindex.candidates import vector_store as vs
+from cosa.repo.symindex.model_server_power import ServerOff
 from cosa.repo.symindex.candidates.errors import CandidateError, EMBEDDING_SHAPE, ENGINE_NOT_LOADED, SERVICE_SATURATED
 from cosa.utils import secret_drift
 from cosa.utils.batch_halving import embed_in_halves
@@ -55,6 +56,19 @@ class EndpointClient:
             from cosa.memory.embedding_provider import get_embedding_provider
             self._provider = get_embedding_provider()
         return self._provider.generate_embeddings_batch( texts, content_type=content_type, role=role, pin_fastapi=True )
+
+    def upstream( self ):
+        """
+        Read where the app server sends its embeds.
+
+        Ensures:
+            - returns the model server's address, or None when the app server embeds by itself
+
+        Raises:
+            - RuntimeError when the key is missing or the answer is not 200
+        """
+        from cosa.memory.embedding_provider import EmbeddingProvider
+        return EmbeddingProvider.read_upstream( pin_fastapi=True, get=self._get )
 
     def info( self ):
         """
@@ -229,6 +243,27 @@ def _matrix_rows( row_ids, texts, hashes, reusable, embed ):
     return rows, len( todo )
 
 
+def _info_without_embedding( row_ids, hashes, client, reuse ):
+    """
+    Give the info body for a build that has no text to embed and a switched-off model server.
+
+    Ensures:
+        - returns the live set's own engines, device class and libraries when every row can be copied and the
+          client raises ServerOff
+        - returns None when a row is new or changed, or the server answers
+    """
+    if reuse is None or reuse.row_texts is None: return None
+    for name in vs.MATRICES:
+        old = dict( zip( reuse.ids, reuse.row_texts[ name ] ) )
+        if any( old.get( i ) != h for i, h in zip( row_ids, hashes[ name ] ) ): return None
+    try:
+        client.info()
+    except ServerOff:
+        kept = reuse.manifest
+        return { "engines": { **kept[ "engines" ], "device_class": kept[ "device_class" ], "libraries": kept[ "libraries" ] } }
+    return None
+
+
 def build_vectors( entries, purposes, client, out_dir, batch_size=BATCH_SIZE, pause_seconds=PAUSE_SECONDS, sleep=time.sleep, reuse=None, stats=None ):
     """
     Embed every entry three ways and write a sealed set into out_dir.
@@ -245,6 +280,8 @@ def build_vectors( entries, purposes, client, out_dir, batch_size=BATCH_SIZE, pa
         - rows are in id order, one per entry, as float32
         - with reuse, a row is copied from the live set only when the guard passes and the row's id and text hash
           match; any guard mismatch embeds every row
+        - with every row reusable and the client raising ServerOff, nothing is embedded and the manifest keeps the
+          live set's engines, which therefore go unchecked until a build has a text to embed
         - the sidecar row_texts.jsonl is written and sealed, so the next build can reuse these rows
         - the engines are warmed once, then read from info, so the manifest records loaded revisions
         - document roles are the ones in vector_store.DOCUMENT_ROLES, and the manifest records them
@@ -262,16 +299,18 @@ def build_vectors( entries, purposes, client, out_dir, batch_size=BATCH_SIZE, pa
         row = purposes.get( e[ "pin" ] )
         if row is not None: used.add( ( row[ "prompt_hash" ], row[ "writer_version" ] ) )
         for name, text in entry_texts( e, row[ "purpose" ] if row is not None else "" ).items(): texts[ name ].append( text )
-    client.embed( [ WARM_TEXT ], "code", "document" )
-    client.embed( [ WARM_TEXT ], "prose", "document" )
-    info = client.info()
+    row_ids = [ e[ "id" ] for e in rows ]
+    hashes  = { name: [ secret_drift.sha256_of( t ) for t in texts[ name ] ] for name in vs.MATRICES }
+    info    = _info_without_embedding( row_ids, hashes, client, reuse )
+    if info is None:
+        client.embed( [ WARM_TEXT ], "code", "document" )
+        client.embed( [ WARM_TEXT ], "prose", "document" )
+        info = client.info()
     for kind in ( "code", "prose" ):
         if info[ "engines" ][ kind ][ "revision" ] is None:
             raise CandidateError( ENGINE_NOT_LOADED, f"the {kind} engine reports no revision after the warm-up" )
     out = pathlib.Path( out_dir )
     out.mkdir( parents=True, exist_ok=True )
-    row_ids   = [ e[ "id" ] for e in rows ]
-    hashes    = { name: [ secret_drift.sha256_of( t ) for t in texts[ name ] ] for name in vs.MATRICES }
     usable    = reuse is not None and reuse.row_texts is not None and not reuse_mismatches( reuse.manifest, info )
     dimension = None
     for name in vs.MATRICES:

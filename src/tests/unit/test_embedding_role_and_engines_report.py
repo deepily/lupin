@@ -508,3 +508,113 @@ def test_describe_engines_reads_its_own_engines_when_this_process_owns_them_even
     monkeypatch.setattr( requests, "get", lambda *a, **k: pytest.fail( "an engine owner must not ask the model server" ) )
     monkeypatch.setattr( lee, "device_class", lambda d: "own-card" )
     assert make_provider().describe_engines()[ "device_class" ] == "own-card"
+
+
+# ── a switched-off model server ─────────────────────────────────────────────
+
+
+@pytest.mark.parametrize( "status, body, off", [ ( 503, "<h2>Service is disabled</h2>", True ), ( 503, '{"detail": "loading"}', False ), ( 503, "Service Unavailable", False ), ( 502, "Service is disabled", False ) ] )
+def test_a_503_from_in_front_of_the_app_reads_as_switched_off_and_not_slow( monkeypatch, status, body, off ):
+    import requests
+    from cosa.memory.embedding_provider import EmbeddingProviderUnreachable
+
+    class Answer:
+        status_code, text = status, body
+
+    monkeypatch.setattr( requests, "post", lambda *a, **k: Answer() )
+    with pytest.raises( EmbeddingProviderUnreachable ) as said:
+        make_provider()._post_with_retry( "http://m/x", {}, "k", 1.0, "label", retries=0 )
+    assert ( "switched off" in str( said.value ) ) is off
+    assert ( "cold start" in str( said.value ) ) is not off
+
+
+def test_a_timeout_after_an_off_answer_does_not_keep_the_off_note( monkeypatch ):
+    import requests, time
+    from cosa.memory.embedding_provider import EmbeddingProviderUnreachable
+
+    class Answer:
+        status_code, text = 503, "<h2>Service is disabled</h2>"
+
+    answers = [ Answer(), requests.Timeout( "slow" ) ]
+
+    def post( *a, **k ):
+        answer = answers.pop( 0 )
+        if isinstance( answer, Exception ): raise answer
+        return answer
+
+    monkeypatch.setattr( requests, "post", post )
+    monkeypatch.setattr( time, "sleep", lambda s: None )
+    with pytest.raises( EmbeddingProviderUnreachable ) as said:
+        make_provider()._post_with_retry( "http://m/x", {}, "k", 1.0, "label", retries=1 )
+    assert "switched off" not in str( said.value )
+
+
+def test_the_engines_read_names_a_switched_off_server( monkeypatch ):
+    import requests
+    _model_server_target( monkeypatch )
+    p = make_provider()
+    p._config_mgr.get.return_value = "90"
+
+    class Answer:
+        status_code, text = 503, "<h2>Service is disabled</h2>"
+
+    monkeypatch.setattr( requests, "get", lambda url, headers, timeout: Answer() )
+    with pytest.raises( RuntimeError, match="engines info: the model server is switched off .*503 from" ):
+        p.describe_engines()
+
+
+@pytest.mark.parametrize( "kind, owner, url, expected", [
+    ( "local", False, "https://m.run.app", "https://m.run.app" ), ( "model-server", False, "http://m:7998", "http://m:7998" ),
+    ( "local", True, "http://m:7998", None ), ( "openai", False, "http://m:7998", None ), ( "local", False, None, None )
+] )
+def test_the_upstream_is_the_model_server_only_for_a_process_that_embeds_through_one( monkeypatch, kind, owner, url, expected ):
+    monkeypatch.setattr( EmbeddingProvider, "_is_in_process_engine_owner", owner )
+    monkeypatch.setattr( EmbeddingProvider, "_resolve_model_server_url", staticmethod( lambda: url ) )
+    assert make_provider( provider=kind ).upstream_url() == expected
+
+
+def test_the_upstream_is_read_from_the_fastapi_server_and_the_route_answers_it( monkeypatch ):
+    import asyncio
+    from cosa.rest.routers import embeddings as router
+    from cosa.repo.symindex.candidates.vector_build import EndpointClient
+    monkeypatch.setattr( EmbeddingProvider, "_fastapi_api_key", staticmethod( lambda: "fastapi-key" ) )
+    monkeypatch.setattr( EmbeddingProvider, "_resolve_server_url", staticmethod( lambda: "http://fastapi:7999" ) )
+    seen = {}
+
+    def get( url, headers, timeout ):
+        seen.update( url=url, key=headers[ "X-API-Key" ] )
+        return FakeResponse( { "model_server_url": "https://m.run.app" } )
+
+    assert EndpointClient( get=get ).upstream() == "https://m.run.app"
+    assert seen == { "url": "http://fastapi:7999/api/embeddings/upstream", "key": "fastapi-key" }
+    provider = make_provider()
+    monkeypatch.setattr( provider, "upstream_url", lambda: "u" )
+    monkeypatch.setattr( router, "get_embedding_provider", lambda: provider )
+    assert asyncio.run( router.get_upstream() ) == { "model_server_url": "u" }
+
+
+def test_the_upstream_route_asks_for_the_same_login_as_the_info_route():
+    import inspect
+    from cosa.rest.routers import embeddings as router
+
+    def login( route ): return [ d.dependency for p in inspect.signature( route ).parameters.values() for d in getattr( p.annotation, "__metadata__", () ) ]
+
+    assert login( router.get_upstream ) == login( router.get_info ) == [ router.require_api_key_or_jwt ]
+
+
+@pytest.mark.parametrize( "said, status", [ ( "the model server is switched off (503)", 503 ), ( "a timeout", None ) ] )
+@pytest.mark.parametrize( "batch", [ False, True ] )
+def test_the_embed_routes_say_switched_off_and_pass_other_failures_on( monkeypatch, said, status, batch ):
+    import asyncio
+    from fastapi import HTTPException
+    from cosa.memory.embedding_provider import EmbeddingProviderUnreachable
+    from cosa.rest.routers import embeddings as router
+
+    def unreachable( *a, **k ): raise EmbeddingProviderUnreachable( said )
+
+    provider = MagicMock( generate_embedding=unreachable, generate_embeddings_batch=unreachable )
+    monkeypatch.setattr( router, "get_embedding_provider", lambda: provider )
+    call = router.generate_embeddings_batch( router.EmbedBatchRequest( texts=[ "x" ] ) ) if batch else router.generate_embedding( router.EmbedRequest( text="x" ) )
+    with pytest.raises( HTTPException if status else EmbeddingProviderUnreachable ) as raised:
+        asyncio.run( call )
+    if status: assert raised.value.status_code == 503 and "switched off" in raised.value.detail

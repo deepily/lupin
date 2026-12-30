@@ -31,6 +31,7 @@ import cosa.utils.util as du
 import cosa.utils.util_stopwatch as sw
 from cosa.config.configuration_manager import ConfigurationManager
 from cosa.utils.testing_server import in_testing_server
+from cosa.repo.symindex.model_server_power import SWITCHED_OFF
 
 
 EMBEDDING_ROLES = ( "query", "document" )
@@ -404,6 +405,20 @@ class EmbeddingProvider:
         backoff = float( self._config_mgr.get( "embedding http retry backoff seconds", default="2.0" ) )
         return ( max( 0, retries ), max( 0.0, backoff ) )
 
+    @staticmethod
+    def _switched_off_note( response ) -> str:
+        """
+        Say that the service is switched off, when Cloud Run's own page says so.
+
+        A service scaled to zero instances answers at once with a 503 page holding "Service is disabled"
+        (measured 30 Dec 2026). The model server's own 503 does not hold it.
+
+        Ensures:
+            - returns a sentence for such an answer, else ""
+        """
+        if response.status_code != 503 or "Service is disabled" not in response.text: return ""
+        return f"{SWITCHED_OFF} (Cloud Run says the service is disabled: manual scaling, 0 instances), not slow to start."
+
     def _post_with_retry( self, url: str, payload: dict, api_key: str, timeout: float, label: str, retries=None ):
         """
         POST to an embedding endpoint, retrying transport failures and 5xx/429.
@@ -438,6 +453,7 @@ class EmbeddingProvider:
         if retries is None: retries = configured
         attempts         = retries + 1
         last_failure     = None
+        off_note         = ""
 
         for attempt in range( attempts ):
             try:
@@ -450,13 +466,18 @@ class EmbeddingProvider:
                 if response.status_code not in self._RETRYABLE_STATUS:
                     return response
                 last_failure = f"HTTP {response.status_code}: {response.text[ :200 ]}"
+                off_note     = self._switched_off_note( response )
             except requests.RequestException as e:
+                off_note     = ""
                 last_failure = f"{type( e ).__name__}: {e}"
 
             if attempt < attempts - 1:
                 delay = backoff * ( 2 ** attempt )
                 if self.debug: print( f"[{label}] attempt {attempt + 1}/{attempts} failed ({last_failure}); retrying in {delay:.1f}s" )
                 time.sleep( delay )
+
+        if off_note:
+            raise EmbeddingProviderUnreachable( f"{label} unreachable at {url} after {attempts} attempt(s): {off_note} Last answer: {last_failure}" )
 
         raise EmbeddingProviderUnreachable(
             f"{label} unreachable at {url} after {attempts} attempt(s): {last_failure}. "
@@ -630,15 +651,43 @@ class EmbeddingProvider:
         Raises:
             - RuntimeError when no API key resolves or the answer is not 200
         """
+        return cls._read_route( "info", pin_fastapi, get )
+
+    @classmethod
+    def read_upstream( cls, pin_fastapi=True, get=None ):
+        """
+        Read where the FastAPI server sends its embeds, without reaching the model server.
+
+        Ensures:
+            - returns the model server's address, or None when that server embeds by itself
+
+        Raises:
+            - RuntimeError when no API key resolves or the answer is not 200
+        """
+        return cls._read_route( "upstream", pin_fastapi, get )[ "model_server_url" ]
+
+    @classmethod
+    def _read_route( cls, route, pin_fastapi, get ):
+        """GET one embeddings route and give its parsed body; see read_info for the contract."""
         base_url, api_key, prefix = cls._resolve_http_target( pin_fastapi )
-        if not api_key: raise RuntimeError( "embeddings info: no API key found" )
+        if not api_key: raise RuntimeError( f"embeddings {route}: no API key found" )
         if get is None:
             import requests
             get = requests.get
-        response = get( f"{base_url}{prefix}/info", headers={ "X-API-Key": api_key }, timeout=30 )
+        response = get( f"{base_url}{prefix}/{route}", headers={ "X-API-Key": api_key }, timeout=30 )
         if response.status_code != 200:
-            raise RuntimeError( f"embeddings info answered {response.status_code}: {response.text[ :200 ]}" )
+            raise RuntimeError( f"embeddings {route} answered {response.status_code}: {response.text[ :200 ]}" )
         return response.json()
+
+    def upstream_url( self ):
+        """
+        Say where this process sends its embeds.
+
+        Ensures:
+            - returns the model server's address when this process embeds through one, else None
+        """
+        if self._provider == "openai" or self._is_in_process_engine_owner: return None
+        return self._resolve_model_server_url()
 
     def _describe_engines_via_http( self ):
         """
@@ -662,6 +711,8 @@ class EmbeddingProvider:
         timeout  = float( self._config_mgr.get( "embedding http timeout seconds", default="90" ) )
         response = requests.get( url, headers={ "X-API-Key": api_key }, timeout=timeout )
         if response.status_code != 200:
+            off_note = self._switched_off_note( response )
+            if off_note: raise RuntimeError( f"EmbeddingProvider engines info: {off_note} (503 from {url})" )     # the note goes first: callers cut long answers
             raise RuntimeError( f"EmbeddingProvider engines info returned {response.status_code} from {url}: {response.text[ :200 ]}" )
         body = response.json()
         if "engines" not in body:

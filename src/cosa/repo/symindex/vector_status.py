@@ -21,6 +21,7 @@ import sys
 
 from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex import librarian_tick as lt
+from cosa.repo.symindex import model_server_power as msp
 from cosa.repo.symindex import vector_refresh as vr
 from cosa.repo.symindex.candidates import freshness as fr
 from cosa.repo.symindex.candidates import purpose_lines as pl
@@ -121,7 +122,7 @@ def compute( root, now, stale_hours=DEFAULT_STALE_HOURS, config=None, environ=No
             # The refresh job's own rule decides, so this check and the job cannot disagree about one set.
             try:
                 fresh, why = vr.check_fresh( live, sx_build.read_header( gen ), sx_build.read_searchable( gen ), sp.candidate_dir( "purpose", data, config, environ ) / "purpose.jsonl",
-                                             client if client is not None else vb.EndpointClient(), screen )
+                                             client if client is not None else msp.wrap( vb.EndpointClient() ), screen )
             except ( RuntimeError, ValueError, OSError, KeyError, TypeError ) as error:
                 why = f"the refresh could not be asked: {type( error ).__name__}: {error}"
         if not fresh: reasons.append( f"the set is {age} hours old, over {stale_hours}, and the refresh does not call it fresh: {why}" )

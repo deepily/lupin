@@ -2,6 +2,7 @@
 import asyncio
 
 from cosa.repo.duplicate_check import blind, body_vectors, candidates, judge
+from cosa.repo.symindex import model_server_power as msp
 
 
 def judge_all( judged, all_defs, cfg, wiring, slot, max_calls=None, skip_breaching=False ):
@@ -30,7 +31,8 @@ def judge_all( judged, all_defs, cfg, wiring, slot, max_calls=None, skip_breachi
     redact   = "redact_tools" in wiring and wiring[ "redact_tools" ]
     dropped  = blind.breaching_ids( [ d for d in all_defs if d[ "origin" ] == "server" ], wiring[ "scrub" ], redact )
     all_defs = [ d for d in all_defs if d[ "id" ] not in set( dropped ) ]
-    vectors  = body_vectors.ensure_vectors( all_defs, wiring[ "client" ], wiring[ "cache_dir" ], cfg[ "body_chars" ] )[ "vectors" ]
+    try: vectors = body_vectors.ensure_vectors( all_defs, wiring[ "client" ], wiring[ "cache_dir" ], cfg[ "body_chars" ] )[ "vectors" ]
+    finally: msp.finish( wiring[ "client" ] )                              # the judge needs no GPU, so a switched-on server goes back now
     pool     = candidates.build_pool( all_defs, vectors )
     partners = candidates.partner_map( wiring[ "structural_pairs" ]( all_defs ) )
     same     = "same_language_only" in wiring and wiring[ "same_language_only" ]

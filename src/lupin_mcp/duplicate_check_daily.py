@@ -29,6 +29,7 @@ from cosa.repo.duplicate_check import config as cfg_mod
 from cosa.repo.duplicate_check import errors as err
 from cosa.repo.duplicate_check.proof import label_prep, proof_cli
 from cosa.repo.symindex import librarian_tick as lt
+from cosa.repo.symindex import model_server_power as msp
 from cosa.repo.symindex import paths as sx_paths
 from cosa.repo.symindex import spec as symindex_spec
 from cosa.repo.symindex.candidates import vector_build
@@ -571,9 +572,10 @@ def failed_prerequisite( client, cli_path, verify, version_fn ):
     Check the three prerequisites in order.
 
     Ensures:
-        - returns None when all hold, else { prerequisite, detail } for the first that does not, with error_type when it failed on an exception: the embedding endpoint answers, the binary reports a version, the frozen configuration matches the live one; a judge model with no frozen file fails the third
+        - returns None when all hold, else { prerequisite, detail } for the first that does not, with error_type when it failed on an exception: the embedding endpoint answers or its model server is switched off, the binary reports a version, the frozen configuration matches the live one; a judge model with no frozen file fails the third
     """
     try: client.info()
+    except msp.ServerOff: pass                                             # off is normal here: the run switches it on only if it has a text to embed
     except Exception as e: return { "prerequisite": PREREQ_EMBEDDINGS, "detail": f"{type( e ).__name__}: {e}", "error_type": type( e ).__name__ }
     version = version_fn( cli_path )
     if cli_path is None or version in ( None, UNREADABLE ): return { "prerequisite": PREREQ_BINARY, "detail": f"the binary {cli_path!r} reports no version" }
@@ -1226,7 +1228,8 @@ def live_parts( root=None, row=None ):
     if prefix is None:
         if repo != chs.DEFAULT_REPO: raise ValueError( f"the job row {row[ 'job' ]!r} names the repo {repo!r} and has no correlation_key" )
         prefix = filing.KEY_PREFIX
-    base   = proof_cli.base_wiring( ".", lambda defs: [], 1, vector_build.EndpointClient(), root=root )
+    client = msp.wrap( vector_build.EndpointClient() )
+    base   = proof_cli.base_wiring( ".", lambda defs: [], 1, client, root=root )
     mine   = repo == chs.DEFAULT_REPO and prefix == filing.KEY_PREFIX
     parts  = { "client": base[ "client" ], "backend": base[ "backend" ], "data_dir": base[ "data_dir" ], "version_fn": model_transport.cli_version,
                "repo": repo, "job": status_mod.JOB if row is None else row[ "job" ], "key_prefix": prefix,
@@ -1409,6 +1412,7 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
         except ValueError as error:
             ( err or ( lambda line: print( line, file=sys.stderr ) ) )( f"duplicate-check-daily: {error}" )
             return 1
+        if "client" in parts: msp.repair( parts[ "client" ] )              # live parts do: a setting a dead job left on goes back first
         answered, waited = parts[ "server_wait" ]() if "server_wait" in parts else ( True, 0 )
         if not answered:
             when   = now or datetime.datetime.now().astimezone()
