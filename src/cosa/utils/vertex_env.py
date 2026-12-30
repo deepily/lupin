@@ -153,8 +153,8 @@ VERTEX_REGION_CERTIFICATIONS = {
 # configuration teaches people to disable guards (C4, one bucket over). Only DRIFT IN THE KEYS
 # is an error; a drift in the version number is merely news.
 PER_MODEL_REGION_OVERRIDES_CALIBRATION = {
-    "cc_version" : "2.1.340",
-    "harvested"  : "2026-12-08",
+    "cc_version" : "2.1.358",
+    "harvested"  : "2026-12-30",
     "instrument" : "strings $(readlink -f $(which claude)) | grep -oP 'VERTEX_REGION_CLAUDE_(?:\\d+(?:_\\d+)*_(?:HAIKU|SONNET|OPUS)|(?:HAIKU|FABLE|MYTHOS)(?:_\\d+)+)' | sort -u",
 }
 
@@ -201,6 +201,10 @@ PER_MODEL_REGION_OVERRIDES_CALIBRATION = {
 # a name by its shape. 2.1.340 gives 20 of the 21 guarded names and no new one. FABLE_5 is not
 # stored on its own there but is still honored; the test file states that exception.
 #
+# Moved again on 30 December 2026: 2.1.354 added VERTEX_REGION_CLAUDE_5_6_OPUS and
+# VERTEX_REGION_CLAUDE_5_6_SONNET. Both are absent from 2.1.352 and .353 and present in .354 and .358.
+# 2.1.358 gives 22 of the 23 guarded names and no unguarded one; FABLE_5 is the stated exception.
+#
 # ⚠️ AN ENTRY'S COMMENT SAYS "present by", NOT "added in", AND THE DIFFERENCE IS A
 # CLAIM NOBODY HERE CAN MAKE. A harvest reads the versions that happen to be ON
 # DISK — three of them on 2026-09-27 — so it can prove a key is PRESENT in the
@@ -243,6 +247,8 @@ PER_MODEL_REGION_OVERRIDES = (
     # than "present by", not a looser one. Write "present by" again the moment the older
     # versions are pruned and the absence can no longer be re-measured.
     "VERTEX_REGION_CLAUDE_5_5_SONNET",      # added 2.1.284 (2026-09-28) — absent in .281/.282/.283, measured
+    "VERTEX_REGION_CLAUDE_5_6_OPUS",        # added 2.1.354 (30 Dec 2026) — absent in .352/.353, measured
+    "VERTEX_REGION_CLAUDE_5_6_SONNET",      # added 2.1.354 (30 Dec 2026) — absent in .352/.353, measured
     "VERTEX_REGION_CLAUDE_5_OPUS",          # added 2.1.220 (2026-07-27)
     "VERTEX_REGION_CLAUDE_5_SONNET",
     "VERTEX_REGION_CLAUDE_FABLE_5",
