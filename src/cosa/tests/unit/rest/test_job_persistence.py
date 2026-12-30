@@ -362,7 +362,7 @@ class TestMarkInterruptedJobs( _PersistBase ):
         update_result = MagicMock(); update_result.rowcount = 0
         select_result = MagicMock()
         select_result.scalars.return_value.all.return_value = []
-        self.session.execute.side_effect = [ update_result, select_result, select_result ]   # the last is the cut-off narration lookup
+        self.session.execute.side_effect = [ update_result, select_result, select_result, select_result ]   # the last two are the re-attach and the cut-off narration lookups
         with patch.object( jp, "get_last_available", return_value=None ), \
              patch( "builtins.print" ) as mp:
             counts = jp.mark_interrupted_jobs()

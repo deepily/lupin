@@ -28,6 +28,10 @@ from cosa.agents.shared.stale_server import describe_failure
 from cosa.rest.job_state import JobState
 
 
+class JobDetached( Exception ):
+    """Raised by do_all() when a re-attachable job stops following work that goes on."""
+
+
 class AgenticJobBase( ABC ):
     """
     Abstract base class for Claude Code agentic background jobs.
@@ -116,6 +120,10 @@ class AgenticJobBase( ABC ):
         # Cancellation support (thread-safe: boolean assignment is atomic under CPython GIL)
         self._cancel_requested = False
         self._orchestrator     = None  # Subclasses store their orchestrator here
+
+        # A job in job_persistence.REATTACHABLE_JOB_TYPES only follows work outside this server.
+        self._detach_requested = False  # Set by detach() when the server shuts down
+        self.reattached        = False  # Set by the restore: an earlier server had this job running
 
         # Results (populated by subclasses after execution)
         self.result       = None
@@ -274,7 +282,8 @@ class AgenticJobBase( ABC ):
             - state is the running state, with started_at set, while _execute() runs
             - on success: state is the completed state, completed_at set, result and
               answer_conversational hold the returned text, which is returned
-            - on failure: state is the failed state, completed_at set, error holds describe_failure( e ),
+            - on JobDetached: state stays the running state, and the exception is raised again
+            - on any other failure: state is the failed state, completed_at set, error holds describe_failure( e ),
               answer_conversational is "<failure_prefix>: <error>", and the
               exception is raised again so the pool future sees it
             - with debug on, prints a start line, then the duration or the failure and its traceback
@@ -301,6 +310,10 @@ class AgenticJobBase( ABC ):
                 print( f"[{label}] Completed in {duration:.1f}s" )
 
             return result
+
+        except JobDetached:
+            # Neither done nor failed: the state stays running and the next server follows the work again.
+            raise
 
         except Exception as e:
             self.state        = JobState.FAILED
@@ -613,6 +626,18 @@ class AgenticJobBase( ABC ):
         self._cancel_requested = True
         if self._orchestrator and hasattr( self._orchestrator, '_stop_requested' ):
             self._orchestrator._stop_requested = True
+
+    def detach( self ) -> None:
+        """
+        Ask a re-attachable job to stop following its work and leave that work running.
+
+        Called at server shutdown, only for the types in job_persistence.REATTACHABLE_JOB_TYPES.
+        Such a job must look at the flag often, and raise JobDetached soon after it is set.
+
+        Ensures:
+            - self._detach_requested is True
+        """
+        self._detach_requested = True
 
     def code_ran_to_completion( self ) -> bool:
         """
