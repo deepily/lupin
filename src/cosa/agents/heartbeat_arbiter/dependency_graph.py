@@ -495,18 +495,20 @@ def build_store_blocked_item_index( owed_by_persona ):
 
 def build_store_active_blocker_index( owed_by_persona ):
     """
-    Map each owner→owner wait edge being worked on to the ids of its blocking items.
+    Map each wait edge an answering blocker may quieten to the ids that identify it.
 
-    An edge counts only when every ref that makes it is an item whose status is in_progress. A persona
-    ref, or an item nobody has started, leaves the edge out, so the arbiter keeps nudging it.
+    Those are items the blocker is working, and rows that wait on the blocker by name. An edge made by an
+    item nobody has started is left out, so the arbiter keeps nudging it.
 
     Requires:
         - owed_by_persona is the arbiter's per-poll non-terminal owed read
           { persona: [ { id, status, blocked_by }, ... ] }, or None
 
     Ensures:
-        - returns { ( canonical_holder, canonical_awaited ): frozenset( blocking_item_ids ) }
-        - self-edges, user refs, unresolvable item refs and non-dict rows are ignored
+        - returns { ( canonical_holder, canonical_awaited ): frozenset( ids ) }: the in_progress blocking
+          item's id for an item ref, the waiting row's own id for a persona ref
+        - self-edges, user refs, unresolvable item refs, persona refs on a row with no id, and non-dict rows
+          are ignored
         - None / malformed input → {}; never raises
     """
     if not isinstance( owed_by_persona, dict ):
@@ -523,7 +525,9 @@ def build_store_active_blocker_index( owed_by_persona ):
                 continue
             kind, rid = ref.get( "kind" ), ref.get( "id" )
             if kind == "persona" and isinstance( rid, str ):
-                disqualified.add( ( holder, canonical_persona_key( rid ) or rid ) )
+                awaited = canonical_persona_key( rid ) or rid
+                if awaited != holder and it.get( "id" ) is not None:
+                    blockers.setdefault( ( holder, awaited ), set() ).add( str( it[ "id" ] ) )
             elif kind == "item" and str( rid ) in items_by_id:
                 owner, status = items_by_id[ str( rid ) ]
                 if owner == holder:

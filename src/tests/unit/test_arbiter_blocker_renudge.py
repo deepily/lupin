@@ -156,7 +156,7 @@ def test_a_blocker_who_is_their_own_manager_gets_one_message( tmp_path ):
     assert [ r for r, _ in fleet.gateway.sent ] == [ "Bob" ]
 
 
-def test_active_blocker_index_takes_only_edges_made_entirely_of_in_progress_items():
+def test_active_blocker_index_takes_persona_blocks_and_in_progress_items():
     ref   = lambda i: { "kind": "item", "id": i }
     owed  = {
         "Ann" : [ { "id": "a1", "blocked_by": [ ref( "b1" ), ref( "b2" ), ref( "gone" ), "junk", { "kind": "user", "id": "Rick" } ] } ],
@@ -166,7 +166,8 @@ def test_active_blocker_index_takes_only_edges_made_entirely_of_in_progress_item
                   { "id": "b3", "status": "queued" }, "junk", { "status": "queued" } ],
         "Eve" : "not a list",
     }
-    assert dependency_graph.build_store_active_blocker_index( owed ) == { ( "ann", "bob" ): frozenset( { "b1", "b2" } ) }
+    assert dependency_graph.build_store_active_blocker_index( owed ) == {
+        ( "ann", "bob" ): frozenset( { "b1", "b2" } ), ( "dee", "bob" ): frozenset( { "b1", "d1" } ) }
     assert dependency_graph.build_store_active_blocker_index( None ) == { }
     assert dependency_graph.build_store_active_blocker_index( "junk" ) == { }
 
@@ -201,7 +202,8 @@ def test_an_unreadable_hold_leaves_the_status_post_to_decide( tmp_path, reader )
 
 def test_a_live_edge_with_no_active_blocker_is_nudged_beside_one_that_has( tmp_path ):
     fleet = _Fleet( tmp_path, bob_hold=True )
-    fleet.owed[ "Cara" ] = [ { "id": "row-2", "status": "blocked", "blocked_by": [ { "kind": "persona", "id": "Bob" } ] } ]
+    fleet.owed[ "Cara" ] = [ { "id": "row-2", "status": "blocked", "blocked_by": [ { "kind": "item", "id": "item-10" } ] } ]
+    fleet.owed[ "Bob" ].append( { "id": "item-10", "status": "queued", "blocked_by": [ ] } )
     def poll( seconds ):
         _write_events( fleet.dir, "s-cara", _event( "s-cara", "honored", awaiting="peer:Bob", persona="Cara", ts=_at( seconds ) ) )
         fleet.poll( seconds )
@@ -223,3 +225,74 @@ def test_two_waiters_on_one_item_of_an_answering_blocker_are_each_nudged( tmp_pa
         _write_events( fleet.dir, "s-cara", _event( "s-cara", "honored", awaiting="peer:Bob", persona="Cara", ts=_at( seconds ) ) )
         fleet.poll( seconds )
     assert sorted( "worker Cara" in body for body in fleet.nudges() ) == [ False, True ]
+
+
+def _waits_on_bob( fleet, *rows ):
+    """Make Alice's rows wait on Bob by name, with no blocking item."""
+    fleet.owed[ "Alice" ] = [ { "id": row_id, "title": title, "status": "blocked",
+                                "blocked_by": [ { "kind": "persona", "id": "bob" } ] } for row_id, title in rows ]
+    fleet.owed[ "Bob" ] = [ ]
+
+
+ROW = ( "3837dfc1-6c28-40e1-b0da-02a32764642d", "Turn code-health reuse onboarding into a workflow module" )
+
+
+@pytest.mark.parametrize( "answering", [ "hold", "status" ] )
+def test_a_persona_block_is_nudged_once_per_window_while_the_blocker_answers( tmp_path, answering ):
+    gateway = _PresenceGateway( [ _status_post() ] ) if answering == "status" else _PresenceGateway()
+    fleet   = _Fleet( tmp_path, gateway=gateway, bob_hold=answering == "hold" )
+    _waits_on_bob( fleet, ROW )
+    for seconds, awaiting in INCIDENT:
+        fleet.poll( seconds, awaiting )
+    assert len( fleet.nudges() ) == 1
+
+
+def test_a_persona_block_is_renudged_while_the_blocker_is_silent( tmp_path ):
+    fleet = _Fleet( tmp_path )
+    _waits_on_bob( fleet, ROW )
+    fleet.poll( 0 )
+    fleet.poll( 66 )
+    assert len( fleet.nudges() ) == 2
+
+
+def test_a_second_row_waiting_on_the_same_person_is_nudged_inside_the_window( tmp_path ):
+    fleet = _Fleet( tmp_path, bob_hold=True )
+    _waits_on_bob( fleet, ROW )
+    fleet.poll( 0 )
+    _waits_on_bob( fleet, ROW, ( "row-new", "Another wait" ) )
+    fleet.poll( 66 )
+    assert len( fleet.nudges() ) == 2
+
+
+@pytest.mark.parametrize( "kind", [ "persona", "item" ] )
+def test_the_nudge_names_the_waiting_row_by_full_id_and_title( tmp_path, kind ):
+    fleet = _Fleet( tmp_path )
+    if kind == "persona":
+        _waits_on_bob( fleet, ROW )
+    else:
+        fleet.owed[ "Alice" ][ 0 ].update( id=ROW[ 0 ], title=ROW[ 1 ] )
+    fleet.poll( 0 )
+    assert f"Waiting row {ROW[ 0 ]}: {ROW[ 1 ]}." in fleet.nudges()[ 0 ]
+
+
+def test_the_nudge_lists_three_rows_counts_the_rest_and_cuts_a_long_title( tmp_path ):
+    fleet = _Fleet( tmp_path )
+    _waits_on_bob( fleet, ( "r1", "x" * 200 ), ( "r2", None ), ( "r3", "Third" ), ( "r4", "Fourth" ), ( "r5", "Fifth" ) )
+    fleet.poll( 0 )
+    body = fleet.nudges()[ 0 ]
+    assert f"Waiting row r1: {'x' * 100}…." in body
+    assert "Waiting row r2." in body and "Waiting row r3: Third." in body
+    assert "r4" not in body and "and 2 more." in body
+
+
+def test_the_manager_copy_names_the_row_too( tmp_path ):
+    fleet = _Fleet( tmp_path, resolve_manager_fn=lambda sid, declared_manager=None: { "manager_persona": "Mona" } )
+    _waits_on_bob( fleet, ROW )
+    fleet.poll( 0 )
+    assert [ ROW[ 0 ] in body for recipient, body in fleet.gateway.sent if recipient == "Mona" ] == [ True ]
+
+
+def test_a_persona_ref_on_a_row_with_no_id_or_on_oneself_is_not_quietened():
+    owed = { "Ann": [ { "blocked_by": [ { "kind": "persona", "id": "Bob" } ] },
+                      { "id": "a1", "blocked_by": [ { "kind": "persona", "id": "Ann" }, { "kind": "persona", "id": 7 } ] } ] }
+    assert dependency_graph.build_store_active_blocker_index( owed ) == { }
