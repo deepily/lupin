@@ -7,6 +7,7 @@
 | POST | `/api/embeddings/generate` | JWT | Generate single embedding |
 | POST | `/api/embeddings/batch` | JWT | Generate batch embeddings |
 | GET | `/api/embeddings/info` | JWT | Get embedding engine info |
+| GET | `/api/embeddings/upstream` | JWT or API key | The model server address this server embeds through, or null; never calls the model server |
 
 ## 9. Mode (`/api/mode/*`)
 

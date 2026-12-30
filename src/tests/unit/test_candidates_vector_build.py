@@ -50,6 +50,9 @@ class FakeClient:
     def info( self ):
         return { "engines": engines( self.revision ) }
 
+    def upstream( self ):
+        return None
+
 
 def entry( name, pin, sig="()", doc="", body=None ):
     e = { "id": f"m.{name}", "file": "m.py", "name": name, "sig": sig, "doc": doc, "pin": pin }

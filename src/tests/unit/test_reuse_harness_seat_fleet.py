@@ -69,6 +69,7 @@ def start_in( world, text, **kwargs ):
 
 def test_start_writes_the_key_and_the_credentials_privately_and_spawns_the_first_seat_under_the_profile( world, monkeypatch ):
     monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
+    monkeypatch.delenv( "LUPIN_CONFIG_FILE", raising=False )       # a seat's shell carries it as an empty string
     spawn = spawned()
     assert start_in( world, f"{KEY}\n{SIGNIN}\nthe brief\n", spawn=spawn ) == b"tmux-run-1\n"
     folder = world.home / "runs" / "run-1"
@@ -413,7 +414,8 @@ def test_start_asks_for_the_slice_check_of_the_seat_it_launched( world ):
     with pytest.raises( fleet.Refused, match="outside" ): start_in( world, f"{KEY}\n{SIGNIN}\nthe brief\n", in_slice=refuse, spawn=spawned() )
 
 
-def test_the_config_file_reaches_the_seats_program_through_its_runner_and_not_through_this_process( world ):
+def test_the_config_file_reaches_the_seats_program_through_its_runner_and_not_through_this_process( world, monkeypatch ):
+    monkeypatch.delenv( "LUPIN_CONFIG_FILE", raising=False )       # a seat's shell carries it as an empty string
     inner = answers()
 
     def spawn( *args, **kwargs ):
