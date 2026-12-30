@@ -330,6 +330,7 @@ def build_dm_send_payload(
           reply names the outreach via thread_id, and board-polling receipts
           correlate on the same id
         - body travels inline (DmSendRequest.body is required)
+        - sender_persona names the arbiter, so the recipient's frame is one-way and offers no dm_send reply
         - no topic / question_id / ttl_seconds / expect_reply — dm/send is
           stateless (no tracker), the durable dm-<persona> board write in
           `_emit_dm` remains the receipt-polling substrate
@@ -338,9 +339,12 @@ def build_dm_send_payload(
           A required argument turns every omission into a TypeError at the call
           site instead of a quiet 422 at runtime
     """
+    from lupin_cli.claude_code.hooks.lib.hook_common import ARBITER_DM_PERSONA
     return {
         "sender_session_id" : sender_session_id,
         "sender_project"    : sender_project,
+        "sender_persona"    : ARBITER_DM_PERSONA,
+        "sender_icon"       : "🛰️",
         "recipient_persona" : recipient_persona,
         "body"              : body,
         "thread_id"         : thread_id,
