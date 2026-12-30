@@ -24,10 +24,10 @@ from cosa.agents.demo_builder.card import length_seconds
 from cosa.agents.demo_builder.explore import spoken_seconds
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.demo_narration.job import CLOSING_KEY, TITLE_KEY
-from cosa.agents.podcast_generator.state import strip_prosody_markers
+from cosa.agents.podcast_generator.state import VOICE_TYPE_BY_SPEAKER, strip_prosody_markers
 from cosa.agents.process_explainer import architecture_check, checks, run_folder, scenes
 from cosa.agents.process_explainer.job import draw_stills
-from cosa.agents.process_explainer.voices import RATE_KEY
+from cosa.agents.process_explainer.voices import narrator_of, words_per_minute_of
 from cosa.agents.shared.config_loader import required_non_negative_float
 from cosa.config.configuration_manager import ConfigurationManager
 from cosa.rest.routers._scope_registry import build_scope_registry
@@ -102,24 +102,26 @@ def word_budget( target_seconds, card_seconds, words_per_minute ):
     return max( int( ( target_seconds - card_seconds ) * words_per_minute / 60 ), 0 )
 
 
-def read_budget( length, config_mgr=None ):
+def read_budget( length, speaker=None, config_mgr=None ):
     """
     Work out the word budget for a length written as a person writes it.
 
     Requires:
         - length is text such as "90 seconds" or "1.5 min"
+        - speaker is who will narrate, a podcast voice in lower case, or None for the default narrator
 
     Ensures:
-        - returns { target_seconds, card_seconds, words_per_minute, words }, with the rate and the cards read from lupin-app.ini now
+        - returns { target_seconds, card_seconds, words_per_minute, words }, with the speaker's rate and the cards read now
 
     Raises:
         - ValueError when length_seconds cannot read the length, so the caller says the length it understood and asks
-        - MissingConfigKeyError or ValueError as the INI readers raise them
+        - MissingConfigKeyError or ValueError as narrator_of and words_per_minute_of raise them
     """
     target = length_seconds( length )
     if target is None: raise ValueError( f"cannot read a length from '{length}'. Say it as, for example, '90 seconds' or '1.5 min'" )
     cards  = sum( required_non_negative_float( key, config_mgr ) for key in ( TITLE_KEY, CLOSING_KEY ) )
-    rate   = required_non_negative_float( RATE_KEY, config_mgr )
+    named  = {} if speaker is None else { "speaker": speaker }
+    rate   = words_per_minute_of( narrator_of( named, config_mgr ), config_mgr )
     return { "target_seconds": target, "card_seconds": cards, "words_per_minute": rate, "words": word_budget( target, cards, rate ) }
 
 
@@ -131,9 +133,9 @@ def preview_seconds( data, config_mgr=None ):
         - data is a scene file's data, as load_scenes returns it
 
     Ensures:
-        - returns the title card, every line at the speaking rate, and the closing card, added up, in seconds
+        - returns the title card, every line at its narrator's speaking rate, and the closing card, added up, in seconds
     """
-    rate = required_non_negative_float( RATE_KEY, config_mgr )
+    rate = words_per_minute_of( narrator_of( data, config_mgr ), config_mgr )
     said = sum( spoken_seconds( strip_prosody_markers( line[ "text" ] ), rate ) for scene in data[ "scenes" ] for line in scene[ "lines" ] )
     return said + sum( required_non_negative_float( key, config_mgr ) for key in ( TITLE_KEY, CLOSING_KEY ) )
 
@@ -151,7 +153,7 @@ def run_checks( scene_path, repos, folder, check=None ):
         - prints one line for the stills and one for every quote and narration line, with the line's result
         - returns 0 when every quote and line passed, and 1 when the check stopped, with the reason printed
         - a drawing of code or settings is also checked by architecture_check, which can stop it the same way
-        - returns 2, with the fault printed, when the scene file, a still or the browser cannot be used
+        - returns 2, with the fault printed, when the scene file, a still, the browser or the default narrator cannot be used
     """
     check  = checks.check_explainer if check is None else check
     folder = Path( folder )
@@ -166,7 +168,7 @@ def run_checks( scene_path, repos, folder, check=None ):
         _print_checks( stopped.checks )
         print( f"STOPPED:\n{stopped}" )
         return REFUSED
-    except ( ScriptError, ComposeError ) as error:
+    except ( ScriptError, ComposeError, ValueError ) as error:
         print( f"cannot check: {error}" )
         return UNREADABLE
     _print_checks( result )
@@ -267,6 +269,7 @@ def main( argv=None, repos=None ):
     check.add_argument( "--out", help="where the stills and checks.json go; default is a folder under io/process-explainer" )
     budget = sub.add_parser( "budget", help="how many words a video of this length can hold" )
     budget.add_argument( "length", help="for example '90 seconds' or '1.5 min'" )
+    budget.add_argument( "--speaker", choices=sorted( VOICE_TYPE_BY_SPEAKER ), type=str.lower, help="who will narrate; left out, the default narrator" )
     back   = sub.add_parser( "copy-back", help="copy a run's edited scene file beside the explainer" )
     back.add_argument( "run_id" )
     try:
@@ -276,9 +279,9 @@ def main( argv=None, repos=None ):
     repos = host_repos() if repos is None else repos
     if args.command == "budget":
         try:
-            found = read_budget( args.length )
+            found = read_budget( args.length, args.speaker )
         except ValueError as error:
-            print( f"cannot read the length: {error}" )
+            print( f"cannot work out the budget: {error}" )
             return UNREADABLE
         print( f"{found[ 'words' ]} words: {found[ 'target_seconds' ]} s, less {found[ 'card_seconds' ]:g} s of cards, at {found[ 'words_per_minute' ]:g} words a minute" )
         return OK

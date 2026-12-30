@@ -17,8 +17,9 @@ from cosa.agents.demo_narration.video_folder import CARDS, NARRATION
 from cosa.agents.process_explainer.draw import draw
 from cosa.agents.process_explainer.record import DRAWN_NAME, check_browser, record_video
 from cosa.agents.process_explainer.timing import times_for
+from cosa.agents.process_explainer.voices import narrator_of
 from cosa.agents.shared.config_loader import required_non_negative_float
-from lupin_mcp.demo_video.compose import DEFAULT_SPEAKER, ComposeError, compose, resolve_output_path, voice_sentences
+from lupin_mcp.demo_video.compose import ComposeError, compose, resolve_output_path, voice_sentences
 
 PREVIEW_NAME = "preview.mp4"   # the silent video's name in a run folder; a narrated one is video_folder.NARRATED_NAME
 
@@ -43,6 +44,7 @@ def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop 
         - returns { "times", "title_seconds", "unconfirmed", "frames", "drawn" }: the times of times_for, the length of
           the title card before them (0 with no card), the numbers of the sentences whose speech may be cut off, counted
           from 1, and record_video's two counts
+        - the narrator is the one narrator_of names, the same in a preview and a narrated video
         - nothing is voiced until the run folder takes files and ffmpeg, ffprobe and Chromium are there
         - every sentence is voiced before anything is drawn, and compose() gets the same voice, so it buys nothing
         - the cards last as long as the INI settings of every demo video say, read now
@@ -57,6 +59,7 @@ def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop 
 
     Raises:
         - ScriptError for a chart that cannot be drawn, before any speech
+        - MissingConfigKeyError or ValueError for a default narrator that narrator_of refuses, before any speech
         - ComposeError, before any speech, for a wrong output_path, a folder that takes no files, or a missing tool
         - ComposeError naming the sentence, counted from 1, whose speech failed or could not be saved
         - ComposeError naming the time the drawing stopped at, or saying why the joining failed
@@ -66,7 +69,7 @@ def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop 
     folder    = output.parent
     # Spaced as compose() will read them back, so that both passes ask the voice for the same words.
     sentences = [ " ".join( line[ "text" ].split() ) for scene in scenes[ "scenes" ] for line in scene[ "lines" ] ]
-    speaker   = scenes.get( "speaker", DEFAULT_SPEAKER )
+    speaker   = narrator_of( scenes )
     lengths   = { "title_seconds": required_non_negative_float( TITLE_KEY ), "closing_seconds": required_non_negative_float( CLOSING_KEY ) }
     texts     = { NARRATION: "\n\n".join( sentences ) + "\n", CARDS: json.dumps( { "title": scenes.get( "title_card" ), "closing": scenes.get( "closing_card" ) }, indent=2 ) }
     draw( scenes, times_for( scenes, [ 1 ] * len( sentences ) ), 0 )

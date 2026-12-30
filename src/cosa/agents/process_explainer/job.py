@@ -31,7 +31,7 @@ from cosa.agents.process_explainer.record import write_stills
 from cosa.agents.process_explainer.scenes import load_scenes
 from cosa.agents.process_explainer.timing import times_for
 from cosa.agents.process_explainer.video import PREVIEW_NAME, make_video
-from cosa.agents.process_explainer.voices import RATE_KEY, PacingVoice
+from cosa.agents.process_explainer.voices import PacingVoice, narrator_of, words_per_minute_of
 from cosa.agents.shared.config_loader import required_non_negative_float
 from cosa.agents.shared.stale_server import describe_failure
 from cosa.orchestration.agy.runtime import KNOWN_AGY_VERSIONS
@@ -66,7 +66,7 @@ def draw_stills( data, folder, config_mgr=None ):
     Raises:
         - ScriptError as draw raises it; ComposeError as write_stills raises it
     """
-    rate      = required_non_negative_float( RATE_KEY, config_mgr )
+    rate      = words_per_minute_of( narrator_of( data, config_mgr ), config_mgr )
     durations = [ spoken_seconds( strip_prosody_markers( line[ "text" ] ), rate ) for scene in data[ "scenes" ] for line in scene[ "lines" ] ]
     return write_stills( data, times_for( data, durations ), folder, STILL_LEAD )
 

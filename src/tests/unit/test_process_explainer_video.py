@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -84,9 +85,8 @@ def folder( tmp_path ):
 
 def silent():
     """The silent voice, at a rate that keeps a test's video short."""
-    voice = voices.PacingVoice()
-    voice.words_per_minute = RATE
-    return voice
+    keys = ( voices.rate_key( "female" ), voices.rate_key( "male" ) )
+    return voices.PacingVoice( SimpleNamespace( get_required=lambda key, **options: { name: float( RATE ) for name in keys }[ key ] ) )
 
 
 @pytest.fixture
@@ -176,7 +176,7 @@ def test_odd_spacing_in_a_line_is_not_bought_twice( folder, tmp_path, quick_reco
     assert client.bought == [ "Ann asks.", "Bob reads it." ]
 
 
-@pytest.mark.parametrize( "more, spoken_by", [ ( {}, "Maria" ), ( { "speaker": "MARIA" }, "Maria" ), ( { "speaker": "Quinn" }, "Quinn" ) ] )
+@pytest.mark.parametrize( "more, spoken_by", [ ( {}, "Mr. Radio" ), ( { "speaker": "MARIA" }, "Maria" ), ( { "speaker": "Quinn" }, "Quinn" ) ] )
 def test_the_scene_file_says_who_speaks( folder, quick_recorder, more, spoken_by ):
     asked = []
     class Voice( voices.PacingVoice ):
@@ -185,8 +185,16 @@ def test_the_scene_file_says_who_speaks( folder, quick_recorder, more, spoken_by
             asked.append( segment.speaker )
             return await super().generate_segment_audio( segment, index, language )
     make( folder, Voice(), scenes_of( **more ) )
-    assert asked == [ more.get( "speaker", "Maria" ) ] * 8
+    assert asked == [ more.get( "speaker", "Mr. Radio" ) ] * 8
     assert PodcastTTSClient( api_key="x" ).get_voice_config_for_speaker( asked[ 0 ] ).name == PodcastTTSClient( api_key="x" ).get_voice_config_for_speaker( spoken_by ).name
+
+
+def test_a_wrong_default_narrator_is_refused_before_any_speech( folder, tmp_path, monkeypatch, quick_recorder ):
+    monkeypatch.setattr( voices, "required_text", lambda key, config_mgr=None: "Morgan" )
+    client = CountingClient()
+    with pytest.raises( ValueError, match="which is no podcast voice" ):
+        make( folder, voices.SavedVoice( client, tmp_path / "clips" ), scenes_of(), name="narrated.mp4" )
+    assert client.bought == [ ]
 
 
 def test_files_from_an_earlier_run_are_replaced( folder, pacing, quick_recorder ):
