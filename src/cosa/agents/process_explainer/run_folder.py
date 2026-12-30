@@ -19,7 +19,9 @@ from cosa.agents.process_explainer import notes
 from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_be_narrated
 from cosa.agents.process_explainer.scenes import load_scenes
 from cosa.agents.process_explainer.video import PREVIEW_NAME
+from cosa.agents.process_explainer.voices import narrator_of
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
+from cosa.config.configuration_manager import MissingConfigKeyError
 from cosa.utils.file_hash import file_sha256
 from lupin_mcp.demo_video.demo_script import ScriptError
 
@@ -90,6 +92,8 @@ def find_run_folder( run_id, repos, project_root=None ):
     except ScriptError as error:
         raise RunNotFound() from error
     return directory, run, scenes
+
+NARRATOR_NOT_RECORDED = "The narrator of this preview was not recorded, so narrating uses the voice set now."
 
 
 def start_run( directory, job_id, source, content, answers, dry_run ):
@@ -222,12 +226,26 @@ def narration_refusal( directory, run, repos ):
     Ensures:
         - a dry run is always refused, whatever checks.json says
         - otherwise refuses unless read_checks, read now, passes may_be_narrated
+        - refuses when run.json names the preview's narrator and narrator_of now gives another, or cannot say
+        - a run.json with no narrator is not refused for that
     """
     if run.get( "dry_run" ) is not False: return "This run was a dry run, so it can never be narrated. Start a preview run."
     if notes.read_notes( directory ) is not None: return "Notes were sent about this run's charts, so it cannot be narrated. A new preview run answers them."
     if not may_be_narrated( _current_checks( directory, repos ) ):
         return "The narration has not passed its checks as it stands now, so it cannot be narrated."
-    return None
+    return _narrator_refusal( directory, run )
+
+
+def _narrator_refusal( directory, run ):
+    """Say that the voice has changed since the preview was timed, or None when it has not."""
+    timed = run.get( "narrator" )
+    if timed is None: return None
+    try:
+        now = narrator_of( load_json_dict( Path( directory ) / SCENES_NAME, default={ } ) )
+    except ( MissingConfigKeyError, ValueError ) as error:
+        return f"The preview was timed for {timed}, and who would narrate now cannot be worked out: {error}"
+    if now.lower() == timed.lower(): return None
+    return f"The preview was timed for {timed}, and narrating now would use {now}. Start a new preview run and narrate that one."
 
 
 def docs_file_address( directory, name, project_root=None ):
@@ -245,7 +263,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
 
     Ensures:
         - returns { notes, run_id, folder, title, explainer, source, dry_run, answers, stage, stopped_because, busy, checks,
-          may_narrate, why_not, narrated, narrated_video, claim_lost, target_seconds, seconds, video, scenes_sha256, scenes }
+          may_narrate, why_not, narrator_note, narrated, narrated_video, claim_lost, target_seconds, seconds, video, scenes_sha256, scenes }
         - notes is None until notes were sent; then { sent_at, texts (a text per scene name), answered_by (the run id of
           the new preview that answers them, or None), claude_working (unanswered, and the waiting command looked within
           a minute) }
@@ -261,6 +279,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
           preview; narrated_start and narrated_end belong to narrated.mp4, and are None when its job recorded none
         - video is the preview's address, or None when there is no preview.mp4
         - narrated is what is_narrated says of the folder, and narrated_video is narrated.mp4's address or None
+        - narrator_note is NARRATOR_NOT_RECORDED for an unnarrated preview whose run.json names no narrator, or None
     """
     directory = Path( directory )
     checks    = _current_checks( directory, repos )
@@ -304,6 +323,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         "checks"          : { key: checks[ key ] for key in ( "result", "cause", "detail", "quotes" ) } if checks else None,
         "may_narrate"     : refusal is None,
         "why_not"         : refusal,
+        "narrator_note"   : NARRATOR_NOT_RECORDED if run.get( "narrator" ) is None and ( directory / PREVIEW_NAME ).is_file() and not folders.is_narrated( directory ) else None,
         "narrated"        : folders.is_narrated( directory ),
         "narrated_video"  : docs_file_address( directory, folders.NARRATED_NAME, project_root ) if ( directory / folders.NARRATED_NAME ).is_file() else None,
         "target_seconds"  : scenes[ "target_seconds" ],

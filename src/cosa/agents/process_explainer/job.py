@@ -372,6 +372,7 @@ class ProcessExplainerJob( AgenticJobBase ):
                 self._set_stage( runs.CANCELLED, "cancelled after the checks" )
                 return f"The explainer preview was cancelled after the checks. Run {run_id} keeps the checks; nothing was drawn."
             self._set_stage( runs.DRAWING )
+            narrator = narrator_of( scenes )   # the voice the preview is about to be timed for
             await self._say( "The checks passed. Drawing the preview." )
             made = await asyncio.to_thread( self.video_fn, scenes, PacingVoice(), self._directory / PREVIEW_NAME, self._on_voiced, self._on_progress, self._should_stop )
             if made is None:
@@ -381,7 +382,7 @@ class ProcessExplainerJob( AgenticJobBase ):
             title_seconds = required_non_negative_float( TITLE_KEY ) if scenes.get( "title_card" ) else 0.0
             closing       = required_non_negative_float( CLOSING_KEY ) if scenes.get( "closing_card" ) else 0.0
             seconds       = round( title_seconds + made[ "times" ][ -1 ][ "end" ] + closing, 2 )
-            self._set_stage( runs.READY, times=made[ "times" ], title_seconds=title_seconds, seconds=seconds )
+            self._set_stage( runs.READY, times=made[ "times" ], title_seconds=title_seconds, seconds=seconds, narrator=narrator )
             folders.write_title( self._directory, scenes[ "title" ] )
             self.artifacts[ "video_path" ] = f"{folders.DEMO_DIR.removeprefix( 'io/' )}/{folders.relative_name( self._directory )}/{PREVIEW_NAME}"
             self.artifacts[ "abstract" ]   = f"{link}\n\nThe preview runs {seconds:.0f} seconds; the target is {scenes[ 'target_seconds' ]}. Run {run_id}, from {self.source}."

@@ -90,6 +90,7 @@ def narration( door, tmp_path, monkeypatch ):
     monkeypatch.setattr( narrate, "SavedVoice", lambda client: voices.SavedVoice( client, tmp_path / "clips" ) )
     monkeypatch.setattr( narrate, "make_video", door.joined )
     checks.check_explainer( door.run / runs.SCENES_NAME, door.repos, door.run, config=door.config, agy_bin=str( door.agy ), runner=StandIn() )
+    name_the_narrator( door, narrator_now( door ) )   # as the preview job leaves a run
     return door
 
 
@@ -498,3 +499,64 @@ def test_a_scene_copy_that_stops_passing_inside_the_function_buys_nothing( narra
     with pytest.raises( ValueError, match="The scene file cannot be used" ):
         narrate.make_compose( SimpleNamespace( id_hash="px-1" ), narration.run )( None, None, None )
     assert narration.paid.bought == []
+
+
+# ---- the narrator the preview was timed for
+
+def name_the_narrator( site, name ):
+    """Write run.json's narrator as the preview job does; None takes the field out."""
+    run = run_of( site )
+    run.pop( "narrator", None )
+    if name is not None: run[ "narrator" ] = name
+    ( site.run / runs.RUN_NAME ).write_text( json.dumps( run ) )
+
+
+def ask_to_narrate( site ):
+    """Call the narrate door with the site's stand-in flow behind it."""
+    asking = client()
+    asking.app.dependency_overrides[ get_ask_flow ] = lambda: site.flow
+    return asking.post( "/api/explainers/narrate", params={ "id": RUN_ID } )
+
+
+def view_of( site ):
+    return client().get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()
+
+
+def narrator_now( site ):
+    return voices.narrator_of( json.loads( ( site.run / runs.SCENES_NAME ).read_text() ) )
+
+
+def test_a_preview_timed_for_another_voice_is_refused_at_the_door_and_buys_nothing( narration ):
+    name_the_narrator( narration, "Somebody Else" )
+    now    = narrator_now( narration )
+    answer = ask_to_narrate( narration )
+    said   = f"The preview was timed for Somebody Else, and narrating now would use {now}. Start a new preview run and narrate that one."
+    assert answer.status_code == 409 and answer.json()[ "detail" ][ "message" ] == said
+    assert ( view_of( narration )[ "may_narrate" ], view_of( narration )[ "why_not" ] ) == ( False, said )
+    assert narration.paid.bought == [] and narration.flow.given == []
+
+
+@pytest.mark.parametrize( "spell", [ str, str.upper ] )
+def test_a_preview_timed_for_this_voice_may_be_narrated( narration, spell ):
+    name_the_narrator( narration, spell( narrator_now( narration ) ) )
+    view = view_of( narration )
+    assert ( view[ "may_narrate" ], view[ "why_not" ], view[ "narrator_note" ] ) == ( True, None, None )
+
+
+def test_a_narrator_that_cannot_be_worked_out_now_is_refused_in_words( narration, monkeypatch ):
+    name_the_narrator( narration, "Mr. Radio" )
+    def broken( scenes ): raise ValueError( "no such voice" )
+    monkeypatch.setattr( runs, "narrator_of", broken )
+    view = view_of( narration )
+    assert view[ "may_narrate" ] is False and view[ "why_not" ].endswith( "cannot be worked out: no such voice" )
+
+
+def test_an_old_run_with_no_narrator_is_narrated_and_the_page_and_card_say_so( narration ):
+    name_the_narrator( narration, None )
+    ( narration.run / runs.PREVIEW_NAME ).write_bytes( b"mp4" )
+    view = view_of( narration )
+    assert ( view[ "may_narrate" ], view[ "narrator_note" ] ) == ( True, runs.NARRATOR_NOT_RECORDED )
+    assert ask_to_narrate( narration ).status_code == 200
+    narration.flow.given[ 0 ][ "job" ].do_all()
+    assert runs.NARRATOR_NOT_RECORDED in [ message for message, _ in narration.cards ]
+    assert view_of( narration )[ "narrator_note" ] is None
