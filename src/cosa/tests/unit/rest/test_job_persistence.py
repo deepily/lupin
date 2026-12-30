@@ -239,7 +239,7 @@ class TestPersistCreated( _PersistBase ):
         self.session.add.side_effect = RuntimeError( "boom" )
         with patch( "builtins.print" ) as mp:
             jp.persist_job_created_from_metadata( "j1", "u1", {} )
-        self.assertTrue( any( "persist_job_created" in str( c ) for c in mp.call_args_list ) )
+        self.assertTrue( any( "j1 is queued and will run, but its row was not saved" in str( c ) for c in mp.call_args_list ) )
 
 
 class TestPersistStarted( _PersistBase ):

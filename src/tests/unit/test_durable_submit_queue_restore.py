@@ -329,6 +329,8 @@ class _StatefulJobHistory:
     def __enter__( self ): return self
     def __exit__( self, *a ): return False
 
+    def get_bind( self ): return MagicMock()
+
     # session surface used by persist_job_created + get_restorable_jobs -----
     def get( self, _model, id_hash ):
         return self.rows.get( id_hash )

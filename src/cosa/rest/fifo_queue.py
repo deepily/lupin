@@ -1,3 +1,4 @@
+import itertools
 from collections import OrderedDict
 from datetime import datetime
 from typing import Any, Optional
@@ -45,6 +46,7 @@ class FifoQueue:
         
         self.queue_list      = [ ]
         self.queue_dict      = OrderedDict()
+        self._arrivals       = itertools.count()
         self.push_counter    = 0
         self.last_queue_size = 0
         # used to track if the queue is in focus mode or not, in the future. We're going to have to tackle multitasking mode.
@@ -107,6 +109,7 @@ class FifoQueue:
             raise TypeError( f"Job must implement QueueableJob protocol, got {type( item ).__name__}" )
 
         with self._lock:
+            item.queue_arrival = next( self._arrivals )   # where put_back() returns it to
             self.queue_list.append( item )
             self.queue_dict[ item.id_hash ] = item
             self.push_counter += 1
@@ -402,21 +405,45 @@ class FifoQueue:
             self.queue_dict.clear()
             self.push_counter = 0
     
-    def take_all( self ) -> list[Any]:
+    def take_all( self, may_take=None ) -> list[Any]:
         """
-        Remove every item in one step under the queue lock, and return them.
+        Remove items in one step under the queue lock, and return them.
+
+        Requires:
+            - may_take is None, or a callable job -> bool that is called once per item, under the lock
 
         Ensures:
-            - the queue is empty and push_counter is 0, as after clear()
+            - removes every item, or those may_take accepts; the rest stay in their order
+            - push_counter is 0 once the queue is emptied
             - returns the items it removed: one popped earlier or pushed later is not among them
 
         Returns:
             list[Any]: the removed items, oldest first
         """
         with self._lock:
-            taken = self.queue_list.copy()
-            self.clear()
+            taken = [ item for item in self.queue_list if may_take is None or may_take( item ) ]
+            if len( taken ) == len( self.queue_list ):
+                self.clear()
+            else:
+                for item in taken: del self.queue_dict[ item.id_hash ]
+                self.queue_list = list( self.queue_dict.values() )
             return taken
+
+    def put_back( self, items ) -> None:
+        """
+        Return items that take_all() removed to their places among the ones queued now.
+
+        Requires:
+            - each item was added by push()
+
+        Ensures:
+            - each item sits before every item pushed after it, and after every item pushed before it
+        """
+        with self._lock:
+            for item in items:
+                later = ( at for at, other in enumerate( self.queue_list ) if other.queue_arrival > item.queue_arrival )
+                self.queue_list.insert( next( later, len( self.queue_list ) ), item )
+            self.queue_dict = OrderedDict( ( item.id_hash, item ) for item in self.queue_list )
 
     def get_jobs_for_user( self, user_id: str ) -> list[Any]:
         """

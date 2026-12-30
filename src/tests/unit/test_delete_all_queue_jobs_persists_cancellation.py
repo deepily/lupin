@@ -32,9 +32,9 @@ class _Queue:
     def size( self ):                     return len( self.jobs )
     def clear( self ):                    self.jobs.clear()
 
-    def take_all( self ):
-        taken = self.get_all_jobs()
-        self.clear()
+    def take_all( self, may_take=None ):
+        taken = [ j for j in self.jobs if j.id_hash not in self.undeletable and ( may_take is None or may_take( j ) ) ]
+        self.jobs[ : ] = [ j for j in self.jobs if j not in taken ]
         return taken
 
     def get_jobs_for_user( self, uid ):   return [ j for j in self.jobs if j.owner == uid ]
@@ -96,6 +96,14 @@ def test_a_user_clearing_todo_persists_only_the_jobs_actually_deleted( persisted
     assert response.json()[ "items_deleted" ] == 1, "a job the queue refused to delete was counted"
     assert persisted == [ "mine-1" ]
     assert [ j.id_hash for j in queue.jobs ] == [ "mine-2", "theirs" ]
+
+
+def test_a_user_clearing_done_counts_only_the_jobs_actually_deleted( persisted ):
+    queue = _Queue( [ _Job( "gone", "user-1" ), _Job( "stuck", "user-1" ) ], undeletable=[ "stuck" ] )
+
+    response = _delete( USER, "done", queue )
+
+    assert response.json()[ "items_deleted" ] == 1
 
 
 def test_a_user_clearing_a_queue_that_is_not_cancellable_persists_nothing( persisted ):

@@ -15,7 +15,7 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool
 
 import cosa.research.preference_replay.scratch_db  # noqa: F401  registers the SQLite rendering of JSONB
 import cosa.utils.util as du
@@ -78,9 +78,9 @@ def test_every_named_exception_is_a_real_unsaved_job_type_with_a_reason():
 
 
 @pytest.fixture
-def job_table():
-    """A real job_history table that the persistence module reads and writes."""
-    engine = create_engine( "sqlite://", connect_args={ "check_same_thread": False }, poolclass=StaticPool )
+def job_table( tmp_path ):
+    """A real job_history table with one connection per session, for the persistence module."""
+    engine = create_engine( f"sqlite:///{tmp_path}/jobs.db", poolclass=NullPool )
     JobHistory.__table__.create( engine )
     ServerLifecycle.__table__.create( engine )
 

@@ -1393,17 +1393,30 @@ class TodoFifoQueue( FifoQueue ):
         if self.debug:
             print( f"[TODO-QUEUE] Added job, emitted pending→todo, and notified consumer: {item.id_hash}" )
 
-    def take_all( self ) -> list[Any]:
+    def take_all( self, may_take=None ) -> list[Any]:
         """
-        Take every waiting job, between pushes and between consumer pops.
+        Take waiting jobs, between pushes and between consumer pops.
 
         Overrides the parent's take_all.
 
         Ensures:
             - as the parent, and no push is half done when the jobs are taken
+            - wakes the consumer so it recalculates what is eligible
         """
         with self.condition:
-            return super().take_all()
+            taken = super().take_all( may_take )
+            self.condition.notify()
+            return taken
+
+    def put_back( self, items ) -> None:
+        """
+        Return taken jobs to their places, and wake the consumer for them.
+
+        Overrides the parent's put_back.
+        """
+        with self.condition:
+            super().put_back( items )
+            self.condition.notify()
 
     def delete_by_id_hash( self, id_hash: str ) -> bool:
         """

@@ -26,6 +26,7 @@ import os
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
+from sqlalchemy import text
 from sqlalchemy import update, select, func, and_
 
 from cosa.rest.db.database import get_db
@@ -310,6 +311,25 @@ def _build_metadata_json( metadata ):
 # Persistence functions (fire-and-forget)
 # ---------------------------------------------------------------------------
 
+# The todo queue writes the new row while it holds its lock, so PostgreSQL gives that write this long.
+WRITE_TIMEOUT_MS = 2000
+
+
+def _limit_write( session ):
+    """
+    Cap the statements of this transaction on PostgreSQL, so a blocked write gives up.
+
+    Requires:
+        - session has not yet run a statement in its transaction
+
+    Ensures:
+        - on PostgreSQL each later statement is cancelled after WRITE_TIMEOUT_MS
+        - the limit ends with the transaction; other databases get none
+    """
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute( text( f"SET LOCAL statement_timeout = {WRITE_TIMEOUT_MS}" ) )
+
+
 def persist_job_created_from_metadata( job_id, user_id, metadata ):
     """
     Insert a new job_history row with status='pending'.
@@ -323,13 +343,15 @@ def persist_job_created_from_metadata( job_id, user_id, metadata ):
 
     Ensures:
         - Row inserted into job_history with status='pending'
-        - Never raises — logs warning on failure
+        - on PostgreSQL, a statement waiting past WRITE_TIMEOUT_MS is abandoned and warned about
+        - Never raises; a failed write prints an error naming the job and saying a restart would lose it
     """
     if not _is_persistence_enabled():
         return
 
     try:
         with get_db() as session:
+            _limit_write( session )
             # Idempotent create (row 2817b0f5): on restart the durable-queue restore
             # re-pushes preserved jobs under their ORIGINAL id_hash, which re-fires the
             # PENDING->QUEUED transition and reaches here again. id_hash is the PK, so a
@@ -353,7 +375,7 @@ def persist_job_created_from_metadata( job_id, user_id, metadata ):
             )
             session.add( job )
     except Exception as e:
-        print( f"[WARN] persist_job_created_from_metadata failed for {job_id}: {e}" )
+        print( f"[ERROR] {job_id} is queued and will run, but its row was not saved, so a restart would lose it: {e}" )
 
 
 def persist_job_paused_state( job_id, paused ):
@@ -435,6 +457,7 @@ def persist_job_cancelled( job_id ):
 
     try:
         with get_db() as session:
+            _limit_write( session )
             row = session.get( JobHistory, job_id )
             if row is None:
                 return True
