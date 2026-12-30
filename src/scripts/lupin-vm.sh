@@ -315,13 +315,19 @@ Harness runs:
   harness-run <run-id> <driver args>
                          start one run on the VM as the unit reuse-run-<run-id>, from the clone in /mnt/lupin-data/reuse-experiment
                          with its variables.env and sheet-config.json. It adds --run-id, --repo-root, --data-root,
-                         --hold-dir, --workflow-stamp, --sheet-config and
+                         --hold-dir, --keep-hold-on-failure, --status-dir, --workflow-stamp, --sheet-config and
                          --sheet-freeze (LUPIN_VM_SHEET_FREEZE, default F1) itself. Follow it on the VM with
                          journalctl --user -u reuse-run-<run-id> -f
+                         and stop it there with  systemctl --user stop reuse-run-<run-id>
+                         A stopped run cleans up after itself for up to LUPIN_VM_STOP_SECONDS (default 900), then it is
+                         killed. Either way a last step removes its seats, container, database and hold file, and
+                         writes status/<run-id>.end.json in the experiment folder. It refuses while another run holds the VM.
+  harness-cleanup <run-id>
+                         do that last step by hand, such as after a reboot of the VM. It refuses while the run is alive.
 
 Hold files: while any file is in $VM_HOLD_DIR on the VM, deploy, push-bundle --checkout, push-repo,
 push-env, install-voice, svc up|down|restart, vm-stop and vm-suspend refuse and name it. A harness run writes
-its own file there; a person removes one a crashed run left. LUPIN_VM_HOLD_DIR names another folder.
+its own file there; harness-cleanup removes one a crashed run left. LUPIN_VM_HOLD_DIR names another folder.
 
 Env: LUPIN_GCP_PROJECT_ID (required), LUPIN_VM_NAME, LUPIN_VM_ZONE
      LUPIN_VM_DEV_EMAIL (push-env only, required there): the notify target address; read from the
@@ -505,7 +511,7 @@ wait_for_epoch() {
 
 # ---- hold files of a running experiment (plan 3, section 7.4.2, item 4) ----
 # A harness run on the VM writes its own file in $VM_HOLD_DIR and removes it at the end. While any file is there,
-# every verb that would change or stop the VM refuses and names it. A person removes the file a crashed run left.
+# every verb that would change or stop the VM refuses and names it. harness-cleanup removes the file a crashed run left.
 # A check that cannot be made refuses too, so a stopped VM is started before vm-stop or vm-suspend.
 # $1 = the verb. --dry-run contacts nothing. Call after require_project.
 refuse_while_held() {
@@ -522,7 +528,7 @@ refuse_while_held() {
     [ -z "$held" ] && return 0
     die "$1 refused: a run holds $VM_NAME, so nothing was changed. Hold files:
 $held
-If the run that wrote a file has crashed, a person removes that file and runs $1 again."
+If the run that wrote a file has crashed, a person runs harness-cleanup with the run id, which is the file's name, and then $1 again."
 }
 
 # ---- run one script on the VM, or print it under --dry-run ----------------
@@ -1704,8 +1710,8 @@ echo \"hooks: every template hook command is in settings.json\""
                 --command "$RCMD_VOICE"
         fi
         ;;
-    harness-run|harness-setup|harness-provision)
-        # The two verbs of the harness live in a library of their own. The arm trees leave it out, so a seat there cannot read it.
+    harness-run|harness-cleanup|harness-setup|harness-provision)
+        # The verbs of the harness live in a library of their own. The arm trees leave it out, so a seat there cannot read it.
         HARNESS_VERBS="$( dirname "${BASH_SOURCE[0]}" )/lib/reuse-harness-vm.sh"
         [ -f "$HARNESS_VERBS" ] || die "$SUBCMD is not in this checkout: no $HARNESS_VERBS"
         . "$HARNESS_VERBS"
