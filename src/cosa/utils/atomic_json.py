@@ -1,5 +1,5 @@
 """
-Atomic file writers and JSON readers shared by the arbiter and the explainer.
+Atomic file writers and JSON readers that many modules share.
 
 The hook library under `lupin_cli/claude_code/hooks/lib` keeps its own copies, because
 a hook must not import `cosa`.
