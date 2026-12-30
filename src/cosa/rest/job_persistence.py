@@ -22,6 +22,7 @@ Usage:
         is_agentic_job_type
     )
 """
+import os
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
@@ -86,6 +87,8 @@ AGENTIC_JOB_TYPES = frozenset( {
                    # to survive server reloads. Discovered when Phase D scheduled job was lost
                    # repeatedly on uvicorn hot-reload.
     "process_explainer",  # a waiting preview survives a restart and is queued again; it buys nothing
+    "demo_builder",       # a waiting one is queued again; a running one is marked interrupted
+    "demo_narration",     # a waiting click is queued again; a running one is never restarted, because it buys speech
     "test_fix_expediter",  # Added 2026-04-11 Session 1b8c1cc0 (TFE forensics fix). Without this
                            # every TFE failure landed in the UI as "Unknown error" because the
                            # entire persistence layer was gated behind this allowlist. See plan:
@@ -638,6 +641,7 @@ def mark_interrupted_jobs():
         - `PENDING` jobs scheduled before the downtime window (an anomalous scheduler
           miss) are marked `INTERRUPTED`
         - Returns dict with counts: { "running", "pending_interrupted", "pending_preserved", "pending_catchup" }
+        - frees the demo folder claim of every interrupted narration, so the person can click Narrate again
         - Never raises — returns zeroed dict on failure
     """
     try:
@@ -711,11 +715,62 @@ def mark_interrupted_jobs():
         if counts[ "pending_catchup" ] > 0:
             print( f"[INFO] Preserved {counts[ 'pending_catchup' ]} downtime-missed job(s) for catch-up re-run" )
 
+        release_interrupted_narrations()
+
         return counts
 
     except Exception as e:
         print( f"[WARN] mark_interrupted_jobs failed: {e}" )
         return { "running": 0, "pending_interrupted": 0, "pending_preserved": 0, "pending_catchup": 0 }
+
+
+def release_interrupted_narrations():
+    """
+    Free the demo video folders that interrupted narration jobs still claim.
+
+    A restart kills a running narration before it can remove its marker. The marker then reads
+    as live for another MARKER_STALE_SECONDS, and Narrate is refused until it ages out.
+
+    Ensures:
+        - for each `demo_narration` row with status `interrupted`, removes the folder's marker when
+          it holds that row's id; a marker that holds another id is left alone
+        - a folder that cannot be read is logged and skipped
+        - never raises
+    """
+    try:
+        with get_db() as session:
+            rows = session.execute(
+                select( JobHistory )
+                .where( JobHistory.status == JobState.INTERRUPTED.value, JobHistory.job_type == "demo_narration" )
+            ).scalars().all()
+            claims = [ ( row.id_hash, ( row.metadata_json or {} ).get( "original_args" ) or {} ) for row in rows ]
+    except Exception as e:
+        print( f"[WARN] release_interrupted_narrations failed: {e}" )
+        return
+
+    for id_hash, original_args in claims:
+        _release_cut_off_narration( id_hash, original_args.get( "folder" ) )
+
+
+def _release_cut_off_narration( id_hash, folder ):
+    """
+    Remove one dead narration's claim on its folder.
+
+    Requires:
+        - id_hash is the job's id; folder is relative to io/demo-videos
+
+    Ensures:
+        - writes nothing in a folder that has no marker
+        - never raises: a folder that is gone or cannot be read is logged
+    """
+    from cosa.agents.demo_narration import video_folder as folders
+
+    try:
+        directory = folders.resolve_folder( folder )
+        if not os.path.lexists( directory / folders.MARKER_NAME ): return
+        folders.release_narration( directory, id_hash )
+    except ( ValueError, OSError ) as e:
+        print( f"[WARN] could not free the narration claim of {id_hash}: {e}" )
 
 
 def _is_future_scheduled( scheduled_at_str, now=None ):
