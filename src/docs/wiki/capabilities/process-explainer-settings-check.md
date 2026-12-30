@@ -2,7 +2,7 @@
 capability: process-explainer-settings-check
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins: [
-  cosa.agents.process_explainer.settings_check.read_setting_sources@4389cf0a48, cosa.agents.process_explainer.settings_check.check_settings@3a38216db5
+  cosa.agents.process_explainer.settings_check.read_setting_sources@87195e22e0, cosa.agents.process_explainer.settings_check.check_settings@3a38216db5
 ]
 ---
 # Process explainer: the settings check

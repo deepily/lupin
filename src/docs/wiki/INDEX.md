@@ -67,7 +67,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[utils-batch-halving]] — retries a refused embedding batch in halves down to one text. `cosa.utils` (batch_halving)
 - [[utils-task-store-adapter]] — the shared base of the librarian tick's and the duplicate check's task-store adapters. `cosa.repo.symindex` (task_store_adapter)
 - [[utils-speech-text]] — turns markdown links and bare addresses into speakable text for the TTS doors and the spoken-length cap. `cosa.utils` (speech_text)
-- [[utils-atomic-json]] — the whole-file atomic JSON write and the never-raising section read. `cosa.utils` (atomic_json)
+- [[utils-atomic-json]] — the whole-file atomic JSON and bytes writes and the never-raising section read. `cosa.utils` (atomic_json)
 - [[utils-http-json]] — the one urllib JSON request that returns the status, body and headers for any HTTP answer. `cosa.utils` (http_json)
 - [[utils-polling]] — waiting for something that is not ready: the poll loop and the wait for a server's health address. `cosa.utils` (polling)
 - [[utils-canonical-json]] — the one stable JSON text for a value, so equal values hash equally. `cosa.utils` (canonical_json)
