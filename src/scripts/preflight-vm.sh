@@ -919,6 +919,18 @@ if grep -Fxq "$vertex_app" <<< "$( docker ps -a --format '{{.Names}}' 2>/dev/nul
     esac
 fi
 
+# B20 — every crontab line names a job the registry lists (row 935b652a). Two lines kept a job's old name after its
+# rename and only logged "no job" for weeks. A person installs; this only reads. Skipped when B14 already blocks.
+if [[ "$cron_py" == OK:* ]]; then
+    cron_unlisted="$( pfv_unlisted_cron_lines "${cron_py#OK:}" "$REPO_ROOT" )"
+    case $? in
+        0) report pass WARN "every crontab line names a job in the job list" ;;
+        1) report fail WARN "crontab lines name jobs that are not in the job list, so they do nothing: ${cron_unlisted#unlisted: }" \
+                  "a person runs: cd $REPO_ROOT && PYTHONPATH=src ${cron_py#OK:} -m lupin_mcp.cron_generate --only <the job's current name> --install; or removes the line with crontab -e" ;;
+        *) report unknown WARN "cannot tell whether crontab lines name listed jobs: ${cron_unlisted#unknown: }" ;;
+    esac
+fi
+
 # B12. Row a863ee87. The deployed tree carries every setting the Lupin kernel requires; the kernel's own checker, from
 # its checkout beside this one, decides. Post and full only: in pre the tree is about to change, and `deploy` has
 # already sent the incoming commit to the same checker. A checker that is missing or cannot run is a warning.

@@ -79,9 +79,9 @@ probe_cron_lines "$2"
 '''
 
 
-def _dev( tmp_path, body ):
+def _dev( tmp_path, body, unlisted="echo none; exit 0\n" ):
     tree = tmp_path / "tree"; python = tree / ".venv" / "bin" / "python"; python.parent.mkdir( parents=True )
-    python.write_text( "#!/bin/bash\n" + body ); python.chmod( 0o755 )
+    python.write_text( f'#!/bin/bash\ncase "$*" in *--unlisted*) {unlisted.strip()} ;; esac\n' + body ); python.chmod( 0o755 )
     done = subprocess.run( [ "bash", "-c", HARNESS, "x", LIB, str( tree ) ], capture_output=True, text=True, env=dict( os.environ ), timeout=60 )
     assert done.returncode == 0, done.stderr
     return done.stdout, tree
@@ -90,7 +90,8 @@ def _dev( tmp_path, body ):
 def test_the_dev_preflight_line_names_the_jobs_and_the_install_a_person_runs( tmp_path ):
     out, tree = _dev( tmp_path, 'echo "missing: gone other"; exit 1\n' )
     assert out == ( "WARN switched-on jobs with no crontab line: gone other\n"
-                    f"REMEDY a person runs, in the main checkout: cd {tree} && PYTHONPATH=src .venv/bin/python -m lupin_mcp.cron_generate --install\n" )
+                    f"REMEDY a person runs, in the main checkout: cd {tree} && PYTHONPATH=src .venv/bin/python -m lupin_mcp.cron_generate --install\n"
+                    "OK every crontab line names a job in the job list\n" )
 
 
 @pytest.mark.parametrize( "body, start", [
