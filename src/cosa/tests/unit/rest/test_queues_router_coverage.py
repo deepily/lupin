@@ -61,7 +61,7 @@ from tests.helpers.fake_database import fake_database
 def database( monkeypatch, request ):
     """Ensures: no test here opens a database, and the writes the code makes are recorded."""
     for store in fake_database( monkeypatch ):
-        store.fake( "cosa.rest.routers.queues.persist_job_cancelled" )
+        store.fake( "cosa.rest.routers.queues.persist_job_cancelled", result=True )
         store.fake( "cosa.rest.job_persistence.persist_job_paused_state" )
         if request.instance is not None: request.instance.database = store
         yield store

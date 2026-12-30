@@ -427,21 +427,23 @@ def persist_job_cancelled( job_id ):
           only of the process, because a restart can no longer bring the job back
         - no-op when the row does not exist — a non-agentic job is absent from
           job_history and cancelling it is still legitimate
-        - never raises: a ledger write must not turn a successful cancellation into
-          an error the caller reports as a failed cancel
+        - never raises; returns False when the write failed, so the caller can name the job
+        - returns True when the row is cancelled, or there is no row to cancel
     """
     if not _is_persistence_enabled():
-        return
+        return True
 
     try:
         with get_db() as session:
             row = session.get( JobHistory, job_id )
             if row is None:
-                return
+                return True
             row.status     = JobState.CANCELLED.value
             row.updated_at = datetime.now( timezone.utc )
+        return True
     except Exception as e:
         print( f"[WARN] persist_job_cancelled failed for {job_id}: {e}" )
+        return False
 
 
 def persist_job_started_from_metadata( job_id, metadata ):
