@@ -2,7 +2,7 @@
 capability: process-explainer-host-command
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.process_explainer.host_command.copy_back@2e9e270e34
+  - cosa.agents.process_explainer.host_command.copy_back@3377c6d02a
   - cosa.agents.process_explainer.host_command.host_repos@fbe115e3db
   - cosa.agents.process_explainer.host_command.main@2f7a42e397
   - cosa.agents.process_explainer.host_command.pin_narrated@06e3974006
@@ -19,7 +19,7 @@ pins:
 ## Commands
 - `check <scene file>` (`run_checks`) draws a still per scene, runs the checks and prints each result.
 - `budget <length>` (`read_budget`) prints how many words a video of that length holds, at the narrator's rate. `word_budget` does the sum, without the silent cards.
-- `copy-back <run id>` (`copy_back`) puts a run's edited scene file beside the explainer in one move.
+- `copy-back <run id>` (`copy_back`) puts a run's edited scene file beside the explainer in one move, keeping the file's permissions.
 - `pin <run id>` (`pin_narrated`) pins the drawing of a narrated run made before the Narrate click wrote pins.
 - `main` exits 0 for success, 1 for a failed check or refused copy, and 2 for a request it could not read.
 
