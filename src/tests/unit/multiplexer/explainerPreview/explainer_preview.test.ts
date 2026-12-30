@@ -14,7 +14,7 @@ import { ApiError } from "../../../../lupin_app/static/js/multiplexer/api/ApiCli
 import type { ApiClient } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import {
   VIEW_URL, REDRAW_URL, ACCEPT_URL, NOTES_URL, NARRATE_URL, VIEWER_URL, POLL_MS, IDS,
-  notesText, narrateWords, stageText, verdictText, canAccept, lineAt, refusalOf, videoLoader, bindExplainerPreview,
+  notesText, narrateWords, stageText, verdictText, canAccept, lineAt, videoChoice, playingWords, spanOf, refusalOf, videoLoader, bindExplainerPreview,
 } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 import type { LineView, RunView, PreviewWindowLike } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 
@@ -30,14 +30,14 @@ test( "the page calls the explainer doors, written out", () => {
 
 function line( over: Partial<LineView> = {} ): LineView {
   return { number: 1, text: "The phone asks the server to wait.", on: [], result: "pass", fault: null, reason: "ok", acceptance: null, accepted: false,
-           rests_on: "r1", start: 4, end: 6, ...over };
+           rests_on: "r1", start: 4, end: 6, narrated_start: null, narrated_end: null, ...over };
 }
 
 function runView( over: Partial<RunView> = {} ): RunView {
   return {
     run_id: RUN, answers: null, title: "How a snooze works", stage: "ready", stopped_because: null, busy: false,
     checks: { result: "refused", cause: null, detail: null, quotes: [] }, target_seconds: 20, seconds: 12.4,
-    video: "/api/docs/file?path=preview.mp4", notes: null, may_narrate: true, why_not: null, narrated: false, claim_lost: null, scenes_sha256: SHA,
+    video: "/api/docs/file?path=preview.mp4", notes: null, may_narrate: true, why_not: null, narrated: false, narrated_video: null, claim_lost: null, scenes_sha256: SHA,
     scenes: [
       { name: "a-tap", quote: "The phone asks the server to wait.", lines: [
         line(),
@@ -133,7 +133,7 @@ function buildPage(): void {
   document.body.innerHTML = `
     <h1 id="${IDS.title}"></h1><p id="${IDS.stage}"></p>
     <p id="${IDS.message}" hidden></p><p id="${IDS.checks}" hidden></p>
-    <video id="${IDS.video}" hidden></video><p id="${IDS.length}"></p>
+    <p id="${IDS.playing}" hidden></p><video id="${IDS.video}" hidden></video><button id="${IDS.switch}" hidden></button><p id="${IDS.length}"></p>
     <div id="${IDS.scenes}"></div>
     <div id="${IDS.narrate}" hidden></div>
     <button id="${IDS.redraw}" disabled>Redraw</button>
@@ -792,4 +792,105 @@ test( "a second Narrate request while the first is in flight sends nothing", asy
   finish( { job_id: "dn-1" } );
   await first;
   assert.equal( posts.length, 1 );
+} );
+
+// ---- which video plays ----
+
+const NARRATED = "/api/docs/file?path=narrated.mp4";
+const PREVIEW  = "/api/docs/file?path=preview.mp4";
+
+function voiced( over: Partial<RunView> = {} ): RunView {
+  const view = runView( { narrated: true, narrated_video: NARRATED, ...over } );
+  view.scenes[ 0 ]!.lines[ 0 ]!.narrated_start = 4;   view.scenes[ 0 ]!.lines[ 0 ]!.narrated_end = 7;
+  view.scenes[ 0 ]!.lines[ 1 ]!.narrated_start = 7;   view.scenes[ 0 ]!.lines[ 1 ]!.narrated_end = 9;
+  view.scenes[ 1 ]!.lines[ 0 ]!.narrated_start = 9;   view.scenes[ 1 ]!.lines[ 0 ]!.narrated_end = 11;
+  return view;
+}
+
+test( "a current narrated video is played, the preview on request, and an out-of-date one never", () => {
+  assert.deepEqual( videoChoice( voiced(), false ), { playing: "narrated", address: NARRATED } );
+  assert.deepEqual( videoChoice( voiced(), true ), { playing: "preview", address: PREVIEW } );
+  assert.deepEqual( videoChoice( voiced( { video: null } ), true ), { playing: "narrated", address: NARRATED } );
+  assert.deepEqual( videoChoice( voiced( { narrated: false } ), false ), { playing: "preview", address: PREVIEW } );
+  assert.deepEqual( videoChoice( runView( { narrated: true } ), false ), { playing: "preview", address: PREVIEW } );
+  assert.equal( videoChoice( runView( { video: null } ), false ), null );
+} );
+
+test( "the page says which video is playing, and whether its sentence times are only rough", () => {
+  assert.equal( playingWords( voiced(), "narrated" ), "Playing the narrated video, with sound." );
+  assert.equal( playingWords( runView( { narrated: true, narrated_video: NARRATED } ), "narrated" ),
+                "Playing the narrated video, with sound. Its sentence times were not recorded, so the lit sentence can be about a second out." );
+  assert.equal( playingWords( voiced(), "preview" ), "Playing the silent preview. It has no sound." );
+  assert.equal( playingWords( runView(), "preview" ), "Playing the silent preview. It has no sound." );
+  assert.equal( playingWords( voiced( { narrated: false } ), "preview" ), "Playing the silent preview. The narrated video is out of date, so it is not played." );
+} );
+
+test( "a sentence's times are those of the video playing", () => {
+  const view = voiced();
+  const two  = view.scenes[ 0 ]!.lines[ 1 ]!;
+  assert.deepEqual( spanOf( two, "narrated" ), { start: 7, end: 9 } );
+  assert.deepEqual( spanOf( two, "preview" ), { start: 6, end: 8 } );
+  assert.deepEqual( spanOf( line(), "narrated" ), { start: 4, end: 6 } );   // none recorded: the preview's
+  assert.equal( lineAt( view.scenes, 6.5, "narrated" ), "a-tap/1" );
+  assert.equal( lineAt( view.scenes, 6.5, "preview" ), "a-tap/2" );
+} );
+
+test( "a narrated run plays the narrated video, and the button changes to the preview and back", async () => {
+  const net = fakeApi( voiced() );
+  const { loaded, revoked } = open( net.api, fakeWindow().win );
+  await flush();
+  const video  = $( IDS.video ) as HTMLVideoElement;
+  const button = $( IDS.switch ) as HTMLButtonElement;
+  assert.deepEqual( loaded, [ NARRATED ] );
+  assert.equal( video.getAttribute( "src" ), `blob:${NARRATED}` );
+  assert.equal( $( IDS.playing ).textContent, "Playing the narrated video, with sound." );
+  assert.equal( $( IDS.playing ).hidden, false );
+  assert.equal( button.hidden, false );
+  assert.equal( button.textContent, "Play the silent preview" );
+
+  video.currentTime = 6.5;
+  video.dispatchEvent( new Event( "timeupdate" ) );
+  assert.equal( document.querySelector<HTMLElement>( ".explainer-line.is-shown" )!.dataset.key, "a-tap/1" );
+  video.play = async () => {};
+  all( "explainer-play" )[ 1 ]!.click();
+  assert.equal( video.currentTime, 7 );
+
+  button.click();
+  await flush();
+  assert.deepEqual( loaded, [ NARRATED, PREVIEW ] );
+  assert.deepEqual( revoked, [ `blob:${NARRATED}` ] );
+  assert.equal( $( IDS.playing ).textContent, "Playing the silent preview. It has no sound." );
+  assert.equal( button.textContent, "Play the narrated video" );
+  all( "explainer-play" )[ 1 ]!.click();
+  assert.equal( video.currentTime, 6 );
+
+  button.click();
+  await flush();
+  assert.deepEqual( loaded, [ NARRATED, PREVIEW, NARRATED ] );
+  assert.equal( video.getAttribute( "src" ), `blob:${NARRATED}` );
+} );
+
+test( "a run with only the preview offers no button", async () => {
+  open( fakeApi( runView() ).api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.switch ).hidden, true );
+  assert.equal( $( IDS.playing ).textContent, "Playing the silent preview. It has no sound." );
+} );
+
+test( "a video that arrives after the other was asked for is dropped, and so is its failure", async () => {
+  for ( const fails of [ false, true ] ) {
+    buildPage();
+    let finish: () => void = () => {};
+    const slow = ( address: string ): Promise<string> => address !== NARRATED ? Promise.resolve( `blob:${address}` )
+      : new Promise( ( resolve, reject ) => { finish = () => ( fails ? reject( new Error( "gone" ) ) : resolve( `blob:${address}` ) ); } );
+    const { revoked } = open( fakeApi( voiced() ).api, fakeWindow().win, slow );
+    await flush();
+    ( $( IDS.switch ) as HTMLButtonElement ).click();
+    await flush();
+    finish();
+    await flush();
+    assert.equal( ( $( IDS.video ) as HTMLVideoElement ).getAttribute( "src" ), `blob:${PREVIEW}` );
+    assert.deepEqual( revoked, fails ? [] : [ `blob:${NARRATED}` ] );
+    assert.equal( $( IDS.message ).textContent, "" );
+  }
 } );

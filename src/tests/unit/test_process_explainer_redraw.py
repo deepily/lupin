@@ -155,12 +155,13 @@ def test_claim_holder_reads_no_marker_that_is_not_a_plain_file( tmp_path ):
 # ---- the saved words and the view
 
 def test_save_words_writes_the_copy_and_marks_the_run_queued( site ):
-    runs.update_run( site.run, stage=runs.READY, times=[ 1 ], title_seconds=2.0, seconds=9.0, stopped_because="x", claim_lost={ "job_id": "px-1" } )
+    runs.update_run( site.run, stage=runs.READY, times=[ 1 ], title_seconds=2.0, seconds=9.0, narrated_times=[ 1 ], narrated_title_seconds=2.0, stopped_because="x", claim_lost={ "job_id": "px-1" } )
     data = scene_data( target_seconds=30 )
     run  = runs.save_words( site.run, data, "px-new" )
     assert copy_of( site ) == data and ( site.run / runs.SCENES_NAME ).read_text().endswith( "}\n" )
     assert { key: run[ key ] for key in ( "job_id", "stage", "stopped_because", "claim_lost", "times", "title_seconds", "seconds" ) } == {
         "job_id": "px-new", "stage": runs.QUEUED, "stopped_because": None, "claim_lost": None, "times": None, "title_seconds": None, "seconds": None }
+    assert ( run[ "narrated_times" ], run[ "narrated_title_seconds" ] ) == ( None, None )
     assert run[ "source" ] == f"{REPO}/docs/snooze.scenes.json" and run_of( site ) == run
 
 

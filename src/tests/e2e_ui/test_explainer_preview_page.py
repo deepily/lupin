@@ -57,12 +57,12 @@ def _login( page ):
 
 def _line( number, text, start, **over ):
     return { "number": number, "text": text, "on": [], "result": "pass", "fault": None, "reason": "ok", "acceptance": None, "accepted": False,
-             "rests_on": f"r{number}", "start": start, "end": start + 2, **over }
+             "rests_on": f"r{number}", "start": start, "end": start + 2, "narrated_start": None, "narrated_end": None, **over }
 
 
 def _view( **over ):
     return {
-        "run_id": RUN, "notes": None, "may_narrate": True, "why_not": None, "narrated": False, "title": "How a snooze works", "stage": "ready", "stopped_because": None, "busy": False, "claim_lost": None,
+        "run_id": RUN, "notes": None, "may_narrate": True, "why_not": None, "narrated": False, "narrated_video": None, "title": "How a snooze works", "stage": "ready", "stopped_because": None, "busy": False, "claim_lost": None,
         "checks": { "result": "refused", "cause": None, "detail": None, "quotes": [] }, "target_seconds": 20, "seconds": 12, "video": VIDEO,
         "scenes_sha256": SHA,
         "scenes": [
@@ -150,6 +150,50 @@ def test_explainer_preview_lights_the_shown_sentence_and_plays_from_a_click( pag
     expect( page.locator( "[data-testid='explainer-line'].is-shown" ) ).to_have_count( 1 )
     _line_row( page, "a-restart/1" ).get_by_test_id( "explainer-play" ).click()
     assert page.evaluate( "() => document.querySelector( \"[data-testid='explainer-video']\" ).currentTime" ) == 8
+
+
+NARRATED = "/api/docs/file?path=lupin/io/demo-videos/e2e/narrated.mp4"
+
+
+def _narrated_view( **over ):
+    """A narrated run whose sentences start at other moments than in the preview."""
+    view = _view( narrated=True, narrated_video=NARRATED, may_narrate=False, **over )
+    lines = [ line for scene in view[ "scenes" ] for line in scene[ "lines" ] ]
+    for line, ( start, end ) in zip( lines, [ ( 4, 7 ), ( 7, 9 ), ( 9, 11 ) ] ):
+        line.update( narrated_start=start, narrated_end=end )
+    return view
+
+
+def test_explainer_preview_plays_the_narrated_video_and_can_change_to_the_silent_preview( page, server ):
+    asked = []
+    page.on( "request", lambda request: asked.append( request.url ) if "/api/docs/file?" in request.url else None )
+    server.views = [ _narrated_view() ]
+    page.reload( wait_until="networkidle" )
+    playing = page.get_by_test_id( "explainer-playing" )
+    button  = page.get_by_test_id( "explainer-switch" )
+    expect( playing ).to_have_text( "Playing the narrated video, with sound.", timeout=TIMEOUT_MS )
+    expect( button ).to_have_text( "Play the silent preview" )
+    assert asked[ -1 ].endswith( "narrated.mp4" )
+    page.evaluate( """() => { document.querySelector( "[data-testid='explainer-video']" ).play = () => Promise.resolve(); }""" )
+    play = _line_row( page, "a-tap/2" ).get_by_test_id( "explainer-play" )
+    seconds = "() => document.querySelector( \"[data-testid='explainer-video']\" ).currentTime"
+    page.evaluate( """() => Object.defineProperty( document.querySelector( "[data-testid='explainer-video']" ), "currentTime", { value: 0, writable: true, configurable: true } )""" )
+    play.click()
+    assert page.evaluate( seconds ) == 7
+    button.click()
+    expect( playing ).to_have_text( "Playing the silent preview. It has no sound." )
+    expect( button ).to_have_text( "Play the narrated video" )
+    page.wait_for_load_state( "networkidle" )
+    assert asked[ -1 ].endswith( "preview.mp4" )
+    play.click()
+    assert page.evaluate( seconds ) == 6
+
+
+def test_explainer_preview_keeps_the_silent_preview_when_the_narration_is_out_of_date( page, server ):
+    server.views = [ _view( narrated=False, narrated_video=NARRATED ) ]
+    page.reload( wait_until="networkidle" )
+    expect( page.get_by_test_id( "explainer-playing" ) ).to_have_text( "Playing the silent preview. The narrated video is out of date, so it is not played.", timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "explainer-switch" ) ).to_be_hidden()
 
 
 def test_explainer_preview_redraw_sends_the_boxes_and_follows_the_new_run( page, server ):

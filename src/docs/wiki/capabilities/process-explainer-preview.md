@@ -30,7 +30,7 @@ A queue job that turns an approved scene file ([[process-explainer]]) into a che
 - `find_run_folder( run_id, repos )` gives `( directory, run, scenes )`; `served_repos()` gives the repos. Every bad id raises `RunNotFound` with one message, and no file changes.
 - `run.json` holds `stage`: queued, checking, drawing, ready, refused, failed, cancelled or dry run. A running stage (queued, checking or drawing) with no live claim reads as interrupted.
 - `narration_refusal( directory, run, repos )` is `None` only for a real run whose checks pass now.
-- `GET /api/explainers/preview?id=` (admin only, through `explainer_run`) returns `describe_run`: scenes, lines with verdicts, `accepted` and times, stage, `claim_lost`, `scenes_sha256`, the stills and the video. Files are addressed by `docs_file_address`.
+- `GET /api/explainers/preview?id=` (admin only, through `explainer_run`) returns `describe_run`: scenes, lines with verdicts, `accepted` and times, stage, `claim_lost`, `scenes_sha256`, the stills and the video. Files are addressed by `docs_file_address`. The page plays a current narrated video (`narrated` true). A button changes to the silent `preview.mp4`. An out-of-date narrated video is not played. Each line has `start` and `end` for the preview. It has `narrated_start` and `narrated_end` for the narrated video, which the narrate job records. A run narrated before that has none. The page then says the lit sentence can be about a second out.
 
 ## The viewer
 - The page, Redraw and Accept are on [[process-explainer-viewer]].

@@ -40,8 +40,9 @@ def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop 
         - the caller runs it in a thread of its own, because it starts event loops
 
     Ensures:
-        - returns { "times", "unconfirmed", "frames", "drawn" }: the times of times_for, the numbers of the sentences
-          whose speech may be cut off, counted from 1, and record_video's two counts
+        - returns { "times", "title_seconds", "unconfirmed", "frames", "drawn" }: the times of times_for, the length of
+          the title card before them (0 with no card), the numbers of the sentences whose speech may be cut off, counted
+          from 1, and record_video's two counts
         - nothing is voiced until the run folder takes files and ffmpeg, ffprobe and Chromium are there
         - every sentence is voiced before anything is drawn, and compose() gets the same voice, so it buys nothing
         - the cards last as long as the INI settings of every demo video say, read now
@@ -107,7 +108,8 @@ def _make_in( work, texts, scenes, sentences, speaker, voice, output, lengths, o
         if not ( output.parent / name ).is_file() or ( output.parent / name ).read_bytes() != ( work / name ).read_bytes(): ( work / name ).replace( output.parent / name )
     ( work / DRAWN_NAME ).replace( output.parent / DRAWN_NAME )
     ( work / output.name ).replace( output )
-    return { "times": times, "unconfirmed": [ index + 1 for index in sorted( voice.unconfirmed ) ], **counts }
+    title_seconds = lengths[ "title_seconds" ] if scenes.get( "title_card" ) else 0.0
+    return { "times": times, "title_seconds": title_seconds, "unconfirmed": [ index + 1 for index in sorted( voice.unconfirmed ) ], **counts }
 
 
 def _check_tools():

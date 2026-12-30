@@ -2,8 +2,9 @@
 /**
  * The process explainer's preview viewer, at `/app/explainers/preview?id=<run id>`.
  *
- * The preview video is on one side and one box per narration sentence on the other. The sentence being shown is lit,
- * and a box's play button plays from its sentence. Redraw sends the boxes to the server, which saves them and queues
+ * The video is on one side and one box per narration sentence on the other. A narrated run plays its narrated video,
+ * and a button changes to the silent preview and back; a line above says which one is playing. The sentence being shown
+ * is lit, and a box's play button plays from its sentence, by the times of the video that is playing. Redraw sends the boxes to the server, which saves them and queues
  * a new preview run. While a run is working, the page asks for the run's state every three seconds. A refusal is shown
  * beside the box or the sentence it is about. Beside a sentence the judge refused or could not check, Accept records
  * the signed-in admin's own acceptance of exactly what the page shows.
@@ -44,6 +45,8 @@ export const IDS = {
   checks  : "explainer-checks",
   video   : "explainer-video",
   length  : "explainer-length",
+  playing : "explainer-playing",
+  switch  : "explainer-switch",
   scenes  : "explainer-scenes",
   redraw  : "explainer-redraw",
   narrate    : "explainer-narrate",
@@ -62,7 +65,8 @@ export interface Acceptance {
 /**
  * One narration line as the view door gives it.
  *
- * Its times are null until the preview is drawn for these words.
+ * Its times are null until the preview is drawn for these words. The narrated times are null until the narration
+ * records them.
  */
 export interface LineView {
   number     : number;
@@ -76,6 +80,8 @@ export interface LineView {
   rests_on   : string | null;
   start      : number | null;
   end        : number | null;
+  narrated_start : number | null;
+  narrated_end   : number | null;
 }
 
 /** One scene of the view. */
@@ -117,6 +123,7 @@ export interface RunView {
   may_narrate     : boolean;
   why_not         : string | null;
   narrated        : boolean;
+  narrated_video  : string | null;
   claim_lost      : { job_id: string; at: string; because: string } | null;
   scenes_sha256   : string;
   scenes          : SceneView[];
@@ -239,15 +246,57 @@ export function canAccept( line: LineView ): boolean {
   return ( line.result === "refused" || line.result === "could not check" ) && !line.accepted;
 }
 
+/** Which of a run's two videos is in the player. */
+export type Playing = "narrated" | "preview";
+
+/**
+ * The video the player takes, or null when the run has none to play.
+ *
+ * Ensures:
+ *   - a current narrated video is taken, unless the person asked for the preview and there is one
+ *   - a narrated video that is out of date is never taken
+ */
+export function videoChoice( view: RunView, wantsPreview: boolean ): { playing: Playing; address: string } | null {
+  if ( view.narrated && view.narrated_video !== null && !( wantsPreview && view.video !== null ) ) return { playing: "narrated", address: view.narrated_video };
+  return view.video === null ? null : { playing: "preview", address: view.video };
+}
+
+/**
+ * What the page says above the player, about the video in it.
+ *
+ * Ensures:
+ *   - the narrated video is said to have sound, and to light sentences only roughly when no times were recorded for it
+ *   - the preview is said to be silent, and an out-of-date narrated video is said to be left out
+ */
+export function playingWords( view: RunView, playing: Playing ): string {
+  if ( playing === "preview" ) {
+    const stale = !view.narrated && view.narrated_video !== null;
+    return stale ? "Playing the silent preview. The narrated video is out of date, so it is not played." : "Playing the silent preview. It has no sound.";
+  }
+  const rough = view.scenes.some( ( scene ) => scene.lines.some( ( line ) => line.narrated_start === null ) );
+  return "Playing the narrated video, with sound." + ( rough ? " Its sentence times were not recorded, so the lit sentence can be about a second out." : "" );
+}
+
+/**
+ * When a sentence starts and ends in the video that is playing.
+ *
+ * The narrated video's own times are used when the run has them, and the preview's otherwise.
+ */
+export function spanOf( line: LineView, playing: Playing ): { start: number | null; end: number | null } {
+  if ( playing === "narrated" && line.narrated_start !== null ) return { start: line.narrated_start, end: line.narrated_end };
+  return { start: line.start, end: line.end };
+}
+
 /**
  * The key of the line being shown at `seconds`, as "<scene>/<number>".
  *
  * Between and outside the lines it is null.
  */
-export function lineAt( scenes: SceneView[], seconds: number ): string | null {
+export function lineAt( scenes: SceneView[], seconds: number, playing: Playing = "preview" ): string | null {
   for ( const scene of scenes ) {
     for ( const line of scene.lines ) {
-      if ( line.start !== null && line.end !== null && line.start <= seconds && seconds < line.end ) return `${scene.name}/${line.number}`;
+      const { start, end } = spanOf( line, playing );
+      if ( start !== null && end !== null && start <= seconds && seconds < end ) return `${scene.name}/${line.number}`;
     }
   }
   return null;
@@ -342,6 +391,9 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const runId    = new URLSearchParams( win.location.search ).get( "id" );
   const query    = `?id=${encodeURIComponent( runId ?? "" )}`;
   const video    = $( IDS.video ) as HTMLVideoElement;
+  const switchEl = $( IDS.switch ) as HTMLButtonElement;
+  let wantsPreview            = false;
+  let playing: Playing        = "preview";
   const redrawEl = $( IDS.redraw ) as HTMLButtonElement;
   const sendEl   = $( IDS.notesSend ) as HTMLButtonElement;
   let current: RunView | null = null;
@@ -373,7 +425,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   };
 
   function light(): void {
-    const shown = current === null ? null : lineAt( current.scenes, video.currentTime );
+    const shown = current === null ? null : lineAt( current.scenes, video.currentTime, playing );
     doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-line']" ).forEach( ( row ) => {
       row.classList.toggle( "is-shown", row.dataset.key === shown );
       if ( row.dataset.key === shown ) row.setAttribute( "aria-current", "true" );
@@ -419,7 +471,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     play.className = "btn btn-secondary";
     play.disabled = line.start === null;
     play.addEventListener( "click", () => {
-      video.currentTime = line.start as number;
+      video.currentTime = spanOf( line, playing ).start as number;
       Promise.resolve( video.play() ).catch( () => { /* the person can press play on the video */ } );
     } );
     const verdict     = element( "p", "explainer-verdict", verdictText( line, deps.formatTime ) );
@@ -530,18 +582,28 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   }
 
   async function showVideo( view: RunView ): Promise<void> {
-    const key = view.video === null ? "" : `${view.video}|${view.seconds}`;
-    video.hidden = view.video === null;
+    const choice = videoChoice( view, wantsPreview );
+    const key    = choice === null ? "" : `${choice.address}|${view.seconds}`;
+    video.hidden = choice === null;
+    playing      = choice?.playing ?? "preview";
+    $( IDS.playing ).textContent = choice === null ? "" : playingWords( view, playing );
+    $( IDS.playing ).hidden      = choice === null;
+    switchEl.textContent         = playing === "narrated" ? "Play the silent preview" : "Play the narrated video";
+    switchEl.hidden              = !( view.narrated && view.narrated_video !== null && view.video !== null );
+    light();
     if ( key === videoKey ) return;
     videoKey = key;
     if ( videoUrl ) deps.revokeVideo( videoUrl );
     videoUrl = "";
     video.removeAttribute( "src" );
-    if ( view.video === null ) return;
+    if ( choice === null ) return;
     try {
-      videoUrl  = await deps.loadVideo( view.video );
+      const loaded = await deps.loadVideo( choice.address );
+      if ( key !== videoKey ) { deps.revokeVideo( loaded ); return; }   // the other video was asked for meanwhile
+      videoUrl  = loaded;
       video.src = videoUrl;
     } catch ( error ) {
+      if ( key !== videoKey ) return;
       videoKey = "";
       say( ( error as Error ).message );   // loadVideo rejects with an Error
     }
@@ -640,6 +702,10 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   }
 
   redrawEl.addEventListener( "click", () => { void redraw(); } );
+  switchEl.addEventListener( "click", () => {
+    wantsPreview = playing === "narrated";
+    void showVideo( current as RunView );   // the button shows only once there is a view
+  } );
   sendEl.addEventListener( "click", () => { void sendNotes(); } );
   video.addEventListener( "timeupdate", light );
   win.addEventListener( "beforeunload", ( event ) => {
