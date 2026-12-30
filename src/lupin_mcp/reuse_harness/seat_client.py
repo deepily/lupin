@@ -18,11 +18,12 @@ COMMAND        = ( "sudo", "-n", "-u", "lupin-seat", "/usr/bin/python3", "-I", W
 EXIT_NOT_BUILT = 3
 MIB            = 1024 * 1024
 # The most each verb may write back. A bundle holds the repository's history, which packs to about 170 MiB (measured 16 December 2026).
-LIMITS         = { "put-start" : 4096, "commits" : 512 * MIB, "transcript" : 256 * MIB, "stop-all" : 4096, "test" : 16 * MIB, "build" : built_files.MAX_BYTES + MIB,
+LIMITS         = { "put-start" : 4096, "commits" : 512 * MIB, "transcript" : 256 * MIB, "usage" : 4096, "stop-all" : 4096, "test" : 16 * MIB, "build" : built_files.MAX_BYTES + MIB,
                    "start" : 4096, "seats" : MIB, "wake" : 4096, "dismiss" : 4096, "probe" : 16 * MIB }
-SECONDS        = { "put-start" : 600, "commits" : 600, "transcript" : 600, "stop-all" : 120, "test" : 2400, "build" : 1500,
+SECONDS        = { "put-start" : 600, "commits" : 600, "transcript" : 600, "usage" : 90, "stop-all" : 120, "test" : 2400, "build" : 1500,
                    "start" : 420, "seats" : 120, "wake" : 120, "dismiss" : 420, "probe" : 520 }
 TAIL           = 600
+USAGE_KEYS     = ( "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens", "replies" )
 # The only two commands the harness runs as root. The admin user already holds the sudo right, and no sudoers line is added for them.
 MANAGER        = "user@2001.service"
 SYSTEMCTL      = ( "sudo", "-n", "/usr/bin/systemctl" )
@@ -130,6 +131,64 @@ class SeatClient:
     def transcript( self, run_id, session_id ):
         """Return one session's transcript."""
         return self.call( "transcript", ( run_id, session_id ) )
+
+    def read_only( self, verb, arguments=() ):
+        """
+        Run one verb that only reads, and give up on it without touching the seat account.
+
+        Requires:
+            - verb is a key of limits and seconds; arguments are strings; the verb takes no input and ends itself
+
+        Ensures:
+            - returns the output only when the wrapper exited 0 and wrote at most the verb's limit
+            - never stops the account's processes, never starts or stops its manager, whatever goes wrong
+            - a wrapper still running after the verb's seconds is killed, which reaches only sudo
+            - output goes to a file, so a process still holding it cannot keep this waiting
+
+        Raises:
+            - HarnessError OUTPUT_TOO_BIG when it wrote more than the limit
+            - HarnessError SEAT_WRAPPER for any other exit, or when it cannot be run or runs out of time
+        """
+        limit = self.limits[ verb ]
+        try:
+            with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+                child = self.popen( [ *self.command, verb, *arguments ], stdin=subprocess.DEVNULL, stdout=output, stderr=errors )
+                try:
+                    code = child.wait( timeout=self.seconds[ verb ] )
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+                    raise err.HarnessError( err.SEAT_WRAPPER, f"{verb} ran past {self.seconds[ verb ]} seconds and was given up" ) from None
+                output.seek( 0 )
+                answer = output.read( limit + 1 )
+                end    = errors.seek( 0, 2 )
+                errors.seek( max( 0, end - TAIL ) )
+                why    = errors.read().decode( "utf-8", "replace" ).strip()
+        except OSError as error:
+            raise err.HarnessError( err.SEAT_WRAPPER, f"{verb}: the wrapper could not be run: {error}" ) from error
+        if len( answer ) > limit: raise err.HarnessError( err.OUTPUT_TOO_BIG, f"{verb} wrote more than {limit} bytes" )
+        if code != 0: raise err.HarnessError( err.SEAT_WRAPPER, f"{verb} answered {code}: {why}" )
+        return answer
+
+    def usage( self, run_id, session_id ):
+        """
+        Return one session's token totals, read without any way of stopping the run.
+
+        Ensures:
+            - returns a dict of USAGE_KEYS to whole numbers
+            - a failed read raises and changes nothing; the caller keeps its last totals
+
+        Raises:
+            - HarnessError SEAT_WRAPPER or OUTPUT_TOO_BIG as read_only does, and SEAT_WRAPPER if the answer is not those totals
+        """
+        answer = self.read_only( "usage", ( run_id, session_id ) )
+        try:
+            totals = json.loads( answer )
+            found  = { key : totals[ key ] for key in USAGE_KEYS }
+        except ( ValueError, KeyError, TypeError, RecursionError ) as error:
+            raise err.HarnessError( err.SEAT_WRAPPER, f"usage answered something that is not token totals: {error!r}" ) from error
+        if any( type( value ) is not int or value < 0 for value in found.values() ): raise err.HarnessError( err.SEAT_WRAPPER, f"usage answered counts that are not whole numbers: {found}" )
+        return found
 
     def build( self, run_id, number ):
         """Return the tar of client files built on a copy of tree number; NotBuilt if not built."""

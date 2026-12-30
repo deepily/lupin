@@ -5,6 +5,7 @@ It takes a fixed verb and checked ids, never a path, a prompt or a shell string.
 because an installed copy runs outside the repo.
 """
 import ctypes
+import json
 import os
 import pwd
 import re
@@ -42,6 +43,9 @@ CHECKOUT       = "/mnt/lupin-data/reuse-experiment/lupin"
 FLEET_MODULE   = "lupin_mcp.reuse_harness.seat_fleet"
 SURFACE        = re.compile( r"check_exists|fetch_similar|read_capability|reuse-reviewer" )
 INPUT_BYTES    = 40 * 1024
+USAGE_FIELDS   = ( "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens" )
+USAGE_SECONDS  = 60    # the usage verb ends itself, because a kill from the harness reaches only sudo
+LINE_BYTES     = 16 * 1024 * 1024
 FLEET_SECONDS  = { "start" : 300, "seats" : 60, "wake" : 60, "dismiss" : 300, "probe" : 400 }
 # git reads no system or user file and runs no hook, whatever the seat left in its home.
 GIT            = [ "git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.file.allow=always" ]
@@ -112,9 +116,9 @@ def commits( home, run_id, source, sink ):
     sink.write( run_git( tree_of( home, run_id ), [ "bundle", "create", "-", BRANCH ] ) )
 
 
-def transcript( home, run_id, session_id, source, sink ):
+def find_transcript( home, run_id, session_id ):
     """
-    Write one session's transcript to sink.
+    Return the one transcript file of a session.
 
     Raises:
         - Refused if there is no one regular file of that session
@@ -123,7 +127,69 @@ def transcript( home, run_id, session_id, source, sink ):
     check_id( SESSION_ID, session_id, "session id" )
     found = [ path for path in ( home / ".claude" / "projects" ).glob( f"*/{session_id}.jsonl" ) if path.is_file() and not path.is_symlink() ]
     if len( found ) != 1: raise Refused( f"{len( found )} transcripts of session {session_id}" )
-    with open( found[ 0 ], "rb" ) as f: shutil.copyfileobj( f, sink )
+    return found[ 0 ]
+
+
+def transcript( home, run_id, session_id, source, sink ):
+    """
+    Write one session's transcript to sink.
+
+    Raises:
+        - Refused if there is no one regular file of that session
+    """
+    with open( find_transcript( home, run_id, session_id ), "rb" ) as f: shutil.copyfileobj( f, sink )
+
+
+def total_usage( lines ):
+    """
+    Add up a transcript's tokens, counting each reply once.
+
+    Requires:
+        - lines yields the transcript's lines as bytes
+
+    Ensures:
+        - a transcript repeats a reply's usage on several lines, so the last usage of each message id is kept and then summed
+        - returns the four USAGE_FIELDS sums and replies, the number of message ids counted
+        - a line that is not JSON, is no assistant message with an id and a usage, or holds a count that is not a whole number of 0 or more, adds nothing for it
+    """
+    last = {}
+    for line in lines:
+        try:
+            row = json.loads( line )
+        except ( ValueError, RecursionError ):
+            continue
+        message = row.get( "message" ) if isinstance( row, dict ) else None
+        if not isinstance( message, dict ) or message.get( "role" ) != "assistant": continue
+        if isinstance( message.get( "id" ), str ) and isinstance( message.get( "usage" ), dict ): last[ message[ "id" ] ] = message[ "usage" ]
+    totals = { field : sum( used[ field ] for used in last.values() if type( used.get( field ) ) is int and used[ field ] >= 0 ) for field in USAGE_FIELDS }
+    return dict( totals, replies=len( last ) )
+
+
+def usage( home, run_id, session_id, source, sink, seconds=USAGE_SECONDS ):
+    """
+    Write one session's token totals to sink as JSON, inside a time limit of its own.
+
+    Requires:
+        - this runs on the main thread, where a signal handler may be set
+
+    Ensures:
+        - the process is ended by SIGALRM after seconds, whatever it is doing, so a reader the harness gave up on does not stay
+        - reads line by line, at most LINE_BYTES at a time, and keeps one usage per reply
+        - the alarm is off and the old handler is back when it returns
+
+    Raises:
+        - Refused if there is no one regular file of that session
+    """
+    before = signal.signal( signal.SIGALRM, signal.SIG_DFL )
+    signal.alarm( seconds )
+    try:
+        with open( find_transcript( home, run_id, session_id ), "rb" ) as f:
+            totals = total_usage( iter( lambda: f.readline( LINE_BYTES ), b"" ) )
+        sink.write( json.dumps( totals ).encode( "utf-8" ) )
+        sink.flush()
+    finally:
+        signal.alarm( 0 )
+        signal.signal( signal.SIGALRM, before )
 
 
 def processes_of( uid, keep, proc=None ):
@@ -476,7 +542,7 @@ def hide_from_own_account( libc=None ):
     if libc.prctl( SUBREAPER, 1, 0, 0, 0 ) != 0: raise Refused( "this process could not adopt orphans" )
 
 
-VERBS = { "put-start" : ( put_start, 1 ), "commits" : ( commits, 1 ), "transcript" : ( transcript, 2 ), "stop-all" : ( stop_all, 1 ), "test" : ( test, 3 ), "build" : ( build, 2 ),
+VERBS = { "put-start" : ( put_start, 1 ), "commits" : ( commits, 1 ), "transcript" : ( transcript, 2 ), "usage" : ( usage, 2 ), "stop-all" : ( stop_all, 1 ), "test" : ( test, 3 ), "build" : ( build, 2 ),
           "start" : ( fleet_verb( "start", ( RUN_ID, NUMBER ) ), 2 ), "seats" : ( fleet_verb( "seats", ( RUN_ID, ) ), 1 ),
           "wake" : ( fleet_verb( "wake", ( RUN_ID, SESSION_ID, NUMBER ) ), 3 ), "dismiss" : ( fleet_verb( "dismiss", ( RUN_ID, SESSION_ID ) ), 2 ),
           "probe" : ( fleet_verb( "probe", ( RUN_ID, SURFACE, NUMBER ) ), 3 ) }

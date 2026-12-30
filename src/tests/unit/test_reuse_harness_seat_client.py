@@ -4,7 +4,11 @@ Unit tests of the harness's side of the seat wrapper.
 The "wrapper" here is a small Python program run by the real subprocess machinery, so the pipes, the exit codes and the kill are real.
 Nothing runs sudo or any account verb.
 """
+import json
+import os
+import signal
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -51,7 +55,7 @@ def test_the_default_command_is_the_wrapper_run_as_the_seat_account_through_sudo
 
 
 def test_every_verb_has_a_size_limit_and_a_time_limit():
-    assert set( seat_client.LIMITS ) == set( seat_client.SECONDS ) == { "put-start", "commits", "transcript", "stop-all", "test", "build", "start", "seats", "wake", "dismiss", "probe" }
+    assert set( seat_client.LIMITS ) == set( seat_client.SECONDS ) == { "put-start", "commits", "transcript", "usage", "stop-all", "test", "build", "start", "seats", "wake", "dismiss", "probe" }
 
 
 def test_the_verb_and_its_arguments_follow_the_command_and_the_input_goes_to_stdin_and_the_output_comes_back():
@@ -184,3 +188,73 @@ def test_stop_all_names_the_run_it_belongs_to_and_none_when_it_does_not_know():
     port = client( "import sys; sys.stdin.buffer.read(); sys.stdout.write( 'tmux-1' if sys.argv[ 1: ] == [ 'start', 'run7', '1' ] else 'NO_PROCESS_LEFT\\n' if sys.argv[ 1: ] == [ 'stop-all', 'run7' ] else 'wrong' )" )
     port.start( "run7", 1, "k", "p", "b" )
     port.stop_all()
+
+
+# ---- the usage read, which can never stop the seat account (design 2026.12.30, section 4) ----
+
+TOTALS = { "input_tokens" : 1, "cache_creation_input_tokens" : 2, "cache_read_input_tokens" : 3, "output_tokens" : 4, "replies" : 5 }
+
+
+def says( text ):
+    """A wrapper that prints one text."""
+    return f"import sys; sys.stdout.write( {text!r} )"
+
+
+def reader( script, **options ):
+    """A client that fails the test if anything it does could touch the seat account."""
+    def forbidden( *args, **kwargs ):
+        raise AssertionError( "a read tried to touch the seat account" )
+    port = client( script, run=forbidden, **options )
+    port.stop_all = forbidden
+    return port
+
+
+def test_usage_passes_the_two_ids_and_returns_the_totals():
+    script = "import json, sys; assert sys.argv[ 1: ] == [ 'usage', 'run1', 'sid' ]; sys.stdout.write( json.dumps( " + repr( dict( TOTALS, extra=1 ) ) + " ) )"
+    assert reader( script ).usage( "run1", "sid" ) == TOTALS
+
+
+def test_a_usage_read_past_its_time_is_given_up_without_stopping_anything():
+    assert code_of( lambda: reader( SLEEPS, seconds={ "usage" : 0.3 } ).usage( "run1", "sid" ) ) == err.SEAT_WRAPPER
+
+
+def test_a_usage_read_is_not_kept_waiting_by_a_process_that_still_holds_its_output( tmp_path ):
+    # What a kill of sudo leaves behind: a child of the killed program, holding its output open.
+    pid_file = tmp_path / "pid"
+    script   = f"import subprocess, sys, time; child = subprocess.Popen( [ sys.executable, '-c', 'import time; time.sleep( 60 )' ] ); open( {str( pid_file )!r}, 'w' ).write( str( child.pid ) ); time.sleep( 60 )"
+    started  = time.monotonic()
+    try:
+        assert code_of( lambda: reader( script, seconds={ "usage" : 2 } ).usage( "run1", "sid" ) ) == err.SEAT_WRAPPER
+        assert time.monotonic() - started < 30
+    finally:
+        os.kill( int( pid_file.read_text() ), signal.SIGKILL )
+
+
+def test_a_usage_read_that_writes_too_much_is_refused_without_stopping_anything():
+    assert code_of( lambda: reader( LONG, limits={ "usage" : 1000 } ).usage( "run1", "sid" ) ) == err.OUTPUT_TOO_BIG
+
+
+def test_a_usage_read_that_exits_nonzero_says_why():
+    script = "import sys; sys.stderr.write( 'no such session' ); sys.exit( 2 )"
+    with pytest.raises( err.HarnessError ) as caught: reader( script ).usage( "run1", "sid" )
+    assert caught.value.code == err.SEAT_WRAPPER and "usage answered 2: no such session" in str( caught.value )
+
+
+def test_a_usage_read_that_cannot_be_started_is_a_wrapper_error():
+    port = seat_client.SeatClient( command=( "/no/such/program", ) )
+    assert code_of( lambda: port.usage( "run1", "sid" ) ) == err.SEAT_WRAPPER
+
+
+@pytest.mark.parametrize( "said", [ "not json", "[1]", "{}", json.dumps( dict( TOTALS, replies=-1 ) ), json.dumps( dict( TOTALS, output_tokens="4" ) ) ] )
+def test_an_answer_that_is_not_token_totals_is_refused( said ):
+    assert code_of( lambda: reader( says( said ) ).usage( "run1", "sid" ) ) == err.SEAT_WRAPPER
+
+
+def test_the_client_reads_what_the_real_wrapper_writes( tmp_path ):
+    project = tmp_path / ".claude" / "projects" / "p"
+    project.mkdir( parents=True )
+    sid = "0af9981b-a884-4f7f-8a14-7d40a4146aa3"
+    ( project / f"{sid}.jsonl" ).write_text( json.dumps( { "message" : { "id" : "a", "role" : "assistant", "usage" : { "output_tokens" : 7 } } } ) + "\n" )
+    script = ( f"import sys; sys.path[ :0 ] = {sys.path!r}; from pathlib import Path; from lupin_mcp.reuse_harness import seat_wrapper as w; "
+               f"sys.exit( w.main( sys.argv[ 1: ], home=Path( {str( tmp_path )!r} ), isolated=1, hide=lambda : None, check_caller=lambda : None ) )" )
+    assert reader( script ).usage( "run1", sid ) == dict.fromkeys( seat_client.USAGE_KEYS, 0 ) | { "output_tokens" : 7, "replies" : 1 }
