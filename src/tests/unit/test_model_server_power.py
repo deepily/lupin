@@ -277,6 +277,11 @@ def test_the_watcher_keeps_checking_until_nothing_is_pending():
     assert naps == [ msp.REPAIR_PAUSE ] * 2
 
 
+def test_a_process_that_goes_between_the_two_reads_is_not_running( monkeypatch ):
+    monkeypatch.setattr( msp, "_process_start", lambda pid: "1" )
+    assert msp.process_started( 999999999 ) is None
+
+
 # ── gcloud ──────────────────────────────────────────────────────────────────
 
 

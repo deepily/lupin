@@ -26,6 +26,10 @@ import sys
 import time
 import urllib.parse
 
+from cosa.utils.atomic_json import write_json_atomic
+from cosa.utils.polling import poll_until
+from lupin_mcp.respin_credit import _process_start
+
 SERVICE_KEY      = "model server cloud run service"
 SWITCHED_OFF     = "the model server is switched off"
 FOLDER_REL       = ".lupin/model-server-power"
@@ -129,11 +133,13 @@ def process_started( pid ):
         - returns the start time field of /proc/<pid>/stat as text
         - returns None when there is no such process, or it has ended and waits to be collected
     """
+    started = _process_start( pid )
+    if started is None: return None
     try:
-        with open( f"/proc/{pid}/stat", encoding="utf-8" ) as handle: fields = handle.read().rsplit( ")", 1 )[ 1 ].split()
+        with open( f"/proc/{pid}/stat", encoding="utf-8" ) as handle: state = handle.read().rsplit( ")", 1 )[ 1 ].split()[ 0 ]
     except OSError:
         return None
-    return None if fields[ 0 ] == "Z" else fields[ 19 ]
+    return None if state == "Z" else started
 
 
 class Power:
@@ -184,9 +190,7 @@ class Power:
 
     def _save( self, state ):
         """Write the state by rename, so a killed write leaves the old one."""
-        new = self.folder / ( STATE_NAME + ".new" )
-        new.write_text( json.dumps( state ), encoding="utf-8" )
-        os.replace( new, self.folder / STATE_NAME )
+        write_json_atomic( self.folder / STATE_NAME, state )
 
     def is_off( self ):
         """Say whether the server is switched off now."""
@@ -246,14 +250,18 @@ class Power:
 
     def _wait( self, ready ):
         """Call ready() until it returns, or raise PowerError after READY_SECONDS."""
-        deadline = self._clock() + READY_SECONDS
-        while True:
-            try:
-                ready()
-                return
+        errors = []
+
+        def answered():
+            """Ask once; keep what the failure said."""
+            try: ready()
             except ( RuntimeError, OSError ) as error:
-                if self._clock() >= deadline: raise PowerError( f"the model server did not answer within {READY_SECONDS} seconds of being switched on: {error}" )
-                self._sleep( READY_PAUSE )
+                errors.append( error )
+                return False
+            return True
+
+        if not poll_until( answered, READY_SECONDS, READY_PAUSE, sleep=self._sleep, clock=self._clock ):
+            raise PowerError( f"the model server did not answer within {READY_SECONDS} seconds of being switched on: {errors[ -1 ]}" )
 
     def release( self ):
         """
