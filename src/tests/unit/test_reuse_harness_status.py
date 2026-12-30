@@ -108,6 +108,7 @@ def test_a_run_tells_every_phase_and_ends_finished_with_its_stop_and_counts( tmp
     assert [ ( seen[ "phase" ], seen[ "slice" ], seen[ "seat_hours" ] ) for seen in during ] == [ ( "testing", 1, 1.0 ), ( "testing", 2, 2.0 ) ]
     last = read( ports.status )
     assert last[ "stop" ] == result[ "stop" ] == harness.STOP_ALL_PASS and last[ "error" ] is None
+    assert last[ "working_days" ] == result[ "working_days" ] > 0, "the clock of the status file started with the run's"
     assert last[ "tests" ] == { "passing" : len( TEST_IDS ), "total" : len( TEST_IDS ), "host_passing" : 0, "host_total" : 0 }
 
 
@@ -121,10 +122,13 @@ def test_a_refused_run_ends_failed_with_the_harness_code( tmp_path ):
 def test_an_interrupted_run_says_closing_while_it_cleans_up_and_then_failed( tmp_path ):
     ports        = Ports()
     ports.status = recording( tmp_path, ports.clock )
-    def interrupt( *given ): raise KeyboardInterrupt
+    def interrupt( *given ):
+        ports.status.update( live_seats=2 )
+        raise KeyboardInterrupt
     ports.session.work = interrupt
     with pytest.raises( KeyboardInterrupt ): harness.run_one( spec(), ports )
     assert phases( ports.status )[ -3: ] == [ "working", "closing", "failed" ] and read( ports.status )[ "error" ] == "KeyboardInterrupt"
+    assert read( ports.status )[ "live_seats" ] == 0, "the seats were closed on the way out"
 
 
 def test_each_poll_writes_the_live_seats_and_the_seat_hours_of_the_whole_run( tmp_path ):
@@ -150,6 +154,24 @@ def test_a_fleet_run_with_a_final_test_run_says_so_and_ends_with_no_live_seat( t
     harness.run_one( { "run_id" : "pair01-a", "arm" : arms.ARM_EVERYTHING, "model_id" : PINNED, "server_commit" : "abc1234", "cap_working_days" : 10, "test_ids" : list( TEST_IDS ) }, ports )
     assert phases( ports.status )[ -3: ] == [ "final_testing", "closing", "finished" ]
     assert read( ports.status )[ "live_seats" ] == 0
+
+
+def test_the_counts_of_the_final_test_run_replace_those_of_the_last_slice( tmp_path ):
+    ( tmp_path / "status" ).mkdir()
+    ports        = FleetPorts( tmp_path, passing={ "sha-a" : len( TEST_IDS ) } )
+    ports.status = ports.session.status = recording( tmp_path / "status", ports.sim )
+    ports.sim.at( 1800, lambda : ports.fleet.commit( "sha-a" ) )
+    for second in range( 300, 1800, 300 ): ports.sim.at( second, lambda : ports.fleet.touch( "m1" ) )
+    def finish( handle, path, test_ids ):
+        outcome = ports.tests.run( handle, path, test_ids )
+        outcome[ "results" ][ test_ids[ 0 ] ] = False
+        return dict( outcome, report_sha256="x", build_seconds=1, test_seconds=1 )
+    ports.tests.stop_seats = lambda : None
+    ports.tests.finish     = finish
+    result = harness.run_one( { "run_id" : "pair01-a", "arm" : arms.ARM_EVERYTHING, "model_id" : PINNED, "server_commit" : "abc1234",
+                                "cap_working_days" : 10, "test_ids" : list( TEST_IDS ) }, ports )
+    assert result[ "stop" ] == harness.STOP_FINAL_NOT_ALL_PASS
+    assert read( ports.status )[ "tests" ][ "passing" ] == result[ "passing_tests" ] == len( TEST_IDS ) - 1
 
 
 def test_build_ports_gives_the_run_and_the_session_one_status_file_in_the_status_folder( repo, tmp_path, monkeypatch ):

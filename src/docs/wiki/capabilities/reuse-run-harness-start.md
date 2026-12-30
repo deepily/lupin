@@ -5,11 +5,11 @@ pins:
   - lupin_mcp.reuse_harness.driver.image_of@292ecb1da0
   - lupin_mcp.reuse_harness.driver.run_dir_of@9fa8dc9b7c
   - lupin_mcp.reuse_harness.driver.make_key@28fd368a5d
-  - lupin_mcp.reuse_harness.driver.build_ports@1c6c1359e4
+  - lupin_mcp.reuse_harness.driver.build_ports@2a837e0f91
   - lupin_mcp.reuse_harness.driver.execute@3390406653
   - lupin_mcp.reuse_harness.driver.dry_run@57e0a0189d
-  - lupin_mcp.reuse_harness.driver.parse@0dccfa3759
-  - lupin_mcp.reuse_harness.driver.main@6627b9ea5c
+  - lupin_mcp.reuse_harness.driver.parse@35980d8625
+  - lupin_mcp.reuse_harness.driver.main@23045bb0f4
   - lupin_mcp.reuse_harness.log.RunLog@bed612fd92
   - lupin_mcp.reuse_harness.log.RunLog.write@d15f7ea029
 ---
@@ -33,7 +33,7 @@ This page covers the command and the files of a run. The run itself is described
 - A run lives in `<data root>/<arm label>/<run id>/`, so no folder says which arm made it.
 - It holds `log.jsonl`, the junit reports and `result.json`. The semantic scorer reads `result.json`.
 - `execute` refuses a second `result.json` in one folder. `RunLog` refuses a record with a key called `arm`.
-- The run id must not name the arm.
+- The run id must not name the arm. `--status-dir` names a folder where a run keeps `<run id>.json`, saying how it is doing ([[reuse-run-harness-status]]).
 
 ## Don't
 - Don't hand a run id that says `with` or `without`.
