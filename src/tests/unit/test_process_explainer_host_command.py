@@ -16,6 +16,7 @@ from cosa.agents.process_explainer import checks, scenes
 from cosa.agents.process_explainer import host_command as hc
 from cosa.agents.process_explainer import job as job_mod
 from cosa.agents.process_explainer import run_folder as runs
+from cosa.agents.process_explainer import voices
 from cosa.agents.process_explainer.voices import PacingVoice
 from lupin_mcp.demo_video.compose import ComposeError
 from tests.unit.test_process_explainer_checks import REPO, Looker, Site, rulings, scene_data
@@ -49,7 +50,21 @@ def edit_words( site ):
 
 def test_ninety_seconds_with_two_four_second_cards_at_185_words_a_minute_holds_252_words():
     assert hc.word_budget( 90, 8, 185 ) == 252
-    assert hc.read_budget( "90 seconds" ) == { "target_seconds": 90, "card_seconds": 8.0, "words_per_minute": 185.0, "words": 252 }
+    assert hc.read_budget( "90 seconds" ) == { "target_seconds": 90, "card_seconds": 8.0, "words_per_minute": 203.9, "words": 278 }
+    assert hc.read_budget( "90 seconds", "maria" ) == { "target_seconds": 90, "card_seconds": 8.0, "words_per_minute": 182.9, "words": 249 }
+
+
+def test_a_default_narrator_that_is_no_podcast_voice_stops_the_check_and_the_budget( site, tmp_path, monkeypatch, capsys ):
+    monkeypatch.setattr( voices, "required_text", lambda key, config_mgr=None: "Morgan" )
+    assert hc.run_checks( site.scene, site.repos, tmp_path / "out" ) == hc.UNREADABLE
+    assert "cannot check: 'process explainer default speaker' is 'Morgan'" in capsys.readouterr().out
+    assert hc.main( [ "budget", "90 seconds" ], repos={} ) == hc.UNREADABLE
+    assert "cannot work out the budget: 'process explainer default speaker' is 'Morgan'" in capsys.readouterr().out
+
+
+def test_the_budget_command_takes_a_narrator_in_any_case( capsys ):
+    assert hc.main( [ "budget", "90 seconds", "--speaker", "Maria" ], repos={} ) == hc.OK
+    assert "249 words" in capsys.readouterr().out
 
 
 def test_the_budget_rounds_down_and_cards_that_fill_the_video_leave_no_words():
@@ -77,11 +92,11 @@ def a_script_of( words, lines=3 ):
 
 def test_the_preview_of_a_script_of_the_budget_comes_to_within_five_percent_of_ninety_seconds():
     data    = a_script_of( hc.read_budget( "90 seconds" )[ "words" ] )
-    assert sum( len( line[ "text" ].split() ) for line in data[ "scenes" ][ 0 ][ "lines" ] ) == 252
+    assert sum( len( line[ "text" ].split() ) for line in data[ "scenes" ][ 0 ][ "lines" ] ) == 278
     seconds = hc.preview_seconds( data )
     assert abs( seconds - 90 ) / 90 < 0.05
     voice  = PacingVoice()
-    spoken = [ asyncio.run( voice.generate_segment_audio( SimpleNamespace( text=line[ "text" ], speaker="a", role="x" ), index ) ).duration_seconds
+    spoken = [ asyncio.run( voice.generate_segment_audio( SimpleNamespace( text=line[ "text" ], speaker="Mr. Radio", role="x" ), index ) ).duration_seconds
                for index, line in enumerate( data[ "scenes" ][ 0 ][ "lines" ] ) ]
     assert sum( spoken ) + 8 == pytest.approx( seconds, abs=0.001 )
 
@@ -105,7 +120,7 @@ def test_the_stills_are_taken_0_2_seconds_before_each_scene_ends( site, monkeypa
 def test_the_stills_are_timed_from_the_voices_own_rate_and_the_spoken_words( site, monkeypatch ):
     taken = []
     monkeypatch.setattr( job_mod, "write_stills", lambda data, times, folder, lead: taken.append( times ) or [] )
-    monkeypatch.setattr( job_mod, "required_non_negative_float", lambda key, config_mgr=None: { job_mod.RATE_KEY: 60.0 }[ key ] )
+    monkeypatch.setattr( voices, "required_non_negative_float", lambda key, config_mgr=None: { voices.rate_key( "male" ): 60.0 }[ key ] )
     data = scenes.load_scenes( site.scene, site.repos )
     said = [ "one *[sighs]* two" for scene in data[ "scenes" ] for line in scene[ "lines" ] ]
     for scene in data[ "scenes" ]:
@@ -269,12 +284,12 @@ def test_an_id_that_names_no_run_is_refused( site ):
 
 def test_the_budget_command_prints_the_words_and_what_they_assume( capsys ):
     assert hc.main( [ "budget", "90 seconds" ], repos={} ) == hc.OK
-    assert capsys.readouterr().out == "252 words: 90 s, less 8 s of cards, at 185 words a minute\n"
+    assert capsys.readouterr().out == "278 words: 90 s, less 8 s of cards, at 203.9 words a minute\n"
 
 
 def test_a_length_the_command_cannot_read_is_an_unreadable_request( capsys ):
     assert hc.main( [ "budget", "a minute and a half" ], repos={} ) == hc.UNREADABLE
-    assert "cannot read the length: cannot read a length from" in capsys.readouterr().out
+    assert "cannot work out the budget: cannot read a length from" in capsys.readouterr().out
 
 
 def test_the_check_command_names_a_folder_under_io_for_its_work_unless_told_another( site, tmp_path, monkeypatch ):

@@ -37,9 +37,9 @@ class Settings:
 
     def get( self, key, return_type=None ): return self.values[ key ]
 
-    def get_required( self, key, return_type="string" ):
+    def get_required( self, key, return_type="string", silent=False ):
         if key not in self.values: raise MissingConfigKeyError( key, "test", None )
-        return { "float": float }[ return_type ]( self.values[ key ] )
+        return { "float": float, "string": str }[ return_type ]( self.values[ key ] )
 
 
 class CountingClient( tts_client.PodcastTTSClient ):
@@ -405,7 +405,10 @@ def test_the_clips_are_kept_in_the_project_unless_a_folder_is_given( monkeypatch
 
 # ---- PacingVoice ----
 
-def pacing( rate ): return voices.PacingVoice( Settings( { "process explainer words per minute": rate } ) )
+FEMALE, MALE = voices.rate_key( "female" ), voices.rate_key( "male" )
+
+
+def pacing( rate ): return voices.PacingVoice( Settings( { FEMALE: rate, MALE: rate } ) )
 
 
 @pytest.mark.parametrize( "rate, seconds", [ ( 204, 10 * 60 / 204 ), ( 102, 10 * 60 / 102 ), ( 187.5, 3.2 ) ] )
@@ -430,14 +433,46 @@ def test_a_line_with_no_word_is_refused_by_its_number():
 
 @pytest.mark.parametrize( "rate", [ 0, -204, "nan", "fast" ] )
 def test_a_rate_that_is_not_above_0_is_refused_by_name( rate ):
-    with pytest.raises( ValueError, match="'process explainer words per minute' must be a number above 0" ): pacing( rate )
+    with pytest.raises( ValueError, match=f"'{FEMALE}' must be a number above 0" ): say( pacing( rate ), "One." )
 
 
 def test_a_missing_rate_is_refused_by_name():
-    with pytest.raises( MissingConfigKeyError, match="process explainer words per minute" ): voices.PacingVoice( Settings( {} ) )
+    with pytest.raises( MissingConfigKeyError, match=FEMALE ): say( voices.PacingVoice( Settings( {} ) ), "One." )
 
 
-def test_the_shipped_configuration_and_its_splainer_hold_the_rate():
+@pytest.mark.parametrize( "speaker, rate", [ ( "Maria", 100 ), ( "NORA", 100 ), ( "Mr. Radio", 200 ), ( "mr radio", 200 ), ( "Quinn", 100 ) ] )
+def test_each_voice_is_timed_at_its_own_rate( speaker, rate ):
+    voice = voices.PacingVoice( Settings( { FEMALE: 100, MALE: 200 } ) )
+    assert voices.words_per_minute_of( speaker, voice.config_mgr ) == rate
+    assert say( voice, "One two three four five.", speaker=speaker ).duration_seconds == pytest.approx( 5 * 60 / rate, abs=1 / 24000 )
+
+
+# ---- the narrator
+
+def test_a_scene_file_that_names_a_speaker_gets_that_speaker_whatever_the_key_says():
+    assert voices.narrator_of( { "speaker": "Maria" }, Settings( {} ) ) == "Maria"
+
+
+@pytest.mark.parametrize( "name", [ "Mr. Radio", "MARIA" ] )
+def test_a_scene_file_with_no_speaker_gets_the_configured_narrator( name ):
+    assert voices.narrator_of( {}, Settings( { voices.SPEAKER_KEY: name } ) ) == name
+
+
+def test_a_narrator_that_is_no_podcast_voice_is_refused_by_name_with_the_voices_to_use():
+    with pytest.raises( ValueError, match="'process explainer default speaker' is 'Morgan', which is no podcast voice. Use one of maria, " ):
+        voices.narrator_of( {}, Settings( { voices.SPEAKER_KEY: "Morgan" } ) )
+
+
+def test_a_missing_narrator_is_refused_by_name():
+    with pytest.raises( MissingConfigKeyError, match=voices.SPEAKER_KEY ): voices.narrator_of( {}, Settings( {} ) )
+
+
+def test_the_shipped_configuration_and_its_splainer_hold_the_narrator_and_both_rates():
     conf = Path( cu.get_project_root() ) / "src/conf"
-    assert "\nprocess explainer words per minute               = 185\n" in ( conf / "lupin-app.ini" ).read_text()
-    assert "\nprocess explainer words per minute " in ( conf / "lupin-app-splainer.ini" ).read_text()
+    for key, value in { voices.SPEAKER_KEY: "Mr. Radio", FEMALE: "182.9", MALE: "203.9" }.items():
+        assert f"\n{key:<48} = {value}\n" in ( conf / "lupin-app.ini" ).read_text()
+        assert f"\n{key:<48} = " in ( conf / "lupin-app-splainer.ini" ).read_text()
+
+
+def test_ordinary_demo_videos_keep_maria():
+    assert compose.DEFAULT_SPEAKER == "Maria"

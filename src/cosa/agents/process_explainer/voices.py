@@ -13,13 +13,65 @@ from pathlib import Path
 
 import cosa.utils.util as cu
 from cosa.agents.demo_builder.explore import spoken_seconds
-from cosa.agents.podcast_generator.state import strip_prosody_markers
+from cosa.agents.podcast_generator.state import VOICE_TYPE_BY_SPEAKER, strip_prosody_markers
 from cosa.agents.podcast_generator.tts_client import TTSSegmentResult
 from cosa.agents.process_explainer import CLIPS_DIR
-from cosa.agents.shared.config_loader import required_non_negative_float
+from cosa.agents.shared.config_loader import required_non_negative_float, required_text
 from lupin_mcp.demo_video.compose import SAMPLE_RATE
 
-RATE_KEY = "process explainer words per minute"
+SPEAKER_KEY = "process explainer default speaker"
+RATE_KEY    = "process explainer words per minute"   # each voice's rate is at rate_key( voice type )
+
+
+def rate_key( voice_type ):
+    """Name the INI key that holds the speaking rate of the female or the male voice."""
+    return f"{RATE_KEY} {voice_type} voice"
+
+
+def narrator_of( scenes, config_mgr=None ):
+    """
+    Say who narrates a scene file's video.
+
+    Requires:
+        - scenes is a scene file's data, as load_scenes returns it
+        - config_mgr is a ConfigurationManager, or None to use the process's own
+
+    Ensures:
+        - returns the scene file's speaker when it names one
+        - otherwise the name at the INI key SPEAKER_KEY, a podcast voice in any case
+
+    Raises:
+        - MissingConfigKeyError when the file names no speaker and the key is absent or blank
+        - ValueError when the key's name is not a podcast voice
+    """
+    if "speaker" in scenes: return scenes[ "speaker" ]
+    name = required_text( SPEAKER_KEY, config_mgr )
+    if name.lower() not in VOICE_TYPE_BY_SPEAKER:
+        raise ValueError( f"'{SPEAKER_KEY}' is '{name}', which is no podcast voice. Use one of {', '.join( VOICE_TYPE_BY_SPEAKER )}" )
+    return name
+
+
+def words_per_minute_of( speaker, config_mgr=None ):
+    """
+    Read how fast a speaker's voice talks.
+
+    Requires:
+        - speaker is a name; one that is no podcast voice gets the female voice, as the speech client gives it
+
+    Ensures:
+        - returns the number at rate_key of the speaker's voice type, above 0
+
+    Raises:
+        - MissingConfigKeyError when the key is absent or blank
+        - ValueError when the rate is not a number above 0
+    """
+    key = rate_key( VOICE_TYPE_BY_SPEAKER.get( speaker.lower(), "female" ) )
+    try:
+        rate = required_non_negative_float( key, config_mgr )
+    except ValueError:
+        rate = 0   # that reader's own message speaks of seconds
+    if rate == 0: raise ValueError( f"'{key}' must be a number above 0" )
+    return rate
 
 
 class SavedVoice:
@@ -114,23 +166,12 @@ class PacingVoice:
 
     def __init__( self, config_mgr=None ):
         """
-        Read the speaking rate.
+        Keep where the speaking rates are read from.
 
         Requires:
             - config_mgr is a ConfigurationManager, or None to use the process's own
-
-        Ensures:
-            - words_per_minute holds the INI key RATE_KEY
-
-        Raises:
-            - MissingConfigKeyError when the key is absent or blank
-            - ValueError when the rate is not a number above 0
         """
-        try:
-            self.words_per_minute = required_non_negative_float( RATE_KEY, config_mgr )
-        except ValueError:
-            self.words_per_minute = 0   # that reader's own message speaks of seconds
-        if self.words_per_minute == 0: raise ValueError( f"'{RATE_KEY}' must be a number above 0" )
+        self.config_mgr = config_mgr
 
     async def generate_segment_audio( self, segment, index, language="en" ):
         """
@@ -140,9 +181,13 @@ class PacingVoice:
             - segment, index and language are as PodcastTTSClient.generate_segment_audio takes them
 
         Ensures:
-            - the silence lasts as long as spoken_seconds says at words_per_minute, to one sample
+            - the silence lasts as long as spoken_seconds says at the rate of the segment's speaker, to one sample
             - a text with no word in it is a failed result, as an empty text is for the paid client
+
+        Raises:
+            - as words_per_minute_of raises
         """
-        samples = round( spoken_seconds( strip_prosody_markers( segment.text ), self.words_per_minute ) * SAMPLE_RATE )
+        rate    = words_per_minute_of( segment.speaker, self.config_mgr )
+        samples = round( spoken_seconds( strip_prosody_markers( segment.text ), rate ) * SAMPLE_RATE )
         if samples == 0: return TTSSegmentResult( segment_index=index, speaker=segment.speaker, role=segment.role, error_message="The text has no word to say" )
         return TTSSegmentResult( segment_index=index, speaker=segment.speaker, role=segment.role, pcm_audio=bytes( samples * 2 ), success=True )

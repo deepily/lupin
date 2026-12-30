@@ -4,7 +4,7 @@ description: Turn a process explainer into a short animated video. Reads an exis
 metadata:
   author: lupin-team
   version: "1.0"
-  last-updated: "2026-12-21"
+  last-updated: "2026-12-30"
 ---
 
 # Process explainer video
@@ -20,7 +20,8 @@ Nothing is spoken until Rick clicks Narrate in the preview viewer. A preview buy
 - **Every quote is exact.** Each scene's `quote` must be in the explainer, character for character. The check refuses a wrapped line or a curly quote mark.
 - **Every line must be in the explainer.** A line may reword or shorten it, or point at the chart. It may not add a fact, a number, a name, a cause or an order the explainer does not give.
 - **Agree the misreadings first.** Ask what a viewer could wrongly take away, and list each as a sentence in `misreadings`. The judge refuses a line that invites one.
-- **Use the word budget.** Run `python -m cosa.agents.process_explainer.host_command budget "<length>"` and write no more words than it prints. When the command cannot read the length, say the length you understood in seconds and ask Rick to confirm it.
+- **Mr. Radio narrates unless Rick says otherwise.** Write `speaker` in the scene file only when Rick's request names a narrator, and then write that name. Never add a speaker Rick did not ask for, and keep one a file already has.
+- **Use the word budget.** Run `python -m cosa.agents.process_explainer.host_command budget "<length>"` and write no more words than it prints. When Rick named a narrator, add `--speaker "<name>"`, because the voices talk at different speeds. When the command cannot read the length, say the length you understood in seconds and ask Rick to confirm it.
 - **Only the motions the chart needs.** Use `build` to add boxes, `trace` to follow a route, and `morph` only when there are two states.
 - **Show a still per scene, and change them until Rick says yes.** Then submit.
 
