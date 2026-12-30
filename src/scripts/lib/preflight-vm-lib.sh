@@ -1945,3 +1945,24 @@ pfv_missing_cron_lines() {
     esac
     printf 'unknown: the check did not answer (exit %s)' "$rc"; return 2
 }
+
+# ── pfv_unlisted_cron_lines ──────────────────────────────────────────────────
+# Ask which crontab lines name a job the registry does not list (row 935b652a). Reads only.
+# Such a line runs on time and does nothing but log "no job <name> in the registry".
+#
+# Requires:
+#   - $1 = a python that can import the checkout; $2 = the checkout
+# Ensures:
+#   - prints cron_generate --unlisted's own line and returns 0 none, 1 unlisted, 2 unknown
+#   - anything else, a traceback included, is unknown with the exit code and none of its text
+pfv_unlisted_cron_lines() {
+    local out rc
+    out="$( LUPIN_ROOT="$2" PYTHONPATH="$2/src" PYTHONDONTWRITEBYTECODE=1 "$1" -m lupin_mcp.cron_generate --root "$2" --unlisted 2>/dev/null )"; rc=$?
+    out="$( tail -n 1 <<< "$out" )"
+    case "$rc:$out" in
+        "0:none")        printf '%s' "$out"; return 0 ;;
+        "1:unlisted: "*) printf '%s' "$out"; return 1 ;;
+        "2:unknown: "*)  printf '%s' "$out"; return 2 ;;
+    esac
+    printf 'unknown: the check did not answer (exit %s)' "$rc"; return 2
+}

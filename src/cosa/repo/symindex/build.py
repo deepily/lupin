@@ -71,6 +71,16 @@ def logic_on_disk():
 EXTRACTOR_LOGIC = logic_on_disk()                   # the logic this process loaded; logic_on_disk() moves on when the code does
 
 
+def id_prefix( spec ):
+    """
+    Give the prefix that every id of spec's index starts with.
+
+    Ensures:
+        - returns "" for a lupin tree and "<repo>:" for every other tree
+    """
+    return "" if is_lupin_tree( spec.root ) else f"{spec.name}:"
+
+
 def _assign_ids( spec, records ):
     """
     Give every record a unique id.
@@ -79,10 +89,10 @@ def _assign_ids( spec, records ):
         - records are sorted by ( file, line )
     Ensures:
         - id is "<module>.<name>" for Python and "<file stem, dots for slashes>.<name>" otherwise,
-          prefixed "<repo>:" for every tree that is not lupin
+          after id_prefix( spec )
         - a repeated id gets "#2", "#3" in encounter order, so every id is unique
     """
-    prefix = "" if is_lupin_tree( spec.root ) else f"{spec.name}:"
+    prefix = id_prefix( spec )
     seen   = {}
     for r in records:
         base = r[ "module" ] if r[ "lang" ] == "py" else pathlib.PurePosixPath( r[ "file" ] ).with_suffix( "" ).as_posix().replace( "/", "." )

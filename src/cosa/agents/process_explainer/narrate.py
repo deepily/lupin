@@ -15,7 +15,7 @@ from cosa.agents.podcast_generator.tts_client import PodcastTTSClient
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.agents.process_explainer.job import ClaimLost
 from cosa.agents.process_explainer.scenes import load_scenes
-from cosa.agents.process_explainer.video import make_video
+from cosa.agents.process_explainer.video import list_sentences, make_video
 from cosa.agents.process_explainer.voices import SavedVoice
 from cosa.utils.atomic_json import load_json_dict
 from lupin_mcp.demo_video.demo_script import ScriptError
@@ -47,11 +47,6 @@ class _CountingVoice:
         return result
 
 
-def _sentences( scenes ):
-    """The sentences of a scene file as they are voiced, with each one's white space made single."""
-    return [ " ".join( line[ "text" ].split() ) for scene in scenes[ "scenes" ] for line in scene[ "lines" ] ]
-
-
 def spoken_text( directory, repos=None ):
     """
     The words a narrate run would voice, as narration.txt would hold them.
@@ -70,7 +65,7 @@ def spoken_text( directory, repos=None ):
         scenes = load_scenes( directory / runs.SCENES_NAME, runs.served_repos() if repos is None else repos )
     except ScriptError as error:
         raise ValueError( f"The scene file cannot be used: {error}" ) from error
-    return "\n\n".join( _sentences( scenes ) ) + "\n"
+    return "\n\n".join( list_sentences( scenes ) ) + "\n"
 
 
 def copy_back_note( directory ):

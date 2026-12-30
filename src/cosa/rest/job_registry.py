@@ -23,6 +23,7 @@ SCHEDULE_KEYS    = ( "cron", "after_boot_seconds", "every_seconds" )
 PERSONA_OWNER    = re.compile( r"^[a-z][a-z0-9-]*$" )                  # a seat name or "rick", never a role label such as "manager on duty"
 MAX_SENTENCES    = 3
 WRAPPER_LOCK     = "job-run.lock"                                      # lupin_mcp.job_run holds it beside a job's summary for the whole run
+ENTRY_CALL       = re.compile( r"""(?<![\w.-])cron-job\.sh["']?[ \t]+["']?([A-Za-z0-9][\w.-]*)""" )   # the job name a crontab line hands the entry script
 CATCH_UP_FLAG    = "--catch-up-hours"                                 # marks the hourly catch-up line cron_generate adds beside a daily entry; it is a retry, not a schedule
 
 
@@ -151,6 +152,23 @@ def crontab_schedule( text, tag ):
             fields = line.split( None, 5 )
             if len( fields ) == 6: out.append( { "cron": " ".join( fields[ :5 ] ) } )
     return out
+
+
+def unlisted_crontab_jobs( registry, text ):
+    """
+    Name the jobs that crontab lines ask for and the registry does not list.
+
+    Requires:
+        - registry is the dict load_registry returns; text is the output of crontab -l
+
+    Ensures:
+        - reads the job name each line hands cron-job.sh; a commented-out line and an option such as --which-python name none
+        - a job's former_names count as listed, because job_run still runs them
+        - returns each unlisted name once, in crontab order
+    """
+    listed = { name for job in registry[ "jobs" ] for name in ( job[ "job" ], *job.get( "former_names", [] ) ) }
+    asked  = [ name for line in text.splitlines() if not line.lstrip().startswith( "#" ) for name in ENTRY_CALL.findall( line ) ]
+    return list( dict.fromkeys( name for name in asked if name not in listed ) )
 
 
 def with_installed_schedule( job, crontab_text ):
