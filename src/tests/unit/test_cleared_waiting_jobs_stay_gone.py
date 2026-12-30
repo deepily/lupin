@@ -6,6 +6,7 @@ job again. A cleared narration then bought speech. Each case here goes through a
 the real todo queue and a real job table, then runs startup recovery.
 """
 import threading
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -256,3 +257,46 @@ def test_a_job_that_could_not_be_cancelled_keeps_its_place( job_table, monkeypat
 
     assert response.status_code == 500, response.text
     assert [ waiting.id_hash for waiting in todo.get_all_jobs() ] == [ job.id_hash for job in jobs ]
+
+
+@pytest.mark.parametrize( "dialect, expected", [ ( "postgresql", [ "SET LOCAL statement_timeout = 2000" ] ), ( "sqlite", [ ] ) ] )
+def test_the_row_written_under_the_queue_lock_has_a_statement_timeout( dialect, expected, monkeypatch ):
+    events  = [ ]
+    session = SimpleNamespace(
+        get_bind = lambda: SimpleNamespace( dialect=SimpleNamespace( name=dialect ) ),
+        execute  = lambda statement: events.append( str( statement ) ),
+        get      = lambda model, key: events.append( "read" ),
+        add      = lambda row: events.append( "add" ),
+    )
+
+    @contextmanager
+    def _get_db(): yield session
+
+    monkeypatch.setattr( job_persistence, "get_db", _get_db )
+    monkeypatch.setattr( job_persistence, "_is_persistence_enabled", lambda: True )
+
+    job_persistence.persist_job_created_from_metadata( "dn-1", "user-1", { "agent_type": "demo_narration" } )
+
+    assert events == expected + [ "read", "add" ]
+
+
+@pytest.mark.parametrize( "door", [ "reset all queues", "admin clears todo" ] )
+def test_a_restart_while_jobs_are_out_of_the_queue_restores_all_of_them_in_order( door, job_table, monkeypatch ):   # noqa: F811
+    identity, verb, path = DOORS[ door ]
+    todo = _lane( TodoFifoQueue )
+    jobs = [ _waiting_job( name ) for name in ( "demo_narration", "deep_research", "test_suite" ) ]
+    for job in jobs: todo.push( job )
+    at_a_restart = [ ]
+
+    def _write( job_id ):
+        if not at_a_restart: at_a_restart.append( [ row[ "id_hash" ] for row in job_persistence.get_restorable_jobs() ] )
+        return False
+
+    monkeypatch.setattr( queues, "persist_job_cancelled", _write )
+
+    getattr( _app( identity, todo ), verb )( path )
+
+    ids = [ job.id_hash for job in jobs ]
+    assert at_a_restart == [ ids ]
+    assert [ waiting.id_hash for waiting in todo.get_all_jobs() ] == ids
+    assert [ row[ "id_hash" ] for row in job_persistence.get_restorable_jobs() ] == ids

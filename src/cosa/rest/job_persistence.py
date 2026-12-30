@@ -26,6 +26,7 @@ import os
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
+from sqlalchemy import text
 from sqlalchemy import update, select, func, and_
 
 from cosa.rest.db.database import get_db
@@ -310,6 +311,10 @@ def _build_metadata_json( metadata ):
 # Persistence functions (fire-and-forget)
 # ---------------------------------------------------------------------------
 
+# The todo queue writes the new row while it holds its lock, so PostgreSQL gives that write this long.
+CREATE_WRITE_TIMEOUT_MS = 2000
+
+
 def persist_job_created_from_metadata( job_id, user_id, metadata ):
     """
     Insert a new job_history row with status='pending'.
@@ -323,6 +328,7 @@ def persist_job_created_from_metadata( job_id, user_id, metadata ):
 
     Ensures:
         - Row inserted into job_history with status='pending'
+        - on PostgreSQL, a statement waiting past CREATE_WRITE_TIMEOUT_MS is abandoned and warned about
         - Never raises — logs warning on failure
     """
     if not _is_persistence_enabled():
@@ -330,6 +336,8 @@ def persist_job_created_from_metadata( job_id, user_id, metadata ):
 
     try:
         with get_db() as session:
+            if session.get_bind().dialect.name == "postgresql":
+                session.execute( text( f"SET LOCAL statement_timeout = {CREATE_WRITE_TIMEOUT_MS}" ) )
             # Idempotent create (row 2817b0f5): on restart the durable-queue restore
             # re-pushes preserved jobs under their ORIGINAL id_hash, which re-fires the
             # PENDING->QUEUED transition and reaches here again. id_hash is the PK, so a

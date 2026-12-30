@@ -10,6 +10,7 @@ It records what it was given, so the tests depend on the helper's own inputs.
 The real statements are run by an integration test on the live test server, not here.
 """
 
+from types import SimpleNamespace
 import ast
 import os
 from datetime import datetime, timedelta, timezone
@@ -210,6 +211,7 @@ def test_the_producer_stores_no_routing_command_for_the_planted_metadata( monkey
     class _Session:
         def get( self, model, key ): return None
         def add( self, row ): added.append( row )
+        def get_bind( self ): return SimpleNamespace( dialect=SimpleNamespace( name="sqlite" ) )
 
     class _Scope:
         def __enter__( self ): return _Session()

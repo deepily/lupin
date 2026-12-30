@@ -15,6 +15,7 @@ Use it from a test file:
 
     database.fake( "cosa.rest.db.repositories.some_repository.SomeRepository.log_thing", result=None )
 """
+from types import SimpleNamespace
 import inspect
 from pkgutil import resolve_name
 
@@ -31,6 +32,10 @@ class _Session:
     def flush( self ):    self._store.session_calls.append( "flush" )
     def rollback( self ): self._store.session_calls.append( "rollback" )
     def close( self ):    self._store.session_calls.append( "close" )
+
+    def get_bind( self ):
+        """Ensures: names a dialect that is not PostgreSQL, so no server setting is sent."""
+        return SimpleNamespace( dialect=SimpleNamespace( name="none" ) )
 
     def __getattr__( self, name ):
         self._store.other_uses.append( name )
