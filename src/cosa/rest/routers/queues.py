@@ -516,6 +516,27 @@ async def get_queue(
         "total_jobs": len( structured_jobs )
     }
 
+def _clear_queue_cancelling_rows( queue, queue_name ):
+    """
+    Empty one queue, and mark the saved row of each waiting job it held as cancelled.
+
+    Requires:
+        - queue_name is 'todo', 'run', 'done' or 'dead', and queue is that queue
+
+    Ensures:
+        - the queue is empty
+        - for a queue in CANCELLABLE_QUEUES, every job it held is persisted as cancelled, so no restart restores it
+        - returns the number of jobs the queue held
+    """
+    # Read the ids before clear(): afterwards there is nothing left to name.
+    cancelled_ids = [ j.id_hash for j in queue.get_all_jobs() ] if queue_name in CANCELLABLE_QUEUES else [ ]
+    count = queue.size()
+    queue.clear()
+    for id_hash in cancelled_ids:
+        persist_job_cancelled( id_hash )
+    return count
+
+
 @router.post(
     "/reset-queues",
     summary     = "Reset all queues",
@@ -538,6 +559,7 @@ async def reset_queues(
         
     Ensures:
         - All queues are emptied
+        - Each waiting job's saved row is marked cancelled, so a restart does not restore it
         - WebSocket notifications are sent for queue updates
         - Returns summary of reset operation
         
@@ -558,7 +580,7 @@ async def reset_queues(
     
     try:
         # Clear all queues (they will automatically emit updates)
-        todo_queue.clear()
+        _clear_queue_cancelling_rows( todo_queue, "todo" )
         running_queue.clear()
         done_queue.clear()
         dead_queue.clear()
@@ -1118,16 +1140,7 @@ async def delete_all_queue_jobs(
     print( f"[API] DELETE /api/queue/{queue_name}/all - user: {user_id}, admin: {is_admin( current_user )}" )
 
     if is_admin( current_user ):
-        # Read the ids BEFORE clear() — after it there is nothing left to name, and an
-        # admin clear that leaves every row `pending` restores the whole queue on the
-        # next start. This is the widest-blast-radius path of the three.
-        cancelled_ids = ( [ j.id_hash for j in queue.get_all_jobs() ]
-                          if queue_name in CANCELLABLE_QUEUES else [] )
-        count = queue.size()
-        queue.clear()
-        for id_hash in cancelled_ids:
-            persist_job_cancelled( id_hash )
-        items_deleted = count
+        items_deleted = _clear_queue_cancelling_rows( queue, queue_name )
     else:
         jobs = queue.get_jobs_for_user( user_id )
         items_deleted = 0
