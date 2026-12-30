@@ -96,3 +96,10 @@ websockets==16.0
 sqlalchemy==2.0.40
 psycopg2-binary==2.9.11
 pgvector==0.4.2
+
+# --- the Lupin kernel's trust gate (test VM row a26a476f, 30 Dec 2026) ---
+# On the test VM, lupin-kernel.service runs from this same venv. With `kernel gate reader`
+# at `observe` or `acts` the kernel refuses to start without these two. `lupin-vm.sh deploy`
+# does not install this file; provision-arbiter-on-vm.sh does.
+tree-sitter==0.26.1
+tree-sitter-bash==0.25.1
