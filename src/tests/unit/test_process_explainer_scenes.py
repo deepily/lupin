@@ -872,3 +872,12 @@ def test_a_source_that_is_not_an_object_names_no_pin( repos ):
     lines = problems_of( data, repos )
     assert f"pins names '{CODE_B}', which no source uses" in lines
     assert f"pins names '{CODE_A}', which no source uses" not in lines
+
+
+def test_read_sources_lists_elements_then_arrows_and_skips_those_with_none():
+    data = {
+        "elements" : { "a": { "now": { "source": { "code": "r:x" } }, "then": {} } },
+        "arrows"   : { "now": [ {}, { "source": { "quote": "q" } } ] }
+    }
+    assert scenes.read_sources( data ) == [ ( "element 'a' in state 'now'", { "code": "r:x" } ), ( "arrow 2 in state 'now'", { "quote": "q" } ) ]
+    assert scenes.read_sources( {} ) == []

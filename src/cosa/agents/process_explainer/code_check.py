@@ -11,6 +11,7 @@ The scene file must already have passed scenes.check_scenes. Nothing here writes
 import pathlib
 import subprocess
 
+from cosa.agents.process_explainer.scenes import read_sources
 from cosa.config.configuration_manager import ConfigurationManager
 from cosa.repo import code_health_settings as chs
 from cosa.repo.symindex import build
@@ -35,14 +36,7 @@ def read_code_sources( data ):
         - where is worded as scenes.py words it: "element 'a' in state 'now'" or "arrow 1 in state 'now'"
         - a place or an arrow with no `code` adds nothing
     """
-    found = []
-    for name, entry in data.get( "elements", {} ).items():
-        for state, place in entry.items():
-            if "code" in place.get( "source", {} ): found.append( ( f"element '{name}' in state '{state}'", place[ "source" ][ "code" ] ) )
-    for state, arrows in data.get( "arrows", {} ).items():
-        for number, arrow in enumerate( arrows, start=1 ):
-            if "code" in arrow.get( "source", {} ): found.append( ( f"arrow {number} in state '{state}'", arrow[ "source" ][ "code" ] ) )
-    return found
+    return [ ( where, source[ "code" ] ) for where, source in read_sources( data ) if "code" in source ]
 
 
 def read_commit( root ):

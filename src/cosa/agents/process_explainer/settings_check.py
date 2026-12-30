@@ -8,6 +8,7 @@ on. A key the file lacks, or a value that differs, is refused. Both are text, co
 The scene file must already have passed scenes.check_scenes. Nothing here writes a file.
 """
 
+from cosa.agents.process_explainer.scenes import read_sources
 from cosa.config.configuration_manager import ConfigurationManager
 
 PASSED  = "passed"
@@ -26,14 +27,7 @@ def read_setting_sources( data ):
         - where is worded as scenes.py words it: "element 'a' in state 'now'" or "arrow 1 in state 'now'"
         - a place or an arrow with no `setting` adds nothing, and a setting of several keys adds one triple for each
     """
-    found = []
-    for name, entry in data.get( "elements", {} ).items():
-        for state, place in entry.items():
-            found += [ ( f"element '{name}' in state '{state}'", key, value ) for key, value in place.get( "source", {} ).get( "setting", {} ).items() ]
-    for state, arrows in data.get( "arrows", {} ).items():
-        for number, arrow in enumerate( arrows, start=1 ):
-            found += [ ( f"arrow {number} in state '{state}'", key, value ) for key, value in arrow.get( "source", {} ).get( "setting", {} ).items() ]
-    return found
+    return [ ( where, key, value ) for where, source in read_sources( data ) for key, value in source.get( "setting", {} ).items() ]
 
 
 def check_settings( data, config=None ):
