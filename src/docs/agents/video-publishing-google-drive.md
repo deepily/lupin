@@ -36,6 +36,11 @@ python -m cosa.agents.demo_narration.publish close --apply                      
 - `takedown` and `close` read the result back. When they cannot show that public access is gone, they say `NOT PROVEN`, print the Drive link and exit 1. Open the link in a private window to check.
 - Exit codes: 0 done, 1 Drive failed or nothing proven, 2 refused.
 
+Two limits:
+
+- After the first publish, a new `video drive folder name` has no effect while the saved folder is live. The output still names the new one.
+- A video you deleted by hand in Drive cannot be proven gone, so `takedown` says `NOT PROVEN` every time and leaves its page link. Remove the link line and its marker yourself, and its entry in `google-drive-video-ids.json`.
+
 ## Links in documentation
 
 Put this line in a page under `src/docs/`, where the link should go:
