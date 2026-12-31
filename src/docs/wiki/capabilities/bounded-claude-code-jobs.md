@@ -5,7 +5,7 @@ pins:
   - cosa.agents.claude_code.job.ClaudeCodeJob@93cc5db2e6
   - cosa.agents.claude_code.job.ClaudeCodeJob.do_all@53e24c548b
   - cosa.orchestration.claude_code.dispatcher.TaskType@516e546e49
-  - cosa.orchestration.claude_code.dispatcher.ClaudeCodeDispatcher@cf95a5e1a7
+  - cosa.orchestration.claude_code.dispatcher.ClaudeCodeDispatcher@0e213426cb
   - cosa.orchestration.claude_code.dispatcher.ClaudeCodeDispatcher.dispatch@06780c00bc
   - cosa.agents.utils.proxy_agents.base_config.get_anthropic_api_key@4d25966729
 ---
