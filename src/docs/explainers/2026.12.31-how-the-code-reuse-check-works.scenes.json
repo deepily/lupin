@@ -17,7 +17,7 @@
     ]
   },
   "closing_card": {
-    "heading": "A lookup, a gate, a background check: none of them proves there is no copy"
+    "heading": "Look before you write, keep the receipt, and check again later."
   },
   "misreadings": [
     "the check stops all duplicate code",
@@ -690,7 +690,7 @@
           ]
         },
         {
-          "text": "An agent building a gallery of demo videos wrote a new function, mark listed.",
+          "text": "An agent building a gallery of demo videos wrote a function called mark listed.",
           "on": [
             "gallery",
             "mark"
@@ -997,7 +997,7 @@
           ]
         },
         {
-          "text": "In the run of 3 November 2026, 4 of 41 findings were ruled real; one run, not today's measure.",
+          "text": "In one run, on 3 November 2026, 4 of 41 findings were ruled real.",
           "on": [
             "no-find",
             "one-run"
@@ -1008,6 +1008,9 @@
           "on": [
             "no-files"
           ]
+        },
+        {
+          "text": "Look before you write, keep the receipt, and check again later."
         }
       ]
     }
