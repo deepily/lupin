@@ -29,6 +29,8 @@ from cosa.rest.auth_middleware import has_role
 from cosa.rest.db.database import get_db
 from cosa.rest.db.repositories.notification_repository import NotificationRepository
 from cosa.rest.db.repositories.podcast_proxy_spent_repository import PodcastProxySpentRepository
+from cosa.rest.job_persistence import get_job_by_id_hash
+from cosa.rest.job_state import FOLLOW_BUSY_REFUSAL, JobState
 from cosa.rest.postgres_models import Notification, PodcastProxySpentCard, User
 from cosa.rest.v2.registry import resolve_agentic
 import cosa.utils.util as cu
@@ -42,6 +44,8 @@ TIMEOUT_CLAUSE        = f", or as you after {proxy.ASK_TIMEOUT_SECONDS} seconds 
 REFUSED_JOB_ID_PREFIX = "refused:"
 # Codes the judge returns that a later pass may cure: the recipient lookup can fail for a moment.
 PASSING_CODES         = frozenset( { "no_recipient" } )
+# The card's code for a job the queue accepted and the follow lane then turned away.
+FOLLOWER_BUSY_CODE    = "follower_busy"
 
 
 @dataclass( frozen=True )
@@ -431,7 +435,24 @@ def _answer_verdict( card, now, max_age, lookup ):
     return None, start_as
 
 
-def approved_card_state( card, now, spent=None, max_age=None, lookup=None ):
+def follow_refusal_reason( job_id, job_lookup=None ):
+    """
+    Why the follow lane turned a queued job away, or None.
+
+    Requires:
+        - job_id is the id a spent row recorded
+        - job_lookup( job_id ) returns the job's record as a dict or None, None for the job table
+
+    Ensures:
+        - returns the job's error text when the job failed with the follow lane's refusal
+        - None for every other job, and when there is no record to read
+    """
+    job = ( job_lookup or get_job_by_id_hash )( job_id )
+    if job is None or job[ "status" ] != JobState.FAILED.value: return None
+    return job[ "error" ] if FOLLOW_BUSY_REFUSAL in ( job[ "error" ] or "" ) else None
+
+
+def approved_card_state( card, now, spent=None, max_age=None, lookup=None, job_lookup=None ):
     """
     Where an approved-job card stands, as ( state, code ).
 
@@ -439,11 +460,13 @@ def approved_card_state( card, now, spent=None, max_age=None, lookup=None ):
         - card is a Notification this door wrote; now is aware
         - spent is the card's spent row or None; max_age is the INI age in seconds, None to read it
         - lookup is the recipient lookup `approved_start_refusal` takes
+        - job_lookup is the job record lookup `follow_refusal_reason` takes
 
     Ensures:
         - a spent row always wins over the card's age and over a late answer:
           ( "started", None ) for a recorded job, ( "refused", <code> ) for a recorded `refused:<code>`,
           and for no job yet ( "waiting", None ) until max_age past spent_at, then ( "refused", "start_lost" )
+        - a recorded job the follow lane then turned away reads ( "refused", "follower_busy" ), not started
         - with no spent row the judge decides, after the card door's own shape check: a card it would start is ( "waiting", None ), because the server starts it
         - ( "declined", None ) for a no or a neither
         - ( "expired", None ) for no answer once the card has expired, or a timed-out default that is not yes;
@@ -457,6 +480,7 @@ def approved_card_state( card, now, spent=None, max_age=None, lookup=None ):
         if spent.job_id is None:
             return ( "waiting", None ) if _age( spent.spent_at, now ) <= max_age else ( "refused", "start_lost" )
         if spent.job_id.startswith( REFUSED_JOB_ID_PREFIX ): return "refused", spent.job_id[ len( REFUSED_JOB_ID_PREFIX ): ]
+        if follow_refusal_reason( spent.job_id, job_lookup ) is not None: return "refused", FOLLOWER_BUSY_CODE
         return "started", None
     refusal, _ = _answer_verdict( card, now, max_age, lookup )
     if refusal is None: return "waiting", None
