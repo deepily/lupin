@@ -8,7 +8,7 @@ pins:
   - lupin_arbiter_app.arbiter_live_notify.make_live_notify_fn@b67db99dcf
   - lupin_arbiter_app.arbiter_live_notify.validate_live_notify_target@3e3affea5e
   - lupin_arbiter_app.arbiter_live_notify.resolve_arbiter_api_key@9100dd7eff
-  - lupin_arbiter_app.arbiter_live_notify.build_dm_send_payload@90ef259a07
+  - lupin_arbiter_app.arbiter_live_notify.build_dm_send_payload@9e671deaaa
   - lupin_arbiter_app.arbiter_live_notify.make_dm_push_fn@6159ab1f0f
   - lupin_arbiter_app.arbiter_live_notify.make_tmux_push_fn@94466a129c
 ---
@@ -24,7 +24,7 @@ These are the best-effort pushes the 8001 arbiter makes when it escalates. They 
 - `make_live_notify_fn` wraps a transport in a dedup window. Only a delivered outcome enters the window, so an offline operator's miss never blocks a retry.
 - `validate_live_notify_target` returns an error string for an empty target, a surviving `${` skeleton, or a missing `@`.
 - `resolve_arbiter_api_key` reads the key from `~/.lupin/config`. On a missing file or bad field it logs `live_notify_disabled` and returns None.
-- `build_dm_send_payload` and `make_dm_push_fn` send the body inline to `/api/dm/send`. A 201 is "dispatched". Any failure is "push_unavailable".
+- `build_dm_send_payload` and `make_dm_push_fn` send the body inline to `/api/dm/send`. A 201 is "dispatched". Any failure is "push_unavailable". The payload names the arbiter as the sending persona, so the recipient's frame is one-way and offers no `dm_send` reply.
 - `make_tmux_push_fn` wakes a dormant pane from the host with no idle gate. It frames the body as a one-way peer DM reminder.
 
 ## Don't
