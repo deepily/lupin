@@ -11,6 +11,7 @@ import datetime
 import json
 import os
 import runpy
+import signal
 import stat
 import subprocess
 import sys
@@ -443,6 +444,25 @@ def test_main_removes_the_hold_file_of_a_run_that_is_refused_while_it_holds( rep
     def factory( *given ): raise err.HarnessError( err.DB_UNAVAILABLE, "no login" )
     assert driver.main( argv_of( repo, "--hold-dir", str( tmp_path / "HOLD.d" ) ), factory=factory ) == driver.EXIT_REFUSED
     assert os.listdir( tmp_path / "HOLD.d" ) == []
+
+
+@pytest.mark.parametrize( "number", [ signal.SIGINT, signal.SIGTERM ] )
+def test_a_stopped_run_cleans_up_exits_three_and_keeps_its_hold_file_for_the_cleanup_step( repo, tmp_path, capsys, number ):
+    folder, seen, before = tmp_path / "HOLD.d", {}, signal.getsignal( number )
+    def factory( spec, repo_root, data_root, image, mcp_config, environ ):
+        ports, *_ = wire( repo, spec, StubSession(), tmp_path )
+        def work( *given ): os.kill( os.getpid(), number )
+        stop = ports.server.stop
+        def stopped( handle ):
+            os.kill( os.getpid(), number )    # a second signal while the run is cleaning up
+            stop( handle )
+            seen[ "server_stopped" ] = True
+        ports.session.work, ports.server.stop = work, stopped
+        return ports
+    assert driver.main( argv_of( repo, "--hold-dir", str( folder ), "--keep-hold-on-failure" ), factory=factory ) == driver.EXIT_STOPPED
+    assert capsys.readouterr().out == f"STOPPED by {number.name}\n"
+    assert seen == { "server_stopped" : True } and os.listdir( folder ) == [ "run1" ]
+    assert signal.getsignal( number ) is before
 
 
 def test_the_module_entry_point_exits_with_the_drivers_code( monkeypatch ):

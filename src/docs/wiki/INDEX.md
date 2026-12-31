@@ -6,6 +6,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 
 ## Job queue and agents
 
+- [[cj-flow-follow-lane]] — jobs that only follow work outside the server: their own lane, detach at shutdown and re-attach at startup. `cosa.rest` (job_persistence, running_fifo_queue), `cosa.agents.agentic_job_base`
 - [[cj-flow-queue]] — the todo, running, done and dead queues, the agentic pool, the ghost-job sweeper and job persistence. `cosa.rest` (fifo_queue, todo_fifo_queue, running_fifo_queue, queue_consumer, queue_protocol, job_persistence, dead_queue_watchdog), `cosa.agents.agentic_job_base`
 - [[agent-llm-clients]] — the shared LLM client layer: model registry, client factory, completion and chat clients, token counting, prompt formatting, LLM exceptions. `cosa.agents` (llm_client, llm_client_factory, model_registry, base_llm_client, completion_client, token_counter, prompt_formatter, llm_exceptions)
 - [[util-process-group-and-port]] — stop a subprocess with its whole process group, and ask whether a local port has a listener. `cosa.utils` (process_group, local_port)
@@ -331,6 +332,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[reuse-run-harness-seat-fleet-client]] — the harness side of the seat verbs and the driver's session port for them. `lupin_mcp.reuse_harness` (seat_fleet_client, driver)
 - [[reuse-run-harness-seat-wrapper]] — the one program the harness runs as the seat account, and its six verbs. `lupin_mcp.reuse_harness` (seat_wrapper)
 - [[reuse-run-harness-seat-wrapper-checks]] — the checks and clean-up behind those verbs. `lupin_mcp.reuse_harness` (seat_wrapper)
+- [[reuse-run-harness-stop]] — stop a reuse-experiment run cleanly, remove what a failed one left, and read how it ended. `lupin_mcp.reuse_harness` (stopping, cleanup, hold)
 - [[reuse-run-harness-options]] — the run command's options that are off unless given: hold file, workflow stamp, answer sheet, model route. `lupin_mcp.reuse_harness` (hold, sheet_config)
 - [[reuse-run-harness-measure]] — what a run records (working days, CPU, peak memory, seats) and the pilot with its 10-working-day guard. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-live-check]] — the one-off live check: real CLI probes of both arms and one real server boot, printed as a plan until --execute. `lupin_mcp.reuse_harness`

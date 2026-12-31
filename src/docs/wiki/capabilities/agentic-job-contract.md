@@ -2,8 +2,8 @@
 capability: agentic-job-contract
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.agentic_job_base.AgenticJobBase@94de42b658
-  - cosa.agents.agentic_job_base.AgenticJobBase.__init__@3c123edf08
+  - cosa.agents.agentic_job_base.AgenticJobBase@9b73c82442
+  - cosa.agents.agentic_job_base.AgenticJobBase.__init__@855dbb7e31
   - cosa.agents.agentic_job_base.AgenticJobBase.do_all@1a00149391
   - cosa.agents.agentic_job_base.AgenticJobBase.base_id@5c2da75c6e
   - cosa.agents.agentic_job_base.AgenticJobBase.request_cancel@e2d03f8429
