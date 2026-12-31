@@ -8,6 +8,15 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.30 - Session abe58b77 (Cheech 🌿, manager; crew Rio, Sam, Tiffany, Krishna, Chloé) | First reuse control build set up on the test VM; half of its CJ Flow job merged
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations. The evening's code and wiki merges had a reviewer's Merge. Nothing was pushed.
+- **Control build (row c9000a20):** Rick approved one unscored overnight run without reuse tools on the test VM. The VM first makes the list of tests that already fail (six full unit runs, about 50 minutes each), then starts `pilot-20261230-a` itself. A timer is to stop it at 10:00 EST on 31 December. It had not started when this was written.
+- **Harness as a CJ Flow job (P0 a38f4c8b):** design 321eeaf72. Merged: clean stop dff851986, token counting 737938007 and b5199f2cf, status file ef0c02f5c, queue lane 947a2a981. The other four steps wait for three choices from Rick.
+- **Seven unit tests went red** with the clean stop and the queue lane. Only chosen test files and the census guards had been run on them. Fixed in 0702dfcc7; whole unit tier on df89a456a: 57663 passed, none failed.
+- **Small rows:** 16 P5 rows closed, 13 done and 3 dropped. Three follow-up clean-ups wait for Rick's approval.
+- **Job health:** the io/tmp sweep alarm was false after a clock correction; check fixed in 7fc448c76.
+
 ## 2026.12.21 - Session e6841b0b (Mr. Radio 🦉, manager; crew Rachel, Maya, Rio, chloe) | Process explainer build merged; first video preview approved
 
 - The first six build phases and the architecture diagrams are merged to the working branch. Tip is bf5f16807, census guards 2744 passed.
