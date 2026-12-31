@@ -2,7 +2,8 @@
 # Close to the seat account what a run must not read. Run it as root on the test VM; reuse-seat-install.sh runs it too.
 #   sudo bash src/scripts/lib/reuse-seat-lockout.sh
 # In the harness's checkout it closes the web client, the tests, io, the git history and every picture; the folder the
-# reuse server runs from stays open. It closes the harness's copies of earlier builds' trees and the pushed git bundle.
+# reuse server runs from stays open. It closes the harness's worktrees, data folder and test trees, and the pushed git bundle.
+# Run it again before each build: a finished run leaves trees the seat account can read.
 # It moves earlier runs and the old full checkout out of the seat's home, to a folder only root can enter. It deletes
 # nothing. The wrapper's "locked" verb then has the last word, at the start of every run.
 set -euo pipefail
@@ -20,8 +21,13 @@ SEAT_HOME="$( getent passwd "$SEAT_USER" | cut -d: -f6 )"
 [ -n "$SEAT_HOME" ] && [ -d "$SEAT_HOME" ] || die "no home of $SEAT_USER"
 [ -d "$CHECKOUT/src" ] || die "no checkout at $CHECKOUT"
 
+# Made now if missing, so that what the harness writes there later is already behind a closed folder.
+for folder in "$CHECKOUT/.claude/worktrees" "$EXPERIMENT_DIR/runs"; do
+    [ -d "$folder" ] || install -d -o "$( stat -c %U "$CHECKOUT" )" -m 750 "$folder"
+done
+
 # Taking the others' bits off a folder stops the seat account from entering it; the admin user owns it and keeps access.
-for path in "$CHECKOUT/.git" "$CHECKOUT/src/lupin_app/static" "$CHECKOUT/src/tests" "$CHECKOUT/io" "$BUNDLE" "$EXPERIMENT_DIR"/test-trees/*; do
+for path in "$CHECKOUT/.git" "$CHECKOUT/src/lupin_app/static" "$CHECKOUT/src/tests" "$CHECKOUT/io" "$CHECKOUT/.claude/worktrees" "$EXPERIMENT_DIR/runs" "$BUNDLE" "$EXPERIMENT_DIR"/test-trees/*; do
     [ -e "$path" ] && [ ! -L "$path" ] || continue
     chmod o-rwx "$path"
 done

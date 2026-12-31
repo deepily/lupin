@@ -30,7 +30,7 @@ BROWSERS       = "/mnt/lupin-data/reuse-experiment/browsers"
 TEST_SECONDS   = 1800
 CLIENT_ROOT    = "src/lupin_app/static"
 # What the seat account must not read during a run. reuse-seat-lockout.sh closes these.
-CLOSED_IN_CHECKOUT = ( ".git", CLIENT_ROOT, "src/tests", "io" )
+CLOSED_IN_CHECKOUT = ( ".git", CLIENT_ROOT, "src/tests", "io", ".claude/worktrees" )
 PICTURES       = ( ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4" )
 BUNDLE         = Path( "/mnt/lupin-data/lupin-wip.bundle" )
 NAMED_AT_MOST  = 10
@@ -507,10 +507,11 @@ def open_to_seat( home, run_id, checkout, root, bundle ):
 
     Ensures:
         - the fixed folders of the checkout, its pictures outside .venv and node_modules, and the pushed git bundle
+        - the harness's data folder, runs beside root, which keeps earlier builds' bundles
         - every copy of a tree under root that is not this run's
         - every run but this one in the home, and the old full checkout there
     """
-    found = [ path for path in [ checkout / name for name in CLOSED_IN_CHECKOUT ] + [ bundle, home / "rights-clone" ] if readable( path ) ]
+    found = [ path for path in [ checkout / name for name in CLOSED_IN_CHECKOUT ] + [ bundle, root.parent / "runs", home / "rights-clone" ] if readable( path ) ]
     for where, folders, names in os.walk( checkout ):
         folders[ : ] = sorted( name for name in folders if name not in ( ".venv", "node_modules" ) and Path( where, name ) not in found )
         found += [ Path( where, name ) for name in sorted( names ) if name.lower().endswith( PICTURES ) and readable( Path( where, name ) ) ]

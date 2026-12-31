@@ -18,7 +18,7 @@ from lupin_mcp.reuse_harness import seat_wrapper as wrapper
 
 ROOT    = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) )
 LOCKOUT = ROOT / "src/scripts/lib/reuse-seat-lockout.sh"
-CLOSED  = ( "lupin/.git", "lupin/src/lupin_app/static", "lupin/src/tests", "lupin/io", "test-trees/old-1", "lupin-wip.bundle", "lupin/src/docs/shot.PNG" )
+CLOSED  = ( "lupin/.git", "lupin/src/lupin_app/static", "lupin/src/tests", "lupin/io", "lupin/.claude/worktrees", "runs", "test-trees/old-1", "lupin-wip.bundle", "lupin/src/docs/shot.PNG" )
 OPEN    = ( "lupin/src/lupin_mcp", "lupin/.venv/logo.png", "lupin/node_modules/logo.png", "lupin/README.md" )
 
 
@@ -54,6 +54,13 @@ def test_the_client_the_tests_the_history_and_every_picture_are_closed_and_the_s
     assert [ name for name in OPEN if not others( vm.tmp / name ) ] == []
 
 
+def test_the_folders_the_harness_has_not_made_yet_are_made_closed_and_owned_like_the_checkout( vm ):
+    assert not ( vm.tmp / "lupin/.claude" ).exists() and not ( vm.tmp / "runs" ).exists()
+    assert vm().returncode == 0
+    for name in ( "lupin/.claude/worktrees", "runs" ):
+        assert others( vm.tmp / name ) == 0 and ( vm.tmp / name ).stat().st_uid == ( vm.tmp / "lupin" ).stat().st_uid
+
+
 def test_earlier_runs_and_the_old_checkout_leave_the_seats_home_and_nothing_is_deleted( vm ):
     done = vm()
     assert "SEAT_MOVED 2 " in done.stdout, done.stderr
@@ -83,7 +90,7 @@ def test_it_refuses_and_says_why( vm, breaks, extra, why ):
 @pytest.fixture
 def seat( tmp_path ):
     """Lay out a checkout, a tree root, a bundle and a home for the check."""
-    paths = { "home" : tmp_path / "home", "checkout" : tmp_path / "lupin", "root" : tmp_path / "test-trees", "bundle" : tmp_path / "wip.bundle" }
+    paths = { "home" : tmp_path / "home", "checkout" : tmp_path / "lupin", "root" : tmp_path / "test-trees", "bundle" : tmp_path / "wip.bundle", "base" : tmp_path }
     for folder in ( paths[ "home" ], paths[ "checkout" ] / "src/lupin_mcp", paths[ "root" ] ): folder.mkdir( parents=True )
     return paths
 
@@ -105,7 +112,7 @@ def test_with_nothing_open_the_check_answers_locked( seat ):
 
 
 @pytest.mark.parametrize( "place, name", [
-    ( "checkout", ".git/" ), ( "checkout", "src/lupin_app/static/" ), ( "checkout", "src/tests/" ), ( "checkout", "io/" ),
+    ( "checkout", ".git/" ), ( "checkout", "src/lupin_app/static/" ), ( "checkout", "src/tests/" ), ( "checkout", "io/" ), ( "checkout", ".claude/worktrees/" ), ( "base", "runs/" ),
     ( "checkout", "src/docs/shot.webp" ), ( "bundle", "" ), ( "home", "rights-clone/" ), ( "home", "runs/pilot-a/" ),
     ( "root", "old-1/" ), ( "root", "run10-1/" ), ( "root", "run1-x/" ),
 ] )
