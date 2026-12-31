@@ -13,11 +13,16 @@ const LupinAppZone = (() => {
      *
      * Requires:
      *     - auth.js is loaded, so apiCall exists
+     *     - the page includes shared/row-stamp.js as a module; this may be called before that module has run
      *
      * Ensures:
+     *     - a call made while the page is still parsing waits for DOMContentLoaded, which follows every module
      *     - the zone is the server's value, or null after any failure
      */
     async function load() {
+        if ( !window.LUPIN_ROW_STAMP && document.readyState === 'loading' ) {
+            await new Promise( ( ready ) => document.addEventListener( 'DOMContentLoaded', ready, { once: true } ) );
+        }
         zoneName = await window.LUPIN_ROW_STAMP.readAppTimezone( () => apiCall( '/api/config/client' ), ( ...said ) => console.error( ...said ) );
         window.LUPIN_ROW_STAMP.setConfiguredZone( zoneName );
     }
