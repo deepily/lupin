@@ -28,7 +28,7 @@ The queue job that starts one run on the VM host, follows it and cancels it. The
 - A restore of a job that was running skips that check (`is_building_reattached_job`). A job that was only waiting is checked again.
 
 ## Following and cancelling
-- The job's id is the run id. It reads `status/` and writes `requests/` in `host run follower folder`, mounted on the cloud VM only.
+- The job's id is the run id. It reads `status/` and writes `requests/` in `host run follower folder`, mounted on the cloud VM only. A deploy creates them empty; until the watcher's installer runs, a job fails with `no watcher`.
 - A restored job never asks for a start. A run that never appears fails after the request has expired.
 - A run missing from the heartbeat for a minute, with no end record, is sent a stop so the host cleans up.
 - Cancel writes a stop request at once. The job ends `cancelled` after a clean end record, a refused start, or `nothing_left`.

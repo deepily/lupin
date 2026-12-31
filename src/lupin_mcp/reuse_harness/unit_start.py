@@ -24,9 +24,13 @@ class StartRefused( Exception ):
 
 
 def status_dir_of( bridge_dir, experiment_dir ):
-    """Return the status folder: the shared one once installed, else the experiment's own."""
+    """
+    Return the shared status folder if this user can write it, else the experiment's.
+
+    A deploy without the watcher's installer leaves a root-owned shared folder, which only the installer hands over.
+    """
     shared = os.path.join( bridge_dir, "status" )
-    return shared if os.path.isdir( shared ) else os.path.join( experiment_dir, "status" )
+    return shared if os.path.isdir( shared ) and os.access( shared, os.W_OK ) else os.path.join( experiment_dir, "status" )
 
 
 def user_environ( environ, uid ):

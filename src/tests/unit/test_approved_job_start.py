@@ -433,6 +433,13 @@ def test_silence_never_starts_a_host_run_whatever_default_the_card_holds( world,
     assert world[ "flow" ].calls == [ ] and _spent( world ) == [ ]
 
 
+def test_a_timed_out_host_run_card_with_a_stored_yes_starts_nothing( world ):
+    card    = _host_run_card( world, default="yes" )
+    outcome = _start( world, card, now=MADE_AT + timedelta( seconds=61 ) )
+    assert ( outcome[ "started" ], outcome[ "code" ] ) == ( False, "not_answered" )
+    assert world[ "flow" ].calls == [ ] and _spent( world ) == [ ]
+
+
 def test_a_login_yes_starts_a_host_run_with_the_order_file( world ):
     card    = _host_run_card( world, answer=_login_yes() )
     outcome = _start( world, card )
