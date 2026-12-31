@@ -47,6 +47,21 @@ def test_the_settings_block_is_the_named_variable_and_development_when_it_is_emp
     assert "LUPIN_MCP_CONFIG_BLOCK" not in env
 
 
+def test_with_a_jev_address_the_server_gets_it_and_a_dummy_word_and_never_the_operators_key( tmp_path ):
+    address = "http://127.0.0.1:17998/v1/systemone"
+    path    = mcp_config.write_config( "/srv/lupin", str( tmp_path ), { **SET, "LUPIN_JEV_URL" : address, "JEV_API_TOASTER" : "operators-own" } )
+    env     = json.loads( open( path ).read() )[ "mcpServers" ][ "cosa-voice" ][ "env" ]
+    assert env[ "LUPIN_JEV_URL" ] == address and env[ "JEV_API_TOASTER" ] == mcp_config.DUMMY_JEV_KEY
+    assert "operators-own" not in open( path ).read()
+
+
+@pytest.mark.parametrize( "extra", [ {}, { "LUPIN_JEV_URL" : "" }, { "JEV_API_TOASTER" : "operators-own" } ] )
+def test_without_a_jev_address_no_jev_variable_is_written( tmp_path, extra ):
+    path = mcp_config.write_config( "/srv/lupin", str( tmp_path ), { **SET, **extra } )
+    env  = json.loads( open( path ).read() )[ "mcpServers" ][ "cosa-voice" ][ "env" ]
+    assert not [ name for name in env if "JEV_URL" in name or name == "JEV_API_TOASTER" ]
+
+
 def test_the_command_line_writes_the_file_and_prints_its_path_and_refuses_what_it_cannot_write( tmp_path ):
     import io
     environ = { name : "5" for name in mcp_config.REQUIRED }

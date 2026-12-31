@@ -13,7 +13,7 @@ pins:
   - cosa.repo.doc_lint.jev_transport.parse_answer@1930963bd0
   - cosa.repo.doc_lint.jev_transport.has_key@5b2a281554
   - cosa.repo.doc_lint.jev_transport.set_charge_hook@986d84594a
-  - cosa.repo.doc_lint.jev_transport.send_with_meta@c7d1a7d0e8
+  - cosa.repo.doc_lint.jev_transport.send_with_meta@1dda7539d1
   - cosa.repo.doc_lint.jev_transport.send@a32c309734
   - cosa.repo.doc_lint.jev_transport.ask_noul@3f4070c783
 ---
@@ -27,7 +27,7 @@ The one door the judge harness uses to reach Jev, TypeSafe's yes/no model. [[doc
 - `has_key` says whether the key variable is set, and never returns the value.
 
 ## Sending
-- `send` is the only HTTP path and returns the text of a 200 response. `send_with_meta` also returns the status, attempts, latency and the request ids of each attempt.
+- `LUPIN_JEV_URL` moves the post to a key proxy on the caller's machine. `jev_url` takes https, or http to this machine only. Unset, the public address is used. `send` is the only HTTP path and returns the text of a 200 response. `send_with_meta` also returns the status, attempts, latency and the request ids of each attempt.
 - A 429 or 529 is retried up to the attempt limit. With `transient` a timeout, a reset and the transient statuses are retried too. The wait is never shorter than the server's retry-after.
 - `retry_after_seconds` reads that header as a finite number of at least zero, else `None`. `request_ids` picks the request-id headers. `failure_kind` returns `timeout` or `connection`.
 

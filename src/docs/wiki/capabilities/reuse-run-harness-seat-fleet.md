@@ -6,7 +6,7 @@ pins:
   - lupin_mcp.reuse_harness.seat_fleet.list_seats@abc98b862d
   - lupin_mcp.reuse_harness.seat_fleet.wake@83d261731e
   - lupin_mcp.reuse_harness.seat_fleet.dismiss@e6efeda5a9
-  - lupin_mcp.reuse_harness.seat_fleet.probe@394a914b0e
+  - lupin_mcp.reuse_harness.seat_fleet.probe@c3f1b014cf
   - lupin_mcp.reuse_harness.seat_fleet.scoped_runner@b135d78b8c
   - lupin_mcp.reuse_harness.seat_fleet.check_slice@148991d2ae
   - lupin_mcp.reuse_harness.seat_fleet.main@c8e1637f65

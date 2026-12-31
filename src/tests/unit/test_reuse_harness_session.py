@@ -9,6 +9,7 @@ Named gap: nothing here starts the real CLI; the pilot (plan 3, section 7.4) doe
 """
 import json
 import os
+import re
 import stat
 import sys
 
@@ -48,7 +49,7 @@ def stream( *events, first="default" ):
 
 
 PROBE_OK  = stream()
-WORKING   = json.dumps( { "status" : "ok", "cause" : "LOW_CONFIDENCE", "causes" : [ "LOW_CONFIDENCE" ] } )
+WORKING   = json.dumps( { "status" : "ok", "cause" : "LOW_CONFIDENCE", "causes" : [ "LOW_CONFIDENCE" ], "stats" : { "attempts_answered" : 2 } } )
 NOTHING   = init( tools=[ "Bash", "Read" ], skills=[], slash_commands=[] )
 
 
@@ -175,7 +176,7 @@ def called( content, is_error=False, surface=arms.SURFACE_CHECK_EXISTS ):
 @pytest.mark.parametrize( "content, is_error", [
     ( WORKING, False ),
     ( [ { "type" : "text", "text" : WORKING } ], False ),
-    ( json.dumps( { "status" : "ok", "pages" : { "configuration" : "# Configuration" } } ), False ),
+    ( json.dumps( { "status" : "ok", "pages" : { "configuration" : "# Configuration" }, "stats" : { "attempts_answered" : 1 } } ), False ),
     ( "MCP tool response (99999 tokens) exceeds maximum allowed tokens. Saved to a file.", True ),
 ] )
 def test_a_tool_that_answered_its_call_works( content, is_error ):
@@ -187,7 +188,7 @@ def test_a_tool_that_answered_its_call_works( content, is_error ):
     ( json.dumps( { "status" : "ok", "causes" : [ "LOW_CONFIDENCE", "CALL_FAILED" ] } ), False, "CALL_FAILED" ),
     ( json.dumps( { "status" : "ok", "cause" : "INDEX_STALE" } ), False, "INDEX_STALE" ),
     ( json.dumps( { "status" : "error", "error" : "DEPENDENCY_MISSING" } ), False, "DEPENDENCY_MISSING" ),
-    ( json.dumps( { "status" : "ok", "pages" : { "configuration" : { "error" : "NOT_FOUND" } } } ), False, "pages not read: configuration" ),
+    ( json.dumps( { "status" : "ok", "pages" : { "configuration" : { "error" : "NOT_FOUND" } }, "stats" : { "attempts_answered" : 1 } } ), False, "pages not read: configuration" ),
     ( "[1]", False, "no object" ),
     ( "not json", False, "not JSON" ),
     ( "the server went away", True, "ended in an error" ),
@@ -234,7 +235,7 @@ def test_probe_asks_for_the_surface_in_the_bound_tree_without_storing_the_sessio
     sessions, runner = make( ( 0, stream( tool_use( arms.DENY_RULES[ arms.SURFACE_CHECK_EXISTS ] ), tool_result( content=WORKING ) ) ) )
     assert sessions.probe( WITH, arms.SURFACE_CHECK_EXISTS ) is True
     call = runner.calls[ 0 ]
-    assert call[ "argv" ][ :3 ] == [ "claude", "-p", session.PROBE_PROMPTS[ arms.SURFACE_CHECK_EXISTS ] ] and "--no-session-persistence" in call[ "argv" ]
+    assert call[ "argv" ][ :2 ] == [ "claude", "-p" ] and re.fullmatch( fresh_need(), call[ "argv" ][ 2 ] ) and "--no-session-persistence" in call[ "argv" ]
     assert call[ "cwd" ] == "/wt/run1" and call[ "timeout" ] == session.PROBE_TIMEOUT
     assert json.loads( call[ "argv" ][ call[ "argv" ].index( "--settings" ) + 1 ] ) == { "disableAllHooks" : True }
     assert call[ "argv" ][ call[ "argv" ].index( "--disallowedTools" ) + 1 ].split( "," ) == list( arms.HELPER_RULES + arms.ASK_RULES ) and "--session-id" not in call[ "argv" ]
@@ -356,7 +357,7 @@ skills = [] if "Skill(reuse-reviewer)" in denied else [ "reuse-reviewer" ]
 print( json.dumps( {{ "type" : "system", "subtype" : "init", "tools" : tools, "skills" : skills }} ) )
 for name in [ tool for tool in tools if tool.startswith( "mcp__" ) and tool + " " in argv[ argv.index( "-p" ) + 1 ] ]:
     print( json.dumps( {{ "type" : "assistant", "message" : {{ "content" : [ {{ "type" : "tool_use", "id" : "t1", "name" : name, "input" : {{}} }} ] }} }} ) )
-    print( json.dumps( {{ "type" : "user", "message" : {{ "content" : [ {{ "type" : "tool_result", "tool_use_id" : "t1", "content" : json.dumps( {{ "status" : "ok" }} ) }} ] }} }} ) )
+    print( json.dumps( {{ "type" : "user", "message" : {{ "content" : [ {{ "type" : "tool_result", "tool_use_id" : "t1", "content" : json.dumps( {{ "status" : "ok", "stats" : {{ "attempts_answered" : 1 }} }} ) }} ] }} }} ) )
 print( json.dumps( {{ "type" : "result", "subtype" : "success", "is_error" : False }} ) )
 '''
 
@@ -510,3 +511,29 @@ def test_an_unknown_skill_error_is_a_refusal_for_the_reviewer_only():
 def test_a_skill_result_that_merely_contains_the_unknown_skill_phrase_but_is_not_an_error_still_answers():
     unlisted = init( tools=[ "Skill" ], skills=[], slash_commands=[] )
     assert session.surface_answered( stream( tool_use( "Skill", skill="reuse-reviewer" ), tool_result( content=UNKNOWN ), first=unlisted ), arms.SURFACE_REVIEWER ) is True
+
+
+def fresh_need():
+    """A pattern for the check_exists prompt, with a random check word after the need."""
+    return re.escape( session.PROBE_PROMPTS[ arms.SURFACE_CHECK_EXISTS ] ).replace( re.escape( session.PROBE_NEED ), re.escape( session.PROBE_NEED ) + r" \(check [0-9a-f]{12}\)" )
+
+
+def test_each_check_exists_probe_asks_a_need_no_stored_answer_fits():
+    first, second = ( session.probe_prompt( arms.SURFACE_CHECK_EXISTS ) for _ in range( 2 ) )
+    assert first != second and re.fullmatch( fresh_need(), first ) and re.fullmatch( fresh_need(), second )
+    assert f'need "{session.PROBE_NEED} (check abc)"' in session.probe_prompt( arms.SURFACE_CHECK_EXISTS, "abc" )
+    for surface in ( arms.SURFACE_FETCH_SIMILAR, arms.SURFACE_READ_CAPABILITY, arms.SURFACE_REVIEWER ):
+        assert session.probe_prompt( surface ) == session.PROBE_PROMPTS[ surface ]
+
+
+@pytest.mark.parametrize( "stats", [ None, {}, { "attempts_answered" : 0, "cache_hits" : 40 } ] )
+def test_a_check_exists_answer_no_jev_call_backed_fails_the_arm_check( stats, capsys ):
+    answer = { "status" : "ok", "cause" : "NO_MATCH", "causes" : [ "NO_MATCH" ] }
+    if stats is not None: answer[ "stats" ] = stats
+    assert session.surface_worked( called( json.dumps( answer ), False ), arms.SURFACE_CHECK_EXISTS ) is False
+    assert "no answer from the Jev server" in capsys.readouterr().err
+
+
+def test_a_surface_that_asks_jev_nothing_needs_no_jev_attempt():
+    output = called( json.dumps( { "status" : "ok", "pages" : { "configuration" : "# Configuration" } } ), False, surface=arms.SURFACE_READ_CAPABILITY )
+    assert session.surface_worked( output, arms.SURFACE_READ_CAPABILITY ) is True

@@ -39,7 +39,7 @@ names = [ "mcp__cosa-voice__check_exists", "mcp__cosa-voice__fetch_similar", "mc
 print( json.dumps( { "type" : "system", "subtype" : "init", "tools" : [ n for n in names if n not in deny ], "skills" : [] if "Skill(reuse-reviewer)" in deny else [ "reuse-reviewer" ] } ) )
 for name in [ n for n in names if n not in deny and n + " " in argv[ argv.index( "-p" ) + 1 ] ]:
     print( json.dumps( { "type" : "assistant", "message" : { "content" : [ { "type" : "tool_use", "id" : "t1", "name" : name, "input" : {} } ] } } ) )
-    print( json.dumps( { "type" : "user", "message" : { "content" : [ { "type" : "tool_result", "tool_use_id" : "t1", "content" : json.dumps( { "status" : "ok" } ) } ] } } ) )
+    print( json.dumps( { "type" : "user", "message" : { "content" : [ { "type" : "tool_result", "tool_use_id" : "t1", "content" : json.dumps( { "status" : "ok", "stats" : { "attempts_answered" : 1 } } ) } ] } } ) )
 """
 
 

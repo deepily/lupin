@@ -6,7 +6,7 @@ pins:
   - lupin_mcp.reuse_harness.live_check.boot_check@5ff7611f52
   - lupin_mcp.reuse_harness.live_check.parse@26d283fd73
   - lupin_mcp.reuse_harness.live_check.main@6032b4c7cc
-  - lupin_mcp.reuse_harness.mcp_config.write_config@7db25a0eb5
+  - lupin_mcp.reuse_harness.mcp_config.write_config@529e30241b
 ---
 # Reuse run harness: the live check
 
@@ -14,7 +14,7 @@ The harness is proven against simulators. This script is the first time the real
 
 ## The command
 - `python -m lupin_mcp.reuse_harness.live_check` takes the repo, a data root, a frozen sha, a model id and an optional `--mcp-config`.
-- Without `--mcp-config`, `write_config` writes one `mcp.json` for both arms, naming the cosa-voice server of the harness's own checkout. It refuses unless `LUPIN_REUSE_JEV_PACK_SIZE` and `LUPIN_REUSE_JEV_TOKEN_CEILING` are set. The arms differ only in their deny rules. The server reads the config block named in the environment, or the default block when none is.
+- Without `--mcp-config`, `write_config` writes one `mcp.json` for both arms, naming the cosa-voice server of the harness's own checkout. It refuses unless `LUPIN_REUSE_JEV_PACK_SIZE` and `LUPIN_REUSE_JEV_TOKEN_CEILING` are set. The arms differ only in their deny rules. The server reads the config block named in the environment, or the default block when none is. With `LUPIN_JEV_URL` set it also writes that address and a dummy word as the Jev key, never the operator's key.
 - Without `--execute` it prints the plan with the exact command and starts nothing. `plan_text` builds it.
 - The sha only has to hold the acceptance tests and be on main. It need not be Rick's freeze.
 

@@ -4,6 +4,9 @@ The one door the judge harness uses to reach Jev, TypeSafe's yes/no model.
 One POST to /v1/systemone asks one noul question and gets back the probability of yes. The
 key is read from the environment variable JEV_API_TOASTER and goes nowhere else: it is not
 printed, logged, stored, or placed in an error message. Standard library HTTP only.
+
+LUPIN_JEV_URL names another address to post to. A seat uses it to reach Jev through a key proxy
+on its own machine. The seat's key variable then holds a dummy word, and the proxy adds the key.
 """
 
 import json
@@ -14,12 +17,15 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from cosa.utils.http_json import send_json
 
 URL            = "https://api.typesafe.ai/v1/systemone"
 KEY_VARIABLE   = "JEV_API_TOASTER"
+URL_VARIABLE   = "LUPIN_JEV_URL"
+LOOPBACK_HOSTS = ( "127.0.0.1", "localhost", "::1" )   # the hosts a plain-http address may name
 QUESTION_ID    = "claim_stated"
 RETRY_STATUSES = ( 429, 529 )
 TRANSIENT_STATUSES = ( 500, 502, 503, 504, 408 )     # also retried when the caller asks for transient retries
@@ -233,6 +239,25 @@ def has_key( environ=None ):
     return bool( ( os.environ if environ is None else environ ).get( KEY_VARIABLE ) )
 
 
+def jev_url( environ=None ):
+    """
+    Say which address a request goes to.
+
+    Ensures:
+        - returns URL when URL_VARIABLE is absent or empty, else its value
+        - a set value is https, or http to this machine, so the key never crosses a network in the clear
+
+    Raises:
+        - JevConfigError for any other value
+    """
+    asked = ( os.environ if environ is None else environ ).get( URL_VARIABLE )
+    if not asked: return URL
+    parts = urllib.parse.urlsplit( asked )
+    if parts.scheme == "https" and parts.hostname: return asked
+    if parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS: return asked
+    raise JevConfigError( f"{URL_VARIABLE} must be an https address, or an http address on this machine" )
+
+
 def set_charge_hook( hook ):
     """
     Name a function that sees every HTTP attempt to Jev before it is made.
@@ -281,12 +306,14 @@ def send_with_meta( body, post_fn=None, sleep_fn=None, environ=None, budget=None
           (at most RETRY_AFTER_CAP) and BACKOFF_SECONDS doubled each time and scaled by a jitter factor
           between 1 - JITTER and 1 + JITTER, so a retry never comes sooner than the server asked
         - the key appears only in the Authorization header of the request
+        - the request goes to jev_url( environ )
 
         - every error this raises after an attempt carries the same attempt_log
 
     Raises:
         - JevConfigError if the key variable is absent or empty (status None), or the server answers 401, 402, 403 or 422 (status set);
           a 402 is an unpaid account, never retried, and its message says so
+        - JevConfigError (status None) if URL_VARIABLE names an address jev_url refuses; no HTTP is made
         - JevBudgetSpent before any attempt the budget has no room for; no HTTP is made for it
         - whatever the charge hook raises, before the attempt it refuses; no HTTP is made for it
         - JevCallError if retries run out or any other status is not 200; its status is the last HTTP status seen,
@@ -294,6 +321,7 @@ def send_with_meta( body, post_fn=None, sleep_fn=None, environ=None, budget=None
     """
     key = ( os.environ if environ is None else environ ).get( KEY_VARIABLE )
     if not key: raise JevConfigError( f"{KEY_VARIABLE} is not set; the Jev judge refuses to run without it" )
+    url       = jev_url( environ )
     post_fn   = _post if post_fn is None else post_fn
     sleep_fn  = time.sleep if sleep_fn is None else sleep_fn
     random_fn = random.random if random_fn is None else random_fn
@@ -313,7 +341,7 @@ def send_with_meta( body, post_fn=None, sleep_fn=None, environ=None, budget=None
                 raise
         started = clock_fn()
         try:
-            reply = post_fn( URL, headers, body, TIMEOUT_SECONDS )
+            reply = post_fn( url, headers, body, TIMEOUT_SECONDS )
         except OSError as e:
             log.append( { "status": failure_kind( e ), "request_ids": {} } )
             if not transient: raise JevCallError( f"call to Jev failed: {type( e ).__name__}", None, log ) from e
