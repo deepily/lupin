@@ -19,6 +19,7 @@ The tree is locked with a reason that is neither a seat's nor a job's, so the ar
 It is not removed when the run ends, because the scorer reads the client the run built.
 """
 import os
+import re
 import shutil
 import subprocess
 
@@ -58,6 +59,13 @@ HOST_FILES    = tuple( sorted( PAGE_FILES + LIBRARY_FILES ) )
 LOGIN_FILE  = "html/auth/js/auth.js"
 LOGIN_FROM  = "return '/app';"
 LOGIN_TO    = "return '/app/notifications';"
+
+# The one setting the run's copy turns on: mock jobs are kept in job history, which the queue tests read. The server a run
+# starts reads this file from the run's tree, which it mounts. The line must be the only one that sets the key.
+SETTINGS_FILE = "src/conf/lupin-app.ini"
+SWITCH_LINE   = re.compile( r"^cj flow persistence keep mock jobs[ \t]*[=:].*$", re.MULTILINE | re.IGNORECASE )
+SWITCH_FROM   = "cj flow persistence keep mock jobs = false"
+SWITCH_TO     = "cj flow persistence keep mock jobs = true"
 
 # The start commit: who makes it, what it says, the ref that names it and the lock that keeps the janitor off the tree.
 START_REF      = "refs/worktree/start"
@@ -104,6 +112,7 @@ class Worktrees:
             - returns the absolute path of a detached worktree whose head is the start commit, a child of commit made with START_MESSAGE
             - START_REF names the start commit in that worktree alone
             - CLIENT_ROOT holds exactly HOST_FILES, each with the commit's content, except LOGIN_FILE, whose fallback is LOGIN_TO
+            - SETTINGS_FILE is the commit's, except the one line SWITCH_FROM, which reads SWITCH_TO
             - every remove path and every tracked path a remove pattern matches is gone, except the spared paths
             - every markdown file left drops the blocks that name a scrub word or a removed wiki page
             - clean_plan.CLEAN_PATH holds the clean copy of the build plan, and start_tree.NOTES_README the notes folder's one file
@@ -114,7 +123,7 @@ class Worktrees:
         Raises:
             - HarnessError WORKTREE_EXISTS if the path is taken
             - HarnessError WORKTREE_NOT_READY if a provisioner did not report ok, the commit lacks a host file or the build plan,
-              the login fallback is not found exactly once, or a remove path leaves the tree
+              the login fallback or the switch line is not found exactly once, or a remove path leaves the tree
             - HarnessError PLAN_NOT_CLEAN if the build plan no longer fits the rules of its clean copy
             - HarnessError START_LEAKS naming the files that would name a search word
             - in every case above the tree is removed first, so a retry finds the path free
@@ -132,7 +141,8 @@ class Worktrees:
         Provision the new tree and make its starting state.
 
         Ensures:
-            - only the host is left as client; the arm's paths are removed and its words scrubbed; the plan and the notes folder are added
+            - only HOST_FILES are left as client; the arm's paths are removed and its words scrubbed; the plan and the notes folder are added
+            - the settings file has the mock-job history switch on
         """
         self._provision( path )
         plan   = self.clean( self._read_plan( path ) )
@@ -150,6 +160,7 @@ class Worktrees:
             if relative.endswith( start_tree.MARKDOWN ): self._scrub( path, relative, words )
         self._write( path, clean_plan.CLEAN_PATH, plan.encode( "utf-8" ) )
         self._write( path, start_tree.NOTES_README, start_tree.NOTES_TEXT.encode( "utf-8" ) )
+        self._turn_on_switch( path )
         if start.get( "deselect" ): self._write( path, start_tree.DESELECTED_FILE, "".join( f"{name}\n" for name in start[ "deselect" ] ).encode( "utf-8" ) )
 
     def _read_plan( self, path ):
@@ -162,6 +173,20 @@ class Worktrees:
         source = os.path.join( path, clean_plan.SOURCE )
         if not os.path.isfile( source ): raise err.HarnessError( err.WORKTREE_NOT_READY, f"the commit lacks the build plan {clean_plan.SOURCE}" )
         with open( source, encoding="utf-8" ) as f: return f.read()
+
+    def _turn_on_switch( self, path ):
+        """
+        Set the mock-job history switch to true in the tree's own settings file.
+
+        Raises:
+            - HarnessError WORKTREE_NOT_READY when the commit lacks the file, or the key is not set by SWITCH_FROM exactly once
+        """
+        source = os.path.join( path, SETTINGS_FILE )
+        if not os.path.isfile( source ): raise err.HarnessError( err.WORKTREE_NOT_READY, f"the commit lacks the settings file {SETTINGS_FILE}" )
+        with open( source, "rb" ) as f: text = f.read().decode( "utf-8" )
+        found = SWITCH_LINE.findall( text )
+        if found != [ SWITCH_FROM ]: raise err.HarnessError( err.WORKTREE_NOT_READY, f"{SETTINGS_FILE} sets the switch by {found}, not once by {SWITCH_FROM!r}" )
+        self._write( path, SETTINGS_FILE, SWITCH_LINE.sub( SWITCH_TO, text ).encode( "utf-8" ) )
 
     def _write( self, path, relative, data ):
         """Write bytes to a path of the tree, making its folders."""

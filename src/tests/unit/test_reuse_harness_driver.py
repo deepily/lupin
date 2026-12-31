@@ -64,7 +64,8 @@ def repo( tmp_path ):
     git_in( root, "init", "-q", "-b", "main" )
     files = { TEST_FILE : 'import pytest\n\n@pytest.mark.feature( "F01" )\ndef test_a():\n    pass\n\n@pytest.mark.feature( "F01" )\ndef test_b():\n    pass\n',
               "src/cosa/server.py" : "x = 1\n", f"{worktree.CLIENT_ROOT}/old.html" : "old", f"{arms.SKILL_PATH}/SKILL.md" : "skill", freeze.FEATURE_LIST : FEATURES, "docker-compose.yml" : COMPOSE,
-              freeze.INI_FILE : "legacy notifications redirect enabled = False\n", **host_files() }
+              **host_files() }
+    files[ freeze.INI_FILE ] += "legacy notifications redirect enabled = False\n"
     for relative, text in files.items():
         ( root / relative ).parent.mkdir( parents=True, exist_ok=True )
         ( root / relative ).write_text( text )

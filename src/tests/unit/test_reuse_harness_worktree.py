@@ -22,6 +22,7 @@ from lupin_mcp.reuse_harness import worktree
 # The real build plan, so a port built with the real cleaner (as the driver's tests build one) can cut a tree from these files.
 with open( os.path.join( cu.get_project_root(), clean_plan.SOURCE ), encoding="utf-8" ) as plan_file: PLAN = plan_file.read()
 NO_START = { "spared" : [], "scrub" : [], "checks" : [] }
+SETTINGS = f"[block]\n# a comment\n{worktree.SWITCH_FROM}\nother = 1\n"
 
 
 def cleaned( text ):
@@ -37,7 +38,7 @@ def git_in( root, *args ):
 def host_files( login="    return '/app';\n" ):
     """Return { path : text } of a host with the given login fallback, and the build plan."""
     files = { f"{worktree.CLIENT_ROOT}/{relative}" : f"// {relative}\n" + ( login if relative == worktree.LOGIN_FILE else "" ) for relative in worktree.HOST_FILES }
-    return { **files, clean_plan.SOURCE : PLAN }
+    return { **files, clean_plan.SOURCE : PLAN, worktree.SETTINGS_FILE : SETTINGS }
 
 
 def write_files( root, files ):
@@ -96,7 +97,8 @@ def test_create_leaves_only_the_host_in_the_client_folder_and_keeps_the_server( 
 
 def test_the_host_files_keep_the_commits_content_except_the_login_fallback( repo ):
     path     = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
-    expected = { relative : text.replace( worktree.LOGIN_FROM, worktree.LOGIN_TO ) for relative, text in host_files().items() }
+    expected = { relative : text.replace( worktree.LOGIN_FROM, worktree.LOGIN_TO ).replace( worktree.SWITCH_FROM, worktree.SWITCH_TO )
+                 for relative, text in host_files().items() }
     assert { relative : open( os.path.join( path, relative ) ).read() for relative in expected } == expected
     assert open( os.path.join( path, worktree.CLIENT_ROOT, worktree.LOGIN_FILE ) ).read().endswith( "    return '/app/notifications';\n" )
 
@@ -425,3 +427,37 @@ def test_the_library_holds_every_module_of_its_four_folders_and_repeats_nothing_
     found  = { f"js/multiplexer/{folder}/{name}" for folder in ( "api", "auth", "shared", "transport" ) for name in os.listdir( os.path.join( client, folder ) ) if name.endswith( ".ts" ) }
     assert found and found <= set( worktree.LIBRARY_FILES )
     assert not set( worktree.LIBRARY_FILES ) & set( worktree.PAGE_FILES ) and len( worktree.HOST_FILES ) == len( set( worktree.HOST_FILES ) ) == 36
+
+
+def test_the_runs_settings_file_turns_the_switch_on_and_changes_no_other_line( repo ):
+    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
+    with open( os.path.join( path, worktree.SETTINGS_FILE ) ) as f: assert f.read() == SETTINGS.replace( worktree.SWITCH_FROM, worktree.SWITCH_TO )
+    assert git_in( path, "show", f"{worktree.START_REF}:{worktree.SETTINGS_FILE}" ).splitlines()[ 2 ] == worktree.SWITCH_TO
+
+
+@pytest.mark.parametrize( "lines", [ "", "cj flow persistence keep mock jobs = true\n", f"{worktree.SWITCH_FROM}\n{worktree.SWITCH_FROM}\n",
+                                     f"{worktree.SWITCH_FROM}\nCJ Flow Persistence Keep Mock Jobs: false\n", f"# {worktree.SWITCH_FROM}\n" ] )
+def test_create_refuses_a_switch_not_set_by_its_one_line( tmp_path, lines ):
+    trees, sha = make_repo( tmp_path, { **host_files(), worktree.SETTINGS_FILE : f"[block]\n{lines}" } )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", sha, [], NO_START )
+    assert caught.value.code == err.WORKTREE_NOT_READY and "switch" in caught.value.detail
+    assert not os.path.exists( os.path.join( str( tmp_path ), worktree.BASE_DIR, "run1" ) )
+
+
+def test_create_refuses_a_commit_without_the_settings_file( tmp_path ):
+    files = host_files()
+    del files[ worktree.SETTINGS_FILE ]
+    trees, sha = make_repo( tmp_path, files )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", sha, [], NO_START )
+    assert caught.value.code == err.WORKTREE_NOT_READY and worktree.SETTINGS_FILE in caught.value.detail
+
+
+def test_the_real_settings_file_holds_the_switch_line_once_under_the_key_the_server_reads():
+    from cosa.rest.job_persistence import MOCK_JOB_HISTORY_KEY
+    with open( os.path.join( cu.get_project_root(), worktree.SETTINGS_FILE ), encoding="utf-8" ) as f: text = f.read()
+    assert worktree.SWITCH_LINE.findall( text ) == [ worktree.SWITCH_FROM ] and worktree.SWITCH_FROM.startswith( f"{MOCK_JOB_HISTORY_KEY} =" )
+
+
+def test_the_builders_plan_states_the_count_of_files_the_run_tree_holds():
+    stated = re.search( r"holds (\d+) files at the start: those nine, and (\d+) other files", clean_plan.clean( PLAN ) )
+    assert stated.groups() == ( str( len( worktree.HOST_FILES ) ), str( len( worktree.LIBRARY_FILES ) ) ) and len( worktree.PAGE_FILES ) == 9
