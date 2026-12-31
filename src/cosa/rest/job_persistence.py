@@ -35,6 +35,7 @@ from cosa.rest.postgres_models import JobHistory, ServerLifecycle
 from cosa.rest.job_state import JobState
 from cosa.rest.v2.refusal import SubmitRefused
 from cosa.config.configuration_manager import ConfigurationManager
+from cosa.config.switch_reader import read_switch
 
 
 # ---------------------------------------------------------------------------
@@ -120,11 +121,8 @@ def _is_mock_job_kept():
         - returns True only when the key is set to true
         - returns False when the key is missing or the config cannot be read
     """
-    try:
-        config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-        return config_mgr.get( MOCK_JOB_HISTORY_KEY, default=False, return_type="boolean" )
-    except Exception:
-        return False
+    return read_switch( ConfigurationManager, MOCK_JOB_HISTORY_KEY, False,
+                        lambda error: f"[CJ-PERSIST] {MOCK_JOB_HISTORY_KEY!r} unreadable, treated as off: {error}" )
 
 
 def is_agentic_job_type( job_type ):
