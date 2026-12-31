@@ -452,7 +452,7 @@ async def judge_run( defs, cands, backend, ledger, slot, cfg, scrub, parallel, m
         by_seen = {}
         for c in records: by_seen.setdefault( blind.opaque_id( c ), [] ).append( c[ "id" ] )
         order   = [ by_seen[ b[ "id" ] ].pop( 0 ) for b in shown ]
-        hashes  = { c[ "id" ]: ledger_reuse.content_hash( c[ "name" ], c[ "text" ] ) for c in records }
+        hashes  = { c[ "id" ]: { "content_hash": ledger_reuse.content_hash( c[ "name" ], c[ "text" ] ), "text_hash": harness_runner.text_hash( c[ "text" ] ) } for c in records }
         failure = None
         for _ in range( ATTEMPTS ):
             if max_calls is not None and made[ 0 ] >= max_calls: return capped
@@ -468,7 +468,7 @@ async def judge_run( defs, cands, backend, ledger, slot, cfg, scrub, parallel, m
                 failure = e
                 continue
             named = [ ( order[ labels.index( r[ "candidate" ] ) ], r ) for r in rulings ]
-            value = { "rulings": [ { "candidate": i, "content_hash": hashes[ i ], "verdict": r[ "verdict" ], "reason": r[ "reason" ] } for i, r in named ] }
+            value = { "rulings": [ { "candidate": i, **hashes[ i ], "verdict": r[ "verdict" ], "reason": r[ "reason" ] } for i, r in named ] }
             break
         else:
             value = { "unreadable": { "code": failure.code, "detail": failure.detail } }

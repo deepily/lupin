@@ -57,21 +57,19 @@ def placed( rulings, records ):
         - returns a list as long as rulings: the ruling with "candidate" set to the run's id, or None where no record is the one it names
         - a candidate is found by id with the origin ignored, so a ruling saved by a daily run is found by a baseline
         - a ruling that holds "content_hash" is also found under a moved file, by that hash, among the records no other ruling took by id
+        - failing that, a ruling that holds "text_hash" takes a record with the same text under another name, so two identical methods of two classes can share one saved ruling
     """
     ids = {}
     for c in records:
         for origin in extract.ORIGINS: ids.setdefault( extract.definition_id( origin, c[ "file" ], c[ "name" ], c[ "text" ] ), c[ "id" ] )
         ids[ c[ "id" ] ] = c[ "id" ]
     taken = { ids[ r[ "candidate" ] ] for r in rulings if r[ "candidate" ] in ids }
-    free  = {}
-    for c in records:
-        if c[ "id" ] not in taken: free.setdefault( content_hash( c[ "name" ], c[ "text" ] ), [] ).append( c[ "id" ] )
-    out = []
-    for r in rulings:
-        found = ids.get( r[ "candidate" ] )
-        if found is None and free.get( r.get( "content_hash" ) ): found = free[ r[ "content_hash" ] ].pop( 0 )
-        out.append( None if found is None else { **r, "candidate": found } )
-    return out
+    found = [ ids.get( r[ "candidate" ] ) for r in rulings ]
+    for field, hash_of in ( ( "content_hash", lambda c: content_hash( c[ "name" ], c[ "text" ] ) ), ( "text_hash", lambda c: harness_runner.text_hash( c[ "text" ] ) ) ):
+        for i, r in enumerate( rulings ):
+            if found[ i ] is None: found[ i ] = next( ( c[ "id" ] for c in records if c[ "id" ] not in taken and hash_of( c ) == r.get( field ) ), None )
+            if found[ i ] is not None: taken.add( found[ i ] )
+    return [ None if i is None else { **r, "candidate": i } for r, i in zip( rulings, found ) ]
 
 
 def lookup( saved, stage, pair, prompt_version, slot, records ):
