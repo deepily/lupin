@@ -254,11 +254,11 @@ def test_multiplexer_phase5_notifications_pane_visual(
     # 'Image sizes do not match' 1148160 vs 1144320 bytes = 299 vs 298 rows. The stock assert_snapshot
     # raises ValueError on ANY size difference, which aborts the test before action_required_section
     # runs. Same class as bug 660d02b4; same existing fixture.
-    # The list is captured 0.25 past a whole pixel, on the inference that the approved picture was taken
-    # there. Job ts-55b2f287 measured its top at 1511.25 before a snap to 1512, and failed there. No log
-    # gives the position for the runs in which the unsnapped test passed. Text and borders are rounded
-    # from that fraction, which follows whatever sits above the list, some of it live server state.
-    assert_snapshot_height_tolerant( cards, name="multiplexer_phase5_sender_cards.png", max_height_delta=1, snap_y=True, y_fraction=0.25 )
+    # The list is captured 0.171875 (11/64) past a whole pixel, where it matches the approved picture.
+    # Measured on 8000 (job ts-6a917457) over every sixteenth: 0 pixels differ at .125, .171875 and .1875,
+    # 4736 at .0625 and 468 at .25. Text and borders are rounded from that fraction, which follows the
+    # height of whatever sits above the list, so the test sets it and does not inherit it.
+    assert_snapshot_height_tolerant( cards, name="multiplexer_phase5_sender_cards.png", max_height_delta=1, snap_y=True, y_fraction=0.171875 )
 
     print( "✓ multiplexer_phase5_sender_cards: visual snapshot compared" )
 
