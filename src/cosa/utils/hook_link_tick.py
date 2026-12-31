@@ -36,6 +36,7 @@ import urllib.request
 import uuid
 
 from cosa.utils.http_json import send_json
+from cosa.utils.edt_timestamp import format_outreach_ts
 
 EXIT_CLEAN, EXIT_CANNOT_LOOK, EXIT_DELIVERED, EXIT_DELIVERY_FAILED, EXIT_UNCHANGED, EXIT_SWITCHED_OFF = 0, 1, 2, 3, 4, 5
 
@@ -169,7 +170,7 @@ def decide( fp, state, now, resend_hours ):
 
 def report_lines( findings, stamp, drill ):
     """The lines printed when there are findings."""
-    lines = [ f"=== git hook links @ {stamp.strftime( '%Y-%m-%d %H:%M:%S %Z' )}: {len( findings )} finding(s)" + ( "  [DRILL]" if drill else "" ) ]
+    lines = [ f"=== git hook links @ {format_outreach_ts( stamp, stamp.tzinfo )}: {len( findings )} finding(s)" + ( "  [DRILL]" if drill else "" ) ]
     lines += [ f"  hook {f[ 'hook' ]} {sentence( f )} (folder read: {f[ 'folder' ]})" for f in findings ]
     lines.append( f"  remedy: {remedy_of( findings )}" )
     return lines

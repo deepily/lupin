@@ -6,8 +6,8 @@ pins:
   - cosa.repo.symindex.vector_status.age_hours@7805d161b6
   - cosa.repo.symindex.vector_status.compute@35c89d358f
   - cosa.repo.symindex.vector_status.stale_title@f4d979a3ed
-  - cosa.repo.symindex.vector_status.stale_row@d08dc3a7e3
-  - cosa.repo.symindex.vector_status.check@a91a247441
+  - cosa.repo.symindex.vector_status.stale_row@f8c81c895a
+  - cosa.repo.symindex.vector_status.check@3b81dd13e2
   - cosa.repo.symindex.vector_status.main@19db45d16d
   - cosa.repo.symindex.vector_refresh.set_counts@90a52dc128
 ---

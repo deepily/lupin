@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.jwt_service.create_access_token@9802b174e8
   - cosa.rest.jwt_service.decode_and_validate_token@91d44cf713
-  - cosa.rest.routers.auth.login@59ab1f21ed
+  - cosa.rest.routers.auth.login@d71830b086
   - cosa.rest.refresh_token_service.rotate_refresh_token@e1a26563f3
   - cosa.rest.rate_limiter.check_account_lockout@d2aa947aba
   - cosa.rest.middleware.api_key_auth.require_api_key@8f714353bd

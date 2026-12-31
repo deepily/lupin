@@ -4,11 +4,12 @@ Unit tests: the one reader of `app timezone` takes the zone only from configurat
 A missing, blank or invalid zone stops the caller. The reader is exercised through the real
 ConfigurationManager on a throwaway INI, so the absent-key and blank-key paths are the real ones.
 """
+import datetime
 import textwrap
 
 import pytest
 
-from cosa.config.app_timezone import InvalidAppTimezoneError, get_app_timezone
+from cosa.config.app_timezone import InvalidAppTimezoneError, format_app_time, get_app_timezone
 from cosa.config.configuration_manager import ConfigurationManager, MissingConfigKeyError
 
 
@@ -142,7 +143,7 @@ def test_a_notification_built_before_startup_gets_the_configured_zone( monkeypat
     monkeypatch.setattr( main_module, "config_mgr", None )
     try:
         item = NotificationItem( message="m", type="task", priority="medium", user_id="u1" )
-        assert item.timestamp.endswith( "+09:00" ) and item.to_dict()[ "time_display" ].endswith( "JST" )
+        assert item.timestamp.endswith( "+09:00" ) and item.to_dict()[ "time_display" ] == item.timestamp[ 11:16 ]
     finally:
         ConfigurationManager.reset_for_testing()
 
@@ -184,3 +185,17 @@ def test_get_app_zone_wraps_the_configured_name_in_a_zoneinfo():
     cfg.get_required.return_value = " America/New_York "
     zone = app_timezone.get_app_zone( cfg )
     assert zone == zoneinfo.ZoneInfo( "America/New_York" ) and cfg.get_required.call_args.args == ( app_timezone.APP_TIMEZONE_KEY, )
+
+
+def test_a_time_is_shown_to_a_person_in_the_configured_zone( configured ):
+    assert format_app_time( "2026-12-31T19:20:36.123456+00:00", configured ) == "2026.12.31 at 11:20:36"
+    assert format_app_time( datetime.datetime( 2026, 7, 1, 19, 0, tzinfo=datetime.timezone.utc ), configured ) == "2026.07.01 at 12:00:00"
+
+
+@pytest.mark.parametrize( "value", [ "immediately", "", None, "2026-12-31T11:20:36" ] )
+def test_what_is_not_an_aware_time_is_shown_as_it_came( configured, value ):
+    assert format_app_time( value, configured ) == str( value )
+
+
+def test_a_zone_that_cannot_be_read_shows_the_raw_time_and_does_not_raise( bogus ):
+    assert format_app_time( "2026-12-31T19:20:36+00:00", bogus ) == "2026-12-31T19:20:36+00:00"

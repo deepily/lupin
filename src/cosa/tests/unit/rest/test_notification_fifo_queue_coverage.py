@@ -88,13 +88,15 @@ class TestNotificationItemTimestamps( _Base ):
             item = self.NI( message="m" )
         self.assertEqual( item.timestamp, "2026-01-01T12:00:00" )
 
-    def test_get_time_display_happy_path( self ):
-        fixed = datetime( 2026, 1, 1, 14, 30, 0 )
-        with _patch_fastapi_main( app_debug=False ), \
-             patch( "cosa.rest.notification_fifo_queue.du.get_current_datetime_raw", return_value=fixed ):
+    def test_the_card_time_is_the_items_own_and_not_the_time_it_is_asked_for( self ):
+        with _patch_fastapi_main( app_debug=False ):
             item = self.NI( message="m" )
-            display = item._get_time_display()
-        self.assertTrue( display.startswith( "14:30" ) )
+            item.timestamp = "2026-01-01T19:30:00+00:00"
+            with patch( "cosa.rest.notification_fifo_queue.du.get_current_datetime_raw", return_value=datetime( 2026, 1, 2, 3, 4, 0 ) ):
+                display = item._get_time_display()
+                record  = item.to_dict()
+        self.assertEqual( display, "14:30" )
+        self.assertEqual( record[ "time_display" ], "14:30" )
 
 
 class TestInitAndPushDebug( _Base ):

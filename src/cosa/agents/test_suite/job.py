@@ -38,6 +38,7 @@ from cosa.rest.pytest_args_policy import validate_pytest_args, validate_timeout_
 import cosa.utils.util as cu
 from cosa.utils.process_group import stop_process_group
 from cosa.utils.container_env import running_in_container
+from cosa.utils.edt_timestamp import format_outreach_ts
 
 
 # Valid suite types and their script paths (relative to project root)
@@ -1169,7 +1170,7 @@ class TestSuiteJob( AgenticJobBase ):
             report_lines = [
                 f"# Test Suite Report — {overall}{header_scope}",
                 f"",
-                f"**Date**: {now_local.strftime( '%Y-%m-%d %H:%M:%S %Z' )}  ",
+                f"**Date**: {format_outreach_ts( now_local, now_local.tzinfo )}  ",
                 f"**Suites**: {', '.join( self.test_types )}  ",
                 f"**Total**: {total_passed} passed, {total_failed} failed, {total_errors} errors, {total_skipped} skipped"
                 + ( f", {total_deselected} deselected" if filtered else "" ),

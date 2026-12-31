@@ -3,7 +3,7 @@ capability: app-startup-tasks-and-asset-tools
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_app.main.load_stt_model@0d41c8f438
-  - lupin_app.main.clock_loop@22b2251fc5
+  - lupin_app.main.clock_loop@46dff4ef4e
   - lupin_app.main.websocket_heartbeat_loop@71864bd478
   - lupin_app.main.websocket_cleanup_loop@8058af40d3
   - lupin_app.main.notification_expiry_sweep_loop@fb9f2a4afc

@@ -4,7 +4,7 @@ The skill's guard test reads this list. Each name must be defined in its file, a
 
 | File | Names | Values |
 |---|---|---|
-| `src/cosa/agents/agentic_job_base.py` | `AgenticJobBase`, `JOB_TYPE`, `JOB_PREFIX`, `last_question_asked`, `do_all`, `_execute`, `_run_execute`, `_cancel_requested`, `base_id`, `interactive`, `id_hash`, `artifacts`, `_io_view_link`, `cost_summary`, `_set_chain_identity` |  |
+| `src/cosa/agents/agentic_job_base.py` | `AgenticJobBase`, `JOB_TYPE`, `JOB_PREFIX`, `last_question_asked`, `do_all`, `_execute`, `_run_execute`, `_cancel_requested`, `base_id`, `interactive`, `id_hash`, `artifacts`, `_io_view_link`, `cost_summary`, `_set_chain_identity`, `reattached` |  |
 | `src/cosa/agents/utils/agent_notification_dispatcher.py` | `make_interface_functions`, `ask_extras`, `feedback_extras`, `notify_progress`, `take_last_ask_answer_source`, `ask_confirmation`, `ask_confirmation_answer`, `source` | `human`, `default`, `not_operator`, `unattributed` |
 | `src/cosa/agents/demo_builder/cosa_interface.py` | `_get_sender_id`, `edit_texts` |  |
 | `src/cosa/agents/demo_builder/job.py` | `_check_answered_by_operator` |  |
@@ -17,10 +17,10 @@ The skill's guard test reads this list. Each name must be defined in its file, a
 | `src/cosa/agents/runtime_argument_expeditor/expeditor.py` | `fallback_questions`, `file_args`, `special_handlers` |  |
 | `src/cosa/agents/notification_proxy/config.py` | `TEST_PROFILES` | `all_agents` |
 | `src/cosa/agents/test_suite/v2_client.py` | `read_reply` | `waiting` |
-| `src/cosa/rest/agentic_job_factory.py` | `_UNWRAPPED_JOB_BUILDERS`, `_finish`, `_resume_checkpoint` |  |
+| `src/cosa/rest/agentic_job_factory.py` | `_UNWRAPPED_JOB_BUILDERS`, `_finish`, `_resume_checkpoint`, `_require_admin_person`, `reason` |  |
 | `src/cosa/rest/auth_middleware.py` | `require_admin` |  |
-| `src/cosa/rest/approved_jobs.py` | `JobKind`, `REGISTRY` |  |
-| `src/cosa/rest/job_persistence.py` | `AGENTIC_JOB_TYPES`, `mark_interrupted_jobs` |  |
+| `src/cosa/rest/approved_jobs.py` | `JobKind`, `REGISTRY`, `source_argument`, `silence_starts`, `answer_seconds` | `host_run` |
+| `src/cosa/rest/job_persistence.py` | `AGENTIC_JOB_TYPES`, `REATTACHABLE_JOB_TYPES`, `mark_interrupted_jobs` |  |
 | `src/cosa/rest/routers/v2_ask.py` | `command`, `args`, `scheduled_at`, `monopolize`, `path`, `status`, `error` |  |
 | `src/cosa/rest/todo_fifo_queue.py` | `CARD_LABELS` |  |
 | `src/cosa/rest/v2/flow.py` | `submit`, `speak` | `needs_input`, `failed` |

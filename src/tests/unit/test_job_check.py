@@ -11,6 +11,7 @@ import zoneinfo
 import pytest
 
 import cosa.rest.job_service as jsvc
+from cosa.config.app_timezone import format_app_time
 from cosa.repo.symindex.candidates.errors import CandidateError
 from lupin_mcp import job_check as jchk
 from lupin_mcp import job_summary as js
@@ -59,7 +60,7 @@ def _check( root, capsys, job=JOB ):
 
 def test_a_tick_that_ran_minutes_ago_is_healthy_and_says_when( root, capsys ):
     when = _report( root, 6 )
-    assert _check( root, capsys ) == ( 0, f"healthy: {JOB} last ran {when} (clean)\n" )
+    assert _check( root, capsys ) == ( 0, f"healthy: {JOB} last ran {format_app_time( when )} (clean)\n" )
 
 
 def test_a_tick_that_stopped_two_days_ago_is_silent( root, capsys ):

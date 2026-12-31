@@ -620,6 +620,7 @@ def test_decide_holds_inside_the_window_and_sends_at_its_edge():
 def test_report_lines_mark_a_drill_and_count_the_findings():
     plain = hlt.report_lines( [ _f() ], NOW, False )
     drill = hlt.report_lines( [ _f(), _f( "pre-commit" ) ], NOW, True )
+    assert plain[ 0 ] == "=== git hook links @ 2026.10.08 at 12:00:00: 1 finding(s)"
     assert plain[ 0 ].endswith( "1 finding(s)" ) and drill[ 0 ].endswith( "2 finding(s)  [DRILL]" )
     assert plain[ -1 ] == f"  remedy: {hlt.REMEDY}" and "hook pre-push is not installed" in plain[ 1 ]
 

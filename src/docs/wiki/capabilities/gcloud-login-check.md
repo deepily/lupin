@@ -8,8 +8,8 @@ pins:
   - lupin_mcp.gcloud_login_check.promotion_failed_on_login@a42aa68b89
   - lupin_mcp.gcloud_login_check.start_promotion@a5e94f002e
   - lupin_mcp.gcloud_login_check.rerun@da8a4ab644
-  - lupin_mcp.gcloud_login_check.on_lapsed@d1e1d0547a
-  - lupin_mcp.gcloud_login_check.on_works@a9f2c59af4
+  - lupin_mcp.gcloud_login_check.on_lapsed@970c42b1b0
+  - lupin_mcp.gcloud_login_check.on_works@35c86fa3ce
   - lupin_mcp.gcloud_login_check.main@c31c0b4785
   - cosa.utils.gcloud_login.check_login@45592a49a5
 ---

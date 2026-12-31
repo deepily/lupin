@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from cosa.config.app_timezone import format_app_time
 import cosa.utils.util as cu
 
 from cosa.agents.runtime_argument_expeditor.agent_registry import (
@@ -792,7 +793,7 @@ class RuntimeArgumentExpeditor:
             summary_lines.append( "" )
             summary_lines.append( "---" )
             summary_lines.append( "**Scheduling**" )
-            summary_lines.append( f"- **run_at**: { args_dict.get( 'scheduled_at', 'immediately' ) }" )
+            summary_lines.append( f"- **run_at**: { format_app_time( args_dict.get( 'scheduled_at', 'immediately' ) ) }" )
             summary_lines.append( f"- **exclusive_mode**: { 'yes' if args_dict.get( 'monopolize' ) else 'no' }" )
 
             abstract = f"**{agent_name} Job Summary**\n\n" + "\n".join( summary_lines )

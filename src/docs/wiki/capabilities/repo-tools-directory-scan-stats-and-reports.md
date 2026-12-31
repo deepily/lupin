@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.directory_analyzer.directory_scanner.FileInfo@2dbffbe1c7
   - cosa.repo.directory_analyzer.statistics_collector.DirectoryStatisticsCollector@1bd79c4503
-  - cosa.repo.directory_analyzer.report_formatter.DirectoryReportFormatter@17192843be
+  - cosa.repo.directory_analyzer.report_formatter.DirectoryReportFormatter@0d1d267464
   - cosa.repo.directory_analyzer.exceptions.DirectoryAnalyzerError@41f91599ec
   - cosa.repo.directory_analyzer.exceptions.ScannerError@92710a4651
   - cosa.repo.directory_analyzer.exceptions.ConfigurationError@dc59565579

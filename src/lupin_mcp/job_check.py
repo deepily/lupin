@@ -11,6 +11,7 @@ import datetime
 import os
 import sys
 
+from cosa.config.app_timezone import format_app_time
 import cosa.rest.job_registry as jr
 import cosa.rest.job_service as jsvc
 import cosa.utils.util as cu
@@ -43,7 +44,7 @@ def verdict( root, job, now, deps ):
     if got[ "state" ] == "unknown": return "unknown", f"{job}: {got[ 'unknown_reason' ]}"
     if got[ "state" ] == "healthy":
         last = got[ "last_attempt" ]
-        return "healthy", f"{job} last ran {last[ 'started_at' ]} ({last[ 'outcome' ]})"
+        return "healthy", f"{job} last ran {format_app_time( last[ 'started_at' ] )} ({last[ 'outcome' ]})"
     return got[ "state" ], f"{job}: " + " ".join( r[ "text" ] for r in got[ "reasons" ] )
 
 
