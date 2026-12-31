@@ -29,6 +29,7 @@ import { abstractMarkdown as muxAbstract } from "../../../lupin_app/static/js/mu
 import { lastRunText as muxLastRun } from "../../../lupin_app/static/js/multiplexer/jobs/jobsFormat";
 import { publishOnWindow as publishJobFormat } from "../../../lupin_app/static/js/shared/job-format.js";
 import { publishOnWindow as publishRowStamp } from "../../../lupin_app/static/js/shared/row-stamp.js";
+import { publishOnWindow as publishSwitchCells } from "../../../lupin_app/static/js/shared/switch-cells.js";
 import type { JobsSummary } from "../../../lupin_app/static/js/multiplexer/jobs/types";
 
 const HERE      = dirname( fileURLToPath( import.meta.url ) );
@@ -87,6 +88,7 @@ async function load(): Promise<G> {
   delete g.window.cronJobs;
   publishJobFormat( g.window );                                       // the module tag runs before the deferred list script
   publishRowStamp( g.window );
+  publishSwitchCells( g.window );
   vm.runInThisContext( CRON_SRC, { filename : CRON_PATH } );        // the switch module loads first, as on the page
   vm.runInThisContext( JS_SRC, { filename : JS_PATH } );
   await flush();

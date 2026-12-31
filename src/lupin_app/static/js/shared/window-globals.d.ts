@@ -62,6 +62,8 @@ interface Window {
     LUPIN_JOB_FORMAT?: Omit< typeof import( "./job-format.js" ), "publishOnWindow" >;
     // The task row date and time, for the legacy page.
     LUPIN_ROW_STAMP?: Omit< typeof import( "./row-stamp.js" ), "publishOnWindow" >;
+    // One scheduled job's switch row, for the legacy page.
+    LUPIN_SWITCH_CELLS?: Omit< typeof import( "./switch-cells.js" ), "publishOnWindow" >;
     // The task-body overlay, for the legacy page.
     LUPIN_TASK_BODY_OVERLAY?: Omit< typeof import( "./task-body-overlay.js" ), "publishOnWindow" >;
     LUPIN_APPROVE_LINK?: Omit< typeof import( "./approve-link.js" ), "publishOnWindow" >;

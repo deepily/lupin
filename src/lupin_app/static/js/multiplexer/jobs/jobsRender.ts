@@ -12,11 +12,12 @@ import {
 } from "./jobsFormat";
 import type { JobSort } from "./jobsFormat";
 import { abstractMarkdown } from "./abstractText";
-import { CRON_DRIFT_TEXT, CRON_UNREADABLE_TEXT, cronChangedText, cronInsideText, cronReadsText, cronStateText } from "./cronFormat";
 import type { CronJobRow } from "./cronFormat";
 import type { JobEntry, JobsSummary } from "./types";
 import { renderDiscloseToggle } from "../render/templates/rowDisclosure";
 import { abstractIndicator as buildAbstractIndicator } from "../render/templates/actionRequiredChrome";
+import { formatDateTime } from "../../shared/row-stamp.js";
+import { cronSwitchCells } from "../../shared/switch-cells.js";
 
 /** What the page lets a rendered job do: Run now, and the switch's flip. */
 export interface JobsActions {
@@ -81,32 +82,6 @@ function abstractIndicator( doc: Document, job: JobEntry, todayIso: string, test
   return buildAbstractIndicator( abstractMarkdown( job, todayIso, cronRows, appTimezone ), { doc, className: "jobs-abstract", title: "View details", testid } )!;
 }
 
-/** One job's switch: state, flip button, when it changed, whether it is read, and the notes. */
-function switchCells( doc: Document, row: CronJobRow, actions: JobsActions ): HTMLElement {
-  const unreadable = row.honoured && row.enabled === null;
-  const wrap = el( doc, "span", unreadable ? "cron-item cron-unreadable" : "cron-item", null, "cron-item" );
-  wrap.setAttribute( "data-job", row.job );
-  wrap.append(
-    el( doc, "span", "cron-schedule", row.schedule, "cron-schedule" ),
-    el( doc, "span", `cron-state cron-state-${ cronStateText( row.enabled ).toLowerCase() }`, cronStateText( row.enabled ), "cron-state" ),
-    el( doc, "span", "cron-changed", cronChangedText( row, actions.appTimezone ), "cron-changed" ),
-    el( doc, "span", "cron-honoured", cronReadsText( row ), "cron-honoured" ),
-  );
-  if ( row.drift ) wrap.appendChild( el( doc, "span", "cron-drift", CRON_DRIFT_TEXT, "cron-drift" ) );
-  if ( unreadable ) wrap.appendChild( el( doc, "span", "cron-unreadable-note", CRON_UNREADABLE_TEXT, "cron-unreadable" ) );
-  const inside = cronInsideText( row, actions.cronRows as CronJobRow[] );
-  if ( inside !== null ) wrap.appendChild( el( doc, "span", "cron-inside", inside, "cron-inside" ) );
-  const button = el( doc, "button", "cron-flip", row.enabled === true ? "Turn off" : "Turn on", "cron-flip" ) as HTMLButtonElement;
-  button.type = "button";
-  button.disabled = !actions.canFlip || row.enabled === null || !row.honoured;     // no key to flip yet, or nothing reads it
-  const note = el( doc, "span", "cron-error", null, "cron-error" );
-  note.setAttribute( "role", "alert" );
-  note.hidden = true;
-  button.addEventListener( "click", () => actions.requestFlip( row, note, button ) );
-  wrap.append( button, note );
-  return wrap;
-}
-
 /** Line 2: the figures that apply to the job, then its switch. */
 function lineTwo( doc: Document, job: JobEntry, actions: JobsActions ): HTMLElement {
   const line = el( doc, "div", "jobs-line2", null, "jobs-line2" );
@@ -114,7 +89,10 @@ function lineTwo( doc: Document, job: JobEntry, actions: JobsActions ): HTMLElem
     [ "Scan", scanText( job ), "jobs-fig-scan" ], [ "Fix", fixText( job ), "jobs-fig-fix" ], [ "Clears", clearsText( job ), "jobs-fig-clears" ],
   ];
   for ( const [ label, text, testid ] of figures ) if ( text !== "" ) line.appendChild( el( doc, "span", "jobs-fig", `${ label }: ${ text }`, testid ) );
-  if ( job.cron !== undefined && job.cron !== null ) line.appendChild( switchCells( doc, job.cron, actions ) );
+  if ( job.cron !== undefined && job.cron !== null ) line.appendChild( cronSwitchCells( doc, job.cron, {
+    rows: actions.cronRows as CronJobRow[], canFlip: actions.canFlip, onFlip: ( flipped, note, button ) => actions.requestFlip( flipped, note, button ),
+    formatTime: ( at ) => formatDateTime( at, actions.appTimezone ),
+  } ) );
   return line;
 }
 

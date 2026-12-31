@@ -74,6 +74,7 @@ EXPECTED_VERSIONED_ASSETS = frozenset( {
     "/static/js/shared/operator-message.js",
     "/static/js/shared/tts-preview.js",
     "/static/js/shared/job-format.js",
+    "/static/js/shared/switch-cells.js",
     "/static/js/shared/row-stamp.js",
     "/static/js/shared/task-body-overlay.js",
     "/static/js/cron-jobs.js",

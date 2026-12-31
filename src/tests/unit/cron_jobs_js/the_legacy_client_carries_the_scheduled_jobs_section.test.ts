@@ -20,6 +20,7 @@ import vm from "node:vm";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { publishOnWindow as publishJobFormat } from "../../../lupin_app/static/js/shared/job-format.js";
 import { publishOnWindow as publishRowStamp } from "../../../lupin_app/static/js/shared/row-stamp.js";
+import { publishOnWindow as publishSwitchCells } from "../../../lupin_app/static/js/shared/switch-cells.js";
 
 const HERE       = dirname( fileURLToPath( import.meta.url ) );
 const STATIC     = resolve( HERE, "../../../lupin_app/static" );
@@ -82,6 +83,7 @@ async function load(): Promise<G> {
   delete g.window.backgroundJobs;
   publishJobFormat( g.window );                                       // the module tag runs before the deferred list script
   publishRowStamp( g.window );
+  publishSwitchCells( g.window );
   vm.runInThisContext( CRON_SRC, { filename : CRON_PATH } );
   vm.runInThisContext( JOBS_SRC, { filename : JOBS_PATH } );
   await flush();
