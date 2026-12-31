@@ -125,8 +125,8 @@ def vm( tmp_path, monkeypatch ):
     monkeypatch.setattr( seat_wrapper, "run_fleet", run_fleet )
     nothing = types.SimpleNamespace( returncode = 1, stdout = "", stderr = "" )
     stop    = functools.partial( seat_wrapper.stop_all, find=lambda uid, keep : [], kill=lambda *a : None, run=lambda *a, **k : nothing, linger=root / "linger", caller=lambda : "lupin-seat" )
-    ( root / "harness-clone" / "src" / "lupin_mcp" ).mkdir( parents=True )
-    locked  = functools.partial( seat_wrapper.locked, checkout=root / "harness-clone", root=root / "trees", bundle=root / "no-bundle" )
+    ( root / "experiment" / "lupin" / "src" / "lupin_mcp" ).mkdir( parents=True )
+    locked  = functools.partial( seat_wrapper.locked, checkout=root / "experiment" / "lupin", root=root / "trees", bundle=root / "no-bundle" )
     verbs   = dict( seat_wrapper.VERBS, **{ "stop-all" : ( stop, 1 ), "locked" : ( locked, 1 ) } )
     calls   = []
 

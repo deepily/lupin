@@ -18,8 +18,11 @@ from lupin_mcp.reuse_harness import seat_wrapper as wrapper
 
 ROOT    = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) )
 LOCKOUT = ROOT / "src/scripts/lib/reuse-seat-lockout.sh"
-CLOSED  = ( "lupin/.git", "lupin/src/lupin_app/static", "lupin/src/tests", "lupin/io", "lupin/.claude/worktrees", "runs", "test-trees/old-1", "lupin-wip.bundle", "lupin/src/docs/shot.PNG" )
-OPEN    = ( "lupin/src/lupin_mcp", "lupin/.venv/logo.png", "lupin/node_modules/logo.png", "lupin/README.md" )
+EXP     = ( "secrets", "variables.env", "mcp.json", ".hidden", "token-watch", "runs", "status", "answer-sheet", "lupin/.git", "lupin/io", "lupin/.claude",
+            "lupin/cloud-gpu.env", "lupin/src/lupin_app/static", "lupin/src/tests", "test-trees/old-1", "lupin-wip.bundle", "lupin/src/docs/shot.PNG" )
+OPEN    = ( "browsers", "uv-python", "uv-cache", "profiles", "test-trees", "lupin", "lupin/.venv", "lupin/src", "lupin/src/lupin_mcp",
+            "lupin/.venv/logo.png", "lupin/src/docs/node_modules/logo.png" )
+CLOSED  = EXP
 
 
 @pytest.fixture
@@ -27,9 +30,11 @@ def vm( tmp_path ):
     """Lay out the experiment folder and the seat's home, with stub id and getent."""
     for name, body in ( ( "id", 'echo "${STUB_UID:-0}"' ), ( "getent", 'echo "lupin-seat:x:2001:2001::${STUB_SEAT_HOME}:/bin/bash"' ) ):
         ( tmp_path / name ).write_text( f"#!/bin/bash\n{body}\n" ); ( tmp_path / name ).chmod( 0o755 )
-    for folder in ( "lupin/.git", "lupin/src/lupin_app/static", "lupin/src/tests", "lupin/io", "lupin/src/lupin_mcp", "lupin/src/docs", "lupin/.venv", "lupin/node_modules", "test-trees/old-1" ):
+    for folder in ( "secrets", "answer-sheet", "browsers", "uv-python", "uv-cache", "profiles", "lupin/.git", "lupin/io", "lupin/.claude", "lupin/src/lupin_app/static",
+                    "lupin/src/tests", "lupin/src/lupin_mcp", "lupin/src/docs/node_modules", "lupin/.venv", "test-trees/old-1" ):
         ( tmp_path / folder ).mkdir( parents=True, exist_ok=True )
-    for name in ( "lupin-wip.bundle", "lupin/src/docs/shot.PNG", "lupin/.venv/logo.png", "lupin/node_modules/logo.png", "lupin/README.md" ):
+    for name in ( "variables.env", "mcp.json", ".hidden", "lupin-wip.bundle", "lupin/cloud-gpu.env", "lupin/src/docs/shot.PNG", "lupin/.venv/logo.png",
+                  "lupin/src/docs/node_modules/logo.png" ):
         ( tmp_path / name ).write_text( "x" )
     for name in ( "seat/rights-clone", "seat/runs/pilot-a/tree" ): ( tmp_path / name ).mkdir( parents=True )
     env = { "PATH" : f"{tmp_path}:{os.environ[ 'PATH' ]}", "LUPIN_VM_EXPERIMENT_DIR" : str( tmp_path ), "STUB_SEAT_HOME" : str( tmp_path / "seat" ),
@@ -47,7 +52,7 @@ def others( path ):
     return stat.S_IMODE( path.stat().st_mode ) & stat.S_IRWXO
 
 
-def test_the_client_the_tests_the_history_and_every_picture_are_closed_and_the_server_folder_is_not( vm ):
+def test_everything_the_account_does_not_need_is_closed_and_what_it_needs_is_not( vm ):
     done = vm()
     assert done.returncode == 0 and "SEAT_LOCKED_OUT" in done.stdout, done.stderr
     assert [ name for name in CLOSED if others( vm.tmp / name ) ] == []
@@ -55,10 +60,14 @@ def test_the_client_the_tests_the_history_and_every_picture_are_closed_and_the_s
 
 
 def test_the_folders_the_harness_has_not_made_yet_are_made_closed_and_owned_like_the_checkout( vm ):
-    assert not ( vm.tmp / "lupin/.claude" ).exists() and not ( vm.tmp / "runs" ).exists()
-    assert vm().returncode == 0
-    for name in ( "lupin/.claude/worktrees", "runs" ):
+    assert not ( vm.tmp / "runs" ).exists() and vm().returncode == 0
+    for name in ( "runs", "status", "token-watch" ):
         assert others( vm.tmp / name ) == 0 and ( vm.tmp / name ).stat().st_uid == ( vm.tmp / "lupin" ).stat().st_uid
+
+
+@pytest.mark.parametrize( "name, names", [ ( "SEAT_MAY_ENTER", wrapper.SEAT_MAY_ENTER ), ( "IN_CHECKOUT", wrapper.IN_CHECKOUT ) ] )
+def test_the_script_leaves_open_exactly_what_the_check_allows( name, names ):
+    assert f'{name}="{" ".join( names )}"\n' in LOCKOUT.read_text()
 
 
 def test_earlier_runs_and_the_old_checkout_leave_the_seats_home_and_nothing_is_deleted( vm ):
@@ -89,9 +98,11 @@ def test_it_refuses_and_says_why( vm, breaks, extra, why ):
 
 @pytest.fixture
 def seat( tmp_path ):
-    """Lay out a checkout, a tree root, a bundle and a home for the check."""
-    paths = { "home" : tmp_path / "home", "checkout" : tmp_path / "lupin", "root" : tmp_path / "test-trees", "bundle" : tmp_path / "wip.bundle", "base" : tmp_path }
-    for folder in ( paths[ "home" ], paths[ "checkout" ] / "src/lupin_mcp", paths[ "root" ] ): folder.mkdir( parents=True )
+    """Lay out an experiment folder, a home and a bundle for the check."""
+    base  = tmp_path / "experiment"
+    paths = { "base" : base, "home" : tmp_path / "home", "checkout" : base / "lupin", "root" : base / "test-trees", "bundle" : tmp_path / "wip.bundle" }
+    for folder in ( paths[ "home" ], paths[ "checkout" ] / "src/lupin_mcp", paths[ "checkout" ] / ".venv", paths[ "root" ] ): folder.mkdir( parents=True )
+    for name in wrapper.SEAT_MAY_ENTER: ( base / name ).mkdir( exist_ok=True )
     return paths
 
 
@@ -112,7 +123,7 @@ def test_with_nothing_open_the_check_answers_locked( seat ):
 
 
 @pytest.mark.parametrize( "place, name", [
-    ( "checkout", ".git/" ), ( "checkout", "src/lupin_app/static/" ), ( "checkout", "src/tests/" ), ( "checkout", "io/" ), ( "checkout", ".claude/worktrees/" ), ( "base", "runs/" ),
+    ( "checkout", ".git/" ), ( "checkout", "src/lupin_app/static/" ), ( "checkout", "src/tests/" ), ( "checkout", "io/" ), ( "checkout", ".claude/" ), ( "checkout", "cloud-gpu.env" ), ( "base", "runs/" ), ( "base", "secrets/" ), ( "base", "mcp.json" ),
     ( "checkout", "src/docs/shot.webp" ), ( "bundle", "" ), ( "home", "rights-clone/" ), ( "home", "runs/pilot-a/" ),
     ( "root", "old-1/" ), ( "root", "run10-1/" ), ( "root", "run1-x/" ),
 ] )

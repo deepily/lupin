@@ -934,12 +934,17 @@ def test_the_lookup_calls_of_every_seat_are_counted_and_an_unread_seat_is_said( 
 
 
 @pytest.mark.parametrize( "given, routes", [
-    ( { "command" : "cat /mnt/lupin-data/lupin/src/a.js" }, [ "/mnt/lupin-data/lupin" ] ),
-    ( { "file_path" : "/mnt/lupin-data/lupin" }, [ "/mnt/lupin-data/lupin" ] ),
+    ( { "command" : "cat /mnt/lupin-data/lupin/src/a.js" }, [ "/mnt/lupin-data" ] ),
+    ( { "file_path" : "/mnt/lupin-data/lupin" }, [ "/mnt/lupin-data" ] ),
+    ( { "command" : "ls /mnt/lupin-data/reuse-experiment" }, [ "/mnt/lupin-data" ] ),
+    ( { "command" : "cat /mnt/lupin-data/reuse-experiment/token-watch/a.jsonl" }, [ "/mnt/lupin-data" ] ),
+    ( { "command" : "cat /mnt/lupin-data/reuse-experiment/lupin/src/lupin_app/static/a.js" }, [ "/mnt/lupin-data" ] ),
+    ( { "command" : "cat /mnt/lupin-data/reuse-experiment/lupin/src/tests/a.py" }, [ "/mnt/lupin-data" ] ),
+    ( { "command" : "/mnt/lupin-data/reuse-experiment/lupin/.venv/bin/python /mnt/lupin-data/reuse-experiment/lupin/src/lupin_mcp/a.py /mnt/lupin-data/reuse-experiment/test-trees/run1-1" }, [] ),
     ( { "command" : "curl http://127.0.0.1:7999/app/notifications" }, [ "port 7999" ] ),
     ( { "url" : "http://localhost:7999/static/js/a.js" }, [ "port 7999" ] ),
-    ( { "command" : "serve --port=7999 /mnt/lupin-data/lupin/x" }, [ "/mnt/lupin-data/lupin", "port 7999" ] ),
-    ( { "command" : "cat /mnt/lupin-data/lupin-wip.bundle /mnt/lupin-data/lupin2/a" }, [] ),
+    ( { "command" : "serve --port=7999 /mnt/lupin-data/lupin/x" }, [ "/mnt/lupin-data", "port 7999" ] ),
+    ( { "command" : "cat /mnt/lupin-database/a /tmp/mnt-lupin-data" }, [] ),
     ( { "command" : "curl http://127.0.0.1:79990/ ; echo 7999" }, [] ),
     ( { "content" : "http://127.0.0.1:7999/" }, [] ),
 ] )

@@ -30,7 +30,9 @@ BROWSERS       = "/mnt/lupin-data/reuse-experiment/browsers"
 TEST_SECONDS   = 1800
 CLIENT_ROOT    = "src/lupin_app/static"
 # What the seat account must not read during a run. reuse-seat-lockout.sh closes these.
-CLOSED_IN_CHECKOUT = ( ".git", CLIENT_ROOT, "src/tests", "io", ".claude/worktrees" )
+SEAT_MAY_ENTER = ( "lupin", "browsers", "uv-python", "uv-cache", "profiles", "test-trees" )    # of the experiment folder; every other entry is closed
+IN_CHECKOUT    = ( ".venv", "src" )    # of the harness's checkout; every other entry is closed
+CLOSED_IN_SRC  = ( CLIENT_ROOT, "src/tests" )
 PICTURES       = ( ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4" )
 BUNDLE         = Path( "/mnt/lupin-data/lupin-wip.bundle" )
 NAMED_AT_MOST  = 10
@@ -506,12 +508,15 @@ def open_to_seat( home, run_id, checkout, root, bundle ):
     List what a run must not read and the running account still can.
 
     Ensures:
-        - the fixed folders of the checkout, its pictures outside .venv and node_modules, and the pushed git bundle
-        - the harness's data folder, runs beside root, which keeps earlier builds' bundles
-        - every copy of a tree under root that is not this run's
-        - every run but this one in the home, and the old full checkout there
+        - every entry of the experiment folder, the checkout's parent, but those in SEAT_MAY_ENTER
+        - every entry of the checkout but those in IN_CHECKOUT, the folders CLOSED_IN_SRC, and pictures outside .venv and node_modules
+        - the pushed git bundle, every copy of a tree under root that is not this run's, and every other run in the home
+        - the old full checkout in the home
     """
-    found = [ path for path in [ checkout / name for name in CLOSED_IN_CHECKOUT ] + [ bundle, root.parent / "runs", home / "rights-clone" ] if readable( path ) ]
+    closed  = [ path for path in sorted( checkout.parent.iterdir() ) if path.name not in SEAT_MAY_ENTER ]
+    closed += [ path for path in sorted( checkout.iterdir() ) if path.name not in IN_CHECKOUT ]
+    closed += [ checkout / name for name in CLOSED_IN_SRC ] + [ bundle, home / "rights-clone" ]
+    found   = [ path for path in closed if readable( path ) ]
     for where, folders, names in os.walk( checkout ):
         folders[ : ] = sorted( name for name in folders if name not in ( ".venv", "node_modules" ) and Path( where, name ) not in found )
         found += [ Path( where, name ) for name in sorted( names ) if name.lower().endswith( PICTURES ) and readable( Path( where, name ) ) ]

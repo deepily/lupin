@@ -1,11 +1,11 @@
 #!/bin/bash
 # Close to the seat account what a run must not read. Run it as root on the test VM; reuse-seat-install.sh runs it too.
 #   sudo bash src/scripts/lib/reuse-seat-lockout.sh
-# In the harness's checkout it closes the web client, the tests, io, the git history and every picture; the folder the
-# reuse server runs from stays open. It closes the harness's worktrees, data folder and test trees, and the pushed git bundle.
-# Run it again before each build: a finished run leaves trees the seat account can read.
-# It moves earlier runs and the old full checkout out of the seat's home, to a folder only root can enter. It deletes
-# nothing. The wrapper's "locked" verb then has the last word, at the start of every run.
+# It works from what the account needs, and closes everything else: every entry of the experiment folder but the ones in
+# the first list below, and every entry of the harness's checkout but its .venv and src. In src it closes the web client and
+# the tests, and every picture, and outside that folder the pushed git bundle. It moves earlier runs and the old full
+# checkout out of the seat's home, to a folder only root can enter. It deletes nothing. Run it again before each build:
+# files made after a run are readable until then. The wrapper's "locked" verb has the last word, at every run's start.
 set -euo pipefail
 
 die() { echo "$*" >&2; exit 3; }
@@ -22,14 +22,25 @@ SEAT_HOME="$( getent passwd "$SEAT_USER" | cut -d: -f6 )"
 [ -d "$CHECKOUT/src" ] || die "no checkout at $CHECKOUT"
 
 # Made now if missing, so that what the harness writes there later is already behind a closed folder.
-for folder in "$CHECKOUT/.claude/worktrees" "$EXPERIMENT_DIR/runs"; do
+for folder in "$EXPERIMENT_DIR/runs" "$EXPERIMENT_DIR/status" "$EXPERIMENT_DIR/token-watch"; do
     [ -d "$folder" ] || install -d -o "$( stat -c %U "$CHECKOUT" )" -m 750 "$folder"
 done
 
-# Taking the others' bits off a folder stops the seat account from entering it; the admin user owns it and keeps access.
-for path in "$CHECKOUT/.git" "$CHECKOUT/src/lupin_app/static" "$CHECKOUT/src/tests" "$CHECKOUT/io" "$CHECKOUT/.claude/worktrees" "$EXPERIMENT_DIR/runs" "$BUNDLE" "$EXPERIMENT_DIR"/test-trees/*; do
-    [ -e "$path" ] && [ ! -L "$path" ] || continue
-    chmod o-rwx "$path"
+# Taking the others' bits off stops the seat account from reading or entering; the owner keeps access. The two lists match
+# SEAT_MAY_ENTER and IN_CHECKOUT in seat_wrapper.py, and a test holds them equal.
+SEAT_MAY_ENTER="lupin browsers uv-python uv-cache profiles test-trees"
+IN_CHECKOUT=".venv src"
+close() { if [ -e "$1" ] && [ ! -L "$1" ]; then chmod o-rwx "$1"; fi; }
+close_all_but() {    # <folder> <names that stay open>
+    local path
+    for path in "$1"/* "$1"/.[!.]*; do
+        case " $2 " in *" ${path##*/} "*) ;; *) close "$path" ;; esac
+    done
+}
+close_all_but "$EXPERIMENT_DIR" "$SEAT_MAY_ENTER"
+close_all_but "$CHECKOUT" "$IN_CHECKOUT"
+for path in "$CHECKOUT/src/lupin_app/static" "$CHECKOUT/src/tests" "$BUNDLE" "$EXPERIMENT_DIR"/test-trees/*; do
+    close "$path"
 done
 find "$CHECKOUT" \( -name .venv -o -name node_modules \) -prune -o -type f \
     \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.mp4' \) -exec chmod o-rwx {} +

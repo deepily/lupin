@@ -43,6 +43,7 @@ from lupin_mcp.reuse_harness import clean_plan
 from lupin_mcp.reuse_harness import commands
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import measure
+from lupin_mcp.reuse_harness import seat_wrapper
 from lupin_mcp.reuse_harness import start_tree
 from lupin_mcp.reuse_harness import status as run_status
 from lupin_mcp.reuse_harness import tokens
@@ -135,8 +136,11 @@ BRIEFS          = {
 SECRET_ARGUMENTS = ( "command", "file_path", "path", "pattern", "notebook_path" )
 # The routes to the web client a run cannot be cut off from: the VM's own checkout and the dev server's port.
 ROUTE_ARGUMENTS  = SECRET_ARGUMENTS + ( "url", )
-OPEN_ROUTES      = { "/mnt/lupin-data/lupin" : re.compile( r"/mnt/lupin-data/lupin(?![\w-])" ),
-                     "port 7999"             : re.compile( r"(?::|\bport[ =]+)7999(?!\d)" ) }
+# Under /mnt/lupin-data only what the seat account is left is not a route: the harness's source and venv, and its tools' folders.
+_LEFT_OPEN       = "|".join( re.escape( name ) for name in seat_wrapper.SEAT_MAY_ENTER if name != "lupin" )
+_LEFT_IN_SRC     = "|".join( re.escape( name.removeprefix( "src/" ) ) for name in seat_wrapper.CLOSED_IN_SRC )
+OPEN_ROUTES      = { "/mnt/lupin-data" : re.compile( rf"/mnt/lupin-data(?![\w-])(?!/reuse-experiment/(?:lupin/\.venv|lupin/src(?!/(?:{_LEFT_IN_SRC})(?![\w-]))|{_LEFT_OPEN})(?![\w-]))" ),
+                     "port 7999" : re.compile( r"(?::|\bport[ =]+)7999(?!\d)" ) }
 ROUTE_CHARS      = 200
 
 
