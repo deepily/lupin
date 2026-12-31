@@ -7,6 +7,7 @@ import datetime
 import json
 import os
 import subprocess
+import threading
 
 import pytest
 
@@ -155,6 +156,13 @@ def test_a_status_file_that_cannot_be_read_refuses_the_start( host ):
 
 def test_an_accepted_start_is_not_written_over_by_a_later_one( host ):
     ask_start( host ); host.poll()
+    ask_start( host ); host.poll()
+    assert answer( host ) == ( "accepted", None ) and len( host.systemd.started() ) == 1
+
+
+def test_a_run_id_with_an_accepted_start_is_not_started_again_though_the_unit_left_nothing( host ):
+    ask_start( host ); host.poll()
+    host.systemd.units = {}
     ask_start( host ); host.poll()
     assert answer( host ) == ( "accepted", None ) and len( host.systemd.started() ) == 1
 
@@ -338,3 +346,14 @@ def test_a_hold_folder_that_cannot_be_listed_starts_nothing( tmp_path, capsys ):
     systemd = Systemd()
     assert verb( tmp_path, "start", *START_FLAGS, run=systemd ) == 3 and "could not look for hold files" in capsys.readouterr().err
     assert systemd.started() == []
+
+
+def test_a_start_waits_while_another_starter_is_looking( tmp_path ):
+    systemd = Systemd()
+    starter = threading.Thread( target=verb, args=( tmp_path, "start", *START_FLAGS ), kwargs={ "run" : systemd } )
+    with unit_start.start_lock( str( tmp_path / "e" / "status" ) ):
+        starter.start()
+        starter.join( 0.5 )
+        assert starter.is_alive() and systemd.ran == []
+    starter.join( 10 )
+    assert not starter.is_alive() and len( systemd.started() ) == 1

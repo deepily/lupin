@@ -1,7 +1,9 @@
 #!/bin/bash
 # Install reuse-harness-watcher, the service that starts and stops harness runs for the queue job. Run it as root on the
 # test VM, between runs, and again whenever the watcher, the start function or the file formats change.
-#   sudo bash src/scripts/lib/reuse-harness-watcher-install.sh <login user> <model id>[,<model id>...]
+#   cd /mnt/lupin-data/reuse-experiment/lupin && sudo bash src/scripts/lib/reuse-harness-watcher-install.sh <login user> <model id>[,<model id>...]
+# Run it from the experiment clone, never from the app checkout: the server container can write that one, and root
+# must not run a script the container can change.
 # The code is copied to a root-owned folder, because the checkout can be written from the server container and the login
 # user has sudo. The service runs as the login user and may start only a run of one of the models named here.
 # It makes the two folders shared with the server container: requests, which the container's group can write, and

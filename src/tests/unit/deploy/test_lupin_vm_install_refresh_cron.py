@@ -286,3 +286,11 @@ def test_a_skipped_planning_is_prompting_sync_is_not_a_failure( tmp_path ):
     done, text, calls = real_deploy( tmp_path, pip_push_fails=True, LUPIN_SKIP_PIP_SYNC="1" )
     assert "planning-is-prompting sync SKIPPED" in text and "FINISHED WITH FAILURES" not in text
     assert done.returncode == 0, text[ -2000: ]
+
+
+def test_the_vm_installer_lets_cron_job_sh_pick_the_interpreter():
+    # 2026-12-30: the VM's checkout had a .venv without requests, and picking it because it was executable stopped the install
+    text = SCRIPT.read_text( encoding="utf-8" )
+    step = text[ text.index( "    install-refresh-cron)" ) : text.index( "    kernel-settings-check)" ) ]
+    assert step.count( "CGPY=" ) == 1 and 'CGPY=\\"\\$( src/scripts/cron-job.sh --which-python )\\"' in step
+    assert step.index( "cd '$IR_ROOT'" ) < step.index( "CGPY=" ) < step.index( "\n$IR_BACKUP\n" )

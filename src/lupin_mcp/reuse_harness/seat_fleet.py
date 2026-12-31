@@ -17,6 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from cosa.utils.atomic_json import load_json_dict, write_bytes_atomic
 from lupin_cli.claude_code.hooks.lib import hook_common
 from lupin_cli.claude_code.hooks.lib import session_bridge
 from lupin_mcp import run_profile
@@ -189,6 +190,31 @@ def write_private( path, text ):
     with os.fdopen( descriptor, "w" ) as f: f.write( text )
 
 
+def trust_tree( home, tree ):
+    """
+    Mark one tree as trusted in the account's .claude.json, so no trust question stops it.
+
+    Requires:
+        - home is the account's home folder and tree the run's tree
+
+    Ensures:
+        - the file's entry for tree has hasTrustDialogAccepted true; every other entry and key is kept
+        - the file keeps its mode, a new file is readable by the account only, and no copy is wider while it is written
+
+    Raises:
+        - Refused, with the file untouched, when it exists and is not the shape of a .claude.json
+    """
+    path = Path( home ) / ".claude.json"
+    kept = path.exists()
+    data = load_json_dict( path, None ) if kept else {}
+    try:
+        data.setdefault( "projects", {} ).setdefault( str( tree ), {} )[ "hasTrustDialogAccepted" ] = True
+    except ( AttributeError, TypeError ) as error:
+        raise Refused( f"{path} cannot be read as a claude settings file, so the tree was not trusted" ) from error
+    if not kept: path.touch( mode=0o600 )
+    write_bytes_atomic( path, json.dumps( data, indent=2 ).encode( "utf-8" ), keep_mode=True )
+
+
 def credentials_text( port, password ):
     """
     Return the hook credentials file of one run, from its throwaway account.
@@ -262,6 +288,7 @@ def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_se
     Ensures:
         - nothing starts unless the account's systemd manager is running and the claude program, the profile and its two files pass their checks and the disk has room
         - the key goes into runs/<run id>/key of the seat's home, mode 0600, and the hook credentials into runs/<run id>/config; neither is an argument, and the environment holds only the config file's name
+        - the run's tree, and no other, is marked trusted in the seat's .claude.json before the spawn
         - the seat is spawned by the fleet's own path under the profile, so its children get the same files
         - the seat is spawned in the account's own systemd user scope, and is stopped and refused unless its panes run under the account's limited slice
 
@@ -281,6 +308,7 @@ def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_se
         raise Refused( "the key, the password or the brief is not in the shape start takes" )
     tree = home / "runs" / run_id / "tree"
     if not tree.is_dir() or seat_records( run_id ): raise Refused( f"run {run_id} has no tree, or already has a seat" )
+    trust_tree( home, tree )
     write_private( tree.parent / "key", key )
     write_private( tree.parent / "config", credentials_text( port, password ) )
     scoped = scoped_runner( runner, extra={ "LUPIN_CONFIG_FILE" : str( tree.parent / "config" ), "PATH" : ENVIRONMENT[ "PATH" ] } )

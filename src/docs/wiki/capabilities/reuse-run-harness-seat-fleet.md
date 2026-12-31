@@ -2,7 +2,7 @@
 capability: reuse-run-harness-seat-fleet
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_harness.seat_fleet.start@7c3634ca45
+  - lupin_mcp.reuse_harness.seat_fleet.start@63f550dfcd
   - lupin_mcp.reuse_harness.seat_fleet.list_seats@abc98b862d
   - lupin_mcp.reuse_harness.seat_fleet.wake@420f8421cd
   - lupin_mcp.reuse_harness.seat_fleet.dismiss@e6efeda5a9
@@ -20,7 +20,7 @@ A run's seats start as the separate account `lupin-seat`, through five verbs of 
 
 ## The verbs
 - `start` takes the run's key, a fresh password for the run's throwaway account and the brief on stdin, never as arguments. It refuses when the disk is short or when the run already has a seat.
-- `start` then writes the key with `write_private` and a credentials file from `credentials_text` for the hooks, in the run's folder. It spawns one manager seat with the run profile.
+- `start` then writes the key with `write_private` and a credentials file from `credentials_text` for the hooks, in the run's folder. Before the spawn, `trust_tree` marks the run's tree as trusted in the account's `.claude.json`. It spawns one manager seat with the run profile.
 - `scoped_runner` starts that seat in the account's own systemd user scope, because a program started through sudo stays in the caller's session. The account's limits do not bind it there. `check_slice` then reads the control group of the seat's panes, and stops and refuses a seat that is not under the account's slice.
 - `list_seats` prints the live records and how many claude processes the account runs.
 - `wake` types the one fixed resume prompt into a live seat. `dismiss` ends one seat.

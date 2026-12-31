@@ -24,8 +24,8 @@ from cosa.agents.demo_builder.explore import spoken_seconds
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.demo_narration.job import CLOSING_KEY, TITLE_KEY
 from cosa.agents.podcast_generator.state import VOICE_TYPE_BY_SPEAKER, strip_prosody_markers
-from cosa.agents.process_explainer import architecture_check, checks, run_folder, scenes
-from cosa.agents.process_explainer.job import draw_stills
+from cosa.agents.process_explainer import checks, run_folder
+from cosa.agents.process_explainer.job import check_with_stills
 from cosa.agents.process_explainer.voices import narrator_of, words_per_minute_of
 from cosa.agents.shared.config_loader import required_non_negative_float
 from cosa.config.configuration_manager import ConfigurationManager
@@ -159,11 +159,7 @@ def run_checks( scene_path, repos, folder, check=None ):
     folder = Path( folder )
     folder.mkdir( parents=True, exist_ok=True )
     try:
-        data   = scenes.load_scenes( scene_path, repos )
-        stills = draw_stills( data, folder )
-        print( f"stills: {len( stills )} written to {folder}" )
-        result = check( scene_path, repos, str( folder ), stills=[ str( path ) for path in stills ] )
-        result = architecture_check.check_architecture( scene_path, repos, str( folder ) ) or result
+        result = check_with_stills( scene_path, repos, folder, folder, check, on_stills=lambda stills: print( f"stills: {len( stills )} written to {folder}" ) )
     except checks.ChecksFailed as stopped:
         _print_checks( stopped.checks )
         print( f"STOPPED:\n{stopped}" )

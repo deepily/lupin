@@ -80,7 +80,24 @@ def test_seats_gives_a_token_instead_of_a_path_and_refuses_a_seat_that_hides():
     seats = fleet.seats()
     assert seats[ 0 ][ "transcript_path" ] == f"seat:{SESSION}" and seats[ 0 ][ "all_ids" ] == [ SESSION ]
     assert fleet.stamp( seats[ 0 ][ "transcript_path" ] ) == 12.5 and fleet.stamp( "seat:unknown" ) is None
-    with pytest.raises( err.HarnessError ) as caught: sfc.SeatFleet( Seat( [ record() ], processes=2 ), "run-1", "k", "p" ).seats()
+
+
+def test_a_surplus_process_fails_the_run_only_after_it_has_lasted_and_a_match_starts_the_time_over():
+    now   = [ 1000.0 ]
+    seat  = Seat( [ record() ], processes=2 )
+    fleet = sfc.SeatFleet( seat, "run-1", "k", "p", clock=lambda : now[ 0 ] )
+    assert [ found[ "session_id" ] for found in fleet.seats() ] == [ SESSION ]
+    now[ 0 ] += sfc.SURPLUS_SECONDS - 1
+    assert len( fleet.seats() ) == 1
+    seat.processes = 1
+    fleet.seats()
+    seat.processes = 2
+    now[ 0 ] += 5
+    fleet.seats()
+    now[ 0 ] += sfc.SURPLUS_SECONDS - 1
+    fleet.seats()
+    now[ 0 ] += 1
+    with pytest.raises( err.HarnessError ) as caught: fleet.seats()
     assert caught.value.code == err.SEAT_FAILED and "2 claude processes and reports 1" in caught.value.detail
 
 
