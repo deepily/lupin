@@ -41,7 +41,7 @@ from cosa.repo.symindex import verdict as vd
 from cosa.repo.symindex import wiki_lint as wl
 from cosa.repo.symindex.paths import data_dir, default_out_dir
 from cosa.repo.symindex.paths import index_readable, wiki_root
-from cosa.repo.symindex.spec import NotARepo, git_toplevel, repo_keys, spec_for, tests_spec
+from cosa.repo.symindex.spec import SKIP_PARTS, IndexSpec, NotARepo, git_toplevel, repo_keys, spec_for, tests_spec
 from cosa.repo.symindex.candidates import freshness as fr
 from lupin_mcp.reuse_needset import errors as ne
 from cosa.repo.symindex.candidates.errors import CandidateError
@@ -59,6 +59,7 @@ WIDEN_CAUSES   = ( "NEAR_CUTOFF", "LOW_CONFIDENCE" )                  # a first 
 RETIRED_ROUTES = ( "pages", "pages_then_full" )                  # the page route was removed; a receipt of it stays readable and replays to ROUTE_RETIRED
 MAX_PACK_SIZE = 10_000                                          # more than the catalogue holds; the bound only refuses nonsense
 PACK_SIZE_VARIABLE    = "LUPIN_REUSE_JEV_PACK_SIZE"
+ONLY_FOLDER_VARIABLE  = "LUPIN_REUSE_ONLY_FOLDER"      # a run setting: lookups read this folder of the tree and nothing else
 CEILING_VARIABLE      = "LUPIN_REUSE_JEV_TOKEN_CEILING"
 RUN_NAME_VARIABLE     = "LUPIN_REUSE_JEV_RUN_NAME"
 LOOKUP_RUN_PREFIX     = "lookup"                    # the start of a run name made for one lookup
@@ -378,7 +379,8 @@ def _packed_settings( top ):
     path = os.environ.get( LEDGER_VARIABLE ) or reuse_ledger.ledger_path( top )
     _refuse_drifted_ledger( path, top )
     return { "pack_size": size, "sweeper": reuse_pack.packed_sweeper( size, shape=reuse_pack.SHAPE_WHOLE ), "request_shape": reuse_pack.SHAPE_WHOLE, "token_ceiling": ceiling,
-             "run_name": run, "ledger": reuse_ledger.AccountLedger( path ), "single_use": True, "candidate_stage": _candidate_stage( top ) }
+             "run_name": run, "ledger": reuse_ledger.AccountLedger( path ), "single_use": True,
+             "candidate_stage": None if os.environ.get( ONLY_FOLDER_VARIABLE ) else _candidate_stage( top ) }      # one folder is small enough to judge whole
 
 
 def _refuse_drifted_ledger( path, top ):
@@ -404,6 +406,25 @@ def _refuse_drifted_ledger( path, top ):
     try: reuse_ledger_sync.check_repo( ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ), name, path )
     except reuse_ledger_sync.LedgerDrift as e: raise ReuseError( "LEDGER_DRIFT", str( e ) ) from e
     except chs.CodeHealthSettingError as e: raise ReuseError( "BAD_SPEND_LIMIT", str( e ) ) from e
+
+
+def lookup_spec( root ):
+    """
+    Return what a lookup of this tree indexes.
+
+    Ensures:
+        - with ONLY_FOLDER_VARIABLE unset or empty, the repository's own index spec
+        - with it set, the script files of that folder alone, with build output under `dist` left out
+
+    Raises:
+        - ReuseError BAD_INDEX_FOLDER when the value is not a folder inside the tree
+    """
+    only = os.environ.get( ONLY_FOLDER_VARIABLE )
+    if not only: return spec_for( root, *repo_keys( root ) )
+    top    = pathlib.Path( root ).resolve()
+    folder = ( top / only ).resolve()
+    if top not in folder.parents or not folder.is_dir(): raise ReuseError( "BAD_INDEX_FOLDER", f"{ONLY_FOLDER_VARIABLE} must name a folder inside {top}, got {only!r}" )
+    return IndexSpec( top, top.name, [], [ folder ], [], top, SKIP_PARTS | { "dist" } )
 
 
 def _candidate_stage( top ):
@@ -1326,11 +1347,13 @@ def prepare( ctx, include_tests=False ):
     ctx.started   = ctx.clock()
     ctx.seconds   = {}
     if not index_readable( ctx.root ): return { "NOT_LUPIN_TREE" }, [], "none", None
-    spec = spec_for( ctx.root, *repo_keys( ctx.root ) )
+    spec = lookup_spec( ctx.root )
+    only = bool( os.environ.get( ONLY_FOLDER_VARIABLE ) )
+    if include_tests and only: raise ReuseError( "TESTS_NOT_OFFERED", "test lookups are not offered in this run: it reads one folder only; call again without include_tests" )
     if include_tests and spec.dart_roots:                                    # the test index reads no Dart, so an answer would leave those tests out unsaid
         raise ReuseError( "TESTS_NOT_OFFERED", "test lookups are not offered for this repo: its test code is not indexed; call again without include_tests" )
     try:
-        gen = sx_build.ensure( ctx.root, ctx.out_dir )
+        gen = sx_build.ensure( ctx.root, ctx.out_dir, spec ) if only else sx_build.ensure( ctx.root, ctx.out_dir )
         if include_tests: ctx.tests_gen = sx_build.ensure( ctx.root, ctx.out_dir / "tests", tests_spec( ctx.root, *repo_keys( ctx.root ) ) )
         ctx.seconds[ "index" ] = _seconds_since( ctx, ctx.started )
     except StaleExtractorLogic as e:                                         # the caller can fix this one: a restart loads the new code

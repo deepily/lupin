@@ -1099,3 +1099,68 @@ def test_a_context_used_twice_reports_only_the_stages_of_the_second_call( env ):
     ctx.seconds[ "candidates" ] = 9.9                                                            # what a first call with a candidate stage leaves behind
     r = rt.check_exists_impl( NEED, ctx, language="all" )
     assert set( r[ "stats" ][ "seconds" ] ) == { "index", "judging", "total" }
+
+
+ONLY = "src/lupin_app/static"
+
+
+class CountsAll:
+    """Answers every request as unrelated and keeps what was asked."""
+
+    def __init__( self ): self.seen = []
+
+    def post( self, body ):
+        self.seen.append( body )
+        return UNREL
+
+
+def client_tree( env ):
+    """A lupin tree with one client script and one built file, neither committed."""
+    root = env[ 0 ]
+    ( root / ONLY / "js" ).mkdir( parents=True ); ( root / ONLY / "dist" ).mkdir()
+    ( root / ONLY / "js" / "senders.js" ).write_text( "/** List the senders. */\nexport function listedSenders( rows ) { return rows; }\n", encoding="utf-8" )
+    ( root / ONLY / "dist" / "bundle.js" ).write_text( "export function builtCopy() { return 1; }\n", encoding="utf-8" )
+    return root
+
+
+def test_with_the_folder_setting_the_judge_is_given_that_folders_functions_and_no_others( env, monkeypatch ):
+    client_tree( env )
+    monkeypatch.setenv( rt.ONLY_FOLDER_VARIABLE, ONLY )
+    fake = CountsAll()
+    r = rt.check_exists_impl( N( "client" ), ctx_for( env, fake ), language="all" )
+    asked = json.dumps( fake.seen )
+    assert r[ "status" ] == "ok" and r[ "stats" ][ "entries" ] == 1 and "listedSenders" in asked
+    assert "parse_feed" not in asked and "builtCopy" not in asked
+    similar = rt.fetch_similar_impl( "cosa.feeds.parse_feed", ctx_for( env, fake ), language="all" )
+    assert similar[ "status" ] != "ok"
+
+
+def test_without_the_folder_setting_the_whole_tree_is_judged( env, monkeypatch ):
+    client_tree( env )
+    monkeypatch.delenv( rt.ONLY_FOLDER_VARIABLE, raising=False )
+    fake = CountsAll()
+    rt.check_exists_impl( N( "whole" ), ctx_for( env, fake ), language="all" )
+    assert "parse_feed" in json.dumps( fake.seen )
+
+
+def test_the_folder_setting_turns_the_similar_code_search_off( env, monkeypatch ):
+    monkeypatch.setattr( rt, "_candidate_stage", lambda top: pytest.fail( "the similar-code search was built" ) )
+    monkeypatch.setenv( rt.PACK_SIZE_VARIABLE, "4" )
+    monkeypatch.setenv( rt.CEILING_VARIABLE, "1000" )
+    monkeypatch.setenv( rt.ONLY_FOLDER_VARIABLE, ONLY )
+    monkeypatch.setenv( rt.LEDGER_VARIABLE, str( env[ 1 ] / "ledger.jsonl" ) )
+    assert rt._packed_settings( env[ 0 ] )[ "candidate_stage" ] is None
+
+
+@pytest.mark.parametrize( "value", [ "src/nowhere", "..", "." ] )
+def test_a_folder_setting_that_is_not_a_folder_inside_the_tree_is_refused( env, monkeypatch, value ):
+    monkeypatch.setenv( rt.ONLY_FOLDER_VARIABLE, value )
+    r = rt.check_exists_impl( N( "bad" ), ctx_for( env, CountsAll() ), language="all" )
+    assert r[ "status" ] != "ok" and "BAD_INDEX_FOLDER" in json.dumps( r )
+
+
+def test_a_run_with_the_folder_setting_offers_no_test_lookup( env, monkeypatch ):
+    client_tree( env )
+    monkeypatch.setenv( rt.ONLY_FOLDER_VARIABLE, ONLY )
+    r = rt.check_exists_impl( N( "tests" ), ctx_for( env, CountsAll() ), language="all", include_tests=True )
+    assert "TESTS_NOT_OFFERED" in json.dumps( r )

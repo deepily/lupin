@@ -13,7 +13,9 @@ import os
 import sys
 
 from cosa.repo.doc_lint import jev_transport
+from lupin_mcp import reuse_tools
 from lupin_mcp.reuse_harness import errors as err
+from lupin_mcp.reuse_harness.built_files import CLIENT_ROOT
 
 FILE_NAME       = "mcp.json"
 SERVER_NAME     = "cosa-voice"
@@ -38,6 +40,7 @@ def write_config( repo_root, out_dir, environ=None ):
     Ensures:
         - out_dir exists and holds FILE_NAME, which names one server, SERVER_NAME, run from repo_root
         - the server's variables are its roots, its config block, every required lookup variable and each optional one that is set
+        - the server's lookups are limited to the client folder, CLIENT_ROOT, which also turns the similar-code search off
         - the file is replaced whole, so two runs writing at once leave one complete file
         - with the Jev address set, the server's key variable is DUMMY_JEV_KEY; the operator's own key is never written
         - the config block is BLOCK_VARIABLE, or DEFAULT_CONFIG_BLOCK when that is unset or empty
@@ -50,6 +53,7 @@ def write_config( repo_root, out_dir, environ=None ):
     if missing: raise err.HarnessError( err.BAD_SPEC, f"set {' and '.join( missing )} as the registered cosa-voice server does, or pass --mcp-config" )
     root      = os.path.abspath( repo_root )
     variables = { "LUPIN_ROOT" : root, "PYTHONPATH" : os.path.join( root, "src" ), "LUPIN_CONFIG_MGR_CLI_ARGS" : CONFIG_MGR_ARGS.format( block=environ.get( BLOCK_VARIABLE ) or DEFAULT_CONFIG_BLOCK ) }
+    variables[ reuse_tools.ONLY_FOLDER_VARIABLE ] = CLIENT_ROOT      # a run's lookups read only the code the run builds
     variables.update( { name : environ[ name ] for name in REQUIRED + OPTIONAL if environ.get( name ) } )
     if environ.get( jev_transport.URL_VARIABLE ): variables[ jev_transport.KEY_VARIABLE ] = DUMMY_JEV_KEY
     server    = { "type" : "stdio", "command" : os.path.join( root, ".venv", "bin", "python" ),

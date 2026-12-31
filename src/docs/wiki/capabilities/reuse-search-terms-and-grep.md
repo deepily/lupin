@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.reuse_search.SearchError@a48cf878c8
   - lupin_mcp.reuse_search.derive_terms@69c04083f6
   - lupin_mcp.reuse_search.git_grep@3e0b4afbda
-  - lupin_mcp.reuse_search.run_search@b18d4283f0
+  - lupin_mcp.reuse_search.run_search@da2394df0b
   - lupin_mcp.reuse_search.receipt_source@5e24c02939
   - lupin_mcp.reuse_search.entry_source@c7de0e7bda
   - lupin_mcp.reuse_tools.unknown_entry@e3c5857183
