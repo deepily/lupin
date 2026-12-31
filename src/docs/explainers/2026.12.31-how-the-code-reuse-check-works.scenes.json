@@ -234,7 +234,7 @@
       "now": {
         "column": 3,
         "row": 3,
-        "label": "Word search: no model",
+        "label": "Keyword search: no model",
         "kind": "card",
         "width": 1,
         "height": 1
@@ -410,63 +410,83 @@
         "height": 1
       }
     },
-    "no-proof": {
+    "one-question": {
       "now": {
-        "column": 1,
+        "column": 2,
         "row": 1,
-        "label": "No proof of no duplicates",
+        "label": "Does something already do this job?",
         "kind": "finding",
-        "width": 2,
+        "width": 3,
         "height": 1
       }
     },
-    "no-empty": {
-      "now": {
-        "column": 4,
-        "row": 1,
-        "label": "Empty lookup: not \"nothing exists\"",
-        "kind": "finding",
-        "width": 2,
-        "height": 1
-      }
-    },
-    "no-judge": {
+    "in-plan": {
       "now": {
         "column": 1,
         "row": 2,
-        "label": "Gate: records, not judgement",
-        "kind": "finding",
-        "width": 2,
+        "label": "In the plan: cascaded review",
+        "kind": "card",
+        "width": 1,
         "height": 1
       }
     },
-    "no-find": {
+    "in-lookup": {
+      "now": {
+        "column": 2,
+        "row": 2,
+        "label": "Once there is code: the lookup",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "in-ruling": {
+      "now": {
+        "column": 3,
+        "row": 2,
+        "label": "A person or an agent rules",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "in-gate": {
       "now": {
         "column": 4,
         "row": 2,
-        "label": "A finding is not proof",
-        "kind": "finding",
-        "width": 2,
+        "label": "Before the main branch: the gate",
+        "kind": "card",
+        "width": 1,
         "height": 1
       }
     },
-    "no-files": {
+    "in-background": {
       "now": {
-        "column": 1,
-        "row": 3,
-        "label": "Over-generates candidates",
-        "kind": "finding",
-        "width": 2,
+        "column": 5,
+        "row": 2,
+        "label": "Afterwards: background check",
+        "kind": "card",
+        "width": 1,
         "height": 1
       }
     },
-    "one-run": {
+    "run-result": {
       "now": {
-        "column": 4,
+        "column": 5,
         "row": 3,
-        "label": "3 Nov 2026: 4 of 41 ruled real",
+        "label": "One run: 4 of 41 real",
         "kind": "cell",
-        "width": 2,
+        "width": 1,
+        "height": 1
+      }
+    },
+    "the-aim": {
+      "now": {
+        "column": 2,
+        "row": 3,
+        "label": "The aim: save time, tokens and money",
+        "kind": "section",
+        "width": 3,
         "height": 1
       }
     }
@@ -582,6 +602,26 @@
         "name": "t-a",
         "from": "ticket",
         "to": "agent-rules"
+      },
+      {
+        "name": "s-1",
+        "from": "in-plan",
+        "to": "in-lookup"
+      },
+      {
+        "name": "s-2",
+        "from": "in-lookup",
+        "to": "in-ruling"
+      },
+      {
+        "name": "s-3",
+        "from": "in-ruling",
+        "to": "in-gate"
+      },
+      {
+        "name": "s-4",
+        "from": "in-gate",
+        "to": "in-background"
       }
     ]
   },
@@ -959,58 +999,69 @@
       ]
     },
     {
-      "name": "what-it-does-not-claim",
+      "name": "the-whole-path",
       "motion": "build",
       "state": "now",
       "shows": [
-        "no-proof",
-        "no-empty",
-        "no-judge",
-        "no-find",
-        "no-files",
-        "one-run"
+        "one-question",
+        "in-plan",
+        "in-lookup",
+        "in-ruling",
+        "in-gate",
+        "in-background",
+        "run-result",
+        "the-aim"
       ],
-      "quote": "The check does not prove that the project has no duplicate code.",
+      "quote": "One question runs through every stage: does something already do this job?",
       "lines": [
         {
-          "text": "The check does not prove that the project has no duplicate code.",
+          "text": "Put it all together, and one question runs through every stage: does something already do this job?",
           "on": [
-            "no-proof"
+            "one-question"
           ]
         },
         {
-          "text": "A lookup that finds nothing does not mean that nothing exists.",
+          "text": "It is asked first in the plan, before any code is written.",
           "on": [
-            "no-empty"
+            "in-plan"
           ]
         },
         {
-          "text": "The gate does not judge whether a ruling is right.",
+          "text": "Once there is code, the lookup asks it again, and a person or an agent rules.",
           "on": [
-            "no-judge"
+            "in-lookup",
+            "in-ruling"
           ]
         },
         {
-          "text": "And a background finding is not proof of a duplicate.",
+          "text": "The gate checks the records before the code reaches the main branch.",
           "on": [
-            "no-find"
+            "in-gate"
           ]
+        },
+        {
+          "text": "And the background check looks for duplicates that are already in the code.",
+          "on": [
+            "in-background"
+          ]
+        },
+        {
+          "text": "That is still not proof that no duplicates exist."
         },
         {
           "text": "In one run, on 3 November 2026, only 4 of 41 findings were ruled real.",
           "on": [
-            "no-find",
-            "one-run"
+            "run-result"
           ]
         },
         {
-          "text": "This process over generates candidates for review in an effort to avoid the more costly error of creating duplicate code.",
+          "text": "This process over generates candidates for review in an effort to avoid the more costly error of creating duplicate code."
+        },
+        {
+          "text": "Code reuse review costs tokens, but it aims to save time, tokens and money by generating less redundant code.",
           "on": [
-            "no-files"
+            "the-aim"
           ]
-        },
-        {
-          "text": "Code reuse review costs tokens, but it aims to save time, tokens and money by generating less redundant code."
         }
       ]
     }
