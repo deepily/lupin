@@ -2,7 +2,7 @@
 # Close to the seat account what a run must not read. Run it as root on the test VM; reuse-seat-install.sh runs it too.
 #   sudo bash src/scripts/lib/reuse-seat-lockout.sh
 # It works from what the account needs, and closes everything else: every entry of the experiment folder but the ones in
-# the first list below, and every entry of the harness's checkout but its .venv, src and node_modules. In src it closes the web client and
+# the first list below, and every entry of the harness's checkout but its .venv, src and node_modules/typescript. In src it closes the web client and
 # the tests, and every picture, and outside that folder the pushed git bundle. It moves earlier runs and the old full
 # checkout out of the seat's home, to a folder only root can enter. It deletes nothing. Run it again before each build:
 # files made after a run are readable until then. It refuses while a build runs. The wrapper's "locked" verb has the last word, at every run's start.
@@ -42,8 +42,14 @@ close_all_but() {    # <folder> <names that stay open>
 }
 close_all_but "$EXPERIMENT_DIR" "$SEAT_MAY_ENTER"
 close_all_but "$CHECKOUT" "$IN_CHECKOUT"
-# The reuse server reads the TypeScript compiler here. An earlier lockout closed it, so it is opened again.
-if [ -d "$CHECKOUT/node_modules" ] && [ ! -L "$CHECKOUT/node_modules" ]; then chmod o+rx "$CHECKOUT/node_modules"; fi
+# The reuse server reads the TypeScript compiler here, and nothing else in it: jscpd, a duplicate detector, would spoil a
+# build's count. The folder is opened again, because an earlier lockout closed it, and every other entry is closed.
+IN_PACKAGES="typescript"
+PACKAGES="$CHECKOUT/node_modules"
+if [ -d "$PACKAGES" ] && [ ! -L "$PACKAGES" ]; then
+    chmod o+rx "$PACKAGES"
+    close_all_but "$PACKAGES" "$IN_PACKAGES"
+fi
 for path in "$CHECKOUT/src/lupin_app/static" "$CHECKOUT/src/tests" "$BUNDLE" "$EXPERIMENT_DIR"/test-trees/*; do
     close "$path"
 done

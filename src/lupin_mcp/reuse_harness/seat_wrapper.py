@@ -35,6 +35,7 @@ CLIENT_ROOT    = "src/lupin_app/static"
 # What the seat account must not read during a run. reuse-seat-lockout.sh closes these.
 SEAT_MAY_ENTER = ( "lupin", "browsers", "uv-python", "uv-cache", "profiles", "test-trees" )    # of the experiment folder; every other entry is closed
 IN_CHECKOUT    = ( ".venv", "src", "node_modules" )    # of the harness's checkout; every other entry is closed
+IN_PACKAGES    = ( "typescript", )    # of its node_modules; every other package is closed, the duplicate detector jscpd among them
 CLOSED_IN_SRC  = ( CLIENT_ROOT, "src/tests" )
 PICTURES       = ( ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4" )
 BUNDLE         = Path( "/mnt/lupin-data/lupin-wip.bundle" )
@@ -560,12 +561,16 @@ def open_to_seat( home, run_id, checkout, root, bundle ):
     Ensures:
         - every entry of the experiment folder, the checkout's parent, but those in SEAT_MAY_ENTER
         - every entry of the checkout but those in IN_CHECKOUT, the folders CLOSED_IN_SRC, and pictures outside .venv and node_modules
+        - every entry of node_modules but those in IN_PACKAGES, and node_modules itself when it can be entered and not listed
         - the pushed git bundle, every copy of a tree under root that is not this run's, and every other run in the home
         - the old full checkout in the home
     """
     closed  = [ path for path in sorted( checkout.parent.iterdir() ) if path.name not in SEAT_MAY_ENTER ]
     closed += [ path for path in sorted( checkout.iterdir() ) if path.name not in IN_CHECKOUT ]
     closed += [ checkout / name for name in CLOSED_IN_SRC ] + [ bundle, home / "rights-clone" ]
+    packages = checkout / "node_modules"
+    if os.access( packages, os.R_OK ): closed += [ path for path in sorted( packages.iterdir() ) if path.name not in IN_PACKAGES ]
+    elif os.access( packages, os.X_OK ): closed.append( packages )
     found   = [ path for path in closed if readable( path ) ]
     for where, folders, names in os.walk( checkout ):
         folders[ : ] = sorted( name for name in folders if name not in ( ".venv", "node_modules" ) and Path( where, name ) not in found )

@@ -69,13 +69,23 @@ def test_the_compiler_folder_an_earlier_lockout_closed_is_opened_again( vm ):
     assert vm().returncode == 0 and others( packages ) == stat.S_IROTH | stat.S_IXOTH
 
 
+def test_only_the_compiler_is_left_of_the_packages_and_jscpd_is_not_reachable( vm ):
+    packages = vm.tmp / "lupin/node_modules"
+    for name in ( "typescript/lib", "jscpd/bin", "@jscpd/core", ".bin" ): ( packages / name ).mkdir( parents=True )
+    ( packages / ".package-lock.json" ).write_text( "x" )
+    for path in ( packages, *packages.rglob( "*" ) ): path.chmod( 0o755 )
+    assert vm().returncode == 0
+    assert [ name for name in ( "jscpd", "@jscpd", ".bin", ".package-lock.json" ) if others( packages / name ) ] == []
+    assert others( packages ) == others( packages / "typescript" ) == others( packages / "typescript/lib" ) == 5
+
+
 def test_the_folders_the_harness_has_not_made_yet_are_made_closed_and_owned_like_the_checkout( vm ):
     assert not ( vm.tmp / "runs" ).exists() and vm().returncode == 0
     for name in ( "runs", "status", "token-watch" ):
         assert others( vm.tmp / name ) == 0 and ( vm.tmp / name ).stat().st_uid == ( vm.tmp / "lupin" ).stat().st_uid
 
 
-@pytest.mark.parametrize( "name, names", [ ( "SEAT_MAY_ENTER", wrapper.SEAT_MAY_ENTER ), ( "IN_CHECKOUT", wrapper.IN_CHECKOUT ) ] )
+@pytest.mark.parametrize( "name, names", [ ( "SEAT_MAY_ENTER", wrapper.SEAT_MAY_ENTER ), ( "IN_CHECKOUT", wrapper.IN_CHECKOUT ), ( "IN_PACKAGES", wrapper.IN_PACKAGES ) ] )
 def test_the_script_leaves_open_exactly_what_the_check_allows( name, names ):
     assert f'{name}="{" ".join( names )}"\n' in LOCKOUT.read_text()
 
@@ -149,6 +159,20 @@ def test_each_thing_a_run_must_not_read_fails_the_check_by_name_until_it_is_clos
         assert answer( seat ) == ( b"LOCKED\n", "" )
     finally:
         path.chmod( 0o755 )
+
+
+def test_the_check_names_each_package_but_the_compiler( seat ):
+    packages = seat[ "checkout" ] / "node_modules"
+    for name in ( "typescript", "jscpd", ".bin" ): ( packages / name ).mkdir( parents=True )
+    refusal = answer( seat )[ 1 ]
+    assert "read 2 path(s)" in refusal and str( packages / "jscpd" ) in refusal and str( packages / ".bin" ) in refusal
+    for name in ( "jscpd", ".bin" ): ( packages / name ).chmod( 0 )
+    try:
+        assert answer( seat ) == ( b"LOCKED\n", "" )
+        packages.chmod( 0o111 )    # entered by name and not listed, so what is in it cannot be checked
+        assert str( packages ) in answer( seat )[ 1 ]
+    finally:
+        for path in ( packages, packages / "jscpd", packages / ".bin" ): path.chmod( 0o755 )
 
 
 def test_a_check_that_cannot_see_the_server_folder_proves_nothing( seat ):
