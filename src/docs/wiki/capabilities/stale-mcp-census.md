@@ -7,7 +7,6 @@ pins:
   - scripts.stale_mcp_check.git_output@7ff4b32856
   - scripts.stale_mcp_check.content_unchanged_since@eaafe6aef7
   - scripts.stale_mcp_check.census@2173e22cd6
-  - scripts.stale_mcp_check.format_epoch@1fa286a811
   - scripts.stale_mcp_check.render_text@8b59428eb6
   - scripts.stale_mcp_check.exit_code@24325b391f
   - scripts.stale_mcp_check.main@64809cb237
@@ -29,7 +28,7 @@ A process is stale when a watched module's content changed after it started. Mod
 - A changed file does not prove the process imported the change. The check flags anyway, as the safe side.
 
 ## Output
-- `format_epoch` renders an epoch in the app's time zone. When it cannot read the zone, it gives UTC and says so.
+- Times are written by the shared `format_epoch` ([[login-expiry-and-notify-probe]]): app zone, or labelled UTC.
 - `render_text` prints the denominator first, then each stale process with its pane, session, working directory and newer modules. It prints the remedy only when something is stale.
 - `exit_code` returns 1 for any stale record, else 2 for any unresolved module, else 0.
 - `main` runs the census and prints text, or JSON with `--json`. It returns 2 if `/proc` cannot be read.

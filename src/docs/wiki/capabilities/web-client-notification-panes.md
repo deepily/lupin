@@ -8,7 +8,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.render.BroadcastCardRenderer.BroadcastCardRendererImpl@a9b4064b3a
   - src.lupin_app.static.js.multiplexer.render.BroadcastAckTallyRenderer.BroadcastAckTallyRendererImpl@c827b16ffb
   - src.lupin_app.static.js.multiplexer.render.CommonsActivityRenderer.CommonsActivityRendererImpl@4f21c9a2e4
-  - src.lupin_app.static.js.multiplexer.render.FleetStatusRenderer.FleetStatusRendererImpl@517019211c
+  - src.lupin_app.static.js.multiplexer.render.FleetStatusRenderer.FleetStatusRendererImpl@91ea747ae7
 ---
 # Web client: notification panes
 
@@ -24,7 +24,7 @@ Each pane renderer owns one mount node and repaints from store events on the bus
 - An open-ended card reports what its field holds (`recordTypedText`). When the card expires, unsent text is submitted as the answer. Submit calls `respondAndAwait` and ✕ calls `dismissAndAwait`; both POST `/api/notify/response`, the ✕ with `dismissed: true` and no answer. A widget's submit also passes how the answer was given, sent as `input_route` ([[web-client-render-action-required-interactive]]); with none the field is left out. P and Esc click the first card's own controls, and Y, N, C do on a yes/no card, unless focus is in an input. Esc does nothing while a card microphone is recording, so it stops the recording and not the card.
 - `BroadcastCardRendererImpl` records its message mic through `startDictation` and loads `/api/commons/active-sessions`. After a confirm modal it POSTs `/api/commons/broadcast-to-cc-sessions` and hands the returned id to the tally.
 - `CommonsActivityRendererImpl` inserts a `prepended` row alone when it matches the filter. `hydrated` and `filter-changed` redraw all rows, and so does `repaint`, for a late server zone.
-- `FleetStatusRendererImpl` repaints on `store_fleet_status_changed` and stamps its updated label with `stampFreshRead`. It paints a skeleton crew switch beside the size dial. The switch is hidden when the payload has no `skeleton_crew` field, and disabled while its write is in flight. The store polls `/api/arbiter/fleet-state` every 60000 ms once boot calls `startPolling`.
+- `FleetStatusRendererImpl` repaints on `store_fleet_status_changed` and stamps its updated label with `stampUpdatedAt`. It paints a skeleton crew switch beside the size dial. The switch is hidden when the payload has no `skeleton_crew` field, and disabled while its write is in flight. The store polls `/api/arbiter/fleet-state` every 60000 ms once boot calls `startPolling`.
 
 ## Don't
 - A card input has to be added to `inputsFor` or the caches dropped, as `setAppTimezone` does. A `Notification` row is never mutated in place, because rows are compared by identity.
