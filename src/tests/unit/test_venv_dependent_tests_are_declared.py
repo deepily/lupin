@@ -296,6 +296,10 @@ DETECTED_BUT_DOES_NOT_BREAK = {
         "Measured three ways on 30 December 2026 at ceca88b1b, the three reuse-harness files run together, the `.venv` "
         "symlink moved aside and restored, the interpreter pinned to the main checkout: 236 passed with a `.venv`, "
         "236 passed without, 236 passed with again.",
+    "test_reuse_harness_vm_run.py":
+        "the one `.venv/bin/python` is the EXPECTED VALUE of the `ExecStopPost` line that the runner is asserted to "
+        "give its systemd unit, under a made-up clone in `tmp_path`. Nothing starts that interpreter. Measured both "
+        "ways on 30 Dec 2026 at 4bd4f9b9a: 24 passed with no `.venv`, 24 passed with one.",
     "test_reuse_harness_vm_provision.py":
         "the one `.venv/bin/python` is a recording stub the test plants in its own tmp_path clone. "
         "Measured three ways on 30 December 2026 at ceca88b1b, the three reuse-harness files run together, the `.venv` "
