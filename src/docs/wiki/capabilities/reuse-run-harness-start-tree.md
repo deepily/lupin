@@ -25,6 +25,7 @@ What a run's tree leaves out, and the clean copy of the build plan it carries. T
 - A remove or keep entry is a path, a folder or an fnmatch pattern. `matches` answers it, and `removed_paths` expands entries over the tracked paths, minus the spared ones.
 - Every arm loses the study's records, the harness, its tests and its wiki pages. `commands.py` and the package file stay, because other modules import the command runner.
 - `CLIENT_PATHS` removes the client's tests and test pages from every arm. `about_client` also removes, by content, a test or capability page about a client module.
+- `media_files` names every picture, video, PDF and archive. Each leaves every arm, and one that stays is `START_LEAKS`.
 - `strip_blocks` drops the markdown blocks that name a client module, so server documents stay without them.
 - `scrub` drops each markdown block that names a word, case ignored; `blocks` splits the text and `names_any` tests one. `link_words` adds the file names of removed wiki pages, so links to them go too.
 - `leaks` returns the files a search found that no keep entry covers.

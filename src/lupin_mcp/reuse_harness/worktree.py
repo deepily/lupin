@@ -105,7 +105,8 @@ class Worktrees:
             - SETTINGS_FILE is the commit's, except the one line SWITCH_FROM, which reads SWITCH_TO
             - every remove path and every tracked path a remove pattern matches is gone, except the spared paths
             - every markdown file left drops the blocks that name a scrub word, a removed wiki page or a client module outside the host
-            - no test and no capability page that start_tree.about_client finds is left; REMOVED_REF lists those it removed
+            - no test and no capability page that start_tree.about_client finds is left, and no file start_tree.media_files names
+            - REMOVED_REF lists the files removed for what they hold or are
             - a kept file names a client module outside the host only when it is a server test or a start_tree.CLIENT_KEEP entry covers it
             - clean_plan.CLEAN_PATH holds the clean copy of the build plan, and start_tree.NOTES_README the notes folder's one file
             - for each check, a search of the start commit for its words, case ignored, finds only files on its keep entries
@@ -117,7 +118,7 @@ class Worktrees:
             - HarnessError WORKTREE_NOT_READY if a provisioner did not report ok, the commit lacks a host file or the build plan,
               the login fallback or the switch line is not found exactly once, or a remove path leaves the tree
             - HarnessError PLAN_NOT_CLEAN if the build plan no longer fits the rules of its clean copy
-            - HarnessError START_LEAKS naming the files that would name a search word or a client module outside the host
+            - HarnessError START_LEAKS naming the files that would name a search word or client module, or the pictures and archives left
             - in every case above the tree is removed first, so a retry finds the path free
             - RuntimeError from git if the commit cannot be checked out
         """
@@ -150,7 +151,9 @@ class Worktrees:
         for relative in removed: self._remove( path, relative )
         names   = start_tree.client_names( tracked, CLIENT_ROOT, HOST_FILES )
         pattern = start_tree.name_pattern( names )
-        found   = self._client_files_of( path, sorted( set( tracked ) - set( removed ) ), pattern )
+        media   = [ name for name in start_tree.media_files( sorted( set( tracked ) - set( removed ) ) ) if not name.startswith( SPARED ) ]
+        found   = self._client_files_of( path, sorted( set( tracked ) - set( removed ) - set( media ) ), pattern )
+        found   = sorted( found + media )
         for relative in found: self._remove( path, relative )
         self._set_ref( path, REMOVED_REF, "\n".join( found ) )
         words = tuple( start[ "scrub" ] ) + start_tree.link_words( removed + found )
@@ -231,6 +234,9 @@ class Worktrees:
         pool_builder.run_git( path, [ "add", "-A" ] )
         leaks = sorted( { leak for check in start[ "checks" ] for leak in start_tree.leaks( self._search( path, check[ "search" ] ), check[ "keep" ] ) } )
         if leaks: raise err.HarnessError( err.START_LEAKS, f"{len( leaks )} files would name a search word: {leaks[ :20 ]}" )
+        staged = pool_builder.run_git( path, [ "ls-files", "-z" ] ).decode( "utf-8" ).split( "\0" )[ :-1 ]
+        media  = start_tree.media_files( staged )
+        if media: raise err.HarnessError( err.START_LEAKS, f"{len( media )} pictures, videos, PDFs or archives would stay: {media[ :20 ]}" )
         named = self._client_leaks( path, names )
         if named: raise err.HarnessError( err.START_LEAKS, f"{len( named )} files would name a client module: {named[ :20 ]}" )
         tree = pool_builder.run_git( path, [ "write-tree" ] ).decode( "ascii" ).strip()

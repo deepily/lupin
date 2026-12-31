@@ -151,7 +151,14 @@ CLIENT_PATHS = ( "src/tests/unit/multiplexer", "src/tests/unit/notifications_js"
                  "src/tests/e2e_ui", "src/tests/parity_oracle", "src/tests/parity_oracle_fullpage", "src/tests/ws_channel_browser", "src/tests/ws_channel_unit",
                  "src/tests/*.html", "src/tests/smoke/test_multiplexer_*", "src/tests/websocket_smoke/test_multiplexer_transport.py",
                  "src/scripts/build-*.sh", "src/scripts/check_bundle_freshness.py", "src/docs/lupin-mpa-frontend-architecture",
-                 "src/docs/plan-stubs", "src/docs/rnd-ledger.tsv" )
+                 "src/docs/plan-stubs", "src/docs/rnd-ledger.tsv",
+                 "io/test-suite", "io/phase2" )
+
+# A text search reads no picture, so every picture, video, PDF and archive leaves every arm, and a start that keeps one is refused.
+# The server and the sign-in pages need none of them, so the keep list is empty.
+MEDIA_SUFFIXES = ( ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".tif", ".tiff", ".svg", ".mp4", ".webm", ".mov", ".avi", ".mkv",
+                   ".pdf", ".zip", ".gz", ".tgz", ".tar", ".bz2", ".xz", ".7z", ".whl", ".jar", ".docx", ".pptx", ".xlsx" )
+MEDIA_KEEP     = ()
 
 # Where tests live. A file here that names a client module and imports no server code reads the client, so it goes too.
 TEST_ROOTS      = ( "src/tests/", "src/cosa/tests/" )
@@ -170,6 +177,11 @@ CLIENT_KEEP = ( "src/cosa/rest/*", "src/cosa/agents/*", "src/cosa/repo/*", "src/
 # File names too common to stand for one client module; their full paths are still looked for.
 COMMON_NAMES = ( "index.html", "index.js", "index.ts", "types.ts", "package.json", "tsconfig.json", "README.md", "style.css", "styles.css" )
 CODE_SUFFIXES = ( ".ts", ".js", ".mjs", ".html", ".css" )
+
+
+def media_files( names ):
+    """Return the names that are a picture, video, PDF or archive and in no MEDIA_KEEP entry."""
+    return leaks( [ name for name in names if name.lower().endswith( MEDIA_SUFFIXES ) ], MEDIA_KEEP )
 
 
 def client_names( tracked, client_root, host ):

@@ -501,3 +501,19 @@ def test_a_test_that_is_a_link_is_read_as_empty_and_stays( tmp_path ):
     git_in( tmp_path, "commit", "-q", "-m", "a link" )
     path = trees.create( "run1", git_in( tmp_path, "rev-parse", "HEAD" ), [], NO_START )
     assert os.path.islink( os.path.join( path, link ) )
+
+
+def test_every_picture_and_archive_leaves_the_start_and_is_listed( tmp_path ):
+    pictures = { "io/shots/old-client.PNG" : "x", "src/docs/images/a.svg" : "<svg/>\n", "src/tests/fixtures/pack.zip" : "x" }
+    trees, sha = make_repo( tmp_path, { **host_files(), **pictures, "src/conf/warmup.mp3" : "x" } )
+    path = trees.create( "run1", sha, [], NO_START )
+    kept = set( git_in( path, "ls-files" ).splitlines() )
+    assert not kept & set( pictures ) and "src/conf/warmup.mp3" in kept
+    assert git_in( path, "cat-file", "blob", worktree.REMOVED_REF ).splitlines() == sorted( pictures )
+
+
+def test_a_picture_the_removals_spare_refuses_the_start( tmp_path ):
+    spared = f"{start_tree.HARNESS_DIR}/shot.png"
+    trees, sha = make_repo( tmp_path, { **host_files(), spared : "x" } )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", sha, [], NO_START )
+    assert caught.value.code == err.START_LEAKS and spared in caught.value.detail

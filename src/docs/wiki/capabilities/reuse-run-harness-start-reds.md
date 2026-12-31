@@ -24,10 +24,10 @@ A run's starting tree removes the client, the records and, in the arm without th
 - The list is written to `start-reds-<sha>.json` in the data root (`list_path`). Its path is then given to a run as `--start-reds` ([[reuse-run-harness-start]]).
 
 ## How the list is measured
-- `measure` cuts one plain tree at the commit with `Worktrees.create_plain` ([[reuse-run-harness-worktree]]), and one start tree for each arm of the first pair, `everything` and `nothing`. It runs the unit tier twice in each, and removes every tree it cut on every exit.
+- `measure` cuts one start tree for each arm of the first pair, `everything` and `nothing`, with `Worktrees.create` ([[reuse-run-harness-worktree]]). It runs the unit tier twice in each. The files of the red tests then run twice in a plain tree from `Worktrees.create_plain`. Every tree it cut is removed on every exit.
 - `run_tier` runs `src/tests/run-unit-tests.sh` with the tree's own root, source path and venv. `reported_reds` runs a test command with a junit report and returns the ids the report shows failing or erroring. It removes an old report first, so a stale one is never read. A run that ends with a code other than pass or fail, or writes no report, is refused with `TESTS_NOT_RUN`.
 - `red_ids` reads the report and `node_id` rebuilds each pytest node id from it. The tree's path is replaced by `<ROOT>`, so one test has one id in every tree. A module that failed to import has no file in the report and is refused with `TESTS_NOT_RUN`, because no node id could leave it out.
-- `settled` lists a test when it fails on both runs of some arm and passes on both runs of the plain tree. A flaky test never makes the list; a test red in an arm on only one run is kept apart as unsettled. The list is the union over the arms, so every arm leaves out the same tests.
+- `settled` lists a test when it fails on both runs of some arm and passes on both runs of the plain tree. A test flaky in a start tree is never listed; a test red in an arm on only one run is kept apart as unsettled. The list is the union over the arms, so every arm leaves out the same tests. A full-run-only failure in the plain tree can be listed.
 - The file holds the frozen sha, the ids, the unsettled ids and the counts by cause. It also holds, per arm, the count of listed tests red on every run of that arm.
 
 ## Counting by cause

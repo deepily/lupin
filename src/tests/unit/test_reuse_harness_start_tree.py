@@ -194,6 +194,8 @@ def test_no_arm_keeps_a_test_or_a_page_about_the_current_client( real, arm ):
         assert any( start_tree.matches( name, entry ) for name in tracked ), f"{entry} matches nothing, so it is stale"
         assert not any( start_tree.matches( name, entry ) for name in kept ), entry
     removed = git_in( path, "cat-file", "blob", worktree.REMOVED_REF ).splitlines()
+    assert start_tree.media_files( tracked ) and start_tree.media_files( kept ) == []
+    assert not any( name.startswith( ( "io/test-suite/", "io/phase2/" ) ) for name in kept )
     assert removed and not set( removed ) & kept and any( name.startswith( start_tree.CAPABILITY_DIR ) for name in removed )
     for name in ( "src/tests/unit/test_tasks_router.py", "src/tests/unit/test_multiplexer_route_liveness.py", "src/tests/experiment_acceptance/test_queue.py",
                   "src/docs/websocket-architecture.md", "src/docs/rest-api-reference.md", "src/cosa/rest/routers/notifications.py" ):
