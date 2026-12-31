@@ -42,6 +42,7 @@ import time
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Optional
 
+from cosa.config.app_timezone import format_app_time
 from lupin_arbiter_app.health_watcher import SystemClock
 from cosa.agents.heartbeat_arbiter.arbiter_job import ArbiterConsumerJob, _default_owed_work_fn, _default_known_owners_fn, _default_dm_activity_fn, _default_operator_gates_fn
 from cosa.agents.heartbeat_arbiter.operator_gate_routing import DEFAULT_DIGEST_CADENCE_SECONDS
@@ -778,7 +779,7 @@ def make_follow_through_watcher_factory(
     def _escalate_fn( item, manager, worker, awaited_since ):
         body = ( f"FOLLOW-THROUGH ESCALATION — you ({manager}) owe verification on an aged "
                  f"awaiting-manager item: '{item.title}' (worker {worker}, awaiting since "
-                 f"{awaited_since.isoformat()}). Ack it or verify the work." )
+                 f"{format_app_time( awaited_since )}). Ack it or verify the work." )
         try:
             gateway.send_to( manager, body )
             log_fn( "follow_through_escalation", item=str( item.id ), manager=manager,

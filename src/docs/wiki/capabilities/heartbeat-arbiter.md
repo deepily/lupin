@@ -10,7 +10,7 @@ pins:
   - cosa.rest.routers.arbiter.get_fleet_state@10c8ded44d
   - cosa.rest.routers.arbiter.get_context_pressure@76c4b0c5de
   - cosa.rest.routers.arbiter.put_fleet_size_cap@b16f900f85
-  - lupin_arbiter_app.fleet_arbiter_loop.make_follow_through_watcher_factory@f8105d8a1d
+  - lupin_arbiter_app.fleet_arbiter_loop.make_follow_through_watcher_factory@f345dd9bca
   - cosa.rest.routers.heartbeat.put_poke_mute@3a91d11f2d
 ---
 # Heartbeat arbiter
@@ -23,7 +23,7 @@ The arbiter polls the fleet's heartbeat events and tells Rick or the managers wh
 - `/health` always says `ok`. Its `loops` map marks each loop alive, `DEAD` or not started, and `degraded` is true when any loop is `DEAD`.
 ## One poll
 - A poll runs every 60 seconds. It reads new heartbeat events, who is on the commons and the bridges. From the task store it reads owed work, known owners and operator gates. Sent-DM activity is read when `arbiter count dm as liveness` is true.
-- It checks, in order: deadlock cycles, blocker pings, manager taps and their acknowledgement, decisions needed, a whole-fleet stall and auto-pokes. Then it publishes the snapshot. The staleness, fleet-dark, gate and outreach checks and the follow-through sweep come after.
+- It checks, in order: deadlock cycles, blocker pings, manager taps and their acknowledgement, decisions needed, a whole-fleet stall and auto-pokes. Then it publishes the snapshot. The staleness, fleet-dark, gate and outreach checks and the follow-through sweep come after. Its message to the manager gives the waiting time in the app timezone.
 - Shipped limits in seconds: alive 600, tap acknowledgement 600, fleet stall 1800. Stale-manager pokes run from 2700 up to 7200.
 - A stall needs an unchanged fleet signature, live owed work and no recent bridge, DM or hold write by any live session.
 - `tier_for` sends each of the twenty numbered cases to one of six routes, mostly Rick alone or Rick with the active managers. One case is dropped. Blocker pings back off per edge and name the waiting rows. An answering blocker, per `build_store_active_blocker_index`, is nudged once per cooldown. Other cases have their own throttles.

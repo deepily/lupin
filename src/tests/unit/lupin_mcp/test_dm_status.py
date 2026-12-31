@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from cosa.config.app_timezone import format_app_time
 from cosa.rest import dm_address
 from lupin_mcp import cosa_voice_mcp as m
 from lupin_mcp import vm_dm_relay as relay
@@ -71,7 +72,7 @@ def test_the_four_rungs_are_reported_as_the_relay_records_them( world ):
     world.run( NOW + timedelta( minutes=1 ) )
     read = world.status( sent )
     assert ( read[ "state" ], read[ "rung" ] ) == ( "read", 3 )
-    assert read[ "read_at" ] == ( NOW + timedelta( minutes=1 ) ).isoformat() and read[ "read_at" ] in read[ "detail" ]
+    assert read[ "read_at" ] == ( NOW + timedelta( minutes=1 ) ).isoformat() and read[ "detail" ] == f"Read at {format_app_time( read[ 'read_at' ] )}, no reply yet."
 
     world.vm.seat_send( "maria", "rio@dev", "ack", reply_to=copy[ "message_id" ], thread_id=copy[ "thread_id" ] )
     world.run( NOW + timedelta( minutes=2 ) )

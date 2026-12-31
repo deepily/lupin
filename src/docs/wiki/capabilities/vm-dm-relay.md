@@ -14,7 +14,7 @@ pins:
   - lupin_mcp.vm_dm_relay.tell_sender@34dc25bafe
   - lupin_mcp.vm_dm_relay.deliver@c385e2f3c4
   - lupin_mcp.vm_dm_relay.read_seen@c1d7af3fae
-  - lupin_mcp.vm_dm_relay.check_receipts@e525117c1c
+  - lupin_mcp.vm_dm_relay.check_receipts@960046b87d
   - lupin_mcp.vm_dm_relay.forget_old@73053ba049
   - lupin_mcp.vm_dm_relay.run_pass@cd86501f0d
   - lupin_mcp.vm_dm_relay.main@f18e304689
@@ -27,6 +27,6 @@ pins:
 - `list_rows` pages a DM listing oldest first by time and message id, so no row is skipped or read twice. `take_mail` turns a mailbox's new rows into ledger entries at rung 1 and moves that mailbox's cursor.
 - `deliver` marks an entry attempted and saves before each post. After a crash, `find_delivered` searches the destination for the message's `relay_origin_id` before anything is posted again.
 - `post_message` sends a reply through `/api/dm/respond` when `replied_to` finds the message it answers, and anything else through `/api/dm/send`. A seat is always named in the qualified form or by session id.
-- `read_seen` greps one VM seat's high-water file for the message ids it was shown. `check_receipts` moves those to rung 3, and tells a waiting sender once when a message stays unread or unanswered.
+- `read_seen` greps one VM seat's high-water file for the message ids it was shown. `check_receipts` moves those to rung 3, and tells a waiting sender once when a message stays unread or unanswered. The no-reply note gives the read time in the app timezone.
 - `forget_old` drops settled entries after seven days; queued mail is never dropped. `run_pass` refuses a state file it cannot read rather than send both mailboxes again.
 - `main` exits 0 clean, 1 when a server is unusable this pass and 2 when a message is refused for good. It exits 3 when switched off, 4 when locked and 5 on an unreadable state file. Exit 6 is a stopped VM, which counts as clean since the job runs every minute.

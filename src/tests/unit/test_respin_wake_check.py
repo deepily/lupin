@@ -399,10 +399,10 @@ def test_identity_falls_back_to_the_receipt_then_to_the_caller():
 def test_render_alert_names_the_verdict_persona_and_memento():
     got  = rwc.classify_wake( _receipt( memento_slot=rwc.SLOT_MIRROR ), fired_at=FIRED, now=_at( 30 ) )
     line = rwc.render_alert( got, fired_at=FIRED )
+    assert "(re-spin fired 2026.08.21 at 17:26:00)" in line
     assert "STALE_SLOT" in line
     assert "maya" in line
     assert "/repo/.claude-memento-maya-9e0b977d.md" in line
-    assert FIRED.isoformat() in line
 
 
 def test_render_alert_survives_a_bare_assessment():

@@ -48,6 +48,7 @@ from dataclasses import dataclass
 from enum        import Enum
 from pathlib     import Path
 
+from cosa.config.app_timezone import format_app_time
 from cosa.utils.atomic_json import load_json_dict
 from cosa.utils.fleet_base_dir import fleet_base_dir
 from lupin_mcp.persona_normalization import memento_slugs
@@ -804,7 +805,7 @@ def render_alert( assessment, *, fired_at=None ):
     else:
         subject = "a seat the watch was given NO identity for — not an unknown seat, an unnamed one"
 
-    when = f" (re-spin fired {fired_at.isoformat()})" if fired_at is not None else ""
+    when = f" (re-spin fired {format_app_time( fired_at )})" if fired_at is not None else ""
     tail = f" Memento it opened: {assessment.memento_path}." if assessment.memento_path else ""
     return (
         f"RE-SPIN WAKE CHECK — {assessment.verdict.value} for {subject}{when}. "

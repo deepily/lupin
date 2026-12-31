@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 
 from .docs_only_diff import _git
 from .sweep_packages import sweep
+from cosa.config.app_timezone import format_app_time
 
 CORRELATION_KEY   = "epic:v022-docs-and-reuse"
 TITLE_REGEX       = re.compile( r"^(?:\[LUPIN\] )?docs sweep: (.+)$" )
@@ -298,7 +299,7 @@ def judge_package( row, package, root, data_root ):
     """
     if row[ "status" ] in SKIPPED_STATUSES: return None, f"the claim row is {row[ 'status' ]}"
     overwrite = overwrite_event( row.get( "events" ) or [] )
-    if overwrite is not None: return None, f"the claim row body was overwritten by {overwrite.get( 'actor' )} at {overwrite.get( 'ts' )}; mint a new claim row"
+    if overwrite is not None: return None, f"the claim row body was overwritten by {overwrite.get( 'actor' )} at {format_app_time( overwrite.get( 'ts' ) )}; mint a new claim row"
     try:
         claim = claim_of( row[ "body" ] )
         actor, stamp, approval = approval_of( row[ "body" ] )

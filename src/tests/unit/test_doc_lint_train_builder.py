@@ -496,7 +496,7 @@ OVERWRITE = "body: 'old' -> 'new'"
 
 def test_an_approved_row_whose_body_was_overwritten_afterwards_is_refused_naming_who_and_when( world ):
     row, _ = approved_row( world, events=[ event(), patched( OVERWRITE, "Maya 1a2b3c4d", "2026-10-05T23:15:00+00:00" ) ] )
-    assert refusal_for( world, row ) == "the claim row body was overwritten by Maya 1a2b3c4d at 2026-10-05T23:15:00+00:00; mint a new claim row"
+    assert refusal_for( world, row ) == "the claim row body was overwritten by Maya 1a2b3c4d at 2026.10.05 at 19:15:00; mint a new claim row"
 
 
 def test_a_body_overwrite_before_the_approval_is_refused_too( world ):
