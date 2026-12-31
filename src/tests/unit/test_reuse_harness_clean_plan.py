@@ -129,3 +129,7 @@ def test_main_reads_the_plan_at_its_own_path_by_default( monkeypatch ):
     monkeypatch.chdir( cu.get_project_root() )
     out = io.StringIO()
     assert clean_plan.main( [], stdout=out ) == 0 and out.getvalue() == clean_plan.clean( PLAN )
+
+
+def test_the_copy_says_both_scored_test_files_test_what_you_build():
+    assert "`test_notifications.py` and `test_queue.py` test what you build." in clean_plan.clean( PLAN )

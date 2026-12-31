@@ -6,6 +6,8 @@ A later commit changes both, so a tree cut from the tip of main shows up as the 
 The provisioners are stubs that record the path they got.
 """
 import os
+import posixpath
+import re
 import subprocess
 
 import pytest
@@ -397,3 +399,29 @@ def test_a_start_whose_search_words_are_kept_where_they_stay_is_committed( recor
 def test_a_search_git_cannot_run_raises_and_does_not_read_as_no_leak( records_repo ):
     with pytest.raises( RuntimeError ) as caught: records_repo[ "trees" ].create( "run1", records_repo[ "frozen" ], [], { **SPARED, "checks" : [ { "search" : [], "keep" : [] } ] } )
     assert "git grep failed" in str( caught.value ) and ( records_repo[ "root" ] / worktree.BASE_DIR / "run1" ).exists() is False
+
+
+SPECIFIER = re.compile( r"""(?:^\s*(?:import|export)\b[^'";]*?from\s*|^\s*\}\s*from\s*|^\s*import\s*|\bimport\(\s*)["']([^"']+)["']""", re.MULTILINE )
+
+
+def test_every_file_the_library_imports_is_in_the_library_and_xstate_is_its_only_outside_package():
+    """Read from the real files: an import the run tree lacks would stop the run's build."""
+    client   = os.path.join( cu.get_project_root(), worktree.CLIENT_ROOT )
+    missing, packages, followed = [], set(), 0
+    for relative in worktree.LIBRARY_FILES:
+        with open( os.path.join( client, relative ), encoding="utf-8" ) as f: text = f.read()
+        for wanted in SPECIFIER.findall( text ):
+            if not wanted.startswith( "." ):
+                packages.add( wanted )
+                continue
+            followed += 1
+            target = posixpath.normpath( posixpath.join( posixpath.dirname( relative ), wanted ) )
+            if not any( name in worktree.LIBRARY_FILES for name in ( target, target + ".ts" ) ): missing.append( ( relative, wanted ) )
+    assert followed > 40 and ( missing, packages ) == ( [], { "xstate" } )
+
+
+def test_the_library_holds_every_module_of_its_four_folders_and_repeats_nothing_of_the_pages():
+    client = os.path.join( cu.get_project_root(), worktree.CLIENT_ROOT, "js", "multiplexer" )
+    found  = { f"js/multiplexer/{folder}/{name}" for folder in ( "api", "auth", "shared", "transport" ) for name in os.listdir( os.path.join( client, folder ) ) if name.endswith( ".ts" ) }
+    assert found and found <= set( worktree.LIBRARY_FILES )
+    assert not set( worktree.LIBRARY_FILES ) & set( worktree.PAGE_FILES ) and len( worktree.HOST_FILES ) == len( set( worktree.HOST_FILES ) ) == 36

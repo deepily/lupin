@@ -66,6 +66,8 @@ def score_run( run, wiring ):
           and RUN_INCOMPLETE (with the unjudged definitions)
         - definitions under min_nodes are not judged and are counted as below_min
         - client_builds is copied into the report when the result has it
+        - wiring may hold given_defs, the server-origin definitions of the files the run started with: each is existing code beside
+          server_defs, held once, and a definition with the same file, name and text is not new; given_unchanged counts those
         - skipped_python lists the Python files that did not parse; they never make the run unscorable
         - dropped_from_pool holds the count and ids of the server definitions left out of the candidate pool because they carry a scrub token
 
@@ -82,10 +84,16 @@ def score_run( run, wiring ):
     except err.DuplicateCheckError as e:
         unclosed = [ a[ "file" ] for a in extraction[ "script_accounts" ] if a[ "reported" ] + a[ "anonymous_walked" ] != a[ "function_like_total" ] ]
         return _unscorable( report, e, { "files": extraction[ "skipped_script" ] + unclosed } )
-    new_defs    = extraction[ "definitions" ]
+    # What the run started with is existing code: a definition it left unchanged is not new, and a copy of one elsewhere is a duplicate.
+    given       = wiring[ "given_defs" ] if "given_defs" in wiring else []
+    unchanged   = { ( d[ "file" ], d[ "name" ], d[ "text" ] ) for d in given }
+    new_defs    = [ d for d in extraction[ "definitions" ] if ( d[ "file" ], d[ "name" ], d[ "text" ] ) not in unchanged ]
+    held        = { d[ "id" ] for d in wiring[ "server_defs" ] }
+    server_defs = wiring[ "server_defs" ] + [ d for d in given if d[ "id" ] not in held ]
     judged      = [ d for d in new_defs if d[ "nodes" ] >= cfg[ "min_nodes" ] ]
-    all_defs    = new_defs + wiring[ "server_defs" ]
-    report      = { **report, "definitions": { "new": len( new_defs ), "server": len( wiring[ "server_defs" ] ), "judged": len( judged ) },
+    all_defs    = new_defs + server_defs
+    report      = { **report, "definitions": { "new": len( new_defs ), "server": len( server_defs ), "judged": len( judged ) },
+                    "given_unchanged": len( extraction[ "definitions" ] ) - len( new_defs ),
                     "below_min": len( new_defs ) - len( judged ) }
     try:
         outcome = pipeline.judge_all( judged, all_defs, cfg, wiring, wiring[ "slot" ] )

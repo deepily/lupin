@@ -39,7 +39,7 @@ from tests.unit.test_reuse_harness_server import Clock, Databases, Docker
 from tests.unit.test_reuse_harness_session import FAKE_CLAUDE
 from tests.unit.test_reuse_harness_worktree import host_files
 
-TEST_FILE = harness.SCORED_FILE
+TEST_FILE = harness.SCORED_FILES[ 0 ]
 FEATURES  = "| F01 | a |\n"
 COMPOSE   = "services:\n  other:\n    image: nope\n  lupin-rest-test:\n    image: lupin:9.9.9-test\n"
 

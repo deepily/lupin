@@ -23,7 +23,7 @@ from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import run as harness
 from lupin_mcp.reuse_harness import worktree
 
-TEST_IDS = [ f"{harness.SCORED_FILE}::t{index}" for index in range( 1, 5 ) ]
+TEST_IDS = [ f"{harness.SCORED_FILES[ 0 ]}::t{index}" for index in range( 1, 5 ) ]
 
 
 class StubWorktree:
@@ -458,7 +458,7 @@ def test_client_builds_false_is_carried_to_the_result():
 
 # ── what is scored: only the notifications tests (plan 3, section 13.10, step 6) ─────────────
 
-SCORED_IDS = [ f"{harness.SCORED_FILE}::test_n{index:02d}" for index in range( 12 ) ]
+SCORED_IDS = [ f"{harness.SCORED_FILES[ 0 ]}::test_n{index:02d}" for index in range( 12 ) ]
 HOST_IDS   = [ f"{freeze.TEST_DIR}/test_accounts.py::test_a{index}" for index in range( 7 ) ] + [ f"{freeze.TEST_DIR}/test_session.py::test_s{index}" for index in range( 8 ) ]
 
 
@@ -484,19 +484,27 @@ def scored_run( *passing_sets, **session_options ):
     return harness.run_one( spec( test_ids=SCORED_IDS + HOST_IDS ), ports ), ports
 
 
-def test_the_scored_file_is_the_notifications_tests_of_the_acceptance_folder():
-    """Rick's ruling of 12 December names test_notifications.py in the frozen test folder."""
-    assert harness.SCORED_FILE == f"{freeze.TEST_DIR}/test_notifications.py"
+def test_the_scored_files_are_the_notifications_and_queue_tests_of_the_acceptance_folder():
+    """Rick scores the notifications tests and, since 31 December, the queue tests."""
+    assert harness.SCORED_FILES == ( f"{freeze.TEST_DIR}/test_notifications.py", f"{freeze.TEST_DIR}/test_queue.py" )
 
 
-def test_the_real_acceptance_folder_splits_into_12_scored_and_15_host_tests():
-    """Read from the tree: 12 notifications functions and 15 host functions, 27 in all."""
+def test_the_real_acceptance_folder_splits_into_12_notifications_tests_every_queue_test_and_15_host_tests():
+    """Read from the tree. The queue file may be there or not yet."""
     root    = os.environ[ "LUPIN_ROOT" ]
     sources = { f"{freeze.TEST_DIR}/{name}" : open( os.path.join( root, freeze.TEST_DIR, name ), encoding="utf-8" ).read()
                 for name in sorted( os.listdir( os.path.join( root, freeze.TEST_DIR ) ) ) if name.endswith( ".py" ) }
-    scored, host = harness.split_tests( list( freeze.collect_tests( sources ) ) )
-    assert ( len( scored ), len( host ) ) == ( 12, 15 )
+    tests        = list( freeze.collect_tests( sources ) )
+    queue        = [ test_id for test_id in tests if test_id.startswith( f"{freeze.TEST_DIR}/test_queue.py::" ) ]
+    scored, host = harness.split_tests( tests )
+    assert ( len( scored ) - len( queue ), len( host ) ) == ( 12, 15 ) and set( queue ) <= set( scored )
     assert { test_id.split( "::" )[ 0 ] for test_id in host } == { f"{freeze.TEST_DIR}/test_accounts.py", f"{freeze.TEST_DIR}/test_session.py" }
+
+
+def test_a_queue_test_is_scored_beside_the_notifications_tests():
+    """Both files land in the scored list, in the order given."""
+    queue = f"{freeze.TEST_DIR}/test_queue.py::test_x"
+    assert harness.split_tests( [ SCORED_IDS[ 0 ], HOST_IDS[ 0 ], queue ] ) == ( [ SCORED_IDS[ 0 ], queue ], [ HOST_IDS[ 0 ] ] )
 
 
 def test_split_tests_keeps_the_order_and_puts_every_id_in_exactly_one_list():
@@ -540,7 +548,7 @@ def test_a_spec_with_no_notifications_test_is_refused_before_anything_is_made():
     assert harness.check_spec( spec( test_ids=HOST_IDS ) ) is None
     with pytest.raises( err.HarnessError ) as raised:
         harness.run_one( spec( test_ids=HOST_IDS ), ports )
-    assert raised.value.code == err.BAD_SPEC and harness.SCORED_FILE in raised.value.detail
+    assert raised.value.code == err.BAD_SPEC and all( name in raised.value.detail for name in harness.SCORED_FILES )
     assert ports.worktree.made == {} and ports.server.history == []
 
 

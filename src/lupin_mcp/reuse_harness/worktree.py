@@ -1,11 +1,12 @@
 """
-The worktree port of the run harness: the frozen server, with only the host as client.
+The worktree port of the run harness: the frozen server, with host and library as client.
 
 Plan 3, section 7.3 asks for a worktree "with today's frozen server and the client folder empty".
 Rick's ruling of 9 December 2026, "Ready-made host", changes that.
 Both arms are given the same four pages of the current client and the files they load.
 The pages are sign-in, register, profile and change-password. Each arm builds only the notifications client.
-So the run's client folder, CLIENT_ROOT, the folder the server serves pages and assets from, starts holding the host and nothing else.
+Rick ruled on 31 December 2026 that each arm also gets the current client's shared library, which its client may import.
+So the run's client folder, CLIENT_ROOT, the folder the server serves pages and assets from, starts holding the host, the library and nothing else.
 Rick ruled on 11 December 2026 that a login with no usable redirect lands on the notifications page in the run's copy only.
 The live app is not changed, so the copy gets that one line changed here.
 The tree is cut at the frozen sha, never at the tip of main.
@@ -33,9 +34,25 @@ CLIENT_ROOT = "src/lupin_app/static"
 BASE_DIR    = ".claude/worktrees"
 READY       = "ok"
 
-# The host of the generic plan, round 3, relative to CLIENT_ROOT and sorted: the four pages and every file they load.
-HOST_FILES  = ( "css/lupin-base.css", "css/lupin-nav.css", "html/auth/change-password.html", "html/auth/css/auth.css", "html/auth/js/auth.js",
-                "html/auth/login.html", "html/auth/profile.html", "html/auth/register.html", "js/lupin-nav.js" )
+# The host of the generic plan, round 3, relative to CLIENT_ROOT: the four pages and every file they load.
+PAGE_FILES    = ( "css/lupin-base.css", "css/lupin-nav.css", "html/auth/change-password.html", "html/auth/css/auth.css", "html/auth/js/auth.js",
+                  "html/auth/login.html", "html/auth/profile.html", "html/auth/register.html", "js/lupin-nav.js" )
+
+# The shared library of the current client, which a run's client may import (Rick, 31 December 2026). These are the modules of
+# auth, api, transport and shared, and every file they import. Their one outside package is xstate.
+LIBRARY_FILES = ( "js/multiplexer/api/ApiClient.ts",
+                  "js/multiplexer/auth/AuthManager.ts", "js/multiplexer/auth/authGuard.ts", "js/multiplexer/auth/jwt.ts",
+                  "js/multiplexer/render/docLink.ts", "js/multiplexer/render/podcastLinks.ts",
+                  "js/multiplexer/shared/EventBus.ts", "js/multiplexer/shared/StorageService.ts", "js/multiplexer/shared/afterWriteRead.ts",
+                  "js/multiplexer/shared/broadcast.ts", "js/multiplexer/shared/debugSink.ts", "js/multiplexer/shared/lifecycleEvents.ts",
+                  "js/multiplexer/shared/ownLookup.ts", "js/multiplexer/shared/personaLabel.ts", "js/multiplexer/shared/podcastAutoplayLink.ts",
+                  "js/multiplexer/shared/transportSessionIds.ts", "js/multiplexer/shared/ttsPreview.ts", "js/multiplexer/shared/types.ts",
+                  "js/multiplexer/transport/AudioTransport.ts", "js/multiplexer/transport/ConnectionStateMachine.ts",
+                  "js/multiplexer/transport/QueueTransport.ts", "js/multiplexer/transport/index.ts", "js/multiplexer/transport/ws-channel.ts",
+                  "js/shared/approve-link.d.ts", "js/shared/approve-link.js", "js/shared/operator-message.js", "js/shared/tts-preview.js" )
+
+# Everything a run's client folder holds when the run starts, sorted.
+HOST_FILES    = tuple( sorted( PAGE_FILES + LIBRARY_FILES ) )
 
 # The one line the run's copy of the host changes: the login page's fallback when the redirect is missing or unsafe.
 LOGIN_FILE  = "html/auth/js/auth.js"
