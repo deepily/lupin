@@ -21,6 +21,8 @@ This page covers the tree each run builds in. See [[reuse-run-harness]] for the 
 - When the start holds a `deselect` list, it writes one test id a line to `src/start-state-deselected.txt`. Then `src/conftest.py` leaves those tests out of the unit tier.
 - `create_plain` cuts and provisions a detached tree at a commit and changes nothing else in it: no start commit, no lock, no removals. It is the plain tree the start-reds measure compares against ([[reuse-run-harness-start-reds]]). It refuses a taken path with `WORKTREE_EXISTS`, and removes the tree on any failure, as `create` does.
 - It leaves only the host's files (`HOST_FILES`) in `src/lupin_app/static`, the client folder, then removes the arm's paths. The one change to the host files: the login page's fallback leads to `/app/notifications`.
+- No arm keeps a test or a capability page about the current client. `REMOVED_REF` lists those removed by their content.
+- A kept file that names a client module outside the host is `START_LEAKS`, unless it is a server test or in `CLIENT_KEEP`.
 - It sets `cj flow persistence keep mock jobs = true` in the tree's settings file. Unless one line sets that key, to `false`, it refuses with `WORKTREE_NOT_READY`.
 - The start commit has no parent, so a seat is sent no history. `refs/worktree/frozen` names the commit it was made from, and the tamper check reads it.
 - A commit lacking a host file, or holding that fallback other than once, is `WORKTREE_NOT_READY`. A remove path that leaves the tree is refused. A remove path that is a symlink is deleted itself, and what it names is kept.

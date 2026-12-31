@@ -14,6 +14,7 @@ The tree is cut at the frozen sha, never at the tip of main.
 The tree's starting state is a commit of its own, the start commit (section 13.10, the third and fourth build rows).
 The start commit has no parent. A run's seat is sent its history, which must not reach the client the arm is to build.
 It holds the host, the arm's removals and scrubbed pages, the clean build plan and an empty notes folder.
+No arm keeps a test or a page about the current client; which files those are is read from their content (start_tree).
 A crew seat's tree is cut from the run's head, so it starts from the same state, never from the frozen commit.
 The start commit is named by a ref only this worktree sees, so the tamper check compares the run's work with it.
 The tree is locked with a reason that is neither a seat's nor a job's, so the arbiter janitor never sweeps it.
@@ -55,10 +56,13 @@ SWITCH_TO     = "cj flow persistence keep mock jobs = true"
 # The start commit: who makes it, what it says, the ref that names it and the lock that keeps the janitor off the tree.
 START_REF      = "refs/worktree/start"
 FROZEN_REF     = "refs/worktree/frozen"
+REMOVED_REF    = "refs/worktree/removed"
 START_IDENTITY = ( "-c", "user.name=Lupin", "-c", "user.email=lupin@localhost" )
 START_MESSAGE  = "Starting state"
 LOCK_PREFIX    = "lupin-run:"
 GLOB_CHARS     = "*?["
+# The harness's own folder, which the content rule leaves alone as the path rules spare it.
+SPARED         = start_tree.HARNESS_DIR + "/"
 
 
 class Worktrees:
@@ -100,7 +104,9 @@ class Worktrees:
             - CLIENT_ROOT holds exactly HOST_FILES, each with the commit's content, except LOGIN_FILE, whose fallback is LOGIN_TO
             - SETTINGS_FILE is the commit's, except the one line SWITCH_FROM, which reads SWITCH_TO
             - every remove path and every tracked path a remove pattern matches is gone, except the spared paths
-            - every markdown file left drops the blocks that name a scrub word or a removed wiki page
+            - every markdown file left drops the blocks that name a scrub word, a removed wiki page or a client module outside the host
+            - no test and no capability page that start_tree.about_client finds is left; REMOVED_REF lists those it removed
+            - a kept file names a client module outside the host only when it is a server test or a start_tree.CLIENT_KEEP entry covers it
             - clean_plan.CLEAN_PATH holds the clean copy of the build plan, and start_tree.NOTES_README the notes folder's one file
             - for each check, a search of the start commit for its words, case ignored, finds only files on its keep entries
             - the tree is locked with the reason LOCK_PREFIX + run_id
@@ -111,14 +117,14 @@ class Worktrees:
             - HarnessError WORKTREE_NOT_READY if a provisioner did not report ok, the commit lacks a host file or the build plan,
               the login fallback or the switch line is not found exactly once, or a remove path leaves the tree
             - HarnessError PLAN_NOT_CLEAN if the build plan no longer fits the rules of its clean copy
-            - HarnessError START_LEAKS naming the files that would name a search word
+            - HarnessError START_LEAKS naming the files that would name a search word or a client module outside the host
             - in every case above the tree is removed first, so a retry finds the path free
             - RuntimeError from git if the commit cannot be checked out
         """
         def finish( path ):
             """Make the arm's starting state and commit it."""
-            self._prepare( path, remove_paths, start )
-            self._commit( path, commit, run_id, start )
+            names = self._prepare( path, remove_paths, start )
+            self._commit( path, commit, run_id, start, names )
 
         return self._cut( run_id, commit, finish )
 
@@ -129,6 +135,7 @@ class Worktrees:
         Ensures:
             - only the host is left as client; the arm's paths are removed and its words scrubbed; the plan and the notes folder are added
             - the settings file has the mock-job history switch on
+            - returns start_tree.client_names of the commit
         """
         self._provision( path )
         plan   = self.clean( self._read_plan( path ) )
@@ -141,13 +148,37 @@ class Worktrees:
         for entry in remove_paths:
             if not any( char in entry for char in GLOB_CHARS ): self._remove( path, entry )
         for relative in removed: self._remove( path, relative )
-        words = tuple( start[ "scrub" ] ) + start_tree.link_words( removed )
+        names   = start_tree.client_names( tracked, CLIENT_ROOT, HOST_FILES )
+        pattern = start_tree.name_pattern( names )
+        found   = self._client_files_of( path, sorted( set( tracked ) - set( removed ) ), pattern )
+        for relative in found: self._remove( path, relative )
+        self._set_ref( path, REMOVED_REF, "\n".join( found ) )
+        words = tuple( start[ "scrub" ] ) + start_tree.link_words( removed + found )
         for relative in tracked:
-            if relative.endswith( start_tree.MARKDOWN ): self._scrub( path, relative, words )
+            if relative.endswith( start_tree.MARKDOWN ): self._scrub( path, relative, words, pattern )
         self._write( path, clean_plan.CLEAN_PATH, plan.encode( "utf-8" ) )
         self._write( path, start_tree.NOTES_README, start_tree.NOTES_TEXT.encode( "utf-8" ) )
         self._turn_on_switch( path )
         if start.get( "deselect" ): self._write( path, start_tree.DESELECTED_FILE, "".join( f"{name}\n" for name in start[ "deselect" ] ).encode( "utf-8" ) )
+        return names
+
+    def _client_files_of( self, path, names, pattern ):
+        """Return which of these paths are tests or pages about the client."""
+        if pattern is None: return []
+        roots = start_tree.TEST_ROOTS + ( start_tree.CAPABILITY_DIR, )
+        return [ name for name in names if name.startswith( roots ) and not name.startswith( SPARED )
+                 and start_tree.about_client( name, self._text( path, name ), pattern, CLIENT_ROOT, HOST_FILES ) ]
+
+    def _text( self, path, relative ):
+        """Return a file's text; empty for a link or a path that is no file."""
+        target = os.path.join( path, relative )
+        if os.path.islink( target ) or not os.path.isfile( target ): return ""
+        with open( target, encoding="utf-8", errors="replace" ) as f: return f.read()
+
+    def _set_ref( self, path, ref, text ):
+        """Keep a text as a blob that a ref of this worktree alone names."""
+        done = subprocess.run( [ "git", "-C", path, "hash-object", "-w", "--stdin" ], input=text.encode( "utf-8" ), capture_output=True, check=True )
+        pool_builder.run_git( path, [ "update-ref", ref, done.stdout.decode( "ascii" ).strip() ] )
 
     def _read_plan( self, path ):
         """
@@ -180,31 +211,49 @@ class Worktrees:
         os.makedirs( os.path.dirname( target ), exist_ok=True )
         with open( target, "wb" ) as f: f.write( data )
 
-    def _scrub( self, path, relative, words ):
-        """Drop the blocks of one markdown file that name a word; skip a removed file or a symlink."""
+    def _scrub( self, path, relative, words, pattern ):
+        """Drop a markdown file's blocks naming a word or client module; skip links."""
         target = os.path.join( path, relative )
         if os.path.islink( target ) or not os.path.isfile( target ): return
         with open( target, encoding="utf-8" ) as f: text = f.read()
         cleaned = start_tree.scrub( text, words )
+        if pattern is not None: cleaned = start_tree.strip_blocks( cleaned, pattern )
         if cleaned != text:
             with open( target, "w", encoding="utf-8" ) as f: f.write( cleaned )
 
-    def _commit( self, path, commit, run_id, start ):
+    def _commit( self, path, commit, run_id, start, names ):
         """
         Stage the starting state, commit it with no parent, name it and lock the tree.
 
         Raises:
-            - HarnessError START_LEAKS when a check's words are named outside its keep entries; nothing is committed
+            - HarnessError START_LEAKS when a check's words or a client module are named where they may not be; nothing is committed
         """
         pool_builder.run_git( path, [ "add", "-A" ] )
         leaks = sorted( { leak for check in start[ "checks" ] for leak in start_tree.leaks( self._search( path, check[ "search" ] ), check[ "keep" ] ) } )
         if leaks: raise err.HarnessError( err.START_LEAKS, f"{len( leaks )} files would name a search word: {leaks[ :20 ]}" )
+        named = self._client_leaks( path, names )
+        if named: raise err.HarnessError( err.START_LEAKS, f"{len( named )} files would name a client module: {named[ :20 ]}" )
         tree = pool_builder.run_git( path, [ "write-tree" ] ).decode( "ascii" ).strip()
         made = pool_builder.run_git( path, [ *START_IDENTITY, "commit-tree", tree, "-m", START_MESSAGE ] ).decode( "ascii" ).strip()
         pool_builder.run_git( path, [ "update-ref", "HEAD", made ] )
         pool_builder.run_git( path, [ "update-ref", START_REF, made ] )
         pool_builder.run_git( path, [ "update-ref", FROZEN_REF, commit ] )
         pool_builder.run_git( self.repo_root, [ "worktree", "lock", "--reason", f"{LOCK_PREFIX}{run_id}", path ] )
+
+    def _client_leaks( self, path, names ):
+        """
+        Return the staged files that name a client module and may not.
+
+        Raises:
+            - RuntimeError when git grep fails
+        """
+        if not names: return []
+        argv = [ "git", "-C", path, "grep", "--cached", "-l", "-I", "-w", "-F", "-z", "-f", "-" ]
+        done = subprocess.run( argv, input="".join( f"{name}\n" for name in names ).encode( "utf-8" ), capture_output=True )
+        if done.returncode not in ( 0, 1 ): raise RuntimeError( f"git grep failed: {done.stderr.decode( 'utf-8', 'replace' ).strip()}" )
+        keep = start_tree.CLIENT_KEEP + ( f"{CLIENT_ROOT}/*", clean_plan.CLEAN_PATH )
+        found = done.stdout.decode( "utf-8" ).split( "\0" )[ :-1 ]
+        return [ name for name in start_tree.leaks( found, keep ) if not start_tree.is_server_test( name, self._text( path, name ) ) ]
 
     def _search( self, path, words ):
         """
