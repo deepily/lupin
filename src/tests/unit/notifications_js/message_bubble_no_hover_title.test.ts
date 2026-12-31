@@ -6,8 +6,8 @@
 // already visible right beneath it. Distracting + annoying. The fix removes the
 // `title` attribute from every `.message-text` bubble render path.
 //
-// This test drives the REAL `addMessageToSenderCard` (the simplest of the bubble
-// render paths) via the same constructor-bypass harness as the reap/spin-up tests
+// This test drives the REAL `addMessageToDateAccordion` (the bubble render path the
+// sender cards use) via the same constructor-bypass harness as the reap/spin-up tests
 // and asserts the rendered bubble carries no `title` attribute — a regression guard
 // against re-introducing the hover.
 //
@@ -39,21 +39,23 @@ before( () => {
 } );
 
 const SENDER = "claude.code@lupin.deepily.ai#sender01";
+const DAY    = "2026-06-06";
 
 function makeUI(): Record<string, unknown> & {
-  addMessageToSenderCard: ( senderId: string, notification: unknown, isResponse?: boolean ) => void;
+  addMessageToDateAccordion: ( senderId: string, dateString: string, notification: unknown, isResponse?: boolean ) => void;
 } {
   const Ctor = ( globalThis as Record<string, unknown> ).NotificationsUI as { prototype: object };
   const ui = Object.create( Ctor.prototype ) as Record<string, unknown> & {
-    addMessageToSenderCard: ( senderId: string, notification: unknown, isResponse?: boolean ) => void;
+    addMessageToDateAccordion: ( senderId: string, dateString: string, notification: unknown, isResponse?: boolean ) => void;
   };
   ui.debug = false;
   ui.log   = (): void => {};
+  ui.senderGroups = new Map();     // the date count in the accordion header reads it; no group means nothing to count
 
   // The message container the function appends into.
   document.body.replaceChildren();
   const container = document.createElement( "div" );
-  container.id = `sender-messages-${SENDER.replace( /[@.#]/g, "-" )}`;
+  container.id = `date-messages-${SENDER.replace( /[@.#]/g, "-" )}-${DAY}`;
   document.body.appendChild( container );
   return ui;
 }
@@ -62,10 +64,10 @@ beforeEach( () => {
   document.body.replaceChildren();
 } );
 
-test( "addMessageToSenderCard renders a .message-text bubble with NO title hover", () => {
+test( "addMessageToDateAccordion renders a .message-text bubble with NO title hover", () => {
   const ui = makeUI();
 
-  ui.addMessageToSenderCard( SENDER, { message: "Build completed successfully", time_display: "14:05 EST" } );
+  ui.addMessageToDateAccordion( SENDER, DAY, { message: "Build completed successfully", time_display: "14:05 EST" } );
 
   const bubble = document.querySelector( ".message-text" );
   assert.ok( bubble, "message bubble rendered" );
@@ -76,7 +78,7 @@ test( "addMessageToSenderCard renders a .message-text bubble with NO title hover
 test( "no hover title even when the message contains quotes (would have escaped into title before)", () => {
   const ui = makeUI();
 
-  ui.addMessageToSenderCard( SENDER, { message: 'He said "ship it"', time_display: "14:06 EST" }, true );
+  ui.addMessageToDateAccordion( SENDER, DAY, { message: 'He said "ship it"', time_display: "14:06 EST" }, true );
 
   const bubble = document.querySelector( ".message-text" );
   assert.ok( bubble, "message bubble rendered" );

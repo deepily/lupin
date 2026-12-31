@@ -13,7 +13,7 @@ pins:
   - src.lupin_app.static.js.shared.pane-title.paneTitle@aeb4ff8bdb
   - src.lupin_app.static.js.shared.pane-title.publishOnWindow@2436e1b875
   - src.lupin_app.static.js.shared.row-stamp.formatShortStamp@de701fc299
-  - src.lupin_app.static.js.shared.row-stamp.publishOnWindow@e0598bb0e8
+  - src.lupin_app.static.js.shared.row-stamp.publishOnWindow@db98893911
   - src.lupin_app.static.js.shared.reply-format.formatMultipleChoiceResponse@c7a5e01790
   - src.lupin_app.static.js.shared.reply-format.formatReplyText@b2f8de608c
   - src.lupin_app.static.js.shared.reply-format.publishOnWindow@3fd760421e
