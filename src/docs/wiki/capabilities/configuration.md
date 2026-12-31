@@ -11,7 +11,7 @@ pins:
   - cosa.config.cache_registry.invalidate_all@180d5fb949
   - cosa.rest.dependencies.config.get_config_manager@003624209d
   - cosa.config.switch_reader.read_switch@af3b452e5b
-  - cosa.config.configuration_manager.ConfigurationManager@d9197d6ab2
+  - cosa.config.configuration_manager.ConfigurationManager@abbdf8929e
   - cosa.config.configuration_manager.MissingConfigKeyError@f0a6466fda
 ---
 # Configuration manager
