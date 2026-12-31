@@ -403,7 +403,6 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 **Code reuse review**: [**One reply formatter for both notification clients (2026-12-16)**](v0.2.6/2026.12.16-multiplexer-reply-format-reuse-review.md) — row `ca7df53d`. Outcome lines for the shared reply-format module.
 
 **Code reuse review**: [**The clean stop of the harness (2026-12-30)**](v0.2.6/2026.12.30-reuse-harness-clean-stop-reuse-review.md) — row `a38f4c8b`. Rulings and outcome lines for ten definitions.
-
 **Code reuse review**: [**The harness settings of step R2 (2026-12-16)**](v0.2.6/2026.12.16-harness-settings-reuse-review.md) — row `c9000a20`. Rulings and outcome lines for three definitions.
 
 **Code reuse review**: [**The test promotion's loaded-build check (2026-12-16)**](v0.2.6/2026.12.16-test-promotion-loaded-check-reuse-review.md) — row `84e1c5ea`. Rulings and outcome lines for two definitions.
@@ -438,7 +437,7 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**Freeing the folders of cut-off narrations (2026-12-30)**](v0.2.6/2026.12.30-demo-jobs-survive-restart-reuse-review.md) — row `984c4aeb`. Rulings and search lines for its two functions.
 
-**Code reuse review**: [**The reuse harness status file (2026-12-30)**](v0.2.6/2026.12.30-reuse-harness-status-file-reuse-review.md) — row `a38f4c8b`. Rulings and outcome lines for nine new definitions.
+**Code reuse review**: [**The reuse harness status file (2026-12-30)**](v0.2.6/2026.12.30-reuse-harness-status-file-reuse-review.md) — row `a38f4c8b`. Rulings and outcome lines for nine new definitions. Also five definitions of the queue's follow lane.
 
 **Code reuse review**: [**Four duplicate-check rows (2026-12-30)**](v0.2.6/2026.12.30-duplicate-check-30-dec-reuse-review.md) — rows `9310b350`, `16eafed1`, `9b39b568`, `039ff52f`. Rulings and search lines for 41 findings.
 
