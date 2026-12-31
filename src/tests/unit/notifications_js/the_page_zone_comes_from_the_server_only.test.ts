@@ -214,3 +214,9 @@ test( "a commons entry time is shown in the display zone", () => {
   assert.equal( timeOf( tokyo ), "19:30" );
   assert.equal( timeOf( none ), "10:30 UTC" );
 } );
+
+test( "formatJobTimestamp reads the zone letters of a server stamp as its offset", () => {
+  const tokyo = makeUI( "Asia/Tokyo" );
+  assert.equal( tokyo.formatJobTimestamp( "2026-01-14 @ 10:30:45 EST" ), "2026.01.15 at 00:30:45" );
+  assert.equal( tokyo.formatJobTimestamp( "2026-07-14 @ 10:30:45 EDT" ), "2026.07.14 at 23:30:45" );
+} );
