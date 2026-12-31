@@ -181,6 +181,23 @@ def test_stale_numbers_beside_a_docstring_finding_fail_the_gate_and_keep_the_war
     assert last.startswith( "DOCLINT GATE FAILED: 1 of 2 files hold a finding; the dashboard check passed, the export check passed; dashboard numbers are stale, regenerate with: PYTHONPATH=src python3 " )
 
 
+def test_a_row_doubled_on_the_dashboard_page_fails_the_gate_and_is_counted( repo ):
+    _write( repo, "src/app/a.py", CLEAN )
+    _git( repo, "add", "src/app" )
+    _page( repo )
+    lines = ( repo / PAGE ).read_text( encoding="utf-8" ).split( "\n" )
+    found = [ n for n, line in enumerate( lines ) if line.split( "|" )[ 0 ].strip() == "src/app" ]
+    assert len( found ) == 1
+    lines.insert( found[ 0 ], lines[ found[ 0 ] ] )
+    ( repo / PAGE ).write_text( "\n".join( lines ), encoding="utf-8" )
+
+    code, out, _ = _run_split( repo, *BASE )
+
+    assert code == 1
+    assert f"REPEATED src/app: 2 rows on {PAGE}" in out
+    assert "Total Tests: 3\nPassed: 2\nFailed: 1\nErrors: 1\n" in out
+
+
 def test_a_row_missing_from_the_dashboard_page_fails_the_gate_while_the_docstrings_are_clean( repo ):
     from cosa.agents.test_suite.job import TestSuiteJob
 

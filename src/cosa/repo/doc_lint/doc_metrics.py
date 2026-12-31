@@ -540,7 +540,7 @@ def render_dashboard( board ):
         "The rows below are compared with a fresh render, and a difference is reported as stale numbers.",
         "A marker has risen when its rate is higher and its raw count is higher too.",
         "The check exits 0 when no compared value rose and the rows below are the rows of the tree. It exits 1 when one rose.",
-        "It exits 2 when it could not check. It exits 3 when a row is missing below or this page names another before commit.",
+        "It exits 2 when it could not check. It exits 3 when a row is missing below, a row is there twice, or this page names another before commit.",
         "It exits 4 when only the numbers below are stale. The merge gate passes on 4 and prints a warning.",
         "",
         "## Rows",
@@ -617,7 +617,8 @@ def check_dashboard( root, base, page ):
         - the tree is measured again; a rise is judged from that measurement and never from the page
         - EXIT_ROSE when a compared value of any row has risen, each one printed with its raw counts
         - EXIT_PAGE_STALE when no value rose and a row of the tree has no line on the page, each one named, or the Before line does not name the base commit
-        - EXIT_NUMBERS_STALE when neither holds and the rows block of the page is not byte for byte the fresh one; rows in another order, or a row printed twice, count
+        - EXIT_PAGE_STALE when no value rose and a name, the total included, starts more than one line of the page's text blocks, each one named; a whole section printed twice counts
+        - EXIT_NUMBERS_STALE when none of these holds and the rows block of the page is not byte for byte the fresh one; rows in another order count
         - whenever the rows block differs, one line starting with "WARNING" gives the write command; it counts the rows that differ, or says the rows are in another order or repeated when none does
         - EXIT_OK otherwise
 
@@ -637,6 +638,9 @@ def check_dashboard( root, base, page ):
     fresh_rows = set( fresh.split( "\n" ) )
     differ     = max( len( fresh_rows - page_rows ), len( page_rows - fresh_rows ) )
     stale_rows = on_page != fresh
+    blocks     = [ part.partition( "```" )[ 0 ] for part in text.split( "```text\n" )[ 1 : ] ]
+    listed     = [ line.split( "|" )[ 0 ].strip() for block in blocks for line in block.split( "\n" ) if "|" in line ]
+    repeated   = { name : listed.count( name ) for name in listed if listed.count( name ) > 1 }
     rose       = [ r for r in board[ "rows" ] if r[ "rose" ] ]
     rises      = [ rise_line( r, name ) for r in rose for name in r[ "rose" ] ]
     fresh      = sum( 1 for r in board[ "rows" ] if r[ "status" ] == "new" )
@@ -644,9 +648,10 @@ def check_dashboard( root, base, page ):
     lines      = [ f"doc-metrics dashboard: {len( board[ 'rows' ] )} rows checked against base {board[ 'base' ]}, {fresh} new, {len( rose )} rose, {len( missing )} not on the page; compared: {', '.join( COMPARED_METRICS )}" ]
     lines     += rises
     lines     += [ f"MISSING {name}: no row on {page}; regenerate with: {regen}" for name in missing ]
+    lines     += [ f"REPEATED {name}: {count} rows on {page}; regenerate with: {regen}" for name, count in repeated.items() ]
     if stale_rows: lines.append( NUMBERS_LINE.format( page, differ, regen ) if differ else ORDER_LINE.format( page, regen ) )
     if stale_base: lines.append( f"STALE {page}: the page does not name base {board[ 'base' ]}; regenerate with: {regen}" )
-    if rose or missing or stale_base:
+    if rose or missing or repeated or stale_base:
         lines.append( f"DASHBOARD CHECK FAILED: {len( rises )} values rose in {len( rose )} rows; the page {'does not match' if stale_rows or stale_base else 'matches'} the tree." )
         return ( EXIT_ROSE if rose else EXIT_PAGE_STALE ), lines
     if stale_rows:
