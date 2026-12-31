@@ -352,7 +352,11 @@ def assert_snapshot_height_tolerant( pytestconfig, request, record_property ):
         fail_dir.mkdir( parents=True, exist_ok=True )
         ( fail_dir / f"actual_{name}" ).write_bytes( img )
         ( fail_dir / f"expected_{name}" ).write_bytes( baseline_file.read_bytes() )
-        pytest.fail( f"[height-tolerant-snapshot] Snapshots DO NOT match! {name} — {result.reason}" )
+        where = ""
+        if isinstance( locator_or_bytes, _Locator ):
+            top   = locator_or_bytes.evaluate( "( box ) => box.getBoundingClientRect().top + window.scrollY" )
+            where = f" (element top at {top} on the page)"
+        pytest.fail( f"[height-tolerant-snapshot] Snapshots DO NOT match! {name} — {result.reason}{where}" )
 
     return _assert
 
