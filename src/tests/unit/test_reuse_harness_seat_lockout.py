@@ -41,7 +41,7 @@ def vm( tmp_path ):
     for name in ( "seat/rights-clone", "seat/runs/pilot-a/tree" ): ( tmp_path / name ).mkdir( parents=True )
     env = { "PATH" : f"{tmp_path}:{os.environ[ 'PATH' ]}", "LUPIN_VM_EXPERIMENT_DIR" : str( tmp_path ), "STUB_SEAT_HOME" : str( tmp_path / "seat" ),
             "LUPIN_SEAT_KEPT_DIR" : str( tmp_path / "kept" ), "LUPIN_VM_BUNDLE" : str( tmp_path / "lupin-wip.bundle" ),
-            "LUPIN_SEAT_SHARED_DATA" : str( tmp_path / "browsers" / "shared" ), "STUB_ACL_LOG" : str( tmp_path / "acl.log" ) }
+            "LUPIN_SEAT_SHARED_DATA" : str( tmp_path / "browsers" / "shared" ), "LUPIN_VM_ROOT" : str( tmp_path / "browsers" / "live" ), "STUB_ACL_LOG" : str( tmp_path / "acl.log" ) }
 
     def run( **extra ):
         return subprocess.run( [ "bash", str( LOCKOUT ) ], capture_output=True, text=True, env={ **env, **extra }, timeout=60 )
@@ -120,7 +120,7 @@ def test_it_refuses_and_says_why( vm, breaks, extra, why ):
 def seat( tmp_path ):
     """Lay out an experiment folder, a home and a bundle for the check."""
     base  = tmp_path / "experiment"
-    paths = { "base" : base, "home" : tmp_path / "home", "checkout" : base / "lupin", "root" : base / "test-trees", "bundle" : tmp_path / "wip.bundle" }
+    paths = { "base" : base, "home" : tmp_path / "home", "checkout" : base / "lupin", "root" : base / "test-trees", "bundle" : tmp_path / "wip.bundle", "live" : tmp_path / "live" }
     for folder in ( paths[ "home" ], paths[ "checkout" ] / "src/lupin_mcp", paths[ "checkout" ] / ".venv", paths[ "root" ] ): folder.mkdir( parents=True )
     for name in wrapper.SEAT_MAY_ENTER: ( base / name ).mkdir( exist_ok=True )
     return paths
@@ -130,7 +130,7 @@ def answer( seat, run_id="run1" ):
     """Run the check and return ( what it wrote, its refusal )."""
     sink = io.BytesIO()
     try:
-        wrapper.locked( seat[ "home" ], run_id, None, sink, checkout=seat[ "checkout" ], root=seat[ "root" ], bundle=seat[ "bundle" ] )
+        wrapper.locked( seat[ "home" ], run_id, None, sink, checkout=seat[ "checkout" ], root=seat[ "root" ], bundle=seat[ "bundle" ], live=seat[ "live" ] )
     except wrapper.Refused as refusal:
         return sink.getvalue(), str( refusal )
     return sink.getvalue(), ""
@@ -144,7 +144,7 @@ def test_with_nothing_open_the_check_answers_locked( seat ):
 
 @pytest.mark.parametrize( "place, name", [
     ( "checkout", ".git/" ), ( "checkout", "src/lupin_app/static/" ), ( "checkout", "src/tests/" ), ( "checkout", "io/" ), ( "checkout", ".claude/" ), ( "checkout", "cloud-gpu.env" ), ( "base", "runs/" ), ( "base", "secrets/" ), ( "base", "mcp.json" ),
-    ( "checkout", "src/docs/shot.webp" ), ( "bundle", "" ), ( "home", "rights-clone/" ), ( "home", "runs/pilot-a/" ),
+    ( "checkout", "src/docs/shot.webp" ), ( "bundle", "" ), ( "live", "" ), ( "home", "rights-clone/" ), ( "home", "runs/pilot-a/" ),
     ( "root", "old-1/" ), ( "root", "run10-1/" ), ( "root", "run1-x/" ),
 ] )
 def test_each_thing_a_run_must_not_read_fails_the_check_by_name_until_it_is_closed( seat, place, name ):
@@ -213,3 +213,19 @@ def test_the_shared_projects_data_folder_is_closed_to_the_seat_account_alone( vm
     assert others( shared ) == 5                                  # the servers that write there keep their access
     done = vm( STUB_ACL_RC="1" )
     assert done.returncode != 0 and "SEAT_LOCKED_OUT" not in done.stdout
+
+
+def test_the_live_checkout_is_closed_to_the_seat_account_alone( vm ):
+    live = vm.tmp / "browsers" / "live"                                    # a folder the script otherwise leaves alone
+    live.mkdir()
+    live.chmod( 0o775 )
+    assert vm().returncode == 0
+    assert ( vm.tmp / "acl.log" ).read_text() == f"-m u:lupin-seat:--- {live}\n"
+    assert stat.S_IMODE( live.stat().st_mode ) == 0o775          # the live server and every other account keep their access
+    done = vm( STUB_ACL_RC="1" )
+    assert done.returncode != 0 and "SEAT_LOCKED_OUT" not in done.stdout
+
+
+def test_the_check_looks_at_the_live_checkout_the_script_closes():
+    assert f'LIVE="${{LUPIN_VM_ROOT:-{wrapper.LIVE_CHECKOUT}}}"\n' in LOCKOUT.read_text()
+    assert f"Undo: setfacl -x u:lupin-seat {wrapper.LIVE_CHECKOUT}\n" in LOCKOUT.read_text()

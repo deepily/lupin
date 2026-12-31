@@ -16,6 +16,7 @@ CHECKOUT="$EXPERIMENT_DIR/lupin"
 KEPT="${LUPIN_SEAT_KEPT_DIR:-/var/lib/lupin-kept}"
 BUNDLE="${LUPIN_VM_BUNDLE:-/mnt/lupin-data/lupin-wip.bundle}"
 SHARED="${LUPIN_SEAT_SHARED_DATA:-/mnt/lupin-data/projects-data}"
+LIVE="${LUPIN_VM_ROOT:-/mnt/lupin-data/lupin}"
 
 [ "$( id -u )" = 0 ] || die "run this as root"
 SEAT_HOME="$( getent passwd "$SEAT_USER" | cut -d: -f6 )"
@@ -59,6 +60,10 @@ find "$CHECKOUT" \( -name .venv -o -name node_modules \) -prune -o -type f \
 # Other repos' servers write lookup records in the shared projects-data folder, so it stays where it is and open to
 # them; an access list entry closes it to the seat account alone. Undo: setfacl -x u:lupin-seat <folder>.
 if [ -d "$SHARED" ]; then setfacl -m "u:$SEAT_USER:---" "$SHARED"; fi
+
+# The live checkout holds the original web client and jscpd, and the live server and other accounts work in it, so it
+# gets the same entry, for the seat account alone. Undo: setfacl -x u:lupin-seat /mnt/lupin-data/lupin
+if [ -d "$LIVE" ]; then setfacl -m "u:$SEAT_USER:---" "$LIVE"; fi
 
 # The seat owns its runs, so a mode would not hold: they leave its home. A move across disks would copy and delete.
 [ ! -L "$SEAT_HOME/runs" ] || die "$SEAT_HOME/runs is a link"
