@@ -210,7 +210,8 @@ def test_a_receipt_is_immutable_shared_and_holds_no_callers_or_times( env ):
         def post( self, body ): raise AssertionError( "cache must answer" )
     second = rt.check_exists_impl( NEED, ctx_for( env, Boom() ), language="all" )
     assert second[ "receipt_id" ] == first[ "receipt_id" ]
-    assert second[ "stats" ] == first[ "stats" ] and second[ "stats" ][ "calls" ] == 3            # the caller reads the stored receipt, not this run's counters
+    untimed = lambda r: { k: v for k, v in r[ "stats" ].items() if k != "seconds" }                # the timings are this call's own
+    assert untimed( second ) == untimed( first ) and second[ "stats" ][ "calls" ] == 3            # the caller reads the stored receipt, not this run's counters
     assert path.read_bytes() == before and len( receipts( env ) ) == 1
     stored = json.loads( before.decode( "utf-8" ) )
     assert not any( k in stored for k in ( "callers", "times", "caller", "ts", "time" ) )
@@ -1091,3 +1092,10 @@ def test_the_answer_says_what_each_stage_took_and_the_stored_receipt_does_not( e
     assert r[ "stats" ][ "seconds" ] == { "index": 0.0, "candidates": 9.0, "vector_refresh": 2.5, "expansion": 5.0, "judging": 1.5, "total": 10.5 }
     stored = json.loads( receipts( env )[ 0 ].read_text( encoding="utf-8" ) )
     assert "seconds" not in stored[ "stats" ]
+
+
+def test_a_context_used_twice_reports_only_the_stages_of_the_second_call( env ):
+    ctx = ctx_for( env, FakeJev() )
+    ctx.seconds[ "candidates" ] = 9.9                                                            # what a first call with a candidate stage leaves behind
+    r = rt.check_exists_impl( NEED, ctx, language="all" )
+    assert set( r[ "stats" ][ "seconds" ] ) == { "index", "judging", "total" }
