@@ -107,6 +107,11 @@ source "$PROJECT_ROOT/src/scripts/lib/pytest-with-diagnosis.sh"
 # docstring and the ledger both call it unit-eligible; nobody had made the wiring
 # decision. Row 1c815df5.
 PARITY_ORACLE_UNIT="src/tests/parity_oracle/test_tier0.py"
+# A tree without the file runs the rest. Under -n, pytest given a path that is not there collects nothing at all.
+if [ ! -f "$PARITY_ORACLE_UNIT" ]; then
+    echo "run-unit-tests.sh: $PARITY_ORACLE_UNIT is not in this tree, so it is left out" >&2
+    PARITY_ORACLE_UNIT=""
+fi
 
 run_pytest_with_diagnosis "$PYTEST" src/tests/unit/ $PARITY_ORACLE_UNIT $COV_FLAGS $UNIT_PARALLEL_FLAGS "$@"
 exit $?
