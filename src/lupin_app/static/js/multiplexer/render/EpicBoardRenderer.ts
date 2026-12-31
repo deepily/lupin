@@ -35,10 +35,9 @@ import type { EventBus } from "../shared/EventBus";
 import type { StoreTaskListChangedPayload } from "../shared/types";
 import type { TaskListComposite, TaskItem } from "./taskListModel";
 import { isOpenStatus } from "./taskListModel";
-import { formatFleetTimestamp } from "./fleetModel";
 import { groupTasksByEpic, type EpicStories } from "./epicBoardModel";
 import { loadEpicGroupState, saveEpicGroupState, toggleEpicCollapsed } from "./epicBoardCollapse";
-import { readBackAfterWrite, stampFreshRead, stampReadBackFailed } from "../shared/afterWriteRead";
+import { readBackAfterWrite, stampUpdatedAt, stampReadBackFailed } from "../shared/afterWriteRead";
 import { renderEpicBoardTable } from "./templates/epicBoardTable";
 import { closeDisclosedRowsIn, renderRowError as paintRowError } from "./templates/rowDisclosure";
 import { captureOperatorState, restoreOperatorState, type OperatorState } from "./operatorState";
@@ -516,7 +515,7 @@ class EpicBoardRendererImpl implements EpicBoardRenderer {
   }
 
   private stampUpdated(): void {
-    stampFreshRead( this.updatedEl, `updated ${ formatFleetTimestamp( this.nowDateFn(), this.appTimezoneFn() ) }` );
+    stampUpdatedAt( this.updatedEl, this.nowDateFn(), this.appTimezoneFn() );
   }
 
   /**

@@ -2,12 +2,13 @@
 capability: login-expiry-and-notify-probe
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - scripts.lib.claude_login_expiry.classify@bae5457dfa
-  - scripts.lib.claude_login_expiry.classify_refresh@a5e3d411f8
+  - scripts.lib.claude_login_expiry.classify@4cb03891ce
+  - scripts.lib.claude_login_expiry.classify_refresh@dd345e3d23
   - scripts.lib.claude_login_expiry.refresh_main@b4362a80aa
   - scripts.lib.claude_login_expiry.main@a6ccd58bd6
   - scripts.lib.installer_notify_probe.classify@9e0922ccf4
   - scripts.lib.installer_notify_probe.main@ee6df01217
+  - scripts.lib.epoch_text.format_epoch@1fa286a811
 ---
 # Login expiry and notify probe
 
@@ -16,7 +17,7 @@ Two small helpers the installer, preflight and login-tick scripts call. Each set
 ## Claude login expiry
 - The test container keeps its own Claude Code login, and when it expires every Claude Code job there fails. The preflight reads two numbers from the credentials file: the expiry in milliseconds since the epoch and the refresh token's length.
 - The module sees nothing else of the file, so no token is ever read.
-- `claude_login_expiry.classify` returns `expired` or `valid` with an ISO time, by comparing the expiry with the current time. An expiry at or before now is expired.
+- `claude_login_expiry.classify` returns `expired` or `valid` with the expiry time, by comparing the expiry with the current time. An expiry at or before now is expired. `format_epoch` in `epoch_text.py` writes the time in the app zone, or labelled UTC; [[stale-mcp-census]] uses it too.
 - An expiry of 0 with a refresh token length of 0 is `signed-out`. The CLI leaves the file that way after its refresh token is rejected, and only `claude /login` helps.
 - An expiry of 0 with a refresh token still stored is `expired`, so the probe makes its one renewing call.
 - Otherwise it returns `unreadable` with a reason unless the expiry is a positive whole number after trimming.

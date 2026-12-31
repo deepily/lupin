@@ -14280,7 +14280,7 @@ class NotificationsUI {
         this._restoreOperatorState( container, operatorState );
         this._hydrateRequestChips( container );
 
-        if ( stampUpdated ) this._stampTaskListUpdated();
+        if ( stampUpdated ) this._stampPanelUpdated( "task-list-updated" );
     }
 
     /**
@@ -14864,20 +14864,12 @@ class NotificationsUI {
     }
 
     /**
-     * Writes the current time into the #task-list-updated span as an updated stamp.
+     * Stamp one panel's "updated <time>" span in the app's zone.
      *
-     * Uses the browser's own time zone. Does nothing when the span is absent.
+     * Does nothing when the page has no span with that id.
      */
-    _stampTaskListUpdated() {
-        /**
-         * Stamp the #task-list-updated span with the current time. `/api/tasks`
-         * carries no top-level timezone (unlike the fleet composite), so the stamp
-         * uses the browser's own zone (DST-aware) via the shared fleet formatter.
-         *
-         * Ensures:
-         *     - Span text set to "updated HH:MM:SS TZ" on success; no-op if absent
-         */
-        const el = document.getElementById( "task-list-updated" );
+    _stampPanelUpdated( elementId ) {
+        const el = document.getElementById( elementId );
         if ( !el ) return;
         el.textContent = `updated ${this._formatFleetTimestamp( new Date(), this.appTimezone )}`;
     }
@@ -17572,85 +17564,10 @@ class NotificationsUI {
     }
 
     /**
-     * Shows a dismissible overlay with a task's body text and a short id header.
-     *
-     * Removes any earlier overlay first and sets the body as plain text.
-     * A backdrop click or the Escape key closes it and removes its key listener.
+     * Open the shared task-body overlay, with times in this page's app timezone.
      */
     openTaskBodyOverlay( bodyText, idLabel ) {
-        /**
-         * Show a small dismissible overlay rendering the task-store `body` (design
-         * 2026.06.29 / D2 — the BODY field, NOT the notification abstract). Dismiss
-         * on click-away (backdrop click) or Esc.
-         *
-         * Requires:
-         *     - bodyText is the task's body string (already attribute-decoded by the
-         *       browser when read from data-task-body)
-         *     - idLabel is the 8-char id shown in the overlay header (may be "")
-         *
-         * Ensures:
-         *     - any prior overlay is removed first (single instance)
-         *     - the overlay carries the id header + the body in a <pre> (whitespace
-         *       preserved); the body is textContent-set, never innerHTML (no XSS)
-         *     - a backdrop click OR Escape removes the overlay AND its keydown listener
-         *     - no-op-safe if document.body is absent (degrade-safe)
-         */
-        this._dismissTaskBodyOverlay();
-        if ( !document.body ) return;
-
-        const overlay = document.createElement( "div" );
-        overlay.id        = "task-body-overlay";
-        overlay.className = "task-body-overlay";
-
-        const panel = document.createElement( "div" );
-        panel.className = "task-body-overlay-content";
-
-        const header = document.createElement( "div" );
-        header.className = "task-body-overlay-header";
-        header.textContent = idLabel ? `Task ${idLabel}` : "Task detail";
-
-        const pre = document.createElement( "pre" );
-        pre.className = "task-body-overlay-body";
-        pre.textContent = window.LUPIN_ROW_STAMP.formatAmendmentStamps( bodyText, this.appTimezone );   // textContent → no HTML injection from body
-
-        panel.appendChild( header );
-        panel.appendChild( pre );
-        overlay.appendChild( panel );
-
-        // Backdrop click dismisses; a click INSIDE the panel does not (stopPropagation).
-        overlay.addEventListener( "click", () => this._dismissTaskBodyOverlay() );
-        panel.addEventListener( "click", ( e ) => e.stopPropagation() );
-
-        // Esc dismisses — listener stored so _dismissTaskBodyOverlay can remove it.
-        this._taskBodyOverlayKeyListener = ( e ) => {
-            if ( e.key === "Escape" ) this._dismissTaskBodyOverlay();
-        };
-        document.addEventListener( "keydown", this._taskBodyOverlayKeyListener );
-
-        document.body.appendChild( overlay );
-    }
-
-    /**
-     * Removes the task body overlay and its document-level Escape listener.
-     *
-     * Safe to call when no overlay is open.
-     */
-    _dismissTaskBodyOverlay() {
-        /**
-         * Tear down the body overlay if present: remove the element and the
-         * document-level Esc keydown listener. Idempotent (safe to call when no
-         * overlay is open — the open path calls it first to enforce single-instance).
-         *
-         * Ensures:
-         *     - #task-body-overlay removed if present
-         *     - the stored keydown listener is detached + cleared if present
-         */
-        if ( this._taskBodyOverlayKeyListener ) {
-            document.removeEventListener( "keydown", this._taskBodyOverlayKeyListener );
-            this._taskBodyOverlayKeyListener = null;
-        }
-        const existing = document.getElementById( "task-body-overlay" );
-        if ( existing ) existing.remove();
+        window.LUPIN_TASK_BODY_OVERLAY.openTaskBodyOverlay( bodyText, idLabel, this.appTimezone );
     }
 
     /**
@@ -18325,23 +18242,7 @@ class NotificationsUI {
         container.innerHTML = this.renderEpicBoardTable( model, this.loadEpicGroupState() );
         this._restoreOperatorState( container, epicState );
 
-        if ( stampUpdated ) this._stampEpicBoardUpdated();
-    }
-
-    /**
-     * Stamp the epic board's updated label with the current local time.
-     */
-    _stampEpicBoardUpdated() {
-        /**
-         * Stamp the #epic-board-updated span with the current time, in the
-         * browser's own zone (DST-aware) via the shared fleet formatter.
-         *
-         * Ensures:
-         *     - Span text set to "updated HH:MM:SS TZ" on success; no-op if absent
-         */
-        const el = document.getElementById( "epic-board-updated" );
-        if ( !el ) return;
-        el.textContent = `updated ${this._formatFleetTimestamp( new Date(), this.appTimezone )}`;
+        if ( stampUpdated ) this._stampPanelUpdated( "epic-board-updated" );
     }
 
     /**

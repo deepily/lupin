@@ -24,6 +24,7 @@ import vm from "node:vm";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { publishOnWindow as publishRowStamp } from "../../../lupin_app/static/js/shared/row-stamp.js";
+import { publishOnWindow as publishTaskBodyOverlay, dismissTaskBodyOverlay } from "../../../lupin_app/static/js/shared/task-body-overlay.js";
 
 // The REAL shared constant, not a copy. notifications.js reads the query off
 // `window` (it is a classic script and cannot import), so the harness must stand
@@ -50,6 +51,7 @@ before( () => {
   const initIdx    = fullSource.indexOf( "// Initialize when DOM is ready" );
   assert.ok( initIdx > 0, "bottom-of-file init marker must be found" );
   publishRowStamp( window );
+  publishTaskBodyOverlay( window );
   vm.runInThisContext(
     fullSource.slice( 0, initIdx ) + "\n;globalThis.NotificationsUI = NotificationsUI;",
     { filename: NOTIFICATIONS_JS }
@@ -89,8 +91,6 @@ type TaskUI = Record<string, unknown> & {
   _disclosureToggle: ( task: Record<string, unknown> ) => string;
   _handleDisclosureToggle: ( button: unknown ) => void;
   openTaskBodyOverlay: ( bodyText: string, idLabel: string ) => void;
-  _dismissTaskBodyOverlay: () => void;
-  _taskBodyOverlayKeyListener: ( ( e: KeyboardEvent ) => void ) | null;
   // Per-persona accordion (2026-06-17)
   _taskGroupOwnerKey: ( group: TaskGroupModel ) => string | null;
   _taskGroupIdSlug: ( ownerKey: unknown ) => string;
@@ -119,7 +119,7 @@ type TaskUI = Record<string, unknown> & {
   log: ( ...args: unknown[] ) => void;
   _taskListCountText: ( openTasks: unknown, now?: number ) => string;
   _renderTaskListUnreachable: ( container: HTMLElement, countEl: HTMLElement | null ) => void;
-  _stampTaskListUpdated: () => void;
+  _stampPanelUpdated: ( elementId: string ) => void;
   refreshTaskList: () => Promise<void>;
   startTaskListPolling: () => void;
   stopTaskListPolling: () => void;
@@ -744,7 +744,7 @@ test( "_handleTaskListClick: a LIVE 📄 with NO dataset opens overlay with empt
     assert.equal( overlay.querySelector( ".task-body-overlay-body" )!.textContent, "" );
     assert.match( overlay.querySelector( ".task-body-overlay-header" )!.textContent!, /Task detail/ );
   } finally {
-    ui._dismissTaskBodyOverlay();
+    dismissTaskBodyOverlay();
   }
 } );
 
@@ -764,7 +764,7 @@ test( "_handleTaskListClick: clicking a LIVE 📄 opens the body overlay", () =>
     assert.match( overlay!.querySelector( ".task-body-overlay-body" )!.textContent!, /overlay body text/ );
     assert.match( overlay!.querySelector( ".task-body-overlay-header" )!.textContent!, /abcd1234/ );
   } finally {
-    ui._dismissTaskBodyOverlay();
+    dismissTaskBodyOverlay();
   }
 } );
 
@@ -809,11 +809,17 @@ test( "openTaskBodyOverlay: backdrop click dismisses; inner panel click does NOT
 test( "openTaskBodyOverlay: Escape dismisses + detaches its keydown listener", () => {
   const ui = newUI();
   buildPanelDOM();
-  ui.openTaskBodyOverlay( "body", "id8" );
-  assert.ok( ui._taskBodyOverlayKeyListener, "Esc listener stored while open" );
-  document.dispatchEvent( new KeyboardEvent( "keydown", { key: "Escape" } ) );
-  assert.ok( document.getElementById( "task-body-overlay" ) === null, "Esc dismissed" );
-  assert.equal( ui._taskBodyOverlayKeyListener, null, "Esc listener detached on dismiss" );
+  const removed: unknown[] = [];
+  const remove = document.removeEventListener.bind( document );
+  document.removeEventListener = ( ( type: string, fn: EventListener ) => { removed.push( type ); remove( type, fn ); } ) as typeof document.removeEventListener;
+  try {
+    ui.openTaskBodyOverlay( "body", "id8" );
+    document.dispatchEvent( new KeyboardEvent( "keydown", { key: "Escape" } ) );
+    assert.ok( document.getElementById( "task-body-overlay" ) === null, "Esc dismissed" );
+    assert.deepEqual( removed, [ "keydown" ], "Esc listener detached on dismiss" );
+  } finally {
+    document.removeEventListener = remove as typeof document.removeEventListener;
+  }
 } );
 
 test( "openTaskBodyOverlay: a non-Escape key does NOT dismiss", () => {
@@ -822,7 +828,7 @@ test( "openTaskBodyOverlay: a non-Escape key does NOT dismiss", () => {
   ui.openTaskBodyOverlay( "body", "id8" );
   document.dispatchEvent( new KeyboardEvent( "keydown", { key: "a" } ) );
   assert.ok( document.getElementById( "task-body-overlay" ), "non-Esc key keeps overlay open" );
-  ui._dismissTaskBodyOverlay();
+  dismissTaskBodyOverlay();
 } );
 
 test( "openTaskBodyOverlay: opening twice replaces the prior overlay (single instance)", () => {
@@ -832,7 +838,7 @@ test( "openTaskBodyOverlay: opening twice replaces the prior overlay (single ins
   ui.openTaskBodyOverlay( "second", "id2" );
   assert.equal( document.querySelectorAll( "#task-body-overlay" ).length, 1, "only one overlay at a time" );
   assert.match( document.querySelector( ".task-body-overlay-body" )!.textContent!, /second/ );
-  ui._dismissTaskBodyOverlay();
+  dismissTaskBodyOverlay();
 } );
 
 test( "openTaskBodyOverlay: empty idLabel → generic 'Task detail' header", () => {
@@ -840,7 +846,7 @@ test( "openTaskBodyOverlay: empty idLabel → generic 'Task detail' header", () 
   buildPanelDOM();
   ui.openTaskBodyOverlay( "body", "" );
   assert.match( document.querySelector( ".task-body-overlay-header" )!.textContent!, /Task detail/ );
-  ui._dismissTaskBodyOverlay();
+  dismissTaskBodyOverlay();
 } );
 
 test( "openTaskBodyOverlay: no document.body → no-op (degrade-safe, no throw)", () => {
@@ -854,10 +860,10 @@ test( "openTaskBodyOverlay: no document.body → no-op (degrade-safe, no throw)"
   assert.ok( document.getElementById( "task-body-overlay" ) === null );
 } );
 
-test( "_dismissTaskBodyOverlay: idempotent when no overlay is open (no throw)", () => {
+test( "dismissTaskBodyOverlay: idempotent when no overlay is open (no throw)", () => {
   const ui = newUI();
   buildPanelDOM();
-  ui._dismissTaskBodyOverlay();                         // nothing open
+  dismissTaskBodyOverlay();                         // nothing open
   assert.ok( document.getElementById( "task-body-overlay" ) === null );
 } );
 
@@ -870,7 +876,7 @@ test( "_wireTaskListAccordion: a delegated 📄 click through the wired listener
   const emoji = container.querySelector( ".task-detail-emoji" ) as HTMLElement;
   emoji.dispatchEvent( new Event( "click", { bubbles: true } ) );
   assert.ok( document.getElementById( "task-body-overlay" ), "wired delegation opened the overlay" );
-  ui._dismissTaskBodyOverlay();
+  dismissTaskBodyOverlay();
 } );
 
 test( "_wireTaskListAccordion: Enter on a focused 📄 opens the overlay (keyboard a11y)", () => {
@@ -882,7 +888,7 @@ test( "_wireTaskListAccordion: Enter on a focused 📄 opens the overlay (keyboa
   const emoji = container.querySelector( ".task-detail-emoji" ) as HTMLElement;
   emoji.dispatchEvent( new KeyboardEvent( "keydown", { key: "Enter", bubbles: true } ) );
   assert.ok( document.getElementById( "task-body-overlay" ), "Enter on emoji opened the overlay" );
-  ui._dismissTaskBodyOverlay();
+  dismissTaskBodyOverlay();
 } );
 
 test( "_wireTaskListAccordion: a keydown that is neither emoji nor header is ignored", () => {
@@ -1019,19 +1025,19 @@ test( "_renderTaskListUnreachable: countEl null with NO last-known rows → 'No 
   assert.match( c.innerHTML, /No tasks loaded yet/ );
 } );
 
-// ─────────────────────────── _stampTaskListUpdated ───────────────────────────
+// ─────────────────────────── _stampPanelUpdated ───────────────────────────
 
-test( "_stampTaskListUpdated: stamps the span when present", () => {
+test( "_stampPanelUpdated: stamps the span when present", () => {
   const ui = newUI();
   buildPanelDOM();
-  ui._stampTaskListUpdated();
+  ui._stampPanelUpdated( "task-list-updated" );
   assert.match( document.getElementById( "task-list-updated" )!.textContent, /updated \d{2}:\d{2}( UTC)?$/ );
 } );
 
-test( "_stampTaskListUpdated: no span → no-op (no throw)", () => {
+test( "_stampPanelUpdated: no span → no-op (no throw)", () => {
   const ui = newUI();
   document.body.replaceChildren();
-  ui._stampTaskListUpdated();   // must not throw
+  ui._stampPanelUpdated( "task-list-updated" );   // must not throw
 } );
 
 // ─────────────────────────── fetchTaskList (auth + degradation) ───────────────────────────
@@ -2857,5 +2863,5 @@ test( "openTaskBodyOverlay: an amendment divider shows its time in the app timez
   ( ui as unknown as { appTimezone: string } ).appTimezone = "America/New_York";
   ui.openTaskBodyOverlay( "[amendment · a · 2026-12-31T21:08:00+00:00]\nnote", "id8" );
   assert.equal( document.querySelector( ".task-body-overlay-body" )?.textContent, "[amendment · a · 2026.12.31 at 16:08:00]\nnote" );
-  ui._dismissTaskBodyOverlay();
+  dismissTaskBodyOverlay();
 } );

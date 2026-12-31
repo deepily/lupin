@@ -26,13 +26,12 @@
 // no such field, so there is never a switch that does nothing.
 
 import type { EventBus } from "../shared/EventBus";
-import { stampFreshRead } from "../shared/afterWriteRead";
+import { stampUpdatedAt } from "../shared/afterWriteRead";
 import type { StoreFleetSizeCapChangedPayload, StoreFleetStatusChangedPayload } from "../shared/types";
 import type { FleetSizeCap } from "../stores/FleetStatusStore";
 import {
   groupFleetByManager,
   splitFleetByLiveness,
-  formatFleetTimestamp,
   type FleetComposite,
   type FleetPersonaMap,
 } from "./fleetModel";
@@ -457,7 +456,7 @@ class FleetStatusRendererImpl implements FleetStatusRenderer {
   }
 
   private stampUpdated( ianaZone: string | undefined ): void {
-    stampFreshRead( this.updatedEl, `updated ${formatFleetTimestamp( this.nowDateFn(), ianaZone )}` );
+    stampUpdatedAt( this.updatedEl, this.nowDateFn(), ianaZone );
   }
 }
 

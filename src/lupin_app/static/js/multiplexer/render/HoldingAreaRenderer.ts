@@ -41,7 +41,6 @@
 import type { EventBus } from "../shared/EventBus";
 import type { StoreHoldingAreaChangedPayload } from "../shared/types";
 import type { TaskListComposite } from "./taskListModel";
-import { formatFleetTimestamp } from "./fleetModel";
 import { groupHeldRows, holdingPlanId, type HoldingGroupBy } from "./holdingAreaModel";
 import { holdingGroupChevron, holdingPlanApproveLabel, holdingPlanChevron, renderHoldingAreaGroups } from "./templates/holdingAreaTable";
 import {
@@ -75,7 +74,7 @@ import { BADGE_HOLDING_AREA } from "../../shared/task-request.js";
 import { HOLDING_AREA_QUERY } from "../../shared/task-list-query.js";
 import { createFlowRatioPanel, type FlowRatioStoreLike } from "./flowRatioPanel";
 import { renderTruncationBanner } from "./templates/truncationBanner";
-import { readBackAfterWrite, stampFreshRead, stampReadBackFailed } from "../shared/afterWriteRead";
+import { readBackAfterWrite, stampUpdatedAt, stampReadBackFailed } from "../shared/afterWriteRead";
 import { teardownScaffold, messageEl } from "./dom";
 
 /**
@@ -1135,7 +1134,7 @@ class HoldingAreaRendererImpl implements HoldingAreaRenderer {
   }
 
   private stampUpdated(): void {
-    stampFreshRead( this.updatedEl, `updated ${ formatFleetTimestamp( this.nowDateFn(), this.appTimezoneFn() ) }` );
+    stampUpdatedAt( this.updatedEl, this.nowDateFn(), this.appTimezoneFn() );
   }
 
   /**

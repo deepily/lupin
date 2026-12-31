@@ -49,6 +49,8 @@
 // real `onStale` would trade a visibly wrong value for an invisibly stale one, which is
 // the worse of the two; every call site passes a painter.
 
+import { formatTimeOfDay } from "../../shared/row-stamp.js";
+
 /**
  * The stamp text a pane shows when the write landed but the board could not be re-read.
  *
@@ -150,4 +152,18 @@ export function stampFreshRead( el: HTMLElement | null, text: string ): void {
   if ( el === null ) return;
   clearReadBackFailed( el );
   el.textContent = text;
+}
+
+/**
+ * Stamp a pane's label "updated <time of day>" after a fresh read.
+ *
+ * Shared by the holding area, the epic board, the task list and the fleet status pane.
+ *
+ * Ensures:
+ *   - a null element is a no-op
+ *   - otherwise `stampFreshRead` writes the time of `now` in `ianaZone`
+ */
+/* c8 ignore next */ // tsx phantom-branch artifact on the exported function-declaration line.
+export function stampUpdatedAt( el: HTMLElement | null, now: Date, ianaZone: string | null | undefined ): void {
+  stampFreshRead( el, `updated ${ formatTimeOfDay( now, ianaZone ) }` );
 }

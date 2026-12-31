@@ -12,14 +12,13 @@ pins:
   - src.lupin_app.static.js.multiplexer.render.taskRowController.TaskRowController.handleChange@320e292dd5
   - src.lupin_app.static.js.multiplexer.render.taskRowController.TaskRowController.renderRowError@52a66df123
   - src.lupin_app.static.js.multiplexer.render.taskRowController.deriveEditErrorMessage@997b63b391
-  - src.lupin_app.static.js.multiplexer.render.taskBodyOverlay.dismissTaskBodyOverlay@369332111e
-  - src.lupin_app.static.js.multiplexer.render.taskBodyOverlay.openTaskBodyOverlay@97866fb376
+  - src.lupin_app.static.js.shared.task-body-overlay.openTaskBodyOverlay@46f5ea568a
+  - src.lupin_app.static.js.shared.task-body-overlay.dismissTaskBodyOverlay@376bcfba6a
+  - src.lupin_app.static.js.shared.task-body-overlay.publishOnWindow@471490414b
 ---
 # Web client: task row controller
 
-The click, change and key handling for the shared task row, one controller per pane.
-
-The row it drives is in [[web-client-render-task-row-cells]]; the verb table is in [[web-client-render-task-verbs]].
+The click, change and key handling for the shared task row, one controller per pane. The row it drives is in [[web-client-render-task-row-cells]]; the verb table is in [[web-client-render-task-verbs]].
 
 ## What it does
 - The options are `container`, `writer` (`patchTask`, `transitionTask`), `logLabel` and optional recorder, token, timer and `onTransitionSettled` hooks. The constructor ensures the drop-reason datalist exists.
@@ -33,7 +32,7 @@ The row it drives is in [[web-client-render-task-row-cells]]; the verb table is 
 - `renderRowError( id, message )` paints or clears the stripe. `operatorStateHandlers` returns the verb, priority and error handlers. `dispose` closes the 📄 overlay by calling `dismissTaskBodyOverlay`.
 
 ## The body overlay
-- `openTaskBodyOverlay( bodyText, idLabel )` shows one `#task-body-overlay` with a header ("Task <id>", or "Task detail" for a blank label) and the text in a `<pre>`. It is set as text, never as HTML. A second call replaces the first. Times in amendment dividers show in the app timezone.
+- `openTaskBodyOverlay( bodyText, idLabel, appTimezone )`, in `shared/task-body-overlay.js`, shows one `#task-body-overlay` holding a header and the text in a `<pre>`. The header reads "Task <id>", or "Task detail" for a blank label. It is set as text, never as HTML. A second call replaces the first. Times in amendment dividers show in the app timezone. `publishOnWindow` sets `window.LUPIN_TASK_BODY_OVERLAY` for the legacy client.
 - A backdrop click or Escape runs `dismissTaskBodyOverlay`, which removes the overlay and its key listener. It is safe to call with none open. The controller opens it from the 📄 and the id cell. A card's 📋 ticket link does not use it ([[task-approve-link]]).
 
 ## Don't

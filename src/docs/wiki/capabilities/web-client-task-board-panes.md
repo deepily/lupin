@@ -2,13 +2,14 @@
 capability: web-client-task-board-panes
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - src.lupin_app.static.js.multiplexer.render.TaskListRenderer.TaskListRendererImpl@e534511b8b
-  - src.lupin_app.static.js.multiplexer.render.HoldingAreaRenderer.HoldingAreaRendererImpl@70697ec58f
-  - src.lupin_app.static.js.multiplexer.render.EpicBoardRenderer.EpicBoardRendererImpl@0417c3b073
+  - src.lupin_app.static.js.multiplexer.render.TaskListRenderer.TaskListRendererImpl@2a8f470171
+  - src.lupin_app.static.js.multiplexer.render.HoldingAreaRenderer.HoldingAreaRendererImpl@3b01d21144
+  - src.lupin_app.static.js.multiplexer.render.EpicBoardRenderer.EpicBoardRendererImpl@da62be00de
   - src.lupin_app.static.js.multiplexer.render.FinishedTasksRenderer.FinishedTasksRendererImpl@780b0ff904
   - src.lupin_app.static.js.multiplexer.render.taskVerbs.verbLegality@8816df8745
   - src.lupin_app.static.js.multiplexer.render.taskVerbs.transitionExtras@cbed0f71fd
   - src.lupin_app.static.js.multiplexer.render.epicBoardModel.groupTasksByEpic@0a9a03573f
+  - src.lupin_app.static.js.multiplexer.shared.afterWriteRead.stampUpdatedAt@498a37f8b1
 ---
 # Web client: task board panes
 
@@ -27,8 +28,7 @@ Four panes show the task store: the task list, the epic board, the holding area 
 - `EpicBoardRenderer` groups rows by a `correlation_key` starting `epic:`. `groupTasksByEpic` sends rows with no epic key to a drift group, never drops them.
 - The epic board marks rows blocked on Rick as a highlight; the rows stay under their epic. Rows sort by priority, then status, then title.
 - `FinishedTasksRenderer` reads the task event stream, not the task list, because the list has no terminal timestamp. It polls every 60 s, with a 1 to 14 day window. Its `updated` time is in the server zone, else labelled UTC, and is stamped with `stampFreshRead`.
-- The holding-area header shows the flow ratio. The gate reads open only below the threshold; at the threshold it reads closed.
-- A manager's promote or demote request shows as a chip on the row. Every viewer sees Approve and Deny; the server refuses anyone but Rick.
+- The holding-area header shows the flow ratio. The gate reads open only below the threshold; at the threshold it reads closed. A manager's promote or demote request shows as a chip on the row. Every viewer sees Approve and Deny; the server refuses anyone but Rick. `stampUpdatedAt` writes the `updated` label of the task list, epic board and holding area.
 
 ## Don't
 - Don't trust the `holdingAreaBatch.ts` header that says approve needs no confirm. `runBatch` arms both batch buttons.

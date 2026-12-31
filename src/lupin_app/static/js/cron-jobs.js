@@ -35,11 +35,7 @@
     // ─── Text rules (no DOM, no clock) ─────────────────────────────────
 
     // The words are shared/job-format.js's. It is a module and runs after this script, so each call reads it from the window.
-    function stateText( enabled ) { return window.LUPIN_JOB_FORMAT.cronStateText( enabled ); }
-    function readsText( row ) { return window.LUPIN_JOB_FORMAT.cronReadsText( row ); }
-    function insideText( row, jobs ) { return window.LUPIN_JOB_FORMAT.cronInsideText( row, jobs ); }
     function formatChangedAt( at ) { return window.LUPIN_ROW_STAMP.formatDateTime( at, window.notificationsUI?.appTimezone ); }
-    function changedText( row ) { return window.LUPIN_JOB_FORMAT.cronChangedText( row, formatChangedAt ); }
 
     function flipFailureText( status, detail ) {
         if ( status === 403 ) return "Only an administrator can flip a job's switch.";
@@ -59,29 +55,11 @@
         return node;
     }
 
-    // One job's switch for line 2 of its row: schedule, state, changed, reads, the notes, Turn on / Turn off and the error span.
+    // One job's switch for line 2 of its row, built by shared/switch-cells.js.
     function switchCells( row ) {
-        const unreadable = row.honoured && row.enabled === null;
-        const item = el( "span", unreadable ? "cron-item cron-unreadable" : "cron-item", null, "cron-item" );
-        item.setAttribute( "data-job", row.job );
-        item.appendChild( el( "span", "cron-schedule", row.schedule, "cron-schedule" ) );
-        item.appendChild( el( "span", "cron-state cron-state-" + stateText( row.enabled ).toLowerCase(), stateText( row.enabled ), "cron-state" ) );
-        item.appendChild( el( "span", "cron-changed", changedText( row ), "cron-changed" ) );
-        item.appendChild( el( "span", "cron-honoured", readsText( row ), "cron-honoured" ) );
-        if ( row.drift ) item.appendChild( el( "span", "cron-drift", window.LUPIN_JOB_FORMAT.CRON_DRIFT_TEXT, "cron-drift" ) );
-        if ( unreadable ) item.appendChild( el( "span", "cron-unreadable-note", window.LUPIN_JOB_FORMAT.CRON_UNREADABLE_TEXT, "cron-unreadable" ) );
-        const inside = insideText( row, current.jobs );
-        if ( inside !== null ) item.appendChild( el( "span", "cron-inside", inside, "cron-inside" ) );
-        const button = el( "button", "cron-flip", row.enabled === true ? "Turn off" : "Turn on", "cron-flip" );
-        button.type = "button";
-        button.disabled = !current.caller_is_admin || row.enabled === null || !row.honoured;     // no key to flip yet, or nothing reads it
-        button.addEventListener( "click", () => requestFlip( row ) );
-        item.appendChild( button );
-        const note = el( "span", "cron-error", null, "cron-error" );
-        note.setAttribute( "role", "alert" );
-        note.hidden = true;
-        item.appendChild( note );
-        return item;
+        return window.LUPIN_SWITCH_CELLS.cronSwitchCells( document, row, {
+            rows: current.jobs, canFlip: current.caller_is_admin, formatTime: formatChangedAt, onFlip: () => requestFlip( row ),
+        } );
     }
 
     // ─── Network + wiring ──────────────────────────────────────────────
@@ -176,7 +154,7 @@
     function resetPendingConfirm() { pendingConfirm = null; }
 
     window.cronJobs = {
-        load, switchCells, el, authFetch, applyEvent, flip, requestFlip, stateText, readsText, insideText, changedText, flipFailureText, flipPath,
+        load, switchCells, el, authFetch, applyEvent, flip, requestFlip, flipFailureText, flipPath,
         rows         : jobRows,
         canFlip      : callerCanFlip,
         onChange     : setChangeListener,

@@ -41,7 +41,7 @@ import {
 } from "./taskVerbs";
 import { renderRowError as paintRowError, toggleDisclosure } from "./templates/rowDisclosure";
 import type { OperatorStateHandlers } from "./operatorState";
-import { openTaskBodyOverlay, dismissTaskBodyOverlay } from "./taskBodyOverlay";
+import { openTaskBodyOverlay, dismissTaskBodyOverlay } from "../../shared/task-body-overlay.js";
 import {
   DROP_REASON_DATALIST_ID,
   PRIORITY_UPDATE_IDLE_TITLE,

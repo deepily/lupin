@@ -47,8 +47,8 @@ function legacyPaneSource(): string {
   const src   = readFileSync( LEGACY_PATH, "utf8" );
   const start = src.indexOf( "renderEpicBoard( composite, stampUpdated = true ) {" );
   assert.ok( start !== -1, "legacy renderEpicBoard not found — the extraction is pointing at nothing" );
-  const end   = src.indexOf( "_stampEpicBoardUpdated()", start );
-  assert.ok( end > start, "legacy _stampEpicBoardUpdated not found after the pane renderer" );
+  const end   = src.indexOf( `_stampPanelUpdated( "epic-board-updated" )`, start );
+  assert.ok( end > start, "legacy epic board stamp call not found after the pane renderer" );
   return src.slice( start, end );
 }
 

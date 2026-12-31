@@ -12,35 +12,12 @@ Usage:
 It prints one line, the verdict then a detail, and exits 0 for valid and 1 otherwise.
 """
 
-import datetime
 import os
 import sys
 import time
 
-
-def _iso( milliseconds ):
-    """
-    Render a millisecond epoch as the time a person reads.
-
-    Requires:
-        - milliseconds is a positive integer
-
-    Ensures:
-        - returns "YYYY.MM.DD at HH:MM:SS" in the app timezone when LUPIN_ROOT and the configuration can be read
-        - otherwise returns "YYYY.MM.DD at HH:MM:SS UTC"
-    """
-    moment = datetime.datetime.fromtimestamp( milliseconds / 1000, datetime.timezone.utc )
-    in_utc = moment.strftime( "%Y.%m.%d at %H:%M:%S UTC" )
-    root   = os.environ.get( "LUPIN_ROOT" )
-    if root is None: return in_utc
-    source = os.path.join( root, "src" )
-    if source not in sys.path: sys.path.insert( 0, source )
-    try:
-        from cosa.config.app_timezone import format_app_time
-    except ImportError:
-        return in_utc
-    shown = format_app_time( moment )
-    return in_utc if shown == moment.isoformat() else shown    # the helper gives the ISO form back when it cannot read the zone
+sys.path.insert( 0, os.path.dirname( os.path.abspath( __file__ ) ) )    # also found when a test loads this file by path
+from epoch_text import format_epoch
 
 
 def classify( raw, now_ms, refresh_len="" ):
@@ -67,7 +44,7 @@ def classify( raw, now_ms, refresh_len="" ):
     if not text.isdigit() or int( text ) <= 0:
         return "unreadable", f"expiry field is not a positive whole number: {text[ :40 ]!r}"
     expires_ms = int( text )
-    return ( "expired" if expires_ms <= now_ms else "valid" ), _iso( expires_ms )
+    return ( "expired" if expires_ms <= now_ms else "valid" ), format_epoch( expires_ms / 1000 )
 
 
 def classify_refresh( refresh_len, refresh_expires_ms, now_ms, warn_days=7 ):
@@ -86,9 +63,9 @@ def classify_refresh( refresh_len, refresh_expires_ms, now_ms, warn_days=7 ):
     """
     if refresh_len <= 0: return "blank", "the refresh token is empty, so no renewal is possible"
     if refresh_expires_ms <= 0: return "ok", "no expiry recorded"
-    if refresh_expires_ms <= now_ms: return "lapsed", _iso( refresh_expires_ms )
-    if refresh_expires_ms - now_ms < warn_days * 86400 * 1000: return "soon", _iso( refresh_expires_ms )
-    return "ok", _iso( refresh_expires_ms )
+    if refresh_expires_ms <= now_ms: return "lapsed", format_epoch( refresh_expires_ms / 1000 )
+    if refresh_expires_ms - now_ms < warn_days * 86400 * 1000: return "soon", format_epoch( refresh_expires_ms / 1000 )
+    return "ok", format_epoch( refresh_expires_ms / 1000 )
 
 
 def refresh_main( argv ):

@@ -180,12 +180,30 @@ export function setConfiguredZone( name ) {
 }
 
 /**
+ * Read the app's zone from the client config, reporting why when there is none.
+ *
+ * @param {() => Promise<{ app_timezone?: string } | null | undefined>} fetchConfig  gets `/api/config/client`
+ * @param {( ...parts: unknown[] ) => void} report  where a missing zone is said, such as the page's console.error
+ * @returns {Promise<string | null>} the zone's name, or null after any failure; never the browser's zone
+ */
+export async function readAppTimezone( fetchConfig, report ) {
+  try {
+    const name = ( await fetchConfig() )?.app_timezone;
+    if ( name ) return name;
+    report( "the client config carries no app_timezone, so times show in UTC" );
+  } catch ( error ) {
+    report( "the client config fetch failed, so app_timezone is unset and times show in UTC:", error );
+  }
+  return null;
+}
+
+/**
  * Publish the formatter for the classic-script page.
  *
  * @param {any} win
  */
 export function publishOnWindow( win ) {
-  win.LUPIN_ROW_STAMP = { formatShortStamp, formatDateTime, formatTimeOfDay, formatDay, formatAmendmentStamps, reportRejectedZone, setConfiguredZone };
+  win.LUPIN_ROW_STAMP = { formatShortStamp, formatDateTime, formatTimeOfDay, formatDay, formatAmendmentStamps, reportRejectedZone, setConfiguredZone, readAppTimezone };
 }
 
 /* c8 ignore next */ // load-time bridge: a node test has no window, a browser always does.
