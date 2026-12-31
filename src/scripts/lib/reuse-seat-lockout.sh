@@ -57,13 +57,14 @@ done
 find "$CHECKOUT" \( -name .venv -o -name node_modules \) -prune -o -type f \
     \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.mp4' \) -exec chmod o-rwx {} +
 
+# -n leaves a folder's mask as it is: recalculating a narrowed mask would widen what other accounts may do there.
 # Other repos' servers write lookup records in the shared projects-data folder, so it stays where it is and open to
 # them; an access list entry closes it to the seat account alone. Undo: setfacl -x u:lupin-seat <folder>.
-if [ -d "$SHARED" ]; then setfacl -m "u:$SEAT_USER:---" "$SHARED"; fi
+if [ -d "$SHARED" ]; then setfacl -n -m "u:$SEAT_USER:---" "$SHARED"; fi
 
 # The live checkout holds the original web client and jscpd, and the live server and other accounts work in it, so it
 # gets the same entry, for the seat account alone. Undo: setfacl -x u:lupin-seat /mnt/lupin-data/lupin
-if [ -d "$LIVE" ]; then setfacl -m "u:$SEAT_USER:---" "$LIVE"; fi
+if [ -d "$LIVE" ]; then setfacl -n -m "u:$SEAT_USER:---" "$LIVE"; fi
 
 # The seat owns its runs, so a mode would not hold: they leave its home. A move across disks would copy and delete.
 [ ! -L "$SEAT_HOME/runs" ] || die "$SEAT_HOME/runs is a link"

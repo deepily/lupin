@@ -23,7 +23,7 @@ EXP     = ( "secrets", "variables.env", "mcp.json", ".hidden", "token-watch", "r
 OPEN    = ( "browsers", "uv-python", "uv-cache", "profiles", "test-trees", "lupin", "lupin/.venv", "lupin/src", "lupin/src/lupin_mcp",
             "lupin/.venv/logo.png", "lupin/src/docs/node_modules/logo.png" )
 CLOSED  = EXP
-SETFACL = 'echo "$@" >> "$STUB_ACL_LOG"; exit "${STUB_ACL_RC:-0}"'
+SETFACL = 'printf "%s\\n" "$*" >> "$STUB_ACL_LOG"; exit "${STUB_ACL_RC:-0}"'    # not echo, which takes -n as its own
 PGREP   = 'if [ "$1" = -u ]; then exit "${STUB_SEAT_ALIVE:-1}"; fi; exit "${STUB_HARNESS_ALIVE:-1}"'
 
 
@@ -209,7 +209,7 @@ def test_the_shared_projects_data_folder_is_closed_to_the_seat_account_alone( vm
     shared.mkdir()
     shared.chmod( 0o755 )                                                  # whatever the umask
     assert vm().returncode == 0
-    assert ( vm.tmp / "acl.log" ).read_text() == f"-m u:lupin-seat:--- {shared}\n"
+    assert ( vm.tmp / "acl.log" ).read_text() == f"-n -m u:lupin-seat:--- {shared}\n"
     assert others( shared ) == 5                                  # the servers that write there keep their access
     done = vm( STUB_ACL_RC="1" )
     assert done.returncode != 0 and "SEAT_LOCKED_OUT" not in done.stdout
@@ -220,7 +220,7 @@ def test_the_live_checkout_is_closed_to_the_seat_account_alone( vm ):
     live.mkdir()
     live.chmod( 0o775 )
     assert vm().returncode == 0
-    assert ( vm.tmp / "acl.log" ).read_text() == f"-m u:lupin-seat:--- {live}\n"
+    assert ( vm.tmp / "acl.log" ).read_text() == f"-n -m u:lupin-seat:--- {live}\n"
     assert stat.S_IMODE( live.stat().st_mode ) == 0o775          # the live server and every other account keep their access
     done = vm( STUB_ACL_RC="1" )
     assert done.returncode != 0 and "SEAT_LOCKED_OUT" not in done.stdout
@@ -229,3 +229,13 @@ def test_the_live_checkout_is_closed_to_the_seat_account_alone( vm ):
 def test_the_check_looks_at_the_live_checkout_the_script_closes():
     assert f'LIVE="${{LUPIN_VM_ROOT:-{wrapper.LIVE_CHECKOUT}}}"\n' in LOCKOUT.read_text()
     assert f"Undo: setfacl -x u:lupin-seat {wrapper.LIVE_CHECKOUT}\n" in LOCKOUT.read_text()
+
+
+def test_a_narrowed_mask_is_not_widened( vm ):
+    ( vm.tmp / "setfacl" ).unlink()                                        # the real program, on a temporary folder
+    live = vm.tmp / "browsers" / "live"
+    live.mkdir()
+    for change in ( "u:daemon:rwx", "m::r-x" ): subprocess.run( [ "setfacl", "-m", change, str( live ) ], check=True )
+    assert vm( LUPIN_SEAT_USER="nobody" ).returncode == 0
+    listed = subprocess.run( [ "getfacl", "-p", str( live ) ], capture_output=True, text=True, check=True ).stdout.split()
+    assert "user:nobody:---" in listed and "mask::r-x" in listed
