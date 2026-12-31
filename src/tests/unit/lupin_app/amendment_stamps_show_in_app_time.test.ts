@@ -15,7 +15,7 @@ import vm from "node:vm";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 import { formatAmendmentStamps, publishOnWindow, setConfiguredZone, expectConfiguredZone } from "../../../lupin_app/static/js/shared/row-stamp.js";
-import { openTaskBodyOverlay, dismissTaskBodyOverlay } from "../../../lupin_app/static/js/multiplexer/render/taskBodyOverlay";
+import { openTaskBodyOverlay, dismissTaskBodyOverlay } from "../../../lupin_app/static/js/shared/task-body-overlay.js";
 
 const HERE = dirname( fileURLToPath( import.meta.url ) );
 const PAGE = resolve( HERE, "../../../lupin_app/static/html/task-view.html" );

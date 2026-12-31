@@ -1,5 +1,3 @@
-import { formatTimeOfDay } from "../../shared/row-stamp.js";
-
 /* c8 ignore next */ // tsx phantom-branch artifact on file-header line.
 // The read a pane takes after a row write — and the one rule about it.
 //
@@ -50,6 +48,8 @@ import { formatTimeOfDay } from "../../shared/row-stamp.js";
 // and it goes to `onStale` — which must SURFACE it. A `.catch(() => {})` in place of a
 // real `onStale` would trade a visibly wrong value for an invisibly stale one, which is
 // the worse of the two; every call site passes a painter.
+
+import { formatTimeOfDay } from "../../shared/row-stamp.js";
 
 /**
  * The stamp text a pane shows when the write landed but the board could not be re-read.
