@@ -64,6 +64,7 @@ PROFILE_FOR_COMMAND = {
     "agent router go to research to podcast"      : "research-to-podcast.json",
     "agent router go to research to presentation" : "research-to-presentation.json",
     "agent router go to process explainer"        : "all-agents.json",
+    "agent router go to host run follower"        : "all-agents.json",
 }
 
 

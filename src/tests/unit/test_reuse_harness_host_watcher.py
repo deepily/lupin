@@ -323,6 +323,12 @@ def test_the_status_goes_to_the_shared_folder_once_it_is_there( tmp_path ):
     assert unit_start.status_dir_of( str( tmp_path / "bridge" ), "/e" ) == str( tmp_path / "bridge" / "status" )
 
 
+def test_a_shared_folder_this_user_cannot_write_is_not_taken( tmp_path, monkeypatch ):
+    ( tmp_path / "bridge" / "status" ).mkdir( parents=True )
+    monkeypatch.setattr( unit_start.os, "access", lambda path, mode: False )
+    assert unit_start.status_dir_of( str( tmp_path / "bridge" ), "/e" ) == "/e/status"
+
+
 def test_the_start_verb_needs_the_stamp_and_the_freeze_point( tmp_path ):
     with pytest.raises( SystemExit ):
         verb( tmp_path, "start", run=Systemd() )

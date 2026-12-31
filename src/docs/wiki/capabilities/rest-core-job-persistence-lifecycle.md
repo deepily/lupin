@@ -12,7 +12,7 @@ pins:
   - cosa.rest.job_persistence.record_server_available@eca7376c32
   - cosa.rest.job_persistence.get_last_available@ef011522bb
   - cosa.rest.job_persistence.get_restorable_jobs@b0688202c2
-  - cosa.rest.job_persistence.restore_pending_jobs@4e62261983
+  - cosa.rest.job_persistence.restore_pending_jobs@2a97e44ef8
 ---
 # Job persistence: writing a job's life and restoring it
 

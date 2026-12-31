@@ -584,6 +584,31 @@ JOB_ARG_CONTRACTS = {
         },
     },
 
+    # Started through the request card or by name, not by voice (row a38f4c8b). It starts a run on the VM
+    # host that spends hours of the Max plan, so only an admin person's submit or click builds it.
+    # Not speakable, not user-initiable, not in the router prompt or corpus (see INITIAL_DETECTION_EXEMPTIONS).
+    "agent router go to host run follower" : {
+        "job_prefix"         : "hr",
+        "cli_module"         : None,
+        "job_class_path"     : "cosa.agents.host_run_follower.job.HostRunFollowerJob",
+        "display_name"       : "Host Run",
+        "required_user_args" : [ "order" ],
+        "system_provided"    : [ "user_id", "user_email", "session_id" ],
+        "arg_mapping"        : {
+            "order" : "order",
+        },
+        "fallback_questions" : {
+            "order" : "Which run order file should I use? Give its repo and path, ending in .json.",
+        },
+        "fallback_defaults"  : {},
+        "file_args"          : {
+            "order" : {
+                "kind"         : "file",
+                "search_roots" : ( { "path": "io/tmp", "extensions": ( ".json", ) }, ),
+            },
+        },
+    },
+
     # Server-enqueued, not an agent a person asks for (principle learner, phase 1 step 5). The
     # extractor runs after an attributed human answer and the server enqueues it. This command
     # exists so the :8000 test run can submit the model-door probe through /api/v2/submit

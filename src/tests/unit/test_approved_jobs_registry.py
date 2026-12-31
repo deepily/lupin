@@ -32,9 +32,15 @@ def _payload( **options ):
 # ---- the registry (AC 1-1, AC 1-1b) ----
 
 def test_the_podcast_entry_allows_exactly_its_four_options():
-    assert set( aj.REGISTRY ) == { "podcast", "process_explainer" }
+    assert set( aj.REGISTRY ) == { "podcast", "process_explainer", "host_run" }
     assert set( aj.REGISTRY[ "podcast" ].options ) == { "script_type", "languages", "review", "length" }
     assert aj.REGISTRY[ "podcast" ].source_argument is None
+
+
+def test_the_host_run_entry_takes_no_option_and_only_a_click_starts_it():
+    kind = aj.REGISTRY[ "host_run" ]
+    assert ( kind.options, kind.bound_argument(), kind.silence_starts, kind.card_default, kind.answer_seconds ) == ( { }, "order", False, "no", 600 )
+    assert ( aj.REGISTRY[ "podcast" ].card_default, aj.REGISTRY[ "podcast" ].answer_seconds ) == ( "yes", 60 )
 
 
 def test_the_process_explainer_entry_allows_only_the_run_it_answers():

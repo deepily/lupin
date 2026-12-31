@@ -2,7 +2,7 @@
 capability: approved-job-start
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.rest.approved_jobs.answer_door_refusal@b93c805cb3
+  - cosa.rest.approved_jobs.answer_door_refusal@533adbdad5
   - cosa.rest.approved_jobs.start_after_answer@e5982eaed5
   - cosa.rest.approved_jobs.approved_start_refusal@67666f35bb
   - cosa.rest.approved_jobs.StartAs@38c825cf88
@@ -24,7 +24,7 @@ How a yes on an approved-job card becomes a job, at most once. The door and its 
 ## The judge
 - `approved_start_refusal( card, now, max_age, lookup )` returns `( None, StartAs )` when the card starts, else `( StartRefusal, None )` for the first failed check.
 - `StartAs` is a frozen `( user_id, email, started_by )`: the account the job runs as, and the spent row's `started_by`.
-- It refuses `no_card`, then `bad_card` for a payload this door did not write. A due default yes starts as the recipient, unless the lookup fails (`no_recipient`).
+- It refuses `no_card`, then `bad_card` for a payload this door did not write. A due default yes starts as the recipient, unless the lookup fails (`no_recipient`). A kind with `silence_starts` False takes no default yes, whatever the card stores.
 - A default yes also refuses `timeout_needs_person` for a service account and `recipient_inactive` for a deactivated one.
 - Otherwise it refuses `not_answered`, `declined` for a no or neither, `api_key_yes`, or `not_recipient` for a yes not on the recipient's login. `too_old` is checked last.
 

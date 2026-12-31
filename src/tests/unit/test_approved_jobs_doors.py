@@ -135,6 +135,18 @@ def test_the_ask_returns_the_card_id_and_expiry_at_once_and_stores_both_kinds( w
     assert world.lookups == [ "person@example.com" ]
 
 
+def test_a_host_run_card_defaults_to_no_stays_open_ten_minutes_and_says_only_a_yes_starts_it( world ):
+    ( world.root / "io" / "tmp" / "order.json" ).write_text( '{ "arm": "nothing" }\n' )
+    answer = _ask( world, kind="host_run", path="demo/io/tmp/order.json" )
+    assert answer.status_code == 200, answer.text
+    assert answer.json()[ "expires_at" ] == ( NOW + timedelta( seconds=600 ) ).isoformat()
+    card   = world.cards.rows[ uuid.UUID( answer.json()[ "card_id" ] ) ]
+    pushed = world.queue.pushed[ 0 ]
+    assert ( card.response_default, card.timeout_seconds ) == ( "no", 600 )
+    assert ( pushed[ "response_default" ], pushed[ "timeout_seconds" ] ) == ( "no", 600 )
+    assert "Only your yes starts it" in card.abstract and "silence" not in card.abstract
+
+
 def test_an_unknown_recipient_is_no_recipient_and_writes_no_card( world ):
     answer = _ask( world, recipient="nobody@example.com" )
     assert ( answer.status_code, _refusal( answer ) ) == ( 404, "no_recipient" )

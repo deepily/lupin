@@ -22,6 +22,7 @@ Usage:
         is_agentic_job_type
     )
 """
+import contextvars
 import os
 from datetime import datetime, timezone, timedelta
 from typing import Optional
@@ -942,6 +943,23 @@ def get_restorable_jobs():
         return []
 
 
+# True only while restore_pending_jobs() builds a job that an earlier server had running.
+_BUILDING_REATTACHED = contextvars.ContextVar( "building_reattached_job", default=False )
+
+
+def is_building_reattached_job():
+    """
+    Whether the job now being built was running when the last server stopped.
+
+    A builder reads it to skip a check the job already passed, since refusing it would leave its work unfollowed.
+
+    Ensures:
+        - True only inside restore_pending_jobs(), while it builds a row whose metadata says reattached
+        - a caller of the submit doors cannot set it
+    """
+    return _BUILDING_REATTACHED.get()
+
+
 def restore_pending_jobs( restorable, job_factory, ask_flow, register_scoped_job=None, debug=False ):
     """
     Rebuild and re-enqueue the jobs get_restorable_jobs() returned.
@@ -1000,6 +1018,7 @@ def restore_pending_jobs( restorable, job_factory, ask_flow, register_scoped_job
         # REAL "integration, e2e" run.
         metadata      = job_data.get( "metadata_json" ) or {}
         original_args = metadata.get( "original_args" ) or {}
+        building      = _BUILDING_REATTACHED.set( bool( metadata.get( "reattached" ) ) )
         try:
             job = job_factory(
                 command    = routing_cmd,
@@ -1014,6 +1033,8 @@ def restore_pending_jobs( restorable, job_factory, ask_flow, register_scoped_job
             print( f"[CJ-PERSIST] Cannot restore {job_data[ 'id_hash' ]}: the builder refused it: {refusal}" )
             persist_job_failed_from_metadata( job_data[ "id_hash" ], { "error": f"Not restored after a restart: the builder refused it: {refusal}" } )
             continue
+        finally:
+            _BUILDING_REATTACHED.reset( building )
         if job is None:
             print( f"[CJ-PERSIST] Cannot restore {job_data[ 'id_hash' ]}: factory returned None" )
             continue
