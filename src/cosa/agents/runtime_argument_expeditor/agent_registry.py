@@ -609,6 +609,25 @@ JOB_ARG_CONTRACTS = {
         },
     },
 
+    # Started by the front door's phrase check, not by the voice router: no model is trained for it (row 1199039d,
+    # Rick's ruling of 30 December). Its session runs Claude Code with Bash in the server, so only an admin person
+    # builds it. Not speakable, not user-initiable, not in the router prompt or corpus.
+    "agent router go to video process explainer" : {
+        "job_prefix"         : "vx",
+        "cli_module"         : None,
+        "job_class_path"     : "cosa.agents.video_explainer.job.VideoExplainerJob",
+        "display_name"       : "Video Process Explainer",
+        "required_user_args" : [ "topic" ],
+        "system_provided"    : [ "user_id", "user_email", "session_id" ],
+        "arg_mapping"        : {
+            "topic" : "topic",
+        },
+        "fallback_questions" : {
+            "topic" : "What should the video explain?",
+        },
+        "fallback_defaults"  : {},
+    },
+
     # Server-enqueued, not an agent a person asks for (principle learner, phase 1 step 5). The
     # extractor runs after an attributed human answer and the server enqueues it. This command
     # exists so the :8000 test run can submit the model-door probe through /api/v2/submit

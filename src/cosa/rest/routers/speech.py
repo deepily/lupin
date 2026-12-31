@@ -656,13 +656,15 @@ async def upload_and_transcribe_mp3_file(
             # a caller that wants to resume through /api/v2/resume. Neither browser
             # caller does that yet — today the human just speaks again, which arrives as
             # a fresh ask.
-            munger.results = ask_flow.ask(
+            # Off the event loop, as /api/v2/ask runs it: a flow that asks a card waits for the
+            # answer, and this loop is the one that receives it.
+            munger.results = await run_in_threadpool( lambda: ask_flow.ask(
                 question     = munger.transcription,
                 user_id      = user_id,
                 user_email   = user_email,
                 session_id   = session_id,
                 websocket_id = session_id,
-            )
+            ) )
         else:
             # For non-agent requests, handle normally
             # Get the processed transcription

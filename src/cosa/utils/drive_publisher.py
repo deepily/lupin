@@ -267,22 +267,22 @@ class DrivePublisher:
             if folder_id is None: return None
         return folder_id
 
-    def _find_only( self, name, parent_id ):
+    def _find_only( self, name, parent_id, folder=True ):
         """
-        Find one folder by exact name under a parent. Never creates.
+        Find one folder, or with folder False one file, by name under a parent. Never creates.
 
         Requires:
             - name is a non-empty string
-            - parent_id is a Drive folder id, or None for the Drive root
+            - parent_id is a Drive folder id, "root" for the top of Drive, or None for anywhere
 
         Ensures:
-            - returns the first matching folder id, or None
+            - returns the first matching id, or None
 
         Raises:
             - DrivePublishError on an API error
         """
         escaped = name.replace( "\\", "\\\\" ).replace( "'", "\\'" )
-        query   = f"name = '{escaped}' and mimeType = '{FOLDER_MIME_TYPE}' and trashed = false"
+        query   = f"name = '{escaped}' and mimeType {'=' if folder else '!='} '{FOLDER_MIME_TYPE}' and trashed = false"
         if parent_id is not None: query += f" and '{parent_id}' in parents"
         listing = self._call( f"find folder {name}", self.service.files().list( q=query, fields="files(id)", spaces="drive" ) )
         matches = listing.get( "files" ) or []
@@ -406,32 +406,149 @@ class DrivePublisher:
         except Exception as e:
             raise DrivePublishError( f"stream file {file_id}: {e}" ) from e
 
-    def upload( self, local_path, mime_type, parent_id ):
+    def find_file( self, name, parent_id ):
+        """
+        Find one file by exact name in a folder.
+
+        Requires:
+            - name is a non-empty string; parent_id is a Drive folder id
+
+        Ensures:
+            - returns the first matching file id, or None
+
+        Raises:
+            - DrivePublishError on an API error
+        """
+        return self._find_only( name, parent_id, folder=False )
+
+    def find_root_folder( self, name ):
+        """
+        Find one folder by exact name at the top of Drive, without creating it.
+
+        Ensures:
+            - returns the folder id, or None
+
+        Raises:
+            - DrivePublishError on an API error
+        """
+        return self._find_only( name, "root" )
+
+    def file_state( self, file_id ):
+        """
+        Say what Drive holds under a saved id, a file or a folder.
+
+        Ensures:
+            - returns "live", "trashed", or None when Drive answered 404
+
+        Raises:
+            - DrivePublishError on any other API error
+        """
+        try:
+            found = self._call( f"check {file_id}", self.service.files().get( fileId=file_id, fields="id,trashed" ) )
+        except DriveNotFound:
+            return None
+        return "trashed" if found.get( "trashed" ) else "live"
+
+    def public_permission_count( self, file_id ):
+        """
+        Count the "anyone" permissions Drive reports on a file or folder, inherited ones included.
+
+        Raises:
+            - DrivePublishError on an API error
+        """
+        return len( self._anyone_permissions( file_id ) )
+
+    def share_with_anyone( self, folder_id ):
+        """
+        Let anyone with the link read a folder and what is in it.
+
+        Requires:
+            - folder_id is a Drive folder id the app created
+
+        Ensures:
+            - returns True when a reader permission was added, False when the folder already had one
+            - the permission is not discoverable by search
+
+        Raises:
+            - DrivePublishError when the folder already lets anyone do more than read, or on an API error
+        """
+        found = self._anyone_permissions( folder_id )
+        if any( p[ "role" ] != "reader" for p in found ):
+            raise DrivePublishError( f"folder {folder_id} lets anyone do more than read; fix that in Drive first" )
+        if found: return False
+        self._call( f"share folder {folder_id}", self.service.permissions().create(
+            fileId=folder_id, body={ "type": "anyone", "role": "reader", "allowFileDiscovery": False }, fields="id" ) )
+        return True
+
+    def unshare_anyone( self, folder_id ):
+        """
+        Remove every "anyone" permission from a folder.
+
+        Ensures:
+            - returns how many were removed
+
+        Raises:
+            - DrivePublishError on an API error
+        """
+        found = self._anyone_permissions( folder_id )
+        for permission in found:
+            self._call( f"unshare folder {folder_id}", self.service.permissions().delete( fileId=folder_id, permissionId=permission[ "id" ] ) )
+        return len( found )
+
+    def _anyone_permissions( self, folder_id ):
+        """
+        List a folder's "anyone" permissions as dicts { "id", "type", "role" }.
+
+        Raises:
+            - DrivePublishError on an API error
+        """
+        listing = self._call( f"list permissions of {folder_id}", self.service.permissions().list( fileId=folder_id, fields="permissions(id,type,role)" ) )
+        return [ p for p in listing.get( "permissions" ) or [] if p[ "type" ] == "anyone" ]
+
+    def delete_file( self, file_id ):
+        """
+        Delete a file for good, skipping the trash.
+
+        A trashed file can still be opened by its link until Drive empties the trash.
+
+        Raises:
+            - DrivePublishError on an API error
+        """
+        self._call( f"delete file {file_id}", self.service.files().delete( fileId=file_id ) )
+
+    def upload( self, local_path, mime_type, parent_id, name=None, file_id=None, description=None ):
         """
         Upload one file into a folder with a resumable upload.
 
         Requires:
             - local_path names an existing file
             - parent_id is a Drive folder id
+            - name is the Drive file name, or None for the local file's name
+            - file_id names an existing file to replace the content of, or None to create one
+            - description is text for the file, or None to leave it as it is
 
         Ensures:
             - returns { "file_id", "web_view_link" }
+            - with file_id the same file keeps its id and link, and parent_id is not used
 
         Raises:
             - DrivePublishError naming the file on any failure
         """
         from googleapiclient.http import MediaFileUpload
 
-        name = os.path.basename( local_path )
+        if name is None: name = os.path.basename( local_path )
         try:
             media = MediaFileUpload( local_path, mimetype=mime_type, chunksize=UPLOAD_CHUNK_SIZE_BYTES, resumable=True )
         except Exception as e:
             raise DrivePublishError( f"upload {name}: {e}" ) from e
 
-        created = self._call(
-            f"upload {name}",
-            self.service.files().create( body={ "name": name, "parents": [ parent_id ] }, media_body=media, fields="id,webViewLink" )
-        )
+        body = { "name": name }
+        if description is not None: body[ "description" ] = description
+        if file_id is None:
+            request = self.service.files().create( body=dict( body, parents=[ parent_id ] ), media_body=media, fields="id,webViewLink" )
+        else:
+            request = self.service.files().update( fileId=file_id, body=body, media_body=media, fields="id,webViewLink" )
+        created = self._call( f"upload {name}", request )
         return { "file_id": created[ "id" ], "web_view_link": created.get( "webViewLink" ) }
 
     def publish_job( self, job_folder_name, files, title=None ):
