@@ -66,9 +66,9 @@ test( "the fixture carries the 23 jobs of design 12.7, every state, and every op
 
 // ── jobsFormat ──────────────────────────────────────────────────────────────
 
-test( "formatWhen prints HH:MM for today, MM-DD HH:MM for another day, and passes odd text through", () => {
+test( "formatWhen prints HH:MM for today, the full form for another day, and passes odd text through", () => {
   assert.equal( F.formatWhen( "2026-11-07T19:31:02-05:00", TODAY ), "19:31" );
-  assert.equal( F.formatWhen( "2026-11-06T19:06:59-05:00", TODAY ), "11-06 19:06" );
+  assert.equal( F.formatWhen( "2026-11-06T19:06:59-05:00", TODAY ), "2026.11.06 at 19:06:59" );
   assert.equal( F.formatWhen( null, TODAY ), "not reported" );
   assert.equal( F.formatWhen( "yesterday", TODAY ), "yesterday" );
 } );
@@ -173,7 +173,7 @@ test( "lastRunText covers liveness, silent, no attempt, failed, skipped, quiet a
 } );
 
 test( "lastFinishedText prints the time or not reported", () => {
-  assert.equal( F.lastFinishedText( find( "duplicate-check-lupin" ), TODAY ), "11-06 19:06" );
+  assert.equal( F.lastFinishedText( find( "duplicate-check-lupin" ), TODAY ), "2026.11.06 at 19:06:59" );
   assert.equal( F.lastFinishedText( find( "reuse-behaviour" ), TODAY ), "not reported" );
 } );
 
@@ -333,7 +333,7 @@ test( "the duplicate check's first line holds Service, Status, Last run and Last
   assert.equal( text( "jobs-title" ), "Duplicate check (Lupin)" );
   assert.equal( text( "jobs-badge" ), "FAILING · BEHIND" );
   assert.equal( text( "jobs-last-run" ), "19:31 failed (stale_branch)" );
-  assert.equal( text( "jobs-last-finished" ), "11-06 19:06" );
+  assert.equal( text( "jobs-last-finished" ), "2026.11.06 at 19:06:59" );
   assert.equal( line.querySelectorAll( "[data-testid=jobs-scan-cell], [data-testid=jobs-fix-cell], [data-testid=jobs-clears-cell]" ).length, 0 );
   assert.ok( !( line.textContent as string ).includes( "2,124" ), "no scan figure on the first line" );
   assert.ok( !( line.textContent as string ).includes( "unfiled" ), "no fix figure on the first line" );

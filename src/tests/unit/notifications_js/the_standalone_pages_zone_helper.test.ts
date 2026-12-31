@@ -11,14 +11,15 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import vm from "node:vm";
+import { formatDateTime, formatDay, formatTimeOfDay } from "../../../lupin_app/static/js/shared/row-stamp.js";
 
 const HERE   = dirname( fileURLToPath( import.meta.url ) );
 const SCRIPT = resolve( HERE, "../../../lupin_app/static/js/app-zone.js" );
 
 type Zone = {
   load: () => Promise<void>; zone: () => string; label: () => string;
-  time: ( d: Date, l?: string, o?: object ) => string; day: ( d: Date, l?: string, o?: object ) => string;
-  dateTime: ( d: Date, l?: string, o?: object ) => string;
+  time: ( d: Date ) => string; day: ( d: Date ) => string;
+  dateTime: ( d: Date ) => string;
 };
 
 const AT = new Date( "2026-01-14T23:30:45Z" );   // 08:30 the next day in Tokyo
@@ -26,7 +27,8 @@ const AT = new Date( "2026-01-14T23:30:45Z" );   // 08:30 the next day in Tokyo
 /** Load a fresh copy of the script with the given apiCall, and collect console.error lines. */
 function loadScript( apiCall: ( endpoint: string ) => Promise<unknown> ): { zone: Zone; errors: string[] } {
   const errors: string[] = [];
-  const sandbox = { apiCall, console: { error: ( ...a: unknown[] ) => errors.push( a.map( String ).join( " " ) ) } };
+  const window  = { LUPIN_ROW_STAMP: { formatDateTime, formatDay, formatTimeOfDay } };
+  const sandbox = { window, apiCall, console: { error: ( ...a: unknown[] ) => errors.push( a.map( String ).join( " " ) ) } };
   vm.createContext( sandbox );
   const zone = vm.runInContext( readFileSync( SCRIPT, "utf8" ) + "\n;LupinAppZone", sandbox, { filename: SCRIPT } ) as Zone;
   return { zone, errors };
@@ -40,9 +42,9 @@ test( "before any load, and on a page that never loads, every display is labelle
   const { zone } = loadScript( async () => ( {} ) );
   assert.equal( zone.zone(), "UTC" );
   assert.equal( zone.label(), " UTC" );
-  assert.equal( zone.time( AT, "en-US" ), "11:30:45 PM UTC" );
-  assert.equal( zone.day( AT, "en-US" ), "1/14/2026 UTC" );
-  assert.equal( zone.dateTime( AT, "en-US" ), "1/14/2026, 11:30:45 PM UTC" );
+  assert.equal( zone.time( AT ), "23:30 UTC" );
+  assert.equal( zone.day( AT ), "2026.01.14 UTC" );
+  assert.equal( zone.dateTime( AT ), "2026.01.14 at 23:30:45 UTC" );
 } );
 
 test( "a loaded server zone decides every display, whatever the browser zone is, with no UTC label", async () => {
@@ -52,9 +54,9 @@ test( "a loaded server zone decides every display, whatever the browser zone is,
   assert.deepEqual( asked, [ "/api/config/client" ] );
   assert.equal( zone.zone(), "Asia/Tokyo" );
   assert.equal( zone.label(), "" );
-  assert.equal( zone.time( AT, "en-US" ), "8:30:45 AM" );
-  assert.equal( zone.day( AT, "en-US" ), "1/15/2026" );
-  assert.equal( zone.dateTime( AT, "en-US", { hour12: false } ), "1/15/2026, 08:30:45" );
+  assert.equal( zone.time( AT ), "08:30" );
+  assert.equal( zone.day( AT ), "2026.01.15" );
+  assert.equal( zone.dateTime( AT ), "2026.01.15 at 08:30:45" );
   assert.deepEqual( errors, [] );
 } );
 

@@ -18,14 +18,13 @@ test( "the three tables put the stamp on the top line in the zone they are given
   const held    = await import( "../../../../lupin_app/static/js/multiplexer/render/holdingAreaModel" );
   const boards  = await import( "../../../../lupin_app/static/js/multiplexer/render/epicBoardModel" );
   const task    = { id: "t1", title: "T", item_class: "bug", status: "queued", priority: "P1", created_ts: CREATED, created_by: "mr radio 1b054b95" };
-  const year    = new Date().getUTCFullYear() === 2026 ? "" : " 2026";
   const painted = [
     list.renderTaskListTable( model.groupTasksByOwner( [ task ] ), NY ),
     holding.renderHoldingAreaGroups( held.groupHeldRowsByFiler( [ task ] ), NY ),
     epic.renderEpicBoardTable( boards.groupTasksByEpic( [ task ] ), undefined, {}, NY ),
   ];
   for ( const node of painted ) {
-    assert.equal( node.querySelector( "td.task-col-created" )!.textContent, `Dec 8${ year } 10:48` );
+    assert.equal( node.querySelector( "td.task-col-created" )!.textContent, "2026.12.08 at 10:48:43" );
     assert.equal( node.querySelectorAll( "tr.task-row td.task-col-class" ).length, 0 );
     assert.equal( node.querySelector( ".task-controls-row .task-col-class .task-class-badge" )!.textContent, "bug" );
   }
@@ -58,10 +57,10 @@ for ( const [ label, modulePath, factory ] of [
     composite = { status: "ok", tasks: [ task ] };
     renderer.forceRenderForTesting();
     const stamp = (): string => root.querySelector( "td.task-col-created" )!.textContent!;
-    assert.match( stamp(), /15:48 UTC$/ );
+    assert.match( stamp(), /15:48:43 UTC$/ );
     zone = NY;
     renderer.repaint();
-    assert.match( stamp(), /10:48$/ );
+    assert.match( stamp(), /10:48:43$/ );
     renderer.unmount();
   } );
 }
@@ -78,16 +77,16 @@ test( "boot hands all three row panes the app zone and repaints them when the cl
 
 test( "the old notifications page formats the same stamp and uses its app zone on the row", async () => {
   const ui = await oldPage( null );
-  assert.equal( ui._formatTaskStamp( CREATED, NOW ), "Dec 8 15:48 UTC" );
+  assert.equal( ui._formatTaskStamp( CREATED ), "2026.12.08 at 15:48:43 UTC" );
   ui.appTimezone = NY;
-  assert.equal( ui._formatTaskStamp( CREATED, NOW ), "Dec 8 10:48" );
-  assert.equal( ui._formatTaskStamp( "2025-07-04T16:30:00+00:00", NOW ), "Jul 4 2025 12:30" );
-  for ( const iso of [ undefined, "", "nope" ] ) assert.equal( ui._formatTaskStamp( iso, NOW ), "—" );
-  assert.match( ui._formatTaskStamp( CREATED ), /^Dec 8( 2026)? 10:48$/ );
+  assert.equal( ui._formatTaskStamp( CREATED ), "2026.12.08 at 10:48:43" );
+  assert.equal( ui._formatTaskStamp( "2025-07-04T16:30:00+00:00" ), "2025.07.04 at 12:30:00" );
+  for ( const iso of [ undefined, "", "nope" ] ) assert.equal( ui._formatTaskStamp( iso ), "—" );
+  assert.match( ui._formatTaskStamp( CREATED ), /^2026\.12\.08 at 10:48:43$/ );
 
   const host = document.createElement( "table" );
   host.innerHTML = ui._renderTaskRow( { id: "t1", title: "T", item_class: "bug", status: "queued", created_ts: CREATED } );
-  assert.match( host.querySelector( "td.task-col-created" )!.textContent!, /10:48$/ );
+  assert.match( host.querySelector( "td.task-col-created" )!.textContent!, /10:48:43$/ );
   assert.equal( host.querySelector( ".task-controls-row .task-col-class .task-class-badge" )!.textContent, "bug" );
 } );
 
@@ -114,7 +113,7 @@ test( "old page: a zone name the browser rejects shows labelled UTC", async () =
   const ui = await oldPage( "Not/AZone" );
   const logged: string[] = [];
   ui.log = ( line: string ) => logged.push( line );
-  assert.equal( ui._formatTaskStamp( CREATED, NOW ), "Dec 8 15:48 UTC" );
+  assert.equal( ui._formatTaskStamp( CREATED ), "2026.12.08 at 15:48:43 UTC" );
   assert.match( logged.join( "\n" ), /^Invalid app timezone "Not\/AZone", falling back to UTC: RangeError/ );
 } );
 
@@ -129,7 +128,7 @@ async function inTokyo( run: () => unknown ): Promise<void> {
 
 test( "old page: a time with no offset is read as UTC", async () => {
   const ui = await oldPage( NY );
-  await inTokyo( () => assert.equal( ui._formatTaskStamp( "2026-12-08T15:48:43", NOW ), "Dec 8 10:48" ) );
+  await inTokyo( () => assert.equal( ui._formatTaskStamp( "2026-12-08T15:48:43" ), "2026.12.08 at 10:48:43" ) );
 } );
 
 // Next chase reads like Created, in the same zone, on both pages.
@@ -140,7 +139,7 @@ test( "multiplexer: next chase is shown in the app zone on all three tables", as
   for ( const pane of [ "task-list", "holding-area", "epic-board" ] as const ) {
     const host = document.createElement( "table" );
     host.appendChild( renderDisclosedRow( CHASED, pane, NY, [], NOW ) );
-    assert.equal( host.querySelector( ".task-col-chase .task-disclosed-value" )!.textContent, "Dec 9 15:05", pane );
+    assert.equal( host.querySelector( ".task-col-chase .task-disclosed-value" )!.textContent, "2026.12.09 at 15:05:00", pane );
   }
 } );
 
@@ -148,5 +147,5 @@ test( "old page: next chase is shown in the app zone", async () => {
   const ui   = await oldPage( NY );
   const host = document.createElement( "table" );
   host.innerHTML = ui._renderTaskRow( CHASED );
-  assert.match( host.querySelector( ".task-col-chase .task-disclosed-value" )!.textContent!, /^Dec 9( 2026)? 15:05$/ );
+  assert.match( host.querySelector( ".task-col-chase .task-disclosed-value" )!.textContent!, /^2026\.12\.09 at 15:05:00$/ );
 } );

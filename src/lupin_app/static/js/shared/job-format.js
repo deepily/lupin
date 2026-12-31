@@ -49,10 +49,11 @@ export const NOT_REPORTED = "not reported";
  */
 export function formatWhen( iso, todayIso ) {
   if ( iso === null ) return NOT_REPORTED;
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec( iso );
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})(:\d{2})?/.exec( iso );
   if ( match === null ) return iso;
   const day = `${ match[ 1 ] }-${ match[ 2 ] }-${ match[ 3 ] }`;
-  return todayIso.startsWith( day ) ? /** @type {string} */ ( match[ 4 ] ) : `${ match[ 2 ] }-${ match[ 3 ] } ${ match[ 4 ] }`;
+  if ( todayIso.startsWith( day ) ) return /** @type {string} */ ( match[ 4 ] );
+  return `${ match[ 1 ] }.${ match[ 2 ] }.${ match[ 3 ] } at ${ match[ 4 ] }${ match[ 5 ] ?? ":00" }`;
 }
 
 /**

@@ -633,7 +633,7 @@ test( "the log timestamp is the UTC clock with a UTC label, whatever the browser
         ctrl.clock.t = Date.UTC( 2026, 0, 14, 23, 30, 45 );   // 08:30:45 the next morning in Tokyo
         tool.log( "stamped", "info" );
         const entry = Array.from( document.querySelectorAll( "#diagnostic-console > div" ) ).find( e => e.textContent!.includes( "stamped" ) )!;
-        assert.equal( entry.querySelector( ".timestamp" )!.textContent, "[11:30:45 PM UTC]" );
+        assert.equal( entry.querySelector( ".timestamp" )!.textContent, "[23:30 UTC]" );
     } finally {
         if ( saved === undefined ) delete process.env.TZ; else process.env.TZ = saved;
     }

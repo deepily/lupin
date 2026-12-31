@@ -11,6 +11,7 @@
 // Wire shapes (all fields optional — rendered defensively)
 // ---------------------------------------------------------------------------
 
+import { formatTimeOfDay } from "../../shared/row-stamp.js";
 /**
  * How long ago each liveness signal was last seen, in seconds, and the arbiter's verdict.
  *
@@ -270,24 +271,11 @@ export function fleetHeatClass( pct: number | null | undefined ): string {
 }
 
 /**
- * Format a Date as "HH:MM:SS TZ" in the configured IANA zone via
- * Intl.DateTimeFormat (DST-aware). Invalid/absent zone → UTC (the short zone name says so). Pure.
+ * Format a Date as 24-hour "HH:MM" in the configured zone.
+ *
+ * Ensures:
+ *   - an invalid or absent zone shows UTC and says so, and nothing is thrown
  */
-/* c8 ignore next */ // tsx phantom-branch artifact on function declaration line (try/catch default-param interplay).
 export function formatFleetTimestamp( date: Date, ianaZone: string | null | undefined ): string {
-  const opts: Intl.DateTimeFormatOptions = {
-    hour12       : false,
-    hour         : "2-digit",
-    minute       : "2-digit",
-    second       : "2-digit",
-    timeZoneName : "short",
-  };
-  if ( ianaZone ) {
-    try {
-      return new Intl.DateTimeFormat( undefined, { ...opts, timeZone: ianaZone } ).format( date );
-    } catch {
-      // Invalid IANA zone — degrade to UTC (never throw).
-    }
-  }
-  return new Intl.DateTimeFormat( undefined, { ...opts, timeZone: "UTC" } ).format( date );
+  return formatTimeOfDay( date, ianaZone );
 }
