@@ -34,7 +34,7 @@ TEST_SECONDS   = 1800
 CLIENT_ROOT    = "src/lupin_app/static"
 # What the seat account must not read during a run. reuse-seat-lockout.sh closes these.
 SEAT_MAY_ENTER = ( "lupin", "browsers", "uv-python", "uv-cache", "profiles", "test-trees" )    # of the experiment folder; every other entry is closed
-IN_CHECKOUT    = ( ".venv", "src" )    # of the harness's checkout; every other entry is closed
+IN_CHECKOUT    = ( ".venv", "src", "node_modules" )    # of the harness's checkout; every other entry is closed
 CLOSED_IN_SRC  = ( CLIENT_ROOT, "src/tests" )
 PICTURES       = ( ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4" )
 BUNDLE         = Path( "/mnt/lupin-data/lupin-wip.bundle" )

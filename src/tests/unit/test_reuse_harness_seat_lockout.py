@@ -62,6 +62,13 @@ def test_everything_the_account_does_not_need_is_closed_and_what_it_needs_is_not
     assert [ name for name in OPEN if not others( vm.tmp / name ) ] == []
 
 
+def test_the_compiler_folder_an_earlier_lockout_closed_is_opened_again( vm ):
+    packages = vm.tmp / "lupin/node_modules"
+    packages.mkdir( mode=0o750 )
+    packages.chmod( 0o750 )
+    assert vm().returncode == 0 and others( packages ) == stat.S_IROTH | stat.S_IXOTH
+
+
 def test_the_folders_the_harness_has_not_made_yet_are_made_closed_and_owned_like_the_checkout( vm ):
     assert not ( vm.tmp / "runs" ).exists() and vm().returncode == 0
     for name in ( "runs", "status", "token-watch" ):
