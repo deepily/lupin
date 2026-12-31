@@ -7,7 +7,7 @@ pins:
   - cosa.rest.job_health.recents@9f1d8f3fdd
   - cosa.rest.job_health.silence@8b9ebba595
   - cosa.rest.job_health.strip_of@0b1216a7c5
-  - cosa.rest.job_health.reasons_for@00e34c0dc5
+  - cosa.rest.job_health.reasons_for@16215268b5
   - cosa.rest.job_health.assess@5c6009dc72
 ---
 # Background job health: states and silence

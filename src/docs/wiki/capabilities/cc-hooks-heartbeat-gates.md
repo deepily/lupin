@@ -7,7 +7,7 @@ pins:
   - lupin_cli.claude_code.hooks.lib.heartbeat_poke_cap.is_cap_reached@75aad02c3f
   - lupin_cli.claude_code.hooks.lib.heartbeat_poke_mute.poke_mute_path@0a7a1eca23
   - lupin_cli.claude_code.hooks.lib.heartbeat_poke_mute.write_poke_mute@3f782914cd
-  - lupin_cli.claude_code.hooks.lib.heartbeat_poke_mute.mute_message@9ac75cf9a9
+  - lupin_cli.claude_code.hooks.lib.heartbeat_poke_mute.mute_message@c5bda58cb7
   - lupin_cli.claude_code.hooks.lib.heartbeat_user_gates.make_gate@e395c07cde
   - lupin_cli.claude_code.hooks.lib.heartbeat_user_gates.is_chase_deferred@ddc9ec8a08
   - lupin_cli.claude_code.hooks.lib.heartbeat_user_gates.is_reask_capped@08811537f4

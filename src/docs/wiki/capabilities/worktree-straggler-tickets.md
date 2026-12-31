@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.shared.worktree_straggler_tickets.RepositoryStragglerStore@d65b4791ec
   - cosa.agents.shared.worktree_straggler_tickets.compose_archive_row@0fafdae820
-  - cosa.agents.shared.worktree_straggler_tickets.compose_row@d79e065756
+  - cosa.agents.shared.worktree_straggler_tickets.compose_row@e10392eb4a
   - cosa.agents.shared.worktree_straggler_tickets.load_state@53db943f3b
   - cosa.agents.shared.worktree_straggler_tickets.open_archive_tickets@c63bfabe98
   - cosa.agents.shared.worktree_straggler_tickets.owner_for_branch@b5d8b2a504

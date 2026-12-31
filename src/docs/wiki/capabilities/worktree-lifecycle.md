@@ -12,7 +12,7 @@ pins:
   - cosa.agents.shared.worktree_reaper.reconcile_worktrees@8dd1668d4b
   - cosa.agents.shared.worktree_reaper.sweep_merged_branches@02e1d8c83d
   - cosa.agents.shared.worktree_refusal_ledger.report_refusals@08e4b0b1dd
-  - cosa.agents.shared.worktree_straggler_tickets.sync_straggler_tickets@197e32f45b
+  - cosa.agents.shared.worktree_straggler_tickets.sync_straggler_tickets@49d0ca18f4
 ---
 # Worktree lifecycle
 

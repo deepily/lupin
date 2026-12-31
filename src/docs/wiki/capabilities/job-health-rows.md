@@ -5,7 +5,7 @@ pins:
   - lupin_arbiter_app.job_alert_watcher.reasons_text@d9c44dda9b
   - lupin_arbiter_app.job_alert_watcher.row_fingerprint@75a515662e
   - lupin_arbiter_app.job_alert_watcher.compose_job_row@82539f4c5d
-  - lupin_arbiter_app.job_alert_watcher.sync_job_rows@1958b2a3a7
+  - lupin_arbiter_app.job_alert_watcher.sync_job_rows@43b05d5203
   - lupin_arbiter_app.job_alert_watcher.make_row_sync@946181c1b4
   - lupin_arbiter_app.job_alert_watcher.registry_owners@07688d1027
 ---

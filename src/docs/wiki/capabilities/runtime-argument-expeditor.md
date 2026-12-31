@@ -2,7 +2,7 @@
 capability: runtime-argument-expeditor
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.runtime_argument_expeditor.expeditor.RuntimeArgumentExpeditor@7f833f1d97
+  - cosa.agents.runtime_argument_expeditor.expeditor.RuntimeArgumentExpeditor@572c846684
   - cosa.agents.runtime_argument_expeditor.expeditor.RuntimeArgumentExpeditor.expedite@279a626853
   - cosa.agents.runtime_argument_expeditor.expeditor.RuntimeArgumentExpeditor.extract@4afef45b10
   - cosa.agents.runtime_argument_expeditor.expeditor.RuntimeArgumentExpeditor.collect@442434cc10

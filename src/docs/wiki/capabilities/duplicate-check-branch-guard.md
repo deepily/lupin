@@ -8,7 +8,7 @@ pins:
   - lupin_mcp.duplicate_check_daily.resolve_branch@9a4142b845
   - lupin_mcp.duplicate_check_daily.reinstall_command@a206de33da
   - lupin_mcp.duplicate_check_daily.ceiling_note@aeb537e76d
-  - lupin_mcp.duplicate_check_daily.refusal_message@145bb9faab
+  - lupin_mcp.duplicate_check_daily.refusal_message@6edf5cd1f2
   - lupin_mcp.duplicate_check_daily.live_notifier@196f4a691a
   - lupin_mcp.duplicate_check_daily.baseline_installed@a2a6e85774
 ---
