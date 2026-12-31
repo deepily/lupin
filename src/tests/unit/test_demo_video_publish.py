@@ -11,7 +11,7 @@ import pytest
 
 from cosa.agents.demo_narration import publish as pv
 from cosa.agents.demo_narration import video_folder as folders
-from cosa.utils.drive_publisher import DrivePublisher
+from cosa.utils.drive_publisher import DrivePublisher, DrivePublishError
 from tests.unit.test_drive_publisher import FakeDriveService
 
 KEY      = "v1/demo-a"
@@ -38,8 +38,8 @@ def _page( root, text, name="page.md" ):
 @pytest.fixture
 def drive( tmp_path ):
     service = FakeDriveService()
-    def make( settings, project_root ):
-        return DrivePublisher( "/unused.json", settings[ "folder" ], service=service, folder_cache_path=str( tmp_path / "cache.json" ) )
+    def make( config ):
+        return DrivePublisher( "/unused.json", config.drive_folder_name, service=service, folder_cache_path=str( tmp_path / "cache.json" ) )
     return service, make
 
 
@@ -47,7 +47,7 @@ def _run( argv, root, make, settings=SETTINGS ):
     return pv.main( argv, settings=settings, make_publisher=make, project_root=str( root ) )
 
 
-def _never( settings, project_root ): raise AssertionError( "a publisher was built" )
+def _never( config ): raise AssertionError( "a publisher was built" )
 
 
 class TestSettings:
@@ -213,7 +213,12 @@ class TestTakedownAndClose:
 
 class TestTheRealPublisher:
 
-    def test_it_is_built_from_the_project_root_token_path( self, monkeypatch ):
-        monkeypatch.setattr( DrivePublisher, "_build_service", lambda self: "service" )
-        publisher = pv._make_publisher( SETTINGS, "/root" )
-        assert ( publisher.token_path, publisher.folder_name ) == ( "/root/unused.json", "Lupin Public Videos" )
+    def test_the_default_is_the_podcasts_factory_with_the_video_folder( self, tmp_path, monkeypatch ):
+        built = []
+        def build( self ):
+            built.append( ( self.token_path, self.folder_name ) )
+            raise DrivePublishError( "stop here" )
+        monkeypatch.setattr( DrivePublisher, "_build_service", build )
+        monkeypatch.setattr( pv.cu, "get_project_root", lambda: "/root" )
+        assert _run( [ "close", "--apply" ], tmp_path, None ) == 1
+        assert built == [ ( "/root/unused.json", "Lupin Public Videos" ) ]

@@ -19,6 +19,7 @@ Guide: src/docs/agents/video-publishing-google-drive.md
 import argparse
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import cosa.utils.util as cu
 from cosa.agents.demo_narration import video_folder as folders
@@ -205,12 +206,6 @@ def publish_video( publisher, folder_id, entry, key, project_root ):
     return { "link": uploaded[ "web_view_link" ], "replaced": existing is not None, "pages": pages }
 
 
-def _make_publisher( settings, project_root ):
-    """Build the real DrivePublisher; the Google libraries are imported only here."""
-    from cosa.utils.drive_publisher import DrivePublisher
-    return DrivePublisher( project_root + settings[ "token_path" ], settings[ "folder" ] )
-
-
 def _plan_publish( args, settings, project_root ):
     """
     Check every key before anything is sent, and print what would go public.
@@ -239,7 +234,7 @@ def _publish( args, settings, project_root, make_publisher ):
     if not args.apply:
         print( "Dry run: nothing was sent to Drive." )
         return 0
-    publisher = make_publisher( settings, project_root )
+    publisher = make_publisher( settings[ "drive" ] )
     folder_id = publisher.ensure_folder( settings[ "folder" ], parent_id="root" )
     if publisher.share_with_anyone( folder_id ): print( "Folder is now readable by anyone with the link." )
     for entry, target in plan:
@@ -256,7 +251,7 @@ def _takedown( args, settings, project_root, make_publisher ):
         for key in args.keys: print( f"Would delete {drive_name( key )} from '{settings[ 'folder' ]}' and remove its links." )
         print( "Dry run: nothing was changed." )
         return 0
-    publisher = make_publisher( settings, project_root )
+    publisher = make_publisher( settings[ "drive" ] )
     folder_id = publisher.find_root_folder( settings[ "folder" ] )
     for key in args.keys:
         file_id = publisher.find_file( drive_name( key ), folder_id ) if folder_id else None
@@ -271,7 +266,7 @@ def _close( args, settings, project_root, make_publisher ):
     if not args.apply:
         print( f"Would remove public access to '{settings[ 'folder' ]}'. Dry run: nothing was changed." )
         return 0
-    publisher = make_publisher( settings, project_root )
+    publisher = make_publisher( settings[ "drive" ] )
     folder_id = publisher.find_root_folder( settings[ "folder" ] )
     removed   = publisher.unshare_anyone( folder_id ) if folder_id else 0
     print( f"Removed {removed} public permission(s) from '{settings[ 'folder' ]}'." )
@@ -299,15 +294,17 @@ def main( argv=None, settings=None, make_publisher=None, project_root=None ):
         command.add_argument( "--apply", action="store_true", help="do it; without this it is a dry run" )
     args = parser.parse_args( argv )
 
+    from cosa.agents.podcast_generator import drive_hook
     from cosa.utils.drive_publisher import DrivePublishError
     root = project_root or cu.get_project_root()
     run  = { "publish": _publish, "takedown": _takedown, "close": _close }[ args.command ]
     try:
         if settings is None: settings = load_settings()
         settings = dict( settings, folder=check_folder_name( settings[ "folder" ], settings[ "podcast_folder" ] ) )
+        settings[ "drive" ] = SimpleNamespace( drive_folder_name=settings[ "folder" ], drive_token_path=settings[ "token_path" ] )
         if args.command == "publish" and args.apply and not settings[ "enabled" ]:
             raise PublishRefused( f"publishing is off: set '{ENABLED_KEY} = true' in lupin-app.ini" )
-        return run( args, settings, root, make_publisher or _make_publisher )
+        return run( args, settings, root, make_publisher or drive_hook._make_publisher )
     except PublishRefused as e:
         print( f"Refused: {e}" )
         return 2

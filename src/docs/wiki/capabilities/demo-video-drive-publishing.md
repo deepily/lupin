@@ -13,7 +13,7 @@ pins:
   - cosa.agents.demo_narration.publish.pages_asking_for@e00bcb7a4f
   - cosa.agents.demo_narration.publish.write_links@22e6aaef23
   - cosa.agents.demo_narration.publish.publish_video@28b4acc6c0
-  - cosa.agents.demo_narration.publish.main@40da2573a9
+  - cosa.agents.demo_narration.publish.main@686e109942
 ---
 # Publishing videos to Google Drive
 
