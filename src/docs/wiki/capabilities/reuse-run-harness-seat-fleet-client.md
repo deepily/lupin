@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.reuse_harness.seat_fleet_client.SeatFleet@1a6c80f1de
   - lupin_mcp.reuse_harness.seat_fleet_client.SeatProbes@90cfcbf06f
   - lupin_mcp.reuse_harness.mcp_config.main@ab054f599c
-  - lupin_mcp.reuse_harness.driver.seat_sessions@f8a7f86b76
+  - lupin_mcp.reuse_harness.driver.seat_sessions@287629ac3f
   - lupin_mcp.reuse_harness.driver.local_sessions@b65a668405
   - lupin_mcp.reuse_harness.driver.make_password@faa34f8b23
 ---
@@ -20,5 +20,6 @@ pins:
 
 ## The driver
 - `seat_sessions` builds the session port for this path, and `make_password` makes the run's password. Both builders pass the status port on.
+- With a status file, `seat_sessions` also reads each seat's tokens through the client's `usage` verb.
 - `local_sessions` keeps the older same-account path. The command line flag `--local-seats` chooses it, for a machine with no seat account.
 - `mcp_config.main` writes the MCP file the install reads: the checkout, then the folder to write into.

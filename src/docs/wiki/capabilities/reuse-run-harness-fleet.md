@@ -3,7 +3,7 @@ capability: reuse-run-harness-fleet
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_harness.session.FleetLauncher@baf32c6255
-  - lupin_mcp.reuse_harness.session.FleetSessions@3f4ad77efc
+  - lupin_mcp.reuse_harness.session.FleetSessions@5bf5933651
   - lupin_mcp.reuse_harness.session.tree_head@953248c324
   - lupin_mcp.reuse_harness.session.transcript_stamp@979d10efb1
   - lupin_mcp.reuse_harness.measure.CrewMeter@4178c6c505
@@ -25,7 +25,7 @@ pins:
 - `close` dismisses every seat, deepest first, the first seat last. A slice that runs to the end of the last remaining hours closes. A second call does nothing.
 
 ## Measuring the crew
-- Each poll of a slice tells the status port the live seats and the run's seat hours ([[reuse-run-harness-status]]).
+- Each poll of a slice tells the status port the live seats, seat hours and token figures ([[reuse-run-harness-status]]).
 - `measure.run_seats` finds the run's seats by spawn lineage, so the live fleet is never counted.
 - `CrewMeter.sample` adds time times seats to give `seat_hours`, and keeps the peak.
 - `check_models` refuses a run where any reply came from another model (`MODEL_MISMATCH`); `models_of` reads the model of each reply.
