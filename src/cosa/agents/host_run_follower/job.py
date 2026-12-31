@@ -8,11 +8,18 @@ job was running and not whether its request went out.
 """
 
 import asyncio
+import contextlib
+import datetime
+import re
+import sys
 import time
 
 from cosa.agents.agentic_job_base import AgenticJobBase, JobDetached
 from cosa.agents.shared.config_loader import required_positive_int
+from cosa.config.app_timezone import get_app_timezone
+from cosa.config.configuration_manager import ConfigurationManager
 from cosa.rest.job_state import JobState
+from cosa.utils.edt_timestamp import format_outreach_ts, resolve_tz
 from cosa.utils.host_run_files import HostRunFileError
 
 POLL_KEY         = "host run follower poll seconds"
@@ -27,6 +34,32 @@ TICK_SECONDS       = 1
 END_CLEAN          = ( "not_needed", "done" )
 TOKEN_FIGURES      = ( ( "input_tokens", "input" ), ( "cache_creation_input_tokens", "cache writes" ),
                        ( "cache_read_input_tokens", "cache reads" ), ( "output_tokens", "output" ) )
+# An ISO-8601 time that names its offset, wherever it sits in a text. A time with no offset names no instant, so it is left alone.
+ISO_TIME           = re.compile( r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})" )
+
+
+def local_words( text, tz ):
+    """
+    A text for a person to read, with its times in the app's zone.
+
+    Requires:
+        - tz is a tzinfo
+
+    Ensures:
+        - returns text as a string, each ISO-8601 time with an offset rewritten as format_outreach_ts renders it
+        - a time that cannot be read or converted stays as written, and nothing is raised for it
+    """
+    def shown( found ):
+        try:
+            return format_outreach_ts( datetime.datetime.fromisoformat( found.group( 0 ) ), tz )
+        except ( ValueError, OverflowError ):
+            return found.group( 0 )
+    return ISO_TIME.sub( shown, str( text ) )
+
+
+def arm_words( label ):
+    """The arm named once: a blind label such as "arm-label-..." already begins with the word."""
+    return label if str( label ).startswith( "arm-" ) else f"arm {label}"
 
 
 def token_words( status ):
@@ -46,28 +79,30 @@ def token_words( status ):
     return f"seat tokens{' (stale)' if total.get( 'stale' ) else ''}: {figures}"
 
 
-def progress_words( status, cancel_sent, watcher_up ):
+def progress_words( status, cancel_sent, watcher_up, tz ):
     """
     The card's one progress line.
 
     Requires:
         - status is a status record, or None before the harness has written one
+        - tz is the tzinfo its times are shown in
 
     Ensures:
         - names the arm only by its blind label, the phase with when it began, the slice, seats and test counts
         - says "stopping" once a stop was asked for, and says when the watcher is not answering
         - gives the time the figures were written, so an old figure can be told from a new one
+        - every time is shown in tz; one that cannot be read is shown as written
     """
     words = [ "stopping" ] if cancel_sent else [ ]
     if not watcher_up: words.append( "watcher not answering" )
     if status is None: return "; ".join( words + [ "waiting for the run to start" ] )
-    words.append( f"arm {status.get( 'arm_label' )}, {status.get( 'phase' )} since {status.get( 'phase_since' )}" )
+    words.append( f"{arm_words( status.get( 'arm_label' ) )}, {status.get( 'phase' )} since {status.get( 'phase_since' )}" )
     words.append( f"slice {status.get( 'slice' )}, {status.get( 'live_seats' )} live seats" )
     if status.get( "tests" ) is not None: words.append( f"tests {status[ 'tests' ]}" )
     tokens = token_words( status )
     if tokens: words.append( tokens )
     words.append( f"as of {status.get( 'written_at' )}" )
-    return "; ".join( words )
+    return local_words( "; ".join( words ), tz )
 
 
 class HostRunFollowerJob( AgenticJobBase ):
@@ -109,6 +144,7 @@ class HostRunFollowerJob( AgenticJobBase ):
         self._run_may_exist    = False
         self._ended_by_cancel  = False
         self._line             = None
+        self._zone             = None
         self.cost_summary      = None
 
     @property
@@ -128,6 +164,14 @@ class HostRunFollowerJob( AgenticJobBase ):
             from cosa.agents.host_run_follower.host_port import HostRunFiles
             self._host = HostRunFiles()
         return self._host
+
+    @property
+    def zone( self ):
+        """The app's time zone, read from the `app timezone` key on first use."""
+        if self._zone is None:
+            with contextlib.redirect_stdout( sys.stderr ): config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+            self._zone, _ = resolve_tz( get_app_timezone( config_mgr ) )
+        return self._zone
 
     def request_cancel( self ):
         """
@@ -173,7 +217,7 @@ class HostRunFollowerJob( AgenticJobBase ):
 
     async def _report( self, view ):
         """Send the card's progress line again when its words have changed."""
-        line = progress_words( view[ "status" ], self._stop_sent, view[ "watcher" ] )
+        line = progress_words( view[ "status" ], self._stop_sent, view[ "watcher" ], self.zone )
         if line == self._line: return
         self._line = line
         await self._notify( line, "low", progress_group_id=f"pg-{self.base_id.split( '-' )[ -1 ]}" )
@@ -231,7 +275,7 @@ class HostRunFollowerJob( AgenticJobBase ):
             if end is not None: return await self._finish_from( status, end )
             if view[ "refusal" ] is not None:
                 # A stop written before the watcher took the start refuses it, which is the cancel working.
-                if not self._cancel_requested: raise ValueError( f"the run was not started: {view[ 'refusal' ]}" )
+                if not self._cancel_requested: raise ValueError( local_words( f"the run was not started: {view[ 'refusal' ]}", self.zone ) )
                 self._ended_by_cancel = True
                 return "Cancelled. No run had started."
             if view[ "nothing_left" ]:
@@ -274,16 +318,16 @@ class HostRunFollowerJob( AgenticJobBase ):
             - ValueError when the cleanup left something, or the run did not finish and was not cancelled
         """
         phase = ( status or { } ).get( "phase" )
-        note  = [ f"run {self.run_id}, arm {( status or { } ).get( 'arm_label' )}, last phase {phase}",
+        note  = [ f"run {self.run_id}, {arm_words( ( status or { } ).get( 'arm_label' ) )}, last phase {phase}",
                   f"exit: {end.get( 'service_result' )} {end.get( 'exit_status' )}; cleanup: {end.get( 'cleanup' )}" ]
         tokens = token_words( status )
         if tokens: note.append( tokens )
-        self.artifacts[ "abstract" ] = "\n".join( note )
+        self.artifacts[ "abstract" ] = local_words( "\n".join( note ), self.zone )
         if end.get( "cleanup" ) not in END_CLEAN:
-            raise ValueError( f"the run ended but its cleanup was {end.get( 'cleanup' )}: {'; '.join( end.get( 'problems' ) or [ ] )}" )
+            raise ValueError( local_words( f"the run ended but its cleanup was {end.get( 'cleanup' )}: {'; '.join( end.get( 'problems' ) or [ ] )}", self.zone ) )
         if self._cancel_requested:
             self._ended_by_cancel = True
             return "Harness run cancelled and cleaned up."
         if phase != "finished":
-            raise ValueError( f"the run did not finish: {( status or { } ).get( 'error' ) or end.get( 'service_result' )}" )
+            raise ValueError( local_words( f"the run did not finish: {( status or { } ).get( 'error' ) or end.get( 'service_result' )}", self.zone ) )
         return "Harness run finished."
