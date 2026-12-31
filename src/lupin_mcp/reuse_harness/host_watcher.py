@@ -101,10 +101,10 @@ class Watcher:
         try:
             os.remove( path )
         except OSError as error:
-            log( f"not claimed, so not acted on: {name}: {error}" )
+            log( f"not claimed, so not acted on: {name!r}: {error}" )
             return None
         if problem is None: return request
-        log( f"refused {name}: {problem}" )
+        log( f"refused {name!r}: {problem}" )
         run_id, _, verb = name.removesuffix( ".request.json" ).rpartition( "." )
         if files.RUN_ID.fullmatch( run_id ) and verb in ( files.START, files.STOP ): self.answer( run_id, verb, files.REFUSED, problem )
         return None
@@ -134,14 +134,17 @@ class Watcher:
         """
         run_id = request[ "run_id" ]
         try:
+            # Looked at before the hold file: a cleanup drops that file a moment before it writes the end record.
+            cleaning = run_id in unit_start.active_units( unit_start.CLEANUP_PREFIX, self.run )
             if run_id in unit_start.active_units( unit_start.RUN_PREFIX, self.run ):
                 self.run( [ "systemctl", "--user", "stop", "--no-block", f"{unit_start.RUN_PREFIX}{run_id}.service" ], check=True, timeout=30,
                           env=unit_start.user_environ( os.environ, os.getuid() ) )
                 reason = STOPPING
+            elif cleaning:
+                reason = CLEANING
             elif run_id in unit_start.held_runs( self.config[ "hold_dir" ] ):
-                if run_id not in unit_start.active_units( unit_start.CLEANUP_PREFIX, self.run ):
-                    unit_start.clean_up( run_id, self.config[ "experiment_dir" ], self.config[ "hold_dir" ], self.status,
-                                         self.config[ "stop_seconds" ], run=self.run )
+                unit_start.clean_up( run_id, self.config[ "experiment_dir" ], self.config[ "hold_dir" ], self.status,
+                                     self.config[ "stop_seconds" ], run=self.run )
                 reason = CLEANING
             else:
                 reason = NOTHING_LEFT
@@ -188,6 +191,7 @@ class Watcher:
 
         Ensures:
             - stop requests are served before start requests, and a start whose stop arrived with it is never run
+            - a request that raises is logged and does not keep the ones after it from being served
             - the heartbeat is written only after systemd answered, so a watcher that cannot see the units reads as down
 
         Raises:
@@ -198,8 +202,11 @@ class Watcher:
         for verb, serve in ( ( files.STOP, self.stop ), ( files.START, self.start ) ):
             for name in names:
                 if not name.endswith( f".{verb}.request.json" ): continue
-                request = self.claim( name )
-                if request is not None: serve( request )
+                try:
+                    request = self.claim( name )
+                    if request is not None: serve( request )
+                except Exception as error:    # whatever one file does, the others, a stop among them, must still be served
+                    log( f"ERROR serving {name!r}: {type( error ).__name__}: {error}" )
         # A run being cleaned up by hand still counts as there, so its job waits for the end record.
         busy = unit_start.active_units( unit_start.RUN_PREFIX, self.run ) | unit_start.active_units( unit_start.CLEANUP_PREFIX, self.run )
         files.write_heartbeat( self.status, self.now(), busy,

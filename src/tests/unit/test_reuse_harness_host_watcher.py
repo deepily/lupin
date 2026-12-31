@@ -182,6 +182,23 @@ def test_a_stop_for_a_dead_run_with_a_hold_file_starts_its_cleanup_once( host ):
     assert "--unit=reuse-cleanup-pair1-a" in words and "--wait" not in words and "lupin_mcp.reuse_harness.cleanup" in words
 
 
+def test_a_cleanup_that_has_dropped_the_hold_file_is_still_cleaning( host ):
+    host.systemd.units = { "reuse-cleanup-pair1-a.service" : "active" }
+    ask_stop( host ); host.poll()
+    assert answer( host, files.STOP ) == ( "accepted", "cleaning" ) and host.systemd.started() == []
+
+
+def test_a_request_that_raises_does_not_keep_a_stop_from_being_served( host, monkeypatch, capsys ):
+    real = files.read_request
+    def read( path ):
+        if "pair0-a" in path: raise OverflowError( "boom" )
+        return real( path )
+    monkeypatch.setattr( host_watcher.files, "read_request", read )
+    ask_stop( host, "pair0-a" ); ask_stop( host, "pair1-a" ); host.poll()
+    assert answer( host, files.STOP ) == ( "accepted", "nothing_left" )
+    assert "OverflowError: boom" in capsys.readouterr().out and files.read_heartbeat( host.status ) is not None
+
+
 def test_a_stop_for_a_run_that_left_nothing_says_so( host ):
     ask_stop( host ); host.poll()
     assert answer( host, files.STOP ) == ( "accepted", "nothing_left" ) and host.systemd.started() == []

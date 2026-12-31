@@ -16,7 +16,7 @@ SHA = "a" * 40
 
 
 def start( **changes ):
-    given = dict( run_id="pair1-a", arm="nothing", model_id="claude-opus-5-6[1m]", frozen_sha=SHA, start_reds=f"start-reds-{SHA}.json", now=NOW, pilot=True )
+    given = dict( run_id="pair1-a", arm="nothing", model_id="model-x.1[1m]", frozen_sha=SHA, start_reds=f"start-reds-{SHA}.json", now=NOW, pilot=True )
     given.update( changes )
     return files.build_start_request( **given )
 
@@ -42,7 +42,8 @@ def test_a_capped_start_and_a_stop_read_back( tmp_path ):
     ( { "start_reds" : "../x.json" }, "start_reds" ), ( { "start_reds" : None }, "start_reds" ), ( { "pilot" : 1 }, "pilot" ),
     ( { "cap_working_days" : 1.0 }, "no cap" ), ( { "pilot" : False }, "above zero" ), ( { "pilot" : False, "cap_working_days" : 0 }, "above zero" ),
     ( { "pilot" : False, "cap_working_days" : True }, "above zero" ), ( { "pilot" : False, "cap_working_days" : float( "nan" ) }, "above zero" ),
-    ( { "pilot" : False, "cap_working_days" : "2" }, "above zero" ) ] )
+    ( { "pilot" : False, "cap_working_days" : "2" }, "above zero" ), ( { "pilot" : False, "cap_working_days" : 10 ** 400 }, "at most 1000" ),
+    ( { "pilot" : False, "cap_working_days" : float( "inf" ) }, "at most 1000" ), ( { "pilot" : False, "cap_working_days" : 1001 }, "at most 1000" ) ] )
 def test_a_start_request_with_a_wrong_value_is_refused( changes, words ):
     with pytest.raises( files.HostRunFileError, match=words ):
         start( **changes )
@@ -86,6 +87,13 @@ def test_a_request_file_that_cannot_be_trusted_is_refused( tmp_path, content, wo
     path = tmp_path / "pair1-a.start.request.json"
     path.write_bytes( content )
     with pytest.raises( files.HostRunFileError, match=words ):
+        files.read_request( str( path ) )
+
+
+def test_a_huge_number_in_a_request_file_is_a_refusal_not_a_crash( tmp_path ):
+    path = tmp_path / "pair1-a.start.request.json"
+    path.write_text( json.dumps( { **start(), "pilot" : False, "cap_working_days" : 10 ** 400 } ) )
+    with pytest.raises( files.HostRunFileError, match="at most 1000" ):
         files.read_request( str( path ) )
 
 

@@ -9,7 +9,6 @@ Standard library and atomic_json only, because the watcher runs a root-owned cop
 """
 import datetime
 import json
-import math
 import os
 import re
 import stat
@@ -37,6 +36,8 @@ MAX_REQUEST_BYTES = 4096
 START_SECONDS     = 300
 # A heartbeat older than this means nothing is watching.
 HEARTBEAT_SECONDS = 30
+# No run is capped above this many working days.
+MAX_CAP_DAYS      = 1000
 
 
 class HostRunFileError( ValueError ):
@@ -55,7 +56,7 @@ def check_request( data ):
 
     Ensures:
         - returns data: a dict with the keys of its verb and no others, each of the right type and shape
-        - a start request is either a pilot with no cap, or not a pilot with a cap above zero
+        - a start request is either a pilot with no cap, or not a pilot with a cap above zero and at most MAX_CAP_DAYS
         - whether the model id and the start-reds file are allowed on this host is not checked here
 
     Raises:
@@ -76,8 +77,8 @@ def check_request( data ):
     pilot, cap = data[ "pilot" ], data[ "cap_working_days" ]
     if not isinstance( pilot, bool ): raise HostRunFileError( f"pilot must be true or false, not {pilot!r}" )
     if pilot and cap is not None: raise HostRunFileError( "a pilot run has no cap" )
-    if not pilot and not ( isinstance( cap, ( int, float ) ) and not isinstance( cap, bool ) and math.isfinite( cap ) and cap > 0 ):
-        raise HostRunFileError( f"a run that is not a pilot needs cap_working_days above zero, not {cap!r}" )
+    if not pilot and not ( isinstance( cap, ( int, float ) ) and not isinstance( cap, bool ) and 0 < cap <= MAX_CAP_DAYS ):
+        raise HostRunFileError( f"a run that is not a pilot needs cap_working_days above zero and at most {MAX_CAP_DAYS}, not {str( cap )[ :40 ]!s}" )
     return data
 
 

@@ -43,13 +43,13 @@ def host( tmp_path ):
 
 
 def test_the_code_the_settings_the_folders_and_the_service_are_installed( host ):
-    done = host( "admin_user", "claude-opus-5-5,claude-opus-5-6[1m]" )
+    done = host( "admin_user", "model-a,model-b.2[1m]" )
     lib  = host.tmp / "lib/watcher"
     assert done.returncode == 0, done.stderr
     config = host_watcher.load_config( str( lib / "config.json" ) )
     assert config == { "experiment_dir" : f"{host.tmp}/experiment", "bridge_dir" : f"{host.tmp}/bridge", "hold_dir" : f"{host.tmp}/experiment/HOLD.d",
                        "workflow_stamp" : "/mnt/lupin-data/planning-is-prompting.source-ref", "sheet_freeze" : "F1", "stop_seconds" : 900,
-                       "models" : [ "claude-opus-5-5", "claude-opus-5-6[1m]" ] }
+                       "models" : [ "model-a", "model-b.2[1m]" ] }
     assert ( lib / "lupin_mcp/reuse_harness/unit_start.py" ).read_bytes() == ( ROOT / "src/lupin_mcp/reuse_harness/unit_start.py" ).read_bytes()
     assert ( lib / "lupin_mcp/__init__.py" ).read_text() == ""
     unit = ( host.tmp / "unit.service" ).read_text().splitlines()
