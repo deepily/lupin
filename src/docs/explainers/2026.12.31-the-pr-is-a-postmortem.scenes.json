@@ -1294,13 +1294,16 @@
       "quote": "The aim is to prove that with experiments.",
       "lines": [
         {
-          "text": "The charts show where attention goes; on their own, they do not prove that the code is better."
+          "text": "The charts show where attention goes; on their own, they do not prove that the code is better.",
+          "on": [
+            "adversarial",
+            "yolo"
+          ]
         },
         {
           "text": "Our claim is that it is better: an adversarial plan and build beats a YOLO run any day of the week.",
           "on": [
-            "adversarial",
-            "yolo"
+            "adversarial"
           ]
         },
         {
@@ -1331,7 +1334,7 @@
     },
     {
       "name": "the-pr-is-a-postmortem",
-      "motion": "build",
+      "motion": "still",
       "state": "after",
       "shows": [
         "plan",
