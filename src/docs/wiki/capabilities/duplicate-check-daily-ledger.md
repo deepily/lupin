@@ -10,7 +10,9 @@ pins:
   - cosa.repo.duplicate_check.ledger_merge.strip_version@470f6f3b4e
   - cosa.repo.duplicate_check.ledger_merge.merge_rotated@e262738bf3
   - cosa.repo.duplicate_check.ledger_reuse.saved_rulings@eca173b739
-  - cosa.repo.duplicate_check.ledger_reuse.lookup@0060f8dbd5
+  - cosa.repo.duplicate_check.ledger_reuse.lookup@27208ee8d8
+  - cosa.repo.duplicate_check.ledger_reuse.content_hash@b3d4677e72
+  - cosa.repo.duplicate_check.ledger_reuse.placed@ae715832d7
 ---
 # Duplicate-check daily ledger
 
@@ -26,6 +28,7 @@ The judge ledger of the daily and baseline runs. It keeps every ruling when Clau
 - `rotated_files( folder, closed_before=None )` lists the rotated ledgers, oldest version first. With a date it lists only those last changed before it, which the drift report's backlog rate uses.
 - `merge_rotated` copies the rulings of every rotated ledger into the live one. A dry run writes nothing. A key keeps its model id and gets a `cli` stamp from its file. The newest version wins a clash. A rotated file is never changed. A file bound to another binary, backend or server is refused before any copy.
 - `saved_rulings` indexes a ledger by definition. `lookup` answers from it. It returns the whole ruling when the candidates' text is the same. Otherwise it builds one verdict per candidate, when each has exactly one.
+- `placed` finds the candidate each saved ruling names. It tries the id, then `content_hash` of name and text, then the text alone.
 - A reused ruling is never written to the ledger. Each carries the `model` that ruled it, and the run's rows and manifest line name it as `reused_from_model`.
 
 ## Don't
