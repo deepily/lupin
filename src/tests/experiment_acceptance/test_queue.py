@@ -113,7 +113,7 @@ def test_removing_a_queued_job_removes_it_for_good( signed_in, server_url, accou
     asked  = _accept_dialogs( signed_in )
     _jobs( _queue( region, "TODO" ), removed ).get_by_role( "button", name="Remove this job" ).click()
     expect( _jobs( _queue( region, "TODO" ), removed ) ).to_have_count( 0 )
-    assert asked, "removing a job asks for a confirmation first"
+    assert any( "Remove this job from the todo queue?" in message for message in asked ), asked
     region = _open_queues( signed_in, server_url )
     expect( _jobs( _queue( region, "TODO" ), kept ) ).to_have_count( 1 )
     expect( _jobs( _queue( region, "TODO" ), removed ) ).to_have_count( 0 )
@@ -127,7 +127,7 @@ def test_a_paused_job_says_so_and_stays_queued( signed_in, server_url, account )
     region = _open_queues( signed_in, server_url )
     row    = _jobs( _queue( region, "TODO" ), description )
     expect( row.get_by_text( "Paused", exact=True ) ).to_have_count( 0 )
-    row.get_by_role( "button", name="Pause", exact=True ).click()
+    row.get_by_role( "button", name="Pause this job", exact=True ).click()
     expect( row.get_by_text( "Paused", exact=True ) ).to_be_visible()
     region = _open_queues( signed_in, server_url )
     row    = _jobs( _queue( region, "TODO" ), description )
@@ -141,12 +141,12 @@ def test_a_resumed_job_runs( signed_in, server_url, account ):
     job_id      = account.submit_job( description, start_in=15 )
     region = _open_queues( signed_in, server_url )
     row    = _jobs( _queue( region, "TODO" ), description )
-    row.get_by_role( "button", name="Pause", exact=True ).click()
+    row.get_by_role( "button", name="Pause this job", exact=True ).click()
     expect( row.get_by_text( "Paused", exact=True ) ).to_be_visible()
     signed_in.wait_for_timeout( 18000 )     # past its start time: only the pause holds it now
     assert account.queue_ids( "todo" ) == [ job_id ]
     expect( row ).to_have_count( 1 )
-    row.get_by_role( "button", name="Resume", exact=True ).click()
+    row.get_by_role( "button", name="Resume this job", exact=True ).click()
     expect( _jobs( _queue( region, "Done" ), description ) ).to_have_count( 1, timeout=30000 )
     expect( row ).to_have_count( 0 )
 
@@ -157,10 +157,11 @@ def test_one_finished_job_can_be_removed( signed_in, server_url, account ):
     removed, _          = _finished_job( account )
     failed, _           = _finished_job( account, fails=True )
     region = _open_queues( signed_in, server_url )
-    _accept_dialogs( signed_in )
+    asked  = _accept_dialogs( signed_in )
     for name, description in ( ( "Done", removed ), ( "Dead", failed ) ):
         _jobs( _queue( region, name ), description ).get_by_role( "button", name="Remove this job" ).click()
         expect( _jobs( _queue( region, name ), description ) ).to_have_count( 0 )
+        assert f"Remove this job from the {name.lower()} queue?" in asked[ -1 ], asked
     region = _open_queues( signed_in, server_url )
     expect( _jobs( _queue( region, "Done" ), kept ) ).to_have_count( 1 )
     expect( _jobs( _queue( region, "Done" ), removed ) ).to_have_count( 0 )
@@ -170,18 +171,19 @@ def test_one_finished_job_can_be_removed( signed_in, server_url, account ):
 
 
 @pytest.mark.feature( "F20" )
-@pytest.mark.parametrize( "emptied, kept", [ ( "Done", "Dead" ), ( "Dead", "Done" ) ] )
-def test_delete_all_empties_one_queue_and_leaves_the_others( signed_in, server_url, account, emptied, kept ):
+@pytest.mark.parametrize( "emptied, kept, question", [ ( "Done", "Dead", "Remove all 2 jobs from the done queue?" ),
+                                                       ( "Dead", "Done", "Remove all 1 job from the dead queue?" ) ] )
+def test_delete_all_empties_one_queue_and_leaves_the_others( signed_in, server_url, account, emptied, kept, question ):
     finished = { "Done": [ _finished_job( account )[ 0 ], _finished_job( account )[ 0 ] ],
-                 "Dead": [ _finished_job( account, fails=True )[ 0 ], _finished_job( account, fails=True )[ 0 ] ] }
+                 "Dead": [ _finished_job( account, fails=True )[ 0 ] ] }
     waiting  = job_description()
     account.submit_job( waiting, start_in=LATER )
     region = _open_queues( signed_in, server_url )
     for description in finished[ emptied ]: expect( _jobs( _queue( region, emptied ), description ) ).to_have_count( 1 )
     asked = _accept_dialogs( signed_in )
-    _queue( region, emptied ).get_by_role( "button", name="Delete all", exact=True ).click()
+    _queue( region, emptied ).get_by_role( "button", name=f"Delete all {emptied} jobs", exact=True ).click()
     expect( _queue( region, emptied ).get_by_text( "No jobs in this queue" ) ).to_be_visible()
-    assert asked, "Delete all asks for a confirmation first"
+    assert any( question in message for message in asked ), asked
     region = _open_queues( signed_in, server_url )
     for description in finished[ kept ]: expect( _jobs( _queue( region, kept ), description ) ).to_have_count( 1 )
     expect( _jobs( _queue( region, "TODO" ), waiting ) ).to_have_count( 1 )
@@ -208,7 +210,7 @@ def test_a_job_removed_from_history_stays_removed( signed_in, server_url, accoun
     _open_queues( signed_in, server_url )
     history = signed_in.get_by_role( "list", name="Job History" )
     asked   = _accept_dialogs( signed_in )
-    _jobs( history, removed ).get_by_role( "button", name="Delete from history" ).click()
+    _jobs( history, removed ).get_by_role( "button", name="Delete", exact=True ).click()
     expect( _jobs( history, removed ) ).to_have_count( 0 )
     assert any( "Delete this job from history?" in message for message in asked ), asked
     _open_queues( signed_in, server_url )
