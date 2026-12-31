@@ -101,8 +101,9 @@ export function formatDay( value, appTimezone ) {
  * @returns {string}
  */
 export function formatDateTime( value, appTimezone ) {
+  const zone = appTimezone || configuredZone;
   const text = value ?? "";
-  if ( text === "" ) return "";
+  if ( text === "" || ( zonePending && !zone ) ) return "";
   if ( typeof text === "string" && !/\d[T ]\d{2}:/.test( text ) ) return text;
   const naive = typeof text === "string" && !/[zZ]$|[+-]\d{2}:?\d{2}$/.test( text );
   const date  = new Date( naive ? `${text}Z` : text );
@@ -113,9 +114,9 @@ export function formatDateTime( value, appTimezone ) {
   } );
   let format;
   let label = " UTC";
-  if ( appTimezone ) {
+  if ( zone ) {
     try {
-      format = formatIn( appTimezone );
+      format = formatIn( zone );
       label  = "";
     } catch {
       format = undefined;
@@ -125,13 +126,41 @@ export function formatDateTime( value, appTimezone ) {
   return `${at.year}.${at.month}.${at.day} at ${at.hour}:${at.minute}:${at.second}${label}`;
 }
 
+/** @type {string | null} */
+let configuredZone = null;
+let zonePending = false;
+
+/**
+ * Say that this page has asked the server for its zone and has no answer yet.
+ *
+ * Ensures:
+ *   - until `setConfiguredZone` is called, a caller with no zone of its own gets no time at all
+ */
+export function expectConfiguredZone() {
+  zonePending = true;
+}
+
+/**
+ * Keep the server's zone, for a caller that passes none.
+ *
+ * Ensures:
+ *   - every formatter here uses it when its own zone argument is missing or empty
+ *   - a missing or empty name forgets it, and such callers show labelled UTC
+ *
+ * @param {string | null | undefined} name
+ */
+export function setConfiguredZone( name ) {
+  configuredZone = name || null;
+  zonePending    = false;
+}
+
 /**
  * Publish the formatter for the classic-script page.
  *
  * @param {any} win
  */
 export function publishOnWindow( win ) {
-  win.LUPIN_ROW_STAMP = { formatShortStamp, formatDateTime, formatTimeOfDay, formatDay, reportRejectedZone };
+  win.LUPIN_ROW_STAMP = { formatShortStamp, formatDateTime, formatTimeOfDay, formatDay, reportRejectedZone, setConfiguredZone };
 }
 
 /* c8 ignore next */ // load-time bridge: a node test has no window, a browser always does.

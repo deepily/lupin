@@ -1135,7 +1135,7 @@ class HoldingAreaRendererImpl implements HoldingAreaRenderer {
   }
 
   private stampUpdated(): void {
-    stampFreshRead( this.updatedEl, `updated ${ formatFleetTimestamp( this.nowDateFn(), undefined ) }` );
+    stampFreshRead( this.updatedEl, `updated ${ formatFleetTimestamp( this.nowDateFn(), this.appTimezoneFn() ) }` );
   }
 
   /**

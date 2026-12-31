@@ -110,6 +110,8 @@ export interface CommonsActivityRenderer {
   unmount(): void;
   /** Test helper — synchronously trigger a full re-render. */
   forceRenderForTesting(): void;
+  /** Draw the entries again, to take a server zone that arrived late. */
+  repaint(): void;
 }
 
 // Pool snapshot shape (`GET /api/cosa-voice/voice-persona/pool`).
@@ -262,6 +264,13 @@ class CommonsActivityRendererImpl implements CommonsActivityRenderer {
   // -------------------------------------------------------------------------
   // Control sync
   // -------------------------------------------------------------------------
+
+  /**
+   * Draws the entries again when the pane is mounted.
+   */
+  repaint(): void {
+    if ( this.mounted ) this.renderAll();
+  }
 
   private syncControlsFromStore(): void {
     const f = this.store.getFilter();

@@ -368,7 +368,7 @@ def render_html( snap ):
     runs   = "".join( "<tr>" + "".join( f"<td>{esc( str( v ) )}</td>" for v in ( format_app_time( r[ "started_at" ] or "-" ), r[ "mode" ], r[ "trigger" ], r[ "failure" ] or STATUS_SHOWN.get( r[ "status" ], r[ "status" ] ), r[ "branch" ] or "-",
                       number( r[ "left_to_judge" ] ), number( r[ "backlog_total" ] ), number( r[ "judged" ] ), number( r[ "judge_calls" ] ), number( r[ "elapsed_seconds" ], ".0f" ), number( r[ "calls_per_hour" ], ".0f" ),
                       number( r[ "rate_limited" ] ), number( r[ "input_tokens" ] ), number( r[ "output_tokens" ] ), number( r[ "cache_creation_tokens" ] ), number( r[ "cache_read_tokens" ] ) ) ) + "</tr>" for r in snap[ "runs" ] )
-    days   = "".join( "<tr>" + "".join( f"<td>{esc( str( v ) )}</td>" for v in ( d[ "day" ], d[ "runs" ], number( d[ "judge_calls" ] ), number( d[ "input_tokens" ] ), number( d[ "output_tokens" ] ),
+    days   = "".join( "<tr>" + "".join( f"<td>{esc( str( v ) )}</td>" for v in ( d[ "day" ].replace( "-", "." ), d[ "runs" ], number( d[ "judge_calls" ] ), number( d[ "input_tokens" ] ), number( d[ "output_tokens" ] ),
                       number( d[ "cache_creation_tokens" ] ), number( d[ "cache_read_tokens" ] ), number( d[ "cost_usd" ], ".2f" ) ) ) + "</tr>" for d in reversed( snap[ "days" ] ) )
     return ( f"<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Duplicate check status: {esc( snap[ 'repo' ] )}</title>"
              "<style>body{font-family:sans-serif;margin:2rem}table{border-collapse:collapse;margin:1rem 0}td,th{border:1px solid #ccc;padding:.25rem .6rem;text-align:right}"

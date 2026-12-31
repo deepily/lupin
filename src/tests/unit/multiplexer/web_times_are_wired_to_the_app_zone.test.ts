@@ -51,10 +51,14 @@ test( "W7: a history entry with no server text shows the app zone's time", () =>
   renderer.unmount();
 } );
 
-for ( const factory of [ "createNotificationsHeaderRenderer", "createSubmitJobsPaneRenderer", "createBackgroundJobsRenderer" ] ) {
+for ( const factory of [ "createNotificationsHeaderRenderer", "createSubmitJobsPaneRenderer", "createBackgroundJobsRenderer", "createJobsPaneRenderer" ] ) {
   test( `boot hands the app zone to ${factory}`, () => {
     const calls = [ ...BOOT_CODE.matchAll( new RegExp( `= ${factory}\\(\\{([\\s\\S]*?)\\}\\);`, "g" ) ) ];
     assert.equal( calls.length, 1, `expected one ${factory} call, found ${calls.length}` );
     assert.match( calls[ 0 ][ 1 ], /\bappTimezoneFn\b/ );
   } );
 }
+
+test( "boot draws the commons activity again once the zone has arrived", () => {
+  assert.match( BOOT_CODE, /void clientConfigApplied\.then\(\s*\(\)\s*=>\s*commonsActivityRenderer\.repaint\(\)\s*\);/ );
+} );

@@ -782,7 +782,7 @@ class TaskListRendererImpl implements TaskListRenderer {
   }
 
   private stampUpdated(): void {
-    stampFreshRead( this.updatedEl, `updated ${formatFleetTimestamp( this.nowDateFn(), undefined )}` );
+    stampFreshRead( this.updatedEl, `updated ${formatFleetTimestamp( this.nowDateFn(), this.appTimezoneFn() )}` );
   }
 
   /**

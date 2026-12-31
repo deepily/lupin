@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import vm from "node:vm";
-import { formatDateTime, formatDay, formatTimeOfDay } from "../../../lupin_app/static/js/shared/row-stamp.js";
+import { formatDateTime, formatDay, formatTimeOfDay, setConfiguredZone } from "../../../lupin_app/static/js/shared/row-stamp.js";
 
 const HERE   = dirname( fileURLToPath( import.meta.url ) );
 const SCRIPT = resolve( HERE, "../../../lupin_app/static/js/app-zone.js" );
@@ -27,7 +27,7 @@ const AT = new Date( "2026-01-14T23:30:45Z" );   // 08:30 the next day in Tokyo
 /** Load a fresh copy of the script with the given apiCall, and collect console.error lines. */
 function loadScript( apiCall: ( endpoint: string ) => Promise<unknown> ): { zone: Zone; errors: string[] } {
   const errors: string[] = [];
-  const window  = { LUPIN_ROW_STAMP: { formatDateTime, formatDay, formatTimeOfDay } };
+  const window  = { LUPIN_ROW_STAMP: { formatDateTime, formatDay, formatTimeOfDay, setConfiguredZone } };
   const sandbox = { window, apiCall, console: { error: ( ...a: unknown[] ) => errors.push( a.map( String ).join( " " ) ) } };
   vm.createContext( sandbox );
   const zone = vm.runInContext( readFileSync( SCRIPT, "utf8" ) + "\n;LupinAppZone", sandbox, { filename: SCRIPT } ) as Zone;
@@ -58,6 +58,8 @@ test( "a loaded server zone decides every display, whatever the browser zone is,
   assert.equal( zone.day( AT ), "2026.01.15" );
   assert.equal( zone.dateTime( AT ), "2026.01.15 at 08:30:45" );
   assert.deepEqual( errors, [] );
+  assert.equal( formatTimeOfDay( AT, undefined ), "08:30", "a caller with no zone of its own now gets the server's" );
+  setConfiguredZone( null );
 } );
 
 test( "a config answer without app_timezone leaves UTC and logs an error naming the field", async () => {

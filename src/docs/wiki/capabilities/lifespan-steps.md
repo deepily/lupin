@@ -15,7 +15,7 @@ pins:
   - lupin_app.lifespan_steps.init_commons@09de028eab
   - lupin_app.lifespan_steps.start_websocket_maintenance_tasks@c5a6fbd19e
   - lupin_app.lifespan_steps.start_notification_sweep_task@d9254f3b5e
-  - lupin_app.lifespan_steps.schedule_all_clear@ba76982fad
+  - lupin_app.lifespan_steps.schedule_all_clear@03f7938cb6
   - lupin_app.lifespan_steps.print_all_clear_receipt@f4cc82677d
   - lupin_app.lifespan_steps.record_clean_shutdown@688f951127
   - lupin_app.lifespan_steps.cancel_background_task@ac52604348
@@ -33,7 +33,7 @@ pins:
 - `load_models` reads `speech to text provider`. The value `model-server` declares remote-only and calls `probe_model_server`; any other value calls `load_local_models`.
 - `init_commons` calls `start_commons` when `commons enabled` is true. It keeps whatever was built before a failure on the state object it was given.
 - `start_websocket_maintenance_tasks` and `start_notification_sweep_task` read their INI switches. The sweep switch defaults to false.
-- `schedule_all_clear`, `recover_interrupted_jobs`, `restore_jobs_at_boot` and `print_migration_banner` each catch a failure and print a warning, so boot goes on.
+- `schedule_all_clear`, `recover_interrupted_jobs`, `restore_jobs_at_boot` and `print_migration_banner` each catch a failure and print a warning, so boot goes on. The all-clear names the boot time in the app zone.
 
 ## Shutdown
 - `cancel_background_task` and `stop_commons_watcher` accept `None` and do nothing. The other stop steps print a line when they fail and carry on.

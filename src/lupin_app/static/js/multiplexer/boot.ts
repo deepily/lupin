@@ -24,6 +24,7 @@
 // Implemented per the correct semantics; recorded in 90-execution-log.md
 // Phase 3 Notes.
 
+import { expectConfiguredZone, setConfiguredZone } from "../shared/row-stamp.js";
 import { eventBus } from "./shared/EventBus";
 import { storage } from "./shared/StorageService";
 import { createAuthManager } from "./auth/AuthManager";
@@ -279,6 +280,8 @@ function bootMultiplexer(): void {
   // answer shows labelled UTC rather than the browser's zone.
   const appZone: { name: string | undefined } = { name: undefined };
   const appTimezoneFn = (): string | undefined => appZone.name;
+  // Until the server answers, no clock is drawn, so that none reads UTC for a moment.
+  expectConfiguredZone();
 
   const stores = createStores({
     eventBus,
@@ -364,9 +367,11 @@ function bootMultiplexer(): void {
       ttsPreviewConfig.urgentFloorFraction = c.tts_urgent_floor_fraction || 0;
       if (c.app_timezone) {
         appZone.name = c.app_timezone;
+        setConfiguredZone(c.app_timezone);
         renderer.setAppTimezone(c.app_timezone);
       } else {
         console.error("multiplexer: /api/config/client carries no app_timezone, so times show in UTC");
+        setConfiguredZone(null);
       }
       stores.submitJobs.setAutoFixDefault(!!c.test_fix_expediter_auto_fix_enabled);
       podcastAutoplayConfig.enabled = c.podcast_auto_play_here_on_finish === true;
@@ -375,6 +380,7 @@ function bootMultiplexer(): void {
     .catch((err) => {
       // Keep legacy's defaults (disabled, 100 chars, chorus icons). With no app_timezone, times show in UTC.
       console.error("multiplexer: the client config fetch failed, so app_timezone is unset and times show in UTC", err);
+      setConfiguredZone(null);
     });
   const podcastAutoplay = new PodcastAutoplay( { show: showPodcastOverlay, isOpen: isPodcastOverlayOpen }, () => podcastAutoplayConfig.enabled );
   onPodcastOverlayClosed( () => podcastAutoplay.onClosed() );
@@ -574,6 +580,7 @@ function bootMultiplexer(): void {
     eventBus,
     stores      : { jobs: stores.jobs },
     api         : apiClient,
+    appTimezoneFn,
     // W5 — the WS/session id sent as `websocket_id` in the per-job retry POST so
     // the server routes the re-queued job's events back to this client.
     websocketId : () => sessionIds.queueSessionId,
@@ -898,6 +905,8 @@ function bootMultiplexer(): void {
   const commonsActivityMountEl = broadcastCardMountEl.querySelector<HTMLElement>("#commons-activity-pane");
   if (commonsActivityMountEl === null) throw new Error("multiplexer: #commons-activity-pane not found inside rendered broadcast card");
   commonsActivityRenderer.mount(commonsActivityMountEl);
+  // Entries drawn before the server zone arrived show UTC; draw them again in the zone.
+  void clientConfigApplied.then( () => commonsActivityRenderer.repaint() );
   // Lane E WP13 — TTS preview-fraction slider. Storage-backed (no store): the
   // StorageService override is layered on the INI default seeded late via the
   // /api/multiplexer/config `.then` above (seedIniDefault).
