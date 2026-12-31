@@ -122,7 +122,8 @@ def test_the_fixture_draws_every_kind_of_element():
             assert parts[ -1 ][ "opacity" ] == 1 and parts[ -1 ][ "box" ] == settled_box( FIXTURE, number, name )
             assert " ".join( parts[ -1 ][ "text" ] ) == place[ "label" ]
             drawn.add( place[ "kind" ] )
-    assert drawn == set( PROCESS_KINDS ) == set( KINDS ) - set( ARCHITECTURE_KINDS )
+    assert drawn == set( PROCESS_KINDS ) - { "blackbox" }   # the cascaded review has no black box
+    assert set( PROCESS_KINDS ) == set( KINDS ) - set( ARCHITECTURE_KINDS )
     assert set( KINDS ) == set( STYLE[ "kinds" ] )
 
 
@@ -134,6 +135,15 @@ def test_each_kind_has_its_own_look( kind ):
     assert ( "<circle" in svg ) == ( kind == "person" )
     assert ( "<rect" in svg.split( 'data-element' )[ 1 ] ) == ( kind not in ( "store", "outside" ) )
     assert ( "stroke-dasharray" in svg ) == ( kind == "group" )
+
+
+def test_a_black_box_stays_black_when_a_line_names_it():
+    data = chart( { "a": { "one": at( 1, label="Box", kind="blackbox", width=2 ) } }, [ scene( "build", "a", lines=( ( "a", ), ( "a", ) ) ) ] )
+    lit  = ElementTree.fromstring( draw( data, times_of( data ), 6 ) ).find( ".//{*}g[@data-lit]" )
+    look_, named = STYLE[ "kinds" ][ "blackbox" ], lit.find( "{*}rect" )
+    assert float( lit.get( "data-lit" ) ) == 1
+    assert ( named.get( "fill" ), named.get( "stroke" ), lit.find( ".//{*}text" ).get( "fill" ) ) == ( look_[ "fill" ], look_[ "lit" ][ "stroke" ], look_[ "text" ] )
+    assert look_[ "fill" ] != STYLE[ "lit" ][ "fill" ] and look_[ "lit" ][ "stroke" ] != look_[ "stroke" ]
 
 
 def test_an_element_is_one_cell_wide_and_high_unless_it_says_otherwise():
