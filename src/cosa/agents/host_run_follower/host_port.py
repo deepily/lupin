@@ -5,10 +5,10 @@ The formats are in cosa.utils.host_run_files. This module reads what the host wr
 and writes the two requests. It also reads the run order, the small file or dict a submit names.
 """
 
-import datetime
 import json
 import os
 
+import cosa.utils.util as cu
 from cosa.agents.shared.config_loader import required_text
 from cosa.utils import host_run_files as files
 
@@ -17,11 +17,6 @@ ORDER_KEYS  = ( "arm", "model_id", "frozen_sha", "start_reds" )
 CAP_KEYS    = ( "pilot", "cap_working_days" )
 # The id used only to check an order's values before the job has its own.
 CHECK_ID    = "order"
-
-
-def _now():
-    """The current moment, with its offset."""
-    return datetime.datetime.now( datetime.timezone.utc )
 
 
 def check_order( values ):
@@ -43,7 +38,7 @@ def check_order( values ):
     missing = sorted( set( ORDER_KEYS ) - set( values ) )
     if unknown or missing: raise ValueError( f"a run order has unknown keys {unknown} and missing keys {missing}" )
     order = { **{ key : values[ key ] for key in ORDER_KEYS }, "pilot" : values.get( "pilot", False ), "cap_working_days" : values.get( "cap_working_days" ) }
-    files.build_start_request( CHECK_ID, now=_now(), **order )
+    files.build_start_request( CHECK_ID, now=cu.get_current_datetime_raw(), **order )
     return order
 
 
@@ -79,7 +74,7 @@ NOTHING_LEFT = "nothing_left"
 class HostRunFiles:
     """The host port of the follower job: the requests folder and the status folder."""
 
-    def __init__( self, folder=None, now=_now ):
+    def __init__( self, folder=None, now=cu.get_current_datetime_raw ):
         """
         Remember where the two folders are.
 

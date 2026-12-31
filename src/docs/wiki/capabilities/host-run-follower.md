@@ -10,11 +10,11 @@ pins:
   - cosa.agents.host_run_follower.job.HostRunFollowerJob.run_id@64a14146cc
   - cosa.agents.host_run_follower.job.progress_words@4fcf7263c9
   - cosa.agents.host_run_follower.job.token_words@2403a324df
-  - cosa.agents.host_run_follower.host_port.HostRunFiles@5870afd457
+  - cosa.agents.host_run_follower.host_port.HostRunFiles@8164812697
   - cosa.agents.host_run_follower.host_port.HostRunFiles.read@f61923e934
   - cosa.agents.host_run_follower.host_port.HostRunFiles.request_start@5fb2e1abbf
   - cosa.agents.host_run_follower.host_port.HostRunFiles.request_stop@0b13ae8e07
-  - cosa.agents.host_run_follower.host_port.check_order@f78b01b9b1
+  - cosa.agents.host_run_follower.host_port.check_order@e879d0d3a7
   - cosa.agents.host_run_follower.host_port.read_order_file@cb13eccc55
   - cosa.rest.job_persistence.is_building_reattached_job@036fd487be
 ---
