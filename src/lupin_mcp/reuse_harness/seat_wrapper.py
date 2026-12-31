@@ -551,7 +551,7 @@ def open_to_seat( home, run_id, checkout, root, bundle ):
     return found
 
 
-def locked( home, run_id, source, sink, checkout=Path( CHECKOUT ), root=TEST_ROOT, bundle=BUNDLE ):
+def locked( home, run_id, source, sink, checkout=CHECKOUT, root=TEST_ROOT, bundle=BUNDLE ):
     """
     Answer that the account is locked out only when it can read nothing a run must not read.
 
@@ -560,6 +560,7 @@ def locked( home, run_id, source, sink, checkout=Path( CHECKOUT ), root=TEST_ROO
         - Refused naming what is still open
     """
     check_id( RUN_ID, run_id, "run id" )
+    checkout = Path( checkout )
     if not readable( checkout / "src" / "lupin_mcp" ): raise Refused( f"{checkout}/src/lupin_mcp cannot be read, so this check proves nothing" )
     found = open_to_seat( home, run_id, checkout, root, bundle )
     if found:
