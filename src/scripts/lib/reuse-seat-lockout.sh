@@ -2,7 +2,7 @@
 # Close to the seat account what a run must not read. Run it as root on the test VM; reuse-seat-install.sh runs it too.
 #   sudo bash src/scripts/lib/reuse-seat-lockout.sh
 # It works from what the account needs, and closes everything else: every entry of the experiment folder but the ones in
-# the first list below, and every entry of the harness's checkout but its .venv and src. In src it closes the web client and
+# the first list below, and every entry of the harness's checkout but its .venv, src and node_modules/typescript. In src it closes the web client and
 # the tests, and every picture, and outside that folder the pushed git bundle. It moves earlier runs and the old full
 # checkout out of the seat's home, to a folder only root can enter. It deletes nothing. Run it again before each build:
 # files made after a run are readable until then. It refuses while a build runs. The wrapper's "locked" verb has the last word, at every run's start.
@@ -32,7 +32,7 @@ done
 # Taking the others' bits off stops the seat account from reading or entering; the owner keeps access. The two lists match
 # SEAT_MAY_ENTER and IN_CHECKOUT in seat_wrapper.py, and a test holds them equal.
 SEAT_MAY_ENTER="lupin browsers uv-python uv-cache profiles test-trees"
-IN_CHECKOUT=".venv src"
+IN_CHECKOUT=".venv src node_modules"
 close() { if [ -e "$1" ] && [ ! -L "$1" ]; then chmod o-rwx "$1"; fi; }
 close_all_but() {    # <folder> <names that stay open>
     local path
@@ -42,6 +42,14 @@ close_all_but() {    # <folder> <names that stay open>
 }
 close_all_but "$EXPERIMENT_DIR" "$SEAT_MAY_ENTER"
 close_all_but "$CHECKOUT" "$IN_CHECKOUT"
+# The reuse server reads the TypeScript compiler here, and nothing else in it: jscpd, a duplicate detector, would spoil a
+# build's count. The folder is opened again, because an earlier lockout closed it, and every other entry is closed.
+IN_PACKAGES="typescript"
+PACKAGES="$CHECKOUT/node_modules"
+if [ -d "$PACKAGES" ] && [ ! -L "$PACKAGES" ]; then
+    chmod o+rx "$PACKAGES"
+    close_all_but "$PACKAGES" "$IN_PACKAGES"
+fi
 for path in "$CHECKOUT/src/lupin_app/static" "$CHECKOUT/src/tests" "$BUNDLE" "$EXPERIMENT_DIR"/test-trees/*; do
     close "$path"
 done
