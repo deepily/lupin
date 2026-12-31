@@ -30,7 +30,6 @@ It falls back to `"tool"` when the transcript's `tool_use` block has none, which
 The REST backlog serves the identical field, because both doors build blocks with one mapper.
 
 **A `tool_result` carries the `name` of the call it answers**, paired by `tool_use_id`.
-Mobile renders it as "Result — <name>".
 The result arrives in a later record than its call, and on the live stream often in a later poll.
 So the server keeps one `tool_use_id` → name index per watched seat, across polls.
 The index is bounded at 4096 pairings, with the oldest evicted.
@@ -48,11 +47,7 @@ A window's edge is where they can differ: the live index may still remember a ca
 
 **A block's `kind` comes from the content block's type, never from the record's role**. In a census of 8,115 records across four recent lupin transcripts, **760 of the 1,026 `user` records carried tool results**. A role-based mapping would render three quarters of them as fake human turns.
 
-**`kind` decides the renderer, and prose and tool content do not share one**. `text` renders as markdown. `tool_call`, `tool_result` and `thinking` render as **plain text** (`<pre>` / `textContent` on the web), collapsed and truncated.
-`thinking` is folded and expandable. **A kind the client does not recognise renders as plain text — never dropped, never thrown on**. The mapper is open-ended by choice.
-So a switch over three literals with no fallback would render nothing, silently, in the one surface whose whole job is to show everything.
-The risk here is **mangling, not injection**.
-A markdown renderer turns a raw file dump into markup, so `#` becomes a heading and a diff renders wrong.
+**`kind` says what the content is**. `text` is markdown. `tool_call`, `tool_result` and `thinking` are plain text, and so is any kind a client does not recognise. A client never drops an unknown kind.
 
 **Blocks are budgeted**. A block over its budget arrives with `truncated: true` and the full text is available over REST. Following `routers/tasks.py`, **`budget == 0` means unbounded, not zero** — keep that sense rather than inventing a `cap` that reads the opposite way.
 
@@ -73,7 +68,7 @@ A markdown renderer turns a raw file dump into markup, so `#` becomes a heading 
 | `ended` | The **seat** exited. **Defined, not emitted today:** no producer is wired; the plan is the `SessionEnd` hook plus a staleness fallback | stop expecting frames. The pane is final, not merely quiet |
 | `rotated` | The `file_epoch` changed: a `/clear` swapped the transcript path, or the file was truncated in place | drop the buffer and offset, re-fetch the backlog over REST |
 | `epoch_mismatch` | The watch named an epoch that is no longer current | same as `rotated` — clear and re-fetch. **No blocks accompany this frame** |
-| `refused` | The server will not serve this watch; the frame's **`reason`** says why. Two reasons today: `not_found` — no such seat, or its transcript file is not here. `admin_only` — the caller's session does not hold the admin role (newer behaviour; before that a non-admin watch got a generic `error` frame, which a refused `cc_transcript_unwatch` still gets). The frame carries `file_epoch: null`. **Final:** no watcher is registered, no tailer starts, no blocks follow | show a static message, keep no buffer, do not retry. The web pane's status line reads **"Session not found"** for `not_found` and "Watch refused" for any other or missing reason |
+| `refused` | The server will not serve this watch; the frame's **`reason`** says why. Two reasons today: `not_found` — no such seat, or its transcript file is not here. `admin_only` — the caller's session does not hold the admin role (newer behaviour; before that a non-admin watch got a generic `error` frame, which a refused `cc_transcript_unwatch` still gets). The frame carries `file_epoch: null`. **Final:** no watcher is registered, no tailer starts, no blocks follow | show a static message, keep no buffer, do not retry. |
 
 A **real idle seat** is not refused: its transcript exists, so it resolves and reads `live` even with nothing new to send.
 

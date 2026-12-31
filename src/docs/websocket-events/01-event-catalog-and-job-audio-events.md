@@ -86,7 +86,7 @@ Notifies when a job moves between queues (todo → running → done/dead). Repla
 
 ### `job_paused`
 
-Emitted when a todo queue job is paused via `PATCH /api/queue/todo/{id}/pause`. User-scoped — sent to the job's owner. The frontend handler updates the card in-place (adds `.job-paused` class, paused badge, swaps button icon to ▶).
+Emitted when a todo queue job is paused via `PATCH /api/queue/todo/{id}/pause`. User-scoped — sent to the job's owner. `paused` is `true`: the job stays in the todo queue and does not run until it is resumed.
 
 **Payload**:
 ```json
@@ -102,7 +102,7 @@ Emitted when a todo queue job is paused via `PATCH /api/queue/todo/{id}/pause`. 
 
 ### `job_resumed`
 
-Emitted when a paused todo queue job is resumed via `PATCH /api/queue/todo/{id}/resume`. User-scoped — sent to the job's owner. The frontend handler clears the paused state (removes `.job-paused` class, removes badge, swaps button icon back to ⏸).
+Emitted when a paused todo queue job is resumed via `PATCH /api/queue/todo/{id}/resume`. User-scoped — sent to the job's owner. `paused` is `false`: the job may run again.
 
 **Payload**:
 ```json
@@ -149,7 +149,7 @@ Use it to tell which utterance a completion or an error belongs to. A completion
 
 **Audio chunks carry no id.** A chunk is a bare binary frame with no envelope. The first `audio_streaming_status` of a stream arrives before its first chunk and names the utterance. That is enough while one stream at a time is open on the socket. If two streams are open at once their chunks interleave on the socket, and nothing in a chunk says which stream sent it.
 
-Both browser clients send an id with every speech request. Each drops a complete or error frame that names another utterance. In the multiplexer the code is `wireTtsPlayback.ts` and `AudioStore.ts`. In `notifications.js` it is `nextUtteranceId` and `namesAnotherUtterance`.
+Both browser clients send an id with every speech request. Each drops a complete or error frame that names another utterance.
 
 The code is `read_utterance_id` and `stream_frame` in `src/cosa/rest/routers/speech.py`. The test that drives two overlapping streams through the assembled app is `src/tests/unit/test_overlapping_speech_streams_carry_their_own_utterance_id.py`.
 

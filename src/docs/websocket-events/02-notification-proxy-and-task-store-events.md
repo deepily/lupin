@@ -34,7 +34,7 @@ Triggers a sound notification on the client (e.g., chime on job completion).
 
 Broadcast when a response-required notification times out without user response. The server applies the `response_default` (if set) and closes the SSE stream.
 
-It is also broadcast when a user closes a card with the ✕. Then `default_used` is `null`, `timeout` is `false` and the payload adds `"dismissed": true`.
+It is also broadcast when a user dismisses a notification. Then `default_used` is `null`, `timeout` is `false` and the payload adds `"dismissed": true`.
 
 **Payload**:
 ```json
@@ -65,7 +65,7 @@ Broadcast when a user submits a response to a response-required notification. Al
 
 ### `commons_activity`
 
-**New** — Real-time push of new commons-topic entries to the broadcast-card Recent Activity stream. Powers the admin-oversight surface described in the commons traffic visibility design, which Rick's R&D cut removed from the tree (the git history has it).
+**New** — Real-time push of new commons-topic entries.
 
 Wrapped in the canonical `notification_queue_update` envelope with `notification.type == "commons_activity"`. Fired by `CommonsActivityWatcher` (FastAPI-side daemon in `src/cosa/rest/commons_activity_watcher.py`) on each ~1s tick when new entries land in the commons store on any non-excluded topic. Recipient is resolved best-effort from `metadata.sender_user_id` first, then a bridge-owner lookup keyed by `sender_session_id`; falls back to broadcast-to-all-authenticated-WS in single-user dev.
 
@@ -88,9 +88,9 @@ Gated by two INI keys (both default True):
 }
 ```
 
-`topic_kind` is `"reserved"` for `broadcasts` + `broadcast-acks`; `"free-form"` otherwise. The client uses this to decide whether to render a topic-chip prefix (ratified: free-form gets a chip; reserved doesn't). Excluded topics (`presence` + `system-events` by default per `commons traffic visibility exclude topics`) never appear in this stream.
+`topic_kind` is `"reserved"` for `broadcasts` + `broadcast-acks`; `"free-form"` otherwise. Excluded topics (`presence` + `system-events` by default per `commons traffic visibility exclude topics`) never appear in this stream.
 
-Client handling: `notifications.js::_handleCommonsActivityWS()` prepends the new entry to `#commons-recent-activity-entries`, preserving newest-first ordering.
+
 
 ---
 
@@ -118,9 +118,7 @@ Site (b) is the self-state-change push, which always fires on POST `/api/cosa-vo
 - `displaced` (optional). `true` when this session was forcibly deactivated because another session activated in solo mode
 - `displaced_by` (optional). The session_id that displaced this one (only present when `displaced: true`)
 
-Client handling:
-- Legacy UI: `notifications.js::handleConversationModeChanged()` (line ~5552) — client-side maps `payload.on → conversation_mode_active` for the legacy in-memory state model. The legacy handler kept its original method name for callsite stability.
-- Multiplexer UI: `src/lupin_app/static/js/multiplexer/stores/SenderStore.ts`. `STATE_UPDATE_TYPES` Set includes both `"speakerphone_changed"` (current wire) `AND` `"conversation_mode_changed"` (post-rename target, in case the type is ever re-renamed back). Reducer reads `payload.active ?? payload.on` to accept either field name. **Forward-compat bridge** — implementer can rename either direction without breaking the client. See `2026-05-19 Run 3 cascade Section D` for the Path iii bridge ratification rationale.
+A client reads `payload.active`, or `payload.on`, as the session's new state.
 
 **INI subscription**: included in `lupin-app.ini` `websocket available events` (line 741). Subscribed by both legacy and multiplexer clients via the WS auth handshake.
 
@@ -140,7 +138,7 @@ Retired in v0.2.5. Nothing in the server emits it. The name is still listed in `
 
 ### `task_store_changed` (Server → Client)
 
-Slices 1 to 3. An **invalidation**, not a delta: it says "the task store committed a change, re-read", and carries just enough to see what moved. Three panes re-read on it: Task List (`TaskListStore`), Holding Area (`HoldingAreaStore`) and Finished Tasks (`FinishedTasksStore`), each by waiting out a read already in flight. The 60-second poll stays as the safety net, so a missed frame costs a late refresh, never a wrong board.
+Slices 1 to 3. An **invalidation**, not a delta: it says "the task store committed a change, re-read", and carries just enough to see what moved. A client re-reads the task data it holds. A missed frame costs a late refresh, never wrong data, since a client also polls.
 
 **When**: once per database session that **commits** after appending one or more `TaskEvent` rows through `TaskRepository._append_event`. Three events in one commit are one frame. A rolled-back session emits nothing. Emitter: `src/cosa/rest/task_store_change_notifier.py`, wired in `lupin_app/main.py`.
 
@@ -157,16 +155,10 @@ Slices 1 to 3. An **invalidation**, not a delta: it says "the task store committ
 }
 ```
 `to_status` is `null` for a label without `->` (`patched`, `amended`, `chased`).
-The frame on the wire also carries a `timestamp` field, added to every event by `WebSocketManager`; the web client strips it.
-
-**What the web client does with it**: each of the three stores waits out any read already in flight and then starts one more. So the read it shows began after the push. A burst of pushes shares that one read. The 60-second poll continues as the fallback.
-
-**What the legacy page does with it** (slice 3): `notifications.js` carries the name in its queue-socket list (`_buildQueueAuthMessage`, never the audio one).
-`_handleTaskStoreChanged` re-reads its task list through `_refreshTaskListAfterWrite`.
-It re-reads its finished-tasks pane through `refreshFinishedTasks`. A pane whose 60-second poll was never started is left alone, and so is a task list whose poll was stopped. A push that lands during a finished-tasks read in flight is owed one more read when that read ends. A burst of pushes shares that one read.
+The frame on the wire also carries a `timestamp` field, added to every event by `WebSocketManager`.
 
 **Subscribers**: any session subscribed to it (default `"*"`).
-The web `QueueTransport` and the legacy `notifications.js` page subscribe.
+
 **Not covered**: writers in a process that does not run the websocket manager emit nothing.
 The `:8001` arbiter's straggler-ticket and follow-through writes are such writers. Their rows show up on the next poll. Delivery is to **all** connected sessions, like the unscoped task poll; scoping by role is an open design question.
 

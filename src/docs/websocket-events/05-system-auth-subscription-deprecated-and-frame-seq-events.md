@@ -181,7 +181,7 @@ The following event was renamed during the Speakerphone solo/chorus refactor (th
 |-----------------|-------------|
 | `conversation_mode_changed` | `speakerphone_changed` (semantic payload identical; `payload.on` carries the boolean state) |
 
-The deprecated name is `NOT` in the `valid_types` whitelist; pushing it returns HTTP 400. The multiplexer `SenderStore` accepts both names client-side as a **forward-compat bridge** in case the event is ever re-renamed back. See `speakerphone_changed` entry above for details.
+The deprecated name is `NOT` in the `valid_types` whitelist; pushing it returns HTTP 400. A client may accept both names, so that a later rename breaks nothing. See `speakerphone_changed` entry above for details.
 
 ---
 
