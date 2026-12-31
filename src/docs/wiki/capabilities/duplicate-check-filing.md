@@ -7,7 +7,7 @@ pins:
   - lupin_mcp.duplicate_check_filing.NoTriageOwner@022bda2814
   - lupin_mcp.duplicate_check_filing.triage_owner@3840583446
   - lupin_mcp.duplicate_check_filing.run_key@de1b250297
-  - lupin_mcp.duplicate_check_filing.triage_payload@61378466b7
+  - lupin_mcp.duplicate_check_filing.triage_payload@c4fe3639e2
   - lupin_mcp.duplicate_check_filing.triage_payloads@ffcb9b5e9f
   - lupin_mcp.duplicate_check_filing.fit_body@88ea131cfc
   - lupin_mcp.duplicate_check_filing.read_pending@90d2acdec8
@@ -26,7 +26,7 @@ pins:
 - `correlation_key( id, text, prefix )` is the job row's prefix and 16 hex digits of a sha256 over the id and the text's hash. It holds no date. `for_record( finding, prefix )` drops the text and adds the key, so a result file can be refiled with no source to hand.
 - `triage_owner( declared, roster, project )` returns the lowercase persona key of the roster entry that matches the configured manager, whatever the case or accent. It never guesses. The error for a name not on the roster points at the `external repo <project> triage owner` setting. An empty roster raises `NoTriageOwner`, and so does a configured name that is blank, a role label or not on the roster. A row never lands on a role label or on a seat of another project.
 - `run_key( keys, prefix )` is the prefix, `run-` and 16 hex digits of the sha256 of the sorted finding keys. The same findings give the same row key.
-- `triage_payload( findings, owner, day, context, prefix )` builds one P5 task with no status, so the store's holding default applies. The repo context gives the project, the accountable manager and the title prefix. The title reads `[LUPIN] Duplicate check <day>:` for Lupin and asks whether the new functions should reuse existing ones.
+- `triage_payload( findings, owner, day, context, prefix )` builds one P5 task with no status, so the store's holding default applies. The repo context gives the project, the accountable manager and the title prefix. The title reads `[LUPIN] Duplicate check <day>:` for Lupin and asks whether the new functions should reuse existing ones. The day is year, month and day joined by dots.
 - The body holds one `judge: <model id>` line for each model that ruled, so an Opus row says `judge: claude-opus-5-5`.
 - The body says why the row exists and what to do: a `DUPCHECK-VERDICT` line per function, see [[duplicate-check-verdict-lines]]. It names the owner. It lists up to 200 findings, each with up to 5 of the definitions it repeats and a count of the rest. `created_by` is "<owner> (duplicate-check-daily)" with no session id.
 - The payload also carries `finding_keys`, every finding's key, so the filer can mark them triaged. The key is removed before the create.

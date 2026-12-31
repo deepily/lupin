@@ -132,7 +132,7 @@ def triage_payload( findings, owner, day, context, prefix=KEY_PREFIX ):
               f"Write one DUPCHECK-VERDICT line per function with lupin_mcp.duplicate_check_verdicts; it amends this row.\n"
               f"Window: {findings[ 0 ][ 'window' ][ 'start' ]}..{findings[ 0 ][ 'window' ][ 'end' ]}. Owner: {owner[ 'owner' ]} ({owner[ 'note' ]}).\n"
               f"Correlation: one row per batch of findings, key {key}; a function already on an earlier row is not listed again.\n{judge}\n" + "\n".join( lines ) )
-    return { "item_class": ITEM_CLASS, "title": f"{lead} Duplicate check {day.day} {day.strftime( '%b' )}: decide whether {count} new function(s) should reuse existing ones",
+    return { "item_class": ITEM_CLASS, "title": f"{lead} Duplicate check {day.strftime( '%Y.%m.%d' )}: decide whether {count} new function(s) should reuse existing ones",
              "project": context[ "task_project" ], "created_by": filer_created_by( owner[ "owner" ], CREATED_BY ), "body": body, "owner_persona": owner[ "owner" ], "accountable_manager": canonical_persona_key( context[ "accountable_manager" ] ),
              "priority": PRIORITY, "correlation_key": key, "finding_keys": keys }
 

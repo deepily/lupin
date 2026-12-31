@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.duplicate_check_daily.adaptive_run@634bdf1c1b
   - lupin_mcp.duplicate_check_daily.chunk_for@77597b14ca
-  - lupin_mcp.duplicate_check_daily.announce@7dda332be0
+  - lupin_mcp.duplicate_check_daily.announce@8a466496bd
   - lupin_mcp.duplicate_check_daily.backoff_until@934c9d09e7
   - lupin_mcp.duplicate_check_daily.usage_since@b98940389b
   - lupin_mcp.duplicate_check_daily.live_noter@616613f854
@@ -26,7 +26,7 @@ The hourly mode of `lupin_mcp.duplicate_check_daily` (`--adaptive`), the alerts 
 
 ## Alerts and the summary
 - Every notice from `announce` names the folder's repo, and every link opens that repo's status page (`/app/duplicate-check?repo=<repo>`).
-- `announce` sends an urgent alert for a failed run (a branch-guard refusal sent its own). It sends one for a rate limit and one for 20 or more calls that judged nothing. It sends one more when the projected zero date moves later by more than a day. A run that did something or left a backlog gets one low-priority note.
+- `announce` sends an urgent alert for a failed run (a branch-guard refusal sent its own). It sends one for a rate limit, giving the back-off end in the app timezone, and one for 20 or more calls that judged nothing. It sends one more when the projected zero date moves later by more than a day. A run that did something or left a backlog gets one low-priority note.
 - A run that failed on an exception speaks only the stage or prerequisite and the error type. Any other failure speaks its failure line without the judge errors. The whole error and the judge call errors go in its abstract, because the server drops a long spoken message whole.
 - A hook that is missing sends nothing, and one that raises is ignored, so a broken notifier never changes what a run recorded.
 - `live_urgent` and `live_noter` send through `live_notifier` ([[duplicate-check-branch-guard]]) as an urgent alert and as a low-priority progress note.
