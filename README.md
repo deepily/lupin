@@ -14,7 +14,7 @@
 
 `FastAPI` | `Voice I/O` | `PEFT/LoRA` | `PostgreSQL + pgvector` | `Claude Agent SDK` | `MCP Protocol`
 
-Current version: **v0.2.5** (dev) | License: Apache 2.0 (the `LICENSE` file)
+Current version: **v0.2.6** (dev) | License: Apache 2.0 (the `LICENSE` file)
 
 ---
 
@@ -108,11 +108,17 @@ Voice flows end-to-end: browser microphone through agent execution into Claude C
 
 ---
 
-## What's New in v0.2.5
+## What's New in v0.2.6
 
-v0.2.5 ran from 29 November to 6 December 2026. Lupin's code-health tools now run on the lupin-mobile app and the kernel repos, with Dart support. They are the duplicate check, reuse review, wiki librarian, search vectors, shadow audit and doc lint. They are also an installable package that any registered repo can take on with one command. Each seat now publishes what it is doing to a fleet map in both web clients. The trust system is gone, and one approved-job door replaces the podcast-for-Rick doors. All 15 rows of the merge pyramid passed on 6 December.
+v0.2.6 ran from 6 to 31 December 2026. Lupin can now show its work: an important UI fix ships with a recorded, narrated video, and a process can become a short animated explainer. It built the harness for an experiment that asks whether reuse tools make agents write fewer duplicates. Seats on the dev server and the test VM can message each other. The job queue survives restarts and stays cleared when cleared. All 15 rows of the merge pyramid passed on 31 December.
 
-Full highlights: [WHATS-NEW.md](WHATS-NEW.md) · per-version summaries: [VERSION-HISTORY.md](VERSION-HISTORY.md) · per-feature detail: [CHANGELOG.md](CHANGELOG.md)
+### ▶ [Watch: Your PR is a postmortem](https://drive.google.com/file/d/1k9y0h2Kk5tfaf6tbngPEAgzSPTBWsIXg/view?usp=drivesdk)
+
+Human attention before and after Lupin AF, in 3 minutes 35 seconds. Humans moved from blocking every step, into planning and using. Lupin drew, checked and narrated this video itself.
+
+**Also worth a look:** [How a cascaded plan review works](https://drive.google.com/file/d/1jr66gDvEuAmYrWB8C8NwnEw0A2gMn51W/view?usp=drivesdk), 79 seconds on the step that attacks a plan before anything is built.
+
+Full highlights: [WHATS-NEW.md](WHATS-NEW.md) · per-version summaries: [VERSION-HISTORY.md](VERSION-HISTORY.md) · older per-feature detail, up to v0.1.5: [CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -311,9 +317,9 @@ Bug Fix Expediter (dead-job auto-recovery), Test Fix Expediter (test-failure aut
 
 ## Version history
 
-**v0.2.5** (29 November – 6 December 2026) — Lupin's code-health tools now run on a second repository. They are the duplicate check, reuse review, wiki librarian, search vectors, shadow audit and doc lint, and they cover lupin-mobile (Dart) and the kernel repos. They became an installable package that any registered repository takes on with one command ([how-to](src/docs/code-health-onboarding.md)). Each seat now publishes what it is doing to a fleet map in both clients. The trust system was retired, and one approved-job door replaced the podcast-for-Rick doors. All 15 rows of the merge pyramid passed on 6 December, with server start-up coverage folded into the 100% gate.
+**v0.2.6** (6 – 31 December 2026) — Lupin can now show its work. An important UI fix ships with a recorded, narrated video. A process can become a short animated explainer. It built the harness for an experiment that asks whether reuse tools make agents write fewer duplicates. Seats on the dev server and the test VM can message each other. The job queue survives restarts and stays cleared when cleared. All 15 rows of the merge pyramid passed on 31 December.
 
-*Earlier releases (v0.2.4 back to v0.1.3) are in [VERSION-HISTORY.md](VERSION-HISTORY.md). The current release's full narrative is in [WHATS-NEW.md](WHATS-NEW.md).*
+*Earlier releases (v0.2.5 back to v0.1.3) are in [VERSION-HISTORY.md](VERSION-HISTORY.md). The current release's full narrative is in [WHATS-NEW.md](WHATS-NEW.md).*
 
 [Full changelog](CHANGELOG.md)
 
@@ -321,7 +327,7 @@ Bug Fix Expediter (dead-job auto-recovery), Test Fix Expediter (test-failure aut
 
 ## Project status
 
-Lupin is an active research platform at v0.2.4 (dev). Developed by a solo engineer, it combines voice-first agent orchestration and PEFT fine-tuning into a production-grade stack. The stack is backed by 62,368 automated tests across seven tiers (Python unit, TypeScript unit, WebSocket, smoke, integration, Playwright E2E, parity oracle). It has full CI discipline and a FastAPI + PostgreSQL + pgvector architecture. Lupin has evolved from single-user PoC sketches into a multi-user platform running on GCP. The refactorings were ambitious and were made possible by Claude Code and the [Planning is Prompting](https://github.com/deepily/planning-is-prompting) methodology.
+Lupin is an active research platform at v0.2.6 (dev). Developed by a solo engineer, it combines voice-first agent orchestration and PEFT fine-tuning into a production-grade stack. The stack is backed by 62,368 automated tests, counted on 4 November 2026, across seven tiers. The tiers are Python unit, TypeScript unit, WebSocket, smoke, integration, Playwright E2E and parity oracle. It has full CI discipline and a FastAPI + PostgreSQL + pgvector architecture. Lupin has evolved from single-user PoC sketches into a multi-user platform running on GCP. The refactorings were ambitious and were made possible by Claude Code and the [Planning is Prompting](https://github.com/deepily/planning-is-prompting) methodology.
 
 ---
 
@@ -432,7 +438,7 @@ Each band below is a talk that could exist.
 
 **The automate-everything test pyramid**
 
-- 62,368 test cases across seven tiers
+- 62,368 test cases across seven tiers, counted on 4 November 2026
 - Python unit
 - TypeScript unit
 - integration

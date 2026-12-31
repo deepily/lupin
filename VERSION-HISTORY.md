@@ -10,6 +10,8 @@ The current release's full narrative is in [WHATS-NEW.md](WHATS-NEW.md); the nar
 
 **The trust system is obsolete as of v0.2.4** and is removed in v0.2.5: [decision record](src/docs/decisions/2026.11.29-trust-system-removed.md). Entries below are left as written.
 
+**v0.2.5** (29 November – 6 December 2026) — Lupin's code-health tools now run on a second repository. They are the duplicate check, reuse review, wiki librarian, search vectors, shadow audit and doc lint, and they cover lupin-mobile (Dart) and the kernel repos. They became an installable package that any registered repository takes on with one command ([how-to](src/docs/code-health-onboarding.md)). Each seat now publishes what it is doing to a fleet map in both clients. The trust system was retired, and one approved-job door replaced the podcast-for-Rick doors. All 15 rows of the merge pyramid passed on 6 December, with server start-up coverage folded into the 100% gate.
+
 **v0.2.4** (17 – 29 November 2026) — it measured whether the decision proxy can forecast Rick's answers well enough to act on them. Most added context did not help, and on yes/no questions always answering yes still beats the predictor. Haiku forecasts whole answers better than the old baseline. A principle learner was built, with frozen gold labels and a judge that scores forecasts by meaning. Those results are the case for retiring the trust system in v0.2.5. The test VM can now be promoted from the jobs page with Run now. All 15 rows of the merge pyramid passed on 29 November.
 
 **v0.2.3** (4 – 17 November 2026) — finished three things v0.2.2 left open. The decision proxy's 18 known defects were fixed and its trust model became a setting, with plain counting the default. The reuse backlog was judged: saved rulings rescued, Opus judging the rest under a daily budget, and 356 duplicate-check findings triaged. All 24 background jobs got a switch the running job honours. Both web clients show one merged jobs list, and the backup shrank from 22.3 GB to 5.3 GB.
@@ -39,6 +41,23 @@ The current release's full narrative is in [WHATS-NEW.md](WHATS-NEW.md); the nar
 ## Full release narratives
 
 The narrative highlights for earlier releases, newest first, as they were written.
+
+### What's New in v0.2.5 — code health in a second repo, code health as a package, and a map of the fleet
+
+v0.2.5 ran from 29 November to 6 December 2026: 825 commits (790 without merges) across 1,924 files. It took Lupin's code-health tools out of Lupin. They now run on the lupin-mobile app and on the kernel repos, and any registered repo can install them with one command. Alongside that it added a fleet map, retired the trust system, and replaced the podcast-for-Rick doors with one approved-job door.
+
+- **The code-health tools run on a second repo.** They run on lupin-mobile as well as Lupin, with Dart support. They are the duplicate check, reuse review, wiki librarian, search vectors, shadow audit and doc lint. Every job card names the repo it serves.
+- **Code health is an installable package.** One command, `python -m lupin_mcp.code_health_onboard`, registers a repo and sets up its hooks and scheduled jobs. The steps are in [code-health-onboarding.md](src/docs/code-health-onboarding.md). A per-repo merge gate runs doc lint and the reuse gate on the `:8000` test server.
+- **Kernel onboarding.** The unified-headless-wrapper kernel and its builder come under the code-health tools. A pre-deploy check blocks a test-VM deploy whose settings lack one the kernel requires.
+- **Fleet map.** Each seat publishes a short report of what it is doing. An overlay in both web clients matches those reports against fleet state and the task store, and a "blocked on me" pop-up messages the manager.
+- **Trust system retired.** Its code, pages, settings, tests, docs and two database tables are gone ([decision record](src/docs/decisions/2026.11.29-trust-system-removed.md)).
+- **One approved-job door.** It replaces `podcast_for_rick` and its three old doors: a yes on a card starts that card's job.
+- **Action-required cards sit above the open pane** in horizontal layout, instead of replacing the abstract or document, in both clients.
+- **Tests and gates.** Flaky and order-dependent tests were fixed. The PR gate runs 15 steps, and its coverage now includes the test server's own start-up code.
+
+**The full pyramid**
+
+All 15 rows of the merge pyramid passed on 6 December. Unit gave 52,022 passed, cosa 10,969, TypeScript 7,187, e2e half A 617, half B 607 and integration 494. Coverage was 100% of 124,863 Python statements and 36,506 branches, including the test server's start-up code.
 
 ### What's New in v0.2.4 — forecasts measured against real answers, a principle learner with a judge, and a test VM you can promote with one button
 
