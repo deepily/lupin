@@ -48,6 +48,7 @@ def stream( *events, first="default" ):
 
 
 PROBE_OK  = stream()
+WORKING   = json.dumps( { "status" : "ok", "cause" : "LOW_CONFIDENCE", "causes" : [ "LOW_CONFIDENCE" ] } )
 NOTHING   = init( tools=[ "Bash", "Read" ], skills=[], slash_commands=[] )
 
 
@@ -166,6 +167,54 @@ def test_a_session_output_with_no_usable_init_event_is_refused_because_a_denied_
     assert caught.value.code == err.PROBE_BLIND
 
 
+def called( content, is_error=False, surface=arms.SURFACE_CHECK_EXISTS ):
+    """Return a session that lists every tool and calls one, with the given result."""
+    return stream( tool_use( arms.DENY_RULES[ surface ] ), tool_result( content=content, is_error=is_error ) )
+
+
+@pytest.mark.parametrize( "content, is_error", [
+    ( WORKING, False ),
+    ( [ { "type" : "text", "text" : WORKING } ], False ),
+    ( json.dumps( { "status" : "ok", "pages" : { "configuration" : "# Configuration" } } ), False ),
+    ( "MCP tool response (99999 tokens) exceeds maximum allowed tokens. Saved to a file.", True ),
+] )
+def test_a_tool_that_answered_its_call_works( content, is_error ):
+    assert session.surface_worked( called( content, is_error ), arms.SURFACE_CHECK_EXISTS ) is True
+
+
+@pytest.mark.parametrize( "content, is_error, reason", [
+    ( json.dumps( { "status" : "ok", "cause" : "KEY_UNREADABLE", "causes" : [ "KEY_UNREADABLE" ] } ), False, "KEY_UNREADABLE" ),
+    ( json.dumps( { "status" : "ok", "causes" : [ "LOW_CONFIDENCE", "CALL_FAILED" ] } ), False, "CALL_FAILED" ),
+    ( json.dumps( { "status" : "ok", "cause" : "INDEX_STALE" } ), False, "INDEX_STALE" ),
+    ( json.dumps( { "status" : "error", "error" : "DEPENDENCY_MISSING" } ), False, "DEPENDENCY_MISSING" ),
+    ( json.dumps( { "status" : "ok", "pages" : { "configuration" : { "error" : "NOT_FOUND" } } } ), False, "pages not read: configuration" ),
+    ( "[1]", False, "no object" ),
+    ( "not json", False, "not JSON" ),
+    ( "the server went away", True, "ended in an error" ),
+] )
+def test_a_tool_that_is_listed_but_fails_its_call_does_not_work( content, is_error, reason, capsys ):
+    output = called( content, is_error )
+    assert session.surface_answered( output, arms.SURFACE_CHECK_EXISTS ) is True
+    assert session.surface_worked( output, arms.SURFACE_CHECK_EXISTS ) is False
+    assert reason in capsys.readouterr().err
+
+
+@pytest.mark.parametrize( "events, reason", [ ( [], "never called it" ), ( [ tool_use( arms.DENY_RULES[ arms.SURFACE_CHECK_EXISTS ] ) ], "no result" ) ] )
+def test_a_tool_with_no_answered_call_does_not_work( events, reason, capsys ):
+    assert session.surface_worked( stream( *events ), arms.SURFACE_CHECK_EXISTS ) is False
+    assert reason in capsys.readouterr().err
+
+
+def test_the_reviewer_is_still_judged_by_its_listing():
+    assert session.surface_worked( stream(), arms.SURFACE_REVIEWER ) is True
+    assert session.surface_worked( blind(), arms.SURFACE_REVIEWER ) is False
+
+
+def test_an_arm_with_the_tools_judges_whether_they_work_and_an_arm_without_whether_they_are_reached():
+    assert session.probe_verdict( WITH, PROBE_OK, arms.SURFACE_CHECK_EXISTS ) is False
+    assert session.probe_verdict( WITHOUT, PROBE_OK, arms.SURFACE_CHECK_EXISTS ) is True
+
+
 def test_a_probe_whose_output_has_no_init_event_ends_in_probe_blind_and_not_in_a_denied_verdict():
     sessions, _ = make( ( 0, "no events here" ) )
     assert code_of( lambda: sessions.probe( WITHOUT, arms.SURFACE_CHECK_EXISTS ) ) == err.PROBE_BLIND
@@ -182,7 +231,7 @@ def test_bind_derives_one_session_id_per_container_and_resets_the_counts():
 
 
 def test_probe_asks_for_the_surface_in_the_bound_tree_without_storing_the_session_and_with_hooks_off():
-    sessions, runner = make( ( 0, stream( tool_use( arms.DENY_RULES[ arms.SURFACE_CHECK_EXISTS ] ), tool_result() ) ) )
+    sessions, runner = make( ( 0, stream( tool_use( arms.DENY_RULES[ arms.SURFACE_CHECK_EXISTS ] ), tool_result( content=WORKING ) ) ) )
     assert sessions.probe( WITH, arms.SURFACE_CHECK_EXISTS ) is True
     call = runner.calls[ 0 ]
     assert call[ "argv" ][ :3 ] == [ "claude", "-p", session.PROBE_PROMPTS[ arms.SURFACE_CHECK_EXISTS ] ] and "--no-session-persistence" in call[ "argv" ]
@@ -305,6 +354,9 @@ denied = argv[ argv.index( "--disallowedTools" ) + 1 ].split( "," ) if "--disall
 tools = [ "Bash", "Read", "Skill" ] + [ tool for tool in ( "mcp__cosa-voice__check_exists", "mcp__cosa-voice__fetch_similar", "mcp__cosa-voice__read_capability" ) if tool not in denied ]
 skills = [] if "Skill(reuse-reviewer)" in denied else [ "reuse-reviewer" ]
 print( json.dumps( {{ "type" : "system", "subtype" : "init", "tools" : tools, "skills" : skills }} ) )
+for name in [ tool for tool in tools if tool.startswith( "mcp__" ) and tool + " " in argv[ argv.index( "-p" ) + 1 ] ]:
+    print( json.dumps( {{ "type" : "assistant", "message" : {{ "content" : [ {{ "type" : "tool_use", "id" : "t1", "name" : name, "input" : {{}} }} ] }} }} ) )
+    print( json.dumps( {{ "type" : "user", "message" : {{ "content" : [ {{ "type" : "tool_result", "tool_use_id" : "t1", "content" : json.dumps( {{ "status" : "ok" }} ) }} ] }} }} ) )
 print( json.dumps( {{ "type" : "result", "subtype" : "success", "is_error" : False }} ) )
 '''
 

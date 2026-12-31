@@ -17,6 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from cosa.utils import claude_trust
 from cosa.utils.atomic_json import load_json_dict, write_bytes_atomic
 from lupin_cli.claude_code.hooks.lib import hook_common
 from lupin_cli.claude_code.hooks.lib import session_bridge
@@ -45,7 +46,9 @@ TEXT_LIMIT      = 64
 SEAT_IDS        = 8
 PROBE_BYTES     = 16 * 1024 * 1024
 PROBE_SECONDS   = session.PROBE_TIMEOUT
-ENVIRONMENT     = { "PATH" : f"{FOLDER}/bin:/usr/bin:/bin", "PYTHONNOUSERSITE" : "1" }
+# The VM's copy of planning-is-prompting, which lupin-vm.sh deploys; the cascaded review reads its workflow files there.
+PIP_ROOT        = "/mnt/lupin-data/planning-is-prompting"
+ENVIRONMENT     = { "PATH" : f"{FOLDER}/bin:/usr/bin:/bin", "PYTHONNOUSERSITE" : "1", "PLANNING_IS_PROMPTING_ROOT" : PIP_ROOT }
 NOT_WRITABLE    = stat.S_IWGRP | stat.S_IWOTH
 SCOPE           = ( "systemd-run", "--user", "--scope", "--quiet", "--collect" )
 
@@ -193,27 +196,15 @@ def write_private( path, text ):
 
 def trust_tree( home, tree ):
     """
-    Mark one tree as trusted in the account's .claude.json, so no trust question stops it.
-
-    Requires:
-        - home is the account's home folder and tree the run's tree
-
-    Ensures:
-        - the file's entry for tree has hasTrustDialogAccepted true; every other entry and key is kept
-        - the file keeps its mode, a new file is readable by the account only, and no copy is wider while it is written
+    Mark one tree as trusted, refusing as the verbs do.
 
     Raises:
         - Refused, with the file untouched, when it exists and is not the shape of a .claude.json
     """
-    path = Path( home ) / ".claude.json"
-    kept = path.exists()
-    data = load_json_dict( path, None ) if kept else {}
     try:
-        data.setdefault( "projects", {} ).setdefault( str( tree ), {} )[ "hasTrustDialogAccepted" ] = True
-    except ( AttributeError, TypeError ) as error:
-        raise Refused( f"{path} cannot be read as a claude settings file, so the tree was not trusted" ) from error
-    if not kept: path.touch( mode=0o600 )
-    write_bytes_atomic( path, json.dumps( data, indent=2 ).encode( "utf-8" ), keep_mode=True )
+        claude_trust.trust_tree( home, tree )
+    except ValueError as error:
+        raise Refused( str( error ) ) from error
 
 
 def credentials_text( port, password ):
@@ -312,7 +303,7 @@ def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_se
     trust_tree( home, tree )
     write_private( tree.parent / "key", key )
     write_private( tree.parent / "config", credentials_text( port, password ) )
-    scoped = scoped_runner( runner, extra={ "LUPIN_CONFIG_FILE" : str( tree.parent / "config" ), "PATH" : ENVIRONMENT[ "PATH" ] } )
+    scoped = scoped_runner( runner, extra={ "LUPIN_CONFIG_FILE" : str( tree.parent / "config" ), **{ name : ENVIRONMENT[ name ] for name in ( "PATH", "PLANNING_IS_PROMPTING_ROOT" ) } } )
     try:
         result = spawn( 1, brief, run_id, script_path=str( Path( os.environ[ "LUPIN_ROOT" ] ) / LAUNCHER ), role=session.SEAT_ROLE, run_profile=profile[ "path" ], seat_tree=str( tree ), runner=scoped )
     except ValueError as error:

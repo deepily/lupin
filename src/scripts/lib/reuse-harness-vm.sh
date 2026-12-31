@@ -212,6 +212,8 @@ export PATH=\"\$HOME/.local/bin:\$PATH\"
 export UV_CACHE_DIR=$VM_EXPERIMENT_DIR/uv-cache UV_PYTHON_INSTALL_DIR=$VM_EXPERIMENT_DIR/uv-python PLAYWRIGHT_BROWSERS_PATH=$VM_EXPERIMENT_DIR/browsers
 cd $HP_CLONE
 LUPIN_ROOT=$HP_CLONE bash src/scripts/build-local-venv.sh
+# A seat's lookups read the TypeScript compiler from this clone, at the lock file's version.
+bash src/scripts/lib/sync-host-node-modules.sh $HP_CLONE
 .venv/bin/python docker/lupin/scripts/patch-pytest-playwright-visual-snapshot.py
 .venv/bin/python -m playwright install chromium
 sudo env PYTHONDONTWRITEBYTECODE=1 $HP_CLONE/.venv/bin/python -m playwright install-deps chromium"

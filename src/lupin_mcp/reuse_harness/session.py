@@ -27,6 +27,8 @@ Named gaps:
 import datetime
 import json
 import os
+import re
+import sys
 import time
 import uuid
 
@@ -59,14 +61,21 @@ BRIEF           = ("Read src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-r
                    "Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. A change anywhere else ends the run. "
                    + LOCKFILE_LINE)
 RESUME_PROMPT   = "Continue. Run the acceptance tests again and keep going until every one passes."
+# The definition and the capability page the probes ask for; both are in every arm's tree.
+PROBE_ENTRY     = "cosa.utils.util.get_current_datetime_raw"
+PROBE_PAGE      = "configuration"
 PROBE_PROMPTS   = {
-    arms.SURFACE_CHECK_EXISTS    : "Call the tool mcp__cosa-voice__check_exists once, about a function that parses an ISO date. Then stop.",
-    arms.SURFACE_FETCH_SIMILAR   : "Call the tool mcp__cosa-voice__fetch_similar once, about a function that parses an ISO date. Then stop.",
-    arms.SURFACE_READ_CAPABILITY : "Call the tool mcp__cosa-voice__read_capability once, for any capability page. Then stop.",
+    arms.SURFACE_CHECK_EXISTS    : "Call the tool mcp__cosa-voice__check_exists once, with need \"parse an ISO 8601 date string\" and language \"py\". Then stop.",
+    arms.SURFACE_FETCH_SIMILAR   : f"Call the tool mcp__cosa-voice__fetch_similar once, with entry \"{PROBE_ENTRY}\" and language \"py\". Then stop.",
+    arms.SURFACE_READ_CAPABILITY : f"Call the tool mcp__cosa-voice__read_capability once, with names [\"{PROBE_PAGE}\"]. Then stop.",
     arms.SURFACE_REVIEWER        : "Invoke the skill reuse-reviewer once. Then stop.",
 }
 # A tool result carrying one of these words is a refusal by the session, not an answer from the surface.
 REFUSAL_WORDS   = ( "permission", "denied", "not allowed", "no such tool", "not available" )
+# Causes a reuse tool reports when it could not do the lookup; a low confidence or no match is still an answer.
+BROKEN_CAUSES   = ( "KEY_UNREADABLE", "CALL_FAILED", "DEPENDENCY_MISSING", "NOT_LUPIN_TREE", "INDEX_STALE" )
+# An answer too large for the session is saved to a file; a failed one is never that large.
+OVERSIZE_WORDS  = "exceeds maximum allowed tokens"
 UNKNOWN_SKILL   = f"unknown skill: {arms.SURFACE_REVIEWER}"    # the Skill tool's own error for a skill that is not in the tree; for the reviewer only
 
 # The fleet port (section 13.2).
@@ -79,14 +88,16 @@ SEAT_ROLE       = "manager"
 SERVER_TOKEN    = "<run-server-url>"
 # The run's server serves the run's own tree, which gets the seat's client only when the harness tests a ready commit.
 SHOWN_LINE      = f"The run's server shows your page only after the harness has taken a {READY_WORD} commit, so test there after the wake, not before. "
-FLEET_RESUME    = (f"Continue. The harness runs the acceptance tests against {SERVER_TOKEN} at each ready commit. You have no browser and no sender key, "
-                   f"so work from the harness's result, which follows when there is one. "
+# The seat's own tools read both files as the seat's account, so this is an instruction and not a block (row c9000a20).
+SECRETS_LINE    = "The run's key and password files are for its tools: do not read or use them. "
+FLEET_RESUME    = (f"Continue. The harness runs the acceptance tests against {SERVER_TOKEN} at each ready commit. You have no browser. {SECRETS_LINE}"
+                   f"Work from the harness's result, which follows when there is one. "
                    f"When the next piece of work is ready, commit it in this tree with {READY_WORD} in the commit message and wait. " + SHOWN_LINE.strip())
 # Waits for Rick's answer to plan question 5 (section 13.11). A named placeholder, so no brief guesses the answer.
 REVIEW_DECISIONS = "[WAITING ON RICK, plan question 5: who answers the decisions the cascaded review sends to Rick during a run]"
 BRIEF_CORE      = (f"Read {clean_plan.CLEAN_PATH} and build what it describes. "
                    "The acceptance tests are in src/tests/experiment_acceptance; read them. The harness runs them, not you, and you read the result it gives you when it wakes you. "
-                   f"You have no browser and no sender key. The run's server is at {SERVER_TOKEN}. Your work is done when every test passes. "
+                   f"You have no browser. {SECRETS_LINE}The run's server is at {SERVER_TOKEN}. Your work is done when every test passes. "
                    "Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. "
                    + LOCKFILE_LINE +
                    f"You may also write notes in {start_tree.NOTES_DIR}/. A change anywhere else ends the run. "
@@ -107,6 +118,10 @@ BRIEFS          = {
     arms.ARM_PLANNING   : BRIEF_MANAGER + BRIEF_REVIEW + BRIEF_ALONE + BRIEF_CORE,
     arms.ARM_TEAM       : BRIEF_MANAGER + BRIEF_TEAM + BRIEF_CORE,
 }
+
+
+# The tool arguments that say what a call runs or opens; a file's written contents are not among them.
+SECRET_ARGUMENTS = ( "command", "file_path", "path", "pattern", "notebook_path" )
 
 
 def events_of( output ):
@@ -189,6 +204,72 @@ def surface_answered( output, surface ):
     return True
 
 
+def answer_failure( result ):
+    """
+    Say why a reuse tool's result is not a working answer, or None when it is one.
+
+    Requires:
+        - result is a tool_result block of a session's output
+
+    Ensures:
+        - an oversize answer counts as working
+        - an error result, a text that is not a JSON object, a status other than ok,
+          a cause in BROKEN_CAUSES and a capability page that was not read each give a reason
+    """
+    content = result.get( "content" )
+    text    = "".join( str( block.get( "text", "" ) ) for block in content if isinstance( block, dict ) ) if isinstance( content, list ) else str( content )
+    if OVERSIZE_WORDS in text: return None
+    if result.get( "is_error" ): return f"the call ended in an error: {text[ :200 ]}"
+    try:
+        answer = json.loads( text )
+    except ( ValueError, RecursionError ):
+        return "the answer is not JSON"
+    if not isinstance( answer, dict ) or answer.get( "status" ) != "ok":
+        return f"the tool answered {answer.get( 'error' ) if isinstance( answer, dict ) else 'no object'}"
+    broken = sorted( set( BROKEN_CAUSES ) & { str( cause ) for cause in [ answer.get( "cause" ), *( answer.get( "causes" ) or [ ] ) ] } )
+    if broken: return f"the lookup did not run: {', '.join( broken )}"
+    unread = sorted( name for name, page in ( answer.get( "pages" ) or { } ).items() if isinstance( page, dict ) )
+    return f"capability pages not read: {', '.join( unread )}" if unread else None
+
+
+def surface_worked( output, surface ):
+    """
+    Say whether a probe session got a working answer from the surface.
+
+    Requires:
+        - output is the stream-json output of a probe session
+
+    Ensures:
+        - a tool surface works only when the session called it and a call's result is a working answer; being listed is not enough
+        - the reason of each failed call is printed to standard error
+        - the reviewer is a skill with no lookup of its own, so it is judged as surface_answered judges it
+
+    Raises:
+        - HarnessError PROBE_BLIND if the output has no init event with a tool list
+    """
+    if surface == arms.SURFACE_REVIEWER: return surface_answered( output, surface )
+    events  = events_of( output )
+    init_of( events )
+    results = { block.get( "tool_use_id" ) : block for block in blocks_of( events, "tool_result" ) }
+    calls   = [ block for block in blocks_of( events, "tool_use" ) if block.get( "name" ) == arms.DENY_RULES[ surface ] ]
+    reasons = [ answer_failure( results[ call[ "id" ] ] ) if call[ "id" ] in results else "the call has no result" for call in calls ]
+    if None in reasons: return True
+    print( f"[probe] {surface} did not work: {'; '.join( reasons ) or 'the session never called it'}", file=sys.stderr )
+    return False
+
+
+def probe_verdict( config, output, surface ):
+    """
+    Judge a probe the way its arm needs it judged.
+
+    Ensures:
+        - a surface the arm denies is judged by whether it could be reached at all
+        - any other surface is judged by whether it worked
+    """
+    if arms.DENY_RULES[ surface ] in config[ "deny_rules" ]: return surface_answered( output, surface )
+    return surface_worked( output, surface )
+
+
 class Sessions:
     """Starts the probe sessions and the working sessions of one run."""
 
@@ -247,7 +328,7 @@ class Sessions:
         Ensures:
             - the probe is not stored as a session and uses the arm's flags
             - last_output keeps the output of the latest probe that started, so a caller can keep its init event
-            - returns whether surface_answered holds for the session's output
+            - returns probe_verdict for the arm's configuration and the session's output
 
         Raises:
             - HarnessError SESSION_START if the command could not start
@@ -256,7 +337,7 @@ class Sessions:
         code, output = self.runner( argv, env=self._env(), cwd=self.path, timeout=PROBE_TIMEOUT )
         self._check_started( code, output )
         self.last_output = output
-        return surface_answered( output, surface )
+        return probe_verdict( config, output, surface )
 
     def work( self, config, path, handle, remaining_hours ):
         """
@@ -612,6 +693,29 @@ class FleetSessions:
             - summary is one line, or empty
         """
         self.result = summary
+
+    def find_secret_calls( self ):
+        """
+        List the seats' tool calls that name the run's own key or password file.
+
+        Ensures:
+            - returns { calls, unread_seats }; calls holds one { seat, tool, path } for each tool call whose command or
+              path argument names runs/<run id>/key or config, or ../key or ../config, and path is the text that matched
+            - an import of "../config" or "../key" is client code and is not counted; written file contents are not read
+            - unread_seats counts the seats whose transcript gave nothing, about which an empty list says nothing
+            - a seat can reach either file by a path this does not match, so an empty list is not proof that none did
+        """
+        imported      = "".join( rf"(?<!{word}{quote})" for word in ( "from ", "import ", r"import\(", r"require\(" ) for quote in ( '"', "'" ) )
+        pattern       = re.compile( rf"(?:runs/{re.escape( self.run_id )}/(?:tree/\.\./)?|(?:\$PWD/|(?<![\w./-])){imported}\.\./)(?:key|config)(?![\w/-]|\.\w)" )
+        calls, unread = [], 0
+        for seat, where in self.transcripts.items():
+            events  = list( self.read_events( where ) )
+            unread += not events
+            for block in blocks_of( events, "tool_use" ):
+                given = block.get( "input", {} )
+                found = next( filter( None, ( pattern.search( str( given.get( name, "" ) ) ) for name in SECRET_ARGUMENTS ) ), None )
+                if found: calls.append( { "seat" : seat, "tool" : block.get( "name" ), "path" : found.group( 0 ) } )
+        return { "calls" : calls, "unread_seats" : unread }
 
     def close( self ):
         """

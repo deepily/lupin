@@ -345,6 +345,7 @@ def test_probe_runs_the_fixed_prompt_under_the_profiles_rules_with_hooks_off_and
     assert argv[ argv.index( "--model" ) + 1 ] == "model-x" and "--no-session-persistence" in argv
     assert kwargs[ "env" ][ "HOME" ] == "/h" and kwargs[ "env" ][ run_profile.RUN_PROFILE_ENV ] == str( world.root / "run-1.json" ) and kwargs[ "cwd" ] == str( world.tree )
     assert "ck_live" not in repr( kwargs ) and kwargs[ "env" ][ "PATH" ].startswith( str( fleet.FOLDER ) )
+    assert kwargs[ "env" ][ "PLANNING_IS_PROMPTING_ROOT" ] == "/mnt/lupin-data/planning-is-prompting"
 
 
 def test_probe_refuses_an_unknown_surface_a_session_that_runs_too_long_and_too_much_output( world ):
@@ -505,4 +506,5 @@ def test_the_environment_start_builds_names_no_folder_the_seat_can_change( world
     start_in( world, f"{KEY}\n{SIGNIN}\nthe brief\n", spawn=spawn, runner=inner )
     entries = inner.calls[ 0 ][ 1 ][ "PATH" ].split( ":" )
     assert entries == [ f"{fleet.FOLDER}/bin", "/usr/bin", "/bin" ]
+    assert inner.calls[ 0 ][ 1 ][ "PLANNING_IS_PROMPTING_ROOT" ] == fleet.PIP_ROOT
     for entry in entries: assert ".local" not in entry and ".venvs" not in entry and not entry.startswith( "/home" )

@@ -46,6 +46,7 @@ from cosa.utils.worktree_venv import provision_worktree_venv
 from cosa.utils.worktree_artifacts import provision_worktree_artifacts
 from cosa.utils.model_spec import resolve_model
 from cosa.utils.seat_worktree  import provision_seat_worktree, drift_disclosure
+from cosa.utils                import claude_trust
 
 
 # Default ceiling on concurrent reviewers a single manager may spawn. Overridden
@@ -788,6 +789,25 @@ def _check_seat_tree( seat_tree, count, profile ):
             f"run {profile[ 'run_id' ]}: seat_tree {seat_tree!r} is not the run tree {profile[ 'run_tree' ]!r}" )
 
 
+def _trust_crew_tree( profile, tree ):
+    """
+    Mark a crew tree of a seat account's run as trusted, so no trust question stops its seat.
+
+    Requires:
+        - profile is a run profile with a seat object, and tree the crew tree just made
+
+    Ensures:
+        - the entry for tree in the account's .claude.json is trusted, and no other entry changes
+
+    Raises:
+        - RunProfileError when the file cannot be read or written; no seat has been started
+    """
+    try:
+        claude_trust.trust_tree( os.path.expanduser( "~" ), tree )
+    except ( ValueError, OSError ) as error:
+        raise run_profile_mod.RunProfileError( f"run {profile[ 'run_id' ]}: the crew tree {tree} could not be trusted: {error}" ) from error
+
+
 def _existing_tree_record( seat_tree ):
     """
     The provisioning record of a seat placed in an existing directory.
@@ -1157,12 +1177,18 @@ def spawn_sessions(
             if seat_tree is not None:
                 seat_provisioning = _existing_tree_record( seat_tree )
                 break
-            seat_provisioning = provision_seat_worktree( work_dir, session_name, base_tree=base_tree )
+            # A run's tree may be a repository of its own, so its crew trees are cut there, with this checkout's script.
+            if base_tree is not None and work_dir:
+                seat_provisioning = provision_seat_worktree( base_tree, session_name, base_tree=base_tree, script_root=work_dir )
+            else:
+                seat_provisioning = provision_seat_worktree( work_dir, session_name, base_tree=base_tree )
             if seat_provisioning[ "status" ] not in ( "occupied", "leftover" ): break
         if base_tree is not None and not dry_run and seat_provisioning[ "status" ] not in ( "created", "existing" ):
             raise run_profile_mod.RunProfileError(
                 f"run {profile[ 'run_id' ]}: no tree for seat {session_name} from {base_tree} "
                 f"({seat_provisioning[ 'status' ]}: {seat_provisioning[ 'message' ]})" )
+        if profile is not None and "seat" in profile and seat_tree is None and not dry_run:
+            _trust_crew_tree( profile, seat_provisioning[ "work_dir" ] )
         slots.append( ( n, session_name, seat_provisioning ) )
 
     for _k, ( n, session_name, seat_provisioning ) in enumerate( slots ):

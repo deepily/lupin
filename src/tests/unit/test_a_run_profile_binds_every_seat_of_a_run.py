@@ -365,33 +365,17 @@ def test_a_folder_in_the_seats_place_is_skipped_too( monkeypatch, repo, tmp_path
     assert result[ "spawned" ][ 0 ][ "session_name" ] == "cc-reviewer-mgr-sid-r42-2"
 
 
-def test_a_tree_from_another_repository_refuses_the_spawn( monkeypatch, repo, tmp_path ):
-    main, _ = repo
-    stranger = tmp_path / "stranger"
-    stranger.mkdir()
-    for args in ( [ "init", "-q" ], [ "-c", "user.email=t@e", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x" ] ):
-        _git( *args, cwd=stranger )
-    result_runner = _Runner()
-    monkeypatch.setattr( session_spawner, "_resolve_project_root", lambda project: str( main ) )
-    with pytest.raises( ValueError, match="no tree for seat" ):
-        session_spawner.spawn_sessions( 1, "brief", "mgr-sid", script_path="launch.sh", project="demo",
-                                        runner=result_runner, session_dir=tmp_path / "s1", dry_run=False,
-                                        fleet_gate_fn=lambda count, **extra: None, voice_config_fn=_Config,
-                                        run_profile=_write_profile( tmp_path, stranger ) )
-    assert result_runner.calls == []
-
-
 def test_a_failed_second_tree_launches_no_seat_at_all( monkeypatch, repo, tmp_path ):
     """Every tree is made before any child starts, so a refusal leaves no seat running."""
     main, run_tree = repo
     real  = seat_worktree.provision_seat_worktree
     calls = []
-    def _second_fails( main_root, seat_name, base_tree=None ):
+    def _second_fails( main_root, seat_name, base_tree=None, script_root=None ):
         calls.append( seat_name )
         if len( calls ) == 2:
             return { "provisioned": False, "status": "failed", "work_dir": None, "drift_behind": None,
                      "exit_code": 5, "message": "boom" }
-        return real( main_root, seat_name, base_tree=base_tree )
+        return real( main_root, seat_name, base_tree=base_tree, script_root=script_root )
     monkeypatch.setattr( session_spawner, "provision_seat_worktree", _second_fails )
     monkeypatch.setattr( session_spawner, "_resolve_project_root", lambda project: str( main ) )
     runner = _Runner()

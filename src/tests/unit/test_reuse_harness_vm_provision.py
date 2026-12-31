@@ -80,6 +80,7 @@ def host( tmp_path ):
     ( clone ).mkdir( parents=True )
     ( clone / OVERLAY ).write_text( "" )
     executable( clone / "src/scripts/build-local-venv.sh", RECORD )
+    executable( clone / "src/scripts/lib/sync-host-node-modules.sh", RECORD )
     executable( clone / ".venv/bin/python", RECORD )
     executable( tmp_path / ".local/bin/uv", RECORD )
     ( experiment / "variables.env" ).write_text( 'DB_PORT="5433"\nLUPIN_TEST_DB_USER="lupin_test"\nLUPIN_TEST_DB_PASSWORD="right-pw"\n' )
@@ -141,14 +142,14 @@ def test_the_verb_builds_the_venv_then_the_database_then_tries_the_login( host )
     assert done.returncode == 0, done.stdout + done.stderr
     assert "DATABASE_READY" in done.stdout
     ran = [ line for line in host.ran.read_text().splitlines() if not line.startswith( ( "docker inspect", "docker network", "iptables" ) ) ]
-    assert [ line.split()[ :3 ] for line in ran[ :4 ] ] == [ [ "build-local-venv.sh" ], [ "python", "docker/lupin/scripts/patch-pytest-playwright-visual-snapshot.py" ],
+    assert [ line.split()[ :3 ] for line in ran[ :5 ] ] == [ [ "build-local-venv.sh" ], [ "sync-host-node-modules.sh", str( host.clone ) ], [ "python", "docker/lupin/scripts/patch-pytest-playwright-visual-snapshot.py" ],
                                                           [ "python", "-m", "playwright" ], [ "python", "-m", "playwright" ] ]
-    assert ran[ 2 ].endswith( "install chromium" ) and ran[ 3 ].endswith( "install-deps chromium" )
-    assert f"-f {OVERLAY} up -d --wait lupin-pgvector-exp" in ran[ 4 ]
-    assert "cosa.utils.db_roles" in ran[ 5 ] and ran[ 5 ].endswith( "--apply" )
-    assert all( f"--{role}-pw-file {host.secrets}/db_{role}_password" in ran[ 5 ] for role in ( "app", "host", "test" ) ) and "/etc/lupin" not in ran[ 5 ]
+    assert ran[ 3 ].endswith( "install chromium" ) and ran[ 4 ].endswith( "install-deps chromium" )
+    assert f"-f {OVERLAY} up -d --wait lupin-pgvector-exp" in ran[ 5 ]
+    assert "cosa.utils.db_roles" in ran[ 6 ] and ran[ 6 ].endswith( "--apply" )
+    assert all( f"--{role}-pw-file {host.secrets}/db_{role}_password" in ran[ 6 ] for role in ( "app", "host", "test" ) ) and "/etc/lupin" not in ran[ 6 ]
     assert overlay_secret( ROOT ) == "${LUPIN_VM_EXPERIMENT_SECRETS_DIR:?set by harness-provision}/db_admin_password"
-    assert "psql -h lupin-pgvector-exp -U lupin_test" in ran[ 6 ] and ran[ 6 ].endswith( "[pw=right-pw]" )
+    assert "psql -h lupin-pgvector-exp -U lupin_test" in ran[ 7 ] and ran[ 7 ].endswith( "[pw=right-pw]" )
     assert "right-pw" not in done.stdout + done.stderr
     overlay = yaml.safe_load( ( ROOT / OVERLAY ).read_text() )
     written = dict( line.split( "=", 1 ) for line in ( host.experiment / "run-container.env" ).read_text().splitlines() )
@@ -332,3 +333,9 @@ def test_the_overlay_publishes_on_loopback_only_and_shares_nothing_with_the_test
     assert service[ "networks" ] == [ "lupin-exp" ] and ours[ "networks" ][ "lupin-exp" ][ "name" ] == "lupin-exp-network"
     for volume in service[ "volumes" ][ 1: ]:
         assert ( ROOT / volume.split( ":" )[ 0 ] ).is_file()
+
+
+def test_a_failed_compiler_install_stops_the_provision_before_the_database( host ):
+    executable( host.clone / "src/scripts/lib/sync-host-node-modules.sh", "#!/bin/bash\nexit 1\n" )
+    done = host()
+    assert done.returncode != 0 and "lupin-pgvector-exp" not in host.ran.read_text()

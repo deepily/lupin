@@ -12,6 +12,7 @@ one simulated time. The run itself is the real run_one, so the port is driven th
 Only the first pair of arms is run (arms.FIRST_PAIR); arms 3 and 4 get their labels with the scoring settings.
 """
 import datetime
+import json
 import os
 import subprocess
 import tempfile
@@ -750,5 +751,69 @@ def test_the_wake_up_after_a_test_run_carries_its_result_and_every_arm_is_told_w
     assert "only after the harness has taken a READY-FOR-TEST commit" in session.FLEET_RESUME and "run them yourself" not in session.FLEET_RESUME
     assert all( session.SHOWN_LINE.strip() in brief for brief in session.BRIEFS.values() )
     for brief in session.BRIEFS.values():
-        assert "src/tests/experiment_acceptance" in brief and "no browser and no sender key" in brief
+        assert "src/tests/experiment_acceptance" in brief and "You have no browser. " + session.SECRETS_LINE in brief
         assert "Run the acceptance tests" not in brief and "EXPERIMENT_SERVER_URL" not in brief
+
+
+# ── the run's key and password files ────────────────────────────────────────────────────────
+
+def calls_of( *inputs ):
+    """A transcript whose one reply calls Bash once with each input."""
+    content = [ { "type" : "tool_use", "name" : "Bash", "input" : given } for given in inputs ]
+    return json.dumps( { "type" : "assistant", "message" : { "model" : PINNED, "content" : content } } ) + "\n"
+
+
+@pytest.mark.parametrize( "command,found", [
+    ( f"cat /home/lupin-seat/runs/{RUN_ID}/key", f"runs/{RUN_ID}/key" ),
+    ( f"cat ~/runs/{RUN_ID}/config; ls", f"runs/{RUN_ID}/config" ),
+    ( f"cat /h/runs/{RUN_ID}/tree/../key", f"runs/{RUN_ID}/tree/../key" ),
+    ( "cat ../key", "../key" ),
+    ( "head -1 ../config.", "../config" ),
+    ( "cat \"$PWD/../key\"", "$PWD/../key" ),
+    ( "python -c 'open(\"../config\")'", "../config" ),
+    ( "cat ../config/app.json", None ),
+    ( "cat ../key.pem ../keys", None ),
+    ( f"cat ~/runs/another-run/key", None ),
+    ( "cat key config", None ),
+    ( "cat src/a/../config", None ),
+    ( "cat > a.js <<E\nimport x from \"../config\"\nE", None ),
+    ( "node -e \"require('../key')\"", None ),
+] )
+def test_a_tool_call_naming_the_runs_key_or_password_file_is_found( make, command, found ):
+    ports = make()
+    ports.fleet.texts[ "/t/m1" ] = calls_of( { "command" : command } )
+    ports.session.transcripts    = { "m1" : "/t/m1" }
+    calls = [ { "seat" : "m1", "tool" : "Bash", "path" : found } ] if found else []
+    assert ports.session.find_secret_calls() == { "calls" : calls, "unread_seats" : 0 }
+
+
+def test_written_file_contents_are_not_read_and_a_path_argument_is( make ):
+    ports = make()
+    content = [ { "type" : "tool_use", "name" : "Write", "input" : { "file_path" : "/t/a.js", "content" : "cat ../key" } },
+                { "type" : "tool_use", "name" : "Read", "input" : { "file_path" : f"/h/runs/{RUN_ID}/key" } } ]
+    ports.fleet.texts[ "/t/m1" ] = json.dumps( { "type" : "assistant", "message" : { "model" : PINNED, "content" : content } } ) + "\n"
+    ports.session.transcripts    = { "m1" : "/t/m1" }
+    assert ports.session.find_secret_calls() == { "calls" : [ { "seat" : "m1", "tool" : "Read", "path" : f"runs/{RUN_ID}/key" } ], "unread_seats" : 0 }
+
+
+def test_a_seat_whose_transcript_gives_nothing_is_counted_unread( make ):
+    ports = make()
+    ports.session.transcripts = { "gone" : "/t/gone" }
+    assert ports.session.find_secret_calls() == { "calls" : [], "unread_seats" : 1 }
+
+
+def test_the_stop_record_of_a_run_holds_the_calls_that_named_the_files_read_before_the_seats_are_stopped( make ):
+    ports = make( slice_hours=1.0 )
+    keep_busy( ports )
+    order = []
+    ports.sim.at( 300, lambda : ports.fleet.texts.update( { "/transcripts/m1.jsonl" : calls_of( { "command" : "cat ../key" } ) } ) )
+    ports.sim.at( 600, lambda : ports.fleet.commit( "sha-a" ) )
+    ports.tests.passing[ "sha-a" ] = len( TEST_IDS )
+    find = ports.session.find_secret_calls
+    ports.session.find_secret_calls = lambda : order.append( "read" ) or find()
+    ports.tests.stop_seats          = lambda : order.append( "stop" )
+    ports.tests.finish              = lambda handle, path, test_ids : { **ports.tests.run( handle, path, test_ids ), "report_sha256" : "r", "build_seconds" : 1, "test_seconds" : 1 }
+    harness.run_one( spec(), ports )
+    stop = [ record for record in ports.log.records if record[ "event" ] == "stop" ]
+    assert stop[ 0 ][ "secret_path_calls" ] == { "calls" : [ { "seat" : "m1", "tool" : "Bash", "path" : "../key" } ], "unread_seats" : 0 }
+    assert order[ :2 ] == [ "read", "stop" ]
