@@ -20,6 +20,7 @@ GCLOUD = r'''#!/bin/bash
 while [ $# -gt 0 ]; do [ "$1" = "--command" ] && { cmd="$2"; break; }; shift; done
 exec bash -c "$cmd"
 '''
+SYSTEMCTL = '#!/bin/bash\n[ -z "${STUB_ACTIVE:-}" ] || echo "reuse-run-$STUB_ACTIVE.service loaded active running x"\n'
 SYSTEMD_RUN = '#!/bin/bash\nprintf "%s\\n" "$@" > "$STUB_UNIT"\n'
 DF = r'''#!/bin/bash
 [ "${!#}" = / ] && free="${STUB_FREE_ROOT:-99}" || free="${STUB_FREE_EXPERIMENT:-99}"
@@ -30,10 +31,13 @@ CALLER = ( "--arm", "nothing", "--model-id", "m", "--frozen-sha", "abc", "--pilo
 
 def run( tmp_path, *args, dry=False, verb="harness-run", **extra ):
     ( tmp_path / "vm" ).mkdir( exist_ok=True )
-    for name, text in ( ( "gcloud", GCLOUD ), ( "systemd-run", SYSTEMD_RUN ), ( "df", DF ) ):
+    ( tmp_path / "vm" / "lupin" ).mkdir( exist_ok=True )
+    if not ( tmp_path / "vm" / "lupin" / "src" ).exists(): ( tmp_path / "vm" / "lupin" / "src" ).symlink_to( ROOT / "src" )
+    for name, text in ( ( "gcloud", GCLOUD ), ( "systemd-run", SYSTEMD_RUN ), ( "systemctl", SYSTEMCTL ), ( "df", DF ) ):
         ( tmp_path / name ).write_text( text ); ( tmp_path / name ).chmod( 0o755 )
     env = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "HOME": str( tmp_path ), "LUPIN_GCP_PROJECT_ID": "proj-x",
-            "STUB_UNIT": str( tmp_path / "unit" ), "LUPIN_VM_EXPERIMENT_DIR": str( tmp_path / "vm" ), **extra }
+            "STUB_UNIT": str( tmp_path / "unit" ), "LUPIN_VM_EXPERIMENT_DIR": str( tmp_path / "vm" ),
+            "LUPIN_VM_BRIDGE_DIR": str( tmp_path / "bridge" ), **extra }
     return subprocess.run( [ "bash", str( SCRIPT ), *( [ "--dry-run" ] if dry else [] ), verb, *args ],
                            capture_output=True, text=True, env=env, timeout=60 )
 
@@ -87,10 +91,9 @@ def test_a_second_run_is_refused_while_a_hold_file_is_there( tmp_path ):
 
 
 def test_a_hold_folder_that_cannot_be_read_refuses_the_run( tmp_path ):
-    ( tmp_path / "HOLD.d" ).mkdir()
-    ( tmp_path / "find" ).write_text( "#!/bin/bash\nexit 1\n" )
-    ( tmp_path / "find" ).chmod( 0o755 )
+    ( tmp_path / "HOLD.d" ).mkdir( mode=0o000 )
     done = run( tmp_path, "pair1-a", *CALLER, LUPIN_VM_HOLD_DIR=str( tmp_path / "HOLD.d" ) )
+    ( tmp_path / "HOLD.d" ).chmod( 0o755 )
     assert done.returncode != 0 and "could not look for hold files" in done.stderr and not ( tmp_path / "unit" ).exists()
 
 
