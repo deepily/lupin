@@ -28,6 +28,7 @@ import datetime
 import json
 import os
 import re
+import sys
 import time
 import uuid
 
@@ -60,14 +61,21 @@ BRIEF           = ("Read src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-r
                    "Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. A change anywhere else ends the run. "
                    + LOCKFILE_LINE)
 RESUME_PROMPT   = "Continue. Run the acceptance tests again and keep going until every one passes."
+# The definition and the capability page the probes ask for; both are in every arm's tree.
+PROBE_ENTRY     = "cosa.utils.util.get_current_datetime_raw"
+PROBE_PAGE      = "configuration"
 PROBE_PROMPTS   = {
-    arms.SURFACE_CHECK_EXISTS    : "Call the tool mcp__cosa-voice__check_exists once, about a function that parses an ISO date. Then stop.",
-    arms.SURFACE_FETCH_SIMILAR   : "Call the tool mcp__cosa-voice__fetch_similar once, about a function that parses an ISO date. Then stop.",
-    arms.SURFACE_READ_CAPABILITY : "Call the tool mcp__cosa-voice__read_capability once, for any capability page. Then stop.",
+    arms.SURFACE_CHECK_EXISTS    : "Call the tool mcp__cosa-voice__check_exists once, with need \"parse an ISO 8601 date string\" and language \"py\". Then stop.",
+    arms.SURFACE_FETCH_SIMILAR   : f"Call the tool mcp__cosa-voice__fetch_similar once, with entry \"{PROBE_ENTRY}\" and language \"py\". Then stop.",
+    arms.SURFACE_READ_CAPABILITY : f"Call the tool mcp__cosa-voice__read_capability once, with names [\"{PROBE_PAGE}\"]. Then stop.",
     arms.SURFACE_REVIEWER        : "Invoke the skill reuse-reviewer once. Then stop.",
 }
 # A tool result carrying one of these words is a refusal by the session, not an answer from the surface.
 REFUSAL_WORDS   = ( "permission", "denied", "not allowed", "no such tool", "not available" )
+# Causes a reuse tool reports when it could not do the lookup; a low confidence or no match is still an answer.
+BROKEN_CAUSES   = ( "KEY_UNREADABLE", "CALL_FAILED", "DEPENDENCY_MISSING", "NOT_LUPIN_TREE", "INDEX_STALE" )
+# An answer too large for the session is saved to a file; a failed one is never that large.
+OVERSIZE_WORDS  = "exceeds maximum allowed tokens"
 UNKNOWN_SKILL   = f"unknown skill: {arms.SURFACE_REVIEWER}"    # the Skill tool's own error for a skill that is not in the tree; for the reviewer only
 
 # The fleet port (section 13.2).
@@ -196,6 +204,72 @@ def surface_answered( output, surface ):
     return True
 
 
+def answer_failure( result ):
+    """
+    Say why a reuse tool's result is not a working answer, or None when it is one.
+
+    Requires:
+        - result is a tool_result block of a session's output
+
+    Ensures:
+        - an oversize answer counts as working
+        - an error result, a text that is not a JSON object, a status other than ok,
+          a cause in BROKEN_CAUSES and a capability page that was not read each give a reason
+    """
+    content = result.get( "content" )
+    text    = "".join( str( block.get( "text", "" ) ) for block in content if isinstance( block, dict ) ) if isinstance( content, list ) else str( content )
+    if OVERSIZE_WORDS in text: return None
+    if result.get( "is_error" ): return f"the call ended in an error: {text[ :200 ]}"
+    try:
+        answer = json.loads( text )
+    except ( ValueError, RecursionError ):
+        return "the answer is not JSON"
+    if not isinstance( answer, dict ) or answer.get( "status" ) != "ok":
+        return f"the tool answered {answer.get( 'error' ) if isinstance( answer, dict ) else 'no object'}"
+    broken = sorted( set( BROKEN_CAUSES ) & { str( cause ) for cause in [ answer.get( "cause" ), *( answer.get( "causes" ) or [ ] ) ] } )
+    if broken: return f"the lookup did not run: {', '.join( broken )}"
+    unread = sorted( name for name, page in ( answer.get( "pages" ) or { } ).items() if isinstance( page, dict ) )
+    return f"capability pages not read: {', '.join( unread )}" if unread else None
+
+
+def surface_worked( output, surface ):
+    """
+    Say whether a probe session got a working answer from the surface.
+
+    Requires:
+        - output is the stream-json output of a probe session
+
+    Ensures:
+        - a tool surface works only when the session called it and a call's result is a working answer; being listed is not enough
+        - the reason of each failed call is printed to standard error
+        - the reviewer is a skill with no lookup of its own, so it is judged as surface_answered judges it
+
+    Raises:
+        - HarnessError PROBE_BLIND if the output has no init event with a tool list
+    """
+    if surface == arms.SURFACE_REVIEWER: return surface_answered( output, surface )
+    events  = events_of( output )
+    init_of( events )
+    results = { block.get( "tool_use_id" ) : block for block in blocks_of( events, "tool_result" ) }
+    calls   = [ block for block in blocks_of( events, "tool_use" ) if block.get( "name" ) == arms.DENY_RULES[ surface ] ]
+    reasons = [ answer_failure( results[ call[ "id" ] ] ) if call[ "id" ] in results else "the call has no result" for call in calls ]
+    if None in reasons: return True
+    print( f"[probe] {surface} did not work: {'; '.join( reasons ) or 'the session never called it'}", file=sys.stderr )
+    return False
+
+
+def probe_verdict( config, output, surface ):
+    """
+    Judge a probe the way its arm needs it judged.
+
+    Ensures:
+        - a surface the arm denies is judged by whether it could be reached at all
+        - any other surface is judged by whether it worked
+    """
+    if arms.DENY_RULES[ surface ] in config[ "deny_rules" ]: return surface_answered( output, surface )
+    return surface_worked( output, surface )
+
+
 class Sessions:
     """Starts the probe sessions and the working sessions of one run."""
 
@@ -254,7 +328,7 @@ class Sessions:
         Ensures:
             - the probe is not stored as a session and uses the arm's flags
             - last_output keeps the output of the latest probe that started, so a caller can keep its init event
-            - returns whether surface_answered holds for the session's output
+            - returns probe_verdict for the arm's configuration and the session's output
 
         Raises:
             - HarnessError SESSION_START if the command could not start
@@ -263,7 +337,7 @@ class Sessions:
         code, output = self.runner( argv, env=self._env(), cwd=self.path, timeout=PROBE_TIMEOUT )
         self._check_started( code, output )
         self.last_output = output
-        return surface_answered( output, surface )
+        return probe_verdict( config, output, surface )
 
     def work( self, config, path, handle, remaining_hours ):
         """

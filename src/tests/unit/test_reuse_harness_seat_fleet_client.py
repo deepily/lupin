@@ -146,14 +146,16 @@ def test_a_transcript_is_read_through_the_verb_and_one_the_account_cannot_give_i
     with pytest.raises( err.HarnessError ): sfc.SeatFleet( Seat( text=err.HarnessError( err.OUTPUT_TOO_BIG, "big" ) ), "run-1", "k", "p" ).read_events( f"seat:{SESSION}" )
 
 
-def test_a_probe_asks_the_verb_for_the_surface_and_judges_the_streams_init_event():
+def test_a_probe_asks_the_verb_for_the_surface_and_judges_the_stream_as_the_arm_needs():
+    DENIED = { "deny_rules" : [ "mcp__cosa-voice__check_exists" ] }
     stream = json.dumps( { "type" : "system", "subtype" : "init", "tools" : [ "mcp__cosa-voice__check_exists" ] } )
     seat   = Seat( text=stream )
     probes = sfc.SeatProbes( seat, "run-1" )
     probes.bind( "/ignored", { "url" : "http://127.0.0.1:8123" } )
-    assert probes.probe( {}, "check_exists" ) is True and probes.last_output == stream
-    assert seat.calls == [ ( "probe", ( "run-1", "check_exists", 8123 ) ) ]
+    assert probes.probe( DENIED, "check_exists" ) is True and probes.last_output == stream
+    assert probes.probe( { "deny_rules" : [] }, "check_exists" ) is False
+    assert seat.calls == [ ( "probe", ( "run-1", "check_exists", 8123 ) ) ] * 2
     blind = sfc.SeatProbes( Seat( text="no init" ), "run-1" )
     blind.bind( "/ignored", { "url" : "http://127.0.0.1:8123" } )
-    with pytest.raises( err.HarnessError ) as caught: blind.probe( {}, "check_exists" )
+    with pytest.raises( err.HarnessError ) as caught: blind.probe( DENIED, "check_exists" )
     assert caught.value.code == err.PROBE_BLIND
