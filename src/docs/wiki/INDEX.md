@@ -161,6 +161,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[demo-video-timing]] — how a narration, its marks and its cards are timed against the recording. `lupin_mcp.demo_video` (compose, cards)
 - [[demo-video-recording-code]] — who is recorded and how the browser actions are timed. `cosa.agents.test_suite` (demo_recording), `lupin_mcp.demo_video` (timeline)
 - [[demo-video-gallery-and-narration]] — list the demo videos, narrate one on an admin's click and put them in a PR. `cosa.agents.demo_narration`, `cosa.rest` (demo_videos)
+- [[demo-video-drive-publishing]] — publish a named narrated video to a public folder on Google Drive, take it down, and link it from documentation pages. `cosa.agents.demo_narration` (publish)
 - [[demo-video-folder]] — the rules of a demo video folder, and the sweep that deletes old silent ones. `cosa.agents.demo_narration` (video_folder), `lupin_mcp.demo_video` (retention)
 - [[demo-video-seed]] — a demo account and rows on the test database, removed after the recording. `cosa.agents.test_suite` (demo_seed)
 - [[podcast-drive-phone-api]] — the phone's list and Range-capable stream of the podcasts in the owner's Drive folder. `cosa.rest` (routers/podcast_drive)

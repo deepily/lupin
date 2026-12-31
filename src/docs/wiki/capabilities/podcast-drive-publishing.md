@@ -7,9 +7,9 @@ pins:
   - cosa.agents.podcast_generator.drive_hook.publish_podcast_to_drive@b62929dae9
   - cosa.utils.drive_publisher.DrivePublishError@9c2b053c46
   - cosa.utils.drive_publisher.DriveNotFound@7fedcdda9b
-  - cosa.utils.drive_publisher.DrivePublisher@ec56dd132b
+  - cosa.utils.drive_publisher.DrivePublisher@eab6b5cb70
   - cosa.utils.drive_publisher.DrivePublisher.ensure_folder@5cd34502cc
-  - cosa.utils.drive_publisher.DrivePublisher.upload@5aeb9b087f
+  - cosa.utils.drive_publisher.DrivePublisher.upload@e3762ae60a
   - cosa.utils.drive_publisher.DrivePublisher.publish_job@f11b84bfdd
   - cosa.agents.podcast_generator.drive_hook.upload_skip_reason@2df1ba1747
 ---

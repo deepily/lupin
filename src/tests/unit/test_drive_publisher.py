@@ -35,7 +35,8 @@ class FakeFiles:
             if self.service.fail_list: raise RuntimeError( "list exploded" )
             name   = re.search( r"name = '((?:[^'\\]|\\.)*)'", q ).group( 1 ).replace( "\\'", "'" ).replace( "\\\\", "\\" )
             parent = re.search( r"'([^']+)' in parents", q )
-            hits   = [ { "id": i } for i, f in self.service.folders.items()
+            store  = self.service.uploads if "mimeType !=" in q else self.service.folders
+            hits   = [ { "id": i } for i, f in store.items()
                        if f[ "name" ] == name and not f[ "trashed" ] and ( parent is None or f[ "parent" ] == parent.group( 1 ) ) ]
             return { "files": hits }
         return _Request( run )
@@ -55,6 +56,8 @@ class FakeFiles:
             if media_body is None and body[ "name" ] in self.service.fail_create: raise RuntimeError( "create exploded" )
             self.service.counter += 1
             new_id = f"id{self.service.counter}"
+            if media_body is not None:
+                self.service.uploads[ new_id ] = { "name": body[ "name" ], "parent": body[ "parents" ][ 0 ], "trashed": False, "description": body.get( "description" ), "versions": 1 }
             if media_body is None:
                 self.service.folders[ new_id ] = { "name": body[ "name" ], "parent": ( body.get( "parents" ) or [ None ] )[ 0 ], "trashed": False }
                 if "description" in body: self.service.folders[ new_id ][ "description" ] = body[ "description" ]
@@ -62,17 +65,56 @@ class FakeFiles:
             return { "id": new_id, "webViewLink": f"https://drive.example/file/{new_id}" }
         return _Request( run )
 
+    def update( self, fileId, body, media_body, fields ):
+        self.service.calls.append( ( "update", fileId, body[ "name" ] ) )
+        def run():
+            self.service.uploads[ fileId ].update( body )
+            self.service.uploads[ fileId ][ "versions" ] += 1
+            return { "id": fileId, "webViewLink": f"https://drive.example/file/{fileId}" }
+        return _Request( run )
+
+    def delete( self, fileId ):
+        self.service.calls.append( ( "delete", fileId ) )
+        return _Request( lambda: self.service.uploads.pop( fileId ) and "" )
+
+
+class FakePermissions:
+    """Fake `permissions()`: keeps each folder's permissions in `service.permissions_by_id`."""
+
+    def __init__( self, service ): self.service = service
+
+    def list( self, fileId, fields ):
+        return _Request( lambda: { "permissions": list( self.service.permissions_by_id.get( fileId, [] ) ) } )
+
+    def create( self, fileId, body, fields ):
+        self.service.calls.append( ( "share", fileId, body ) )
+        def run():
+            self.service.permissions_by_id.setdefault( fileId, [] ).append( { "id": f"perm-{fileId}", "type": body[ "type" ], "role": body[ "role" ] } )
+            return { "id": f"perm-{fileId}" }
+        return _Request( run )
+
+    def delete( self, fileId, permissionId ):
+        self.service.calls.append( ( "unshare", fileId, permissionId ) )
+        def run():
+            self.service.permissions_by_id[ fileId ] = [ p for p in self.service.permissions_by_id[ fileId ] if p[ "id" ] != permissionId ]
+            return ""
+        return _Request( run )
+
 
 class FakeDriveService:
     def __init__( self, fail_upload=(), fail_create=(), fail_list=False ):
         self.calls       = []
         self.folders     = {}
+        self.uploads     = {}
+        self.permissions_by_id = {}
         self.counter     = 0
         self.fail_upload = set( fail_upload )
         self.fail_create = set( fail_create )
         self.fail_list   = fail_list
 
     def files( self ): return FakeFiles( self )
+
+    def permissions( self ): return FakePermissions( self )
 
     def names( self, verb ): return [ c[ 1 ] for c in self.calls if c[ 0 ] == verb ]
 
@@ -436,3 +478,45 @@ class TestTheConfiguredPath:
         assert [ f[ "name" ] for f in svc.folders.values() if "/" in f[ "name" ] ] == [], "no folder carries a slash in its name"
         assert svc.folders[ "id1" ][ "parent" ] is None and svc.folders[ "id2" ][ "parent" ] == "id1"
         assert result[ "folder_link" ].endswith( result[ "folder_id" ] )
+
+
+class TestPublicFolder:
+
+    def test_find_root_folder_asks_for_the_top_of_drive_only( self, svc, cache_path ):
+        pub = _publisher( svc, cache_path )
+        assert pub.find_root_folder( "Public" ) is None
+        made = pub.ensure_folder( "Public", parent_id="root" )
+        assert pub.find_root_folder( "Public" ) == made
+        assert "'root' in parents" in svc.calls[ -1 ][ 1 ]
+
+    def test_find_file_ignores_folders_of_the_same_name( self, svc, cache_path ):
+        pub = _publisher( svc, cache_path )
+        pub.ensure_folder( "x.mp4", parent_id="P" )
+        assert pub.find_file( "x.mp4", "P" ) is None
+
+    def test_share_adds_one_undiscoverable_reader_and_then_nothing( self, svc, cache_path ):
+        pub = _publisher( svc, cache_path )
+        assert pub.share_with_anyone( "F" ) is True
+        assert pub.share_with_anyone( "F" ) is False
+        assert [ c for c in svc.calls if c[ 0 ] == "share" ] == [ ( "share", "F", { "type": "anyone", "role": "reader", "allowFileDiscovery": False } ) ]
+
+    def test_share_refuses_a_folder_anyone_can_write( self, svc, cache_path ):
+        svc.permissions_by_id[ "F" ] = [ { "id": "p1", "type": "anyone", "role": "writer" } ]
+        with pytest.raises( DrivePublishError, match="more than read" ):
+            _publisher( svc, cache_path ).share_with_anyone( "F" )
+
+    def test_unshare_removes_only_the_anyone_permissions( self, svc, cache_path ):
+        owner = { "id": "p0", "type": "user", "role": "owner" }
+        svc.permissions_by_id[ "F" ] = [ owner, { "id": "p1", "type": "anyone", "role": "reader" } ]
+        assert _publisher( svc, cache_path ).unshare_anyone( "F" ) == 1
+        assert svc.permissions_by_id[ "F" ] == [ owner ]
+
+    def test_upload_replaces_an_existing_file_and_delete_removes_it( self, svc, cache_path, tmp_path ):
+        pub   = _publisher( svc, cache_path )
+        first = pub.upload( _mp3( tmp_path ), "video/mp4", "P", name="v.mp4", description="one" )
+        again = pub.upload( _mp3( tmp_path ), "video/mp4", "P", name="v.mp4", file_id=first[ "file_id" ], description="two" )
+        assert again == first
+        assert svc.uploads[ first[ "file_id" ] ][ "versions" ] == 2
+        assert svc.uploads[ first[ "file_id" ] ][ "description" ] == "two"
+        pub.delete_file( first[ "file_id" ] )
+        assert svc.uploads == {}
