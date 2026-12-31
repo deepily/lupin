@@ -226,7 +226,6 @@ class NotificationItem:
 
         timezone_name = get_app_timezone( process_config_mgr( main_module.config_mgr ) )
 
-        # Format as "HH:MM TZ" (e.g., "14:30 EST")
         return datetime.fromisoformat( self.timestamp ).astimezone( zoneinfo.ZoneInfo( timezone_name ) ).strftime( '%H:%M' )
 
     def to_dict( self ) -> Dict[str, Any]:

@@ -16,10 +16,10 @@ import time
 
 from cosa.agents.agentic_job_base import AgenticJobBase, JobDetached
 from cosa.agents.shared.config_loader import required_positive_int
-from cosa.config.app_timezone import get_app_timezone
+from cosa.config.app_timezone import get_app_zone
 from cosa.config.configuration_manager import ConfigurationManager
 from cosa.rest.job_state import JobState
-from cosa.utils.edt_timestamp import format_outreach_ts, resolve_tz
+from cosa.utils.edt_timestamp import format_outreach_ts
 from cosa.utils.host_run_files import HostRunFileError
 
 POLL_KEY         = "host run follower poll seconds"
@@ -170,7 +170,7 @@ class HostRunFollowerJob( AgenticJobBase ):
         """The app's time zone, read from the `app timezone` key on first use."""
         if self._zone is None:
             with contextlib.redirect_stdout( sys.stderr ): config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
-            self._zone, _ = resolve_tz( get_app_timezone( config_mgr ) )
+            self._zone = get_app_zone( config_mgr )
         return self._zone
 
     def request_cancel( self ):

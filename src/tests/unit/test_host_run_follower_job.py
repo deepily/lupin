@@ -62,7 +62,7 @@ class Clock:
 def settings( monkeypatch ):
     values = { module.POLL_KEY: 10, module.CLEANUP_WAIT_KEY: 1200 }
     monkeypatch.setattr( module, "required_positive_int", values.__getitem__ )
-    monkeypatch.setattr( module, "get_app_timezone", lambda config_mgr: "America/New_York" )
+    monkeypatch.setattr( module, "get_app_zone", lambda config_mgr: zoneinfo.ZoneInfo( "America/New_York" ) )
 
 
 @pytest.fixture
@@ -342,7 +342,7 @@ def test_an_error_note_shows_its_time_in_the_app_zone( cards, shown_view, words 
 
 def test_the_zone_is_the_configured_app_timezone_read_once( monkeypatch ):
     asked = [ ]
-    monkeypatch.setattr( module, "get_app_timezone", lambda config_mgr: asked.append( config_mgr ) or "Asia/Tokyo" )
+    monkeypatch.setattr( module, "get_app_zone", lambda config_mgr: asked.append( config_mgr ) or zoneinfo.ZoneInfo( "Asia/Tokyo" ) )
     job = make( Host( NOTHING ) )
     assert ( str( job.zone ), str( job.zone ), len( asked ) ) == ( "Asia/Tokyo", "Asia/Tokyo", 1 )
 
