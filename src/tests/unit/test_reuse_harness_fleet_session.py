@@ -735,3 +735,20 @@ def test_the_run_profile_is_written_once_and_discard_removes_it_and_tolerates_it
     ports.session.profile_made = True
     ports.session.discard_profile()
     assert ports.session.profile_made is False
+
+
+# ── the result the seat is given ────────────────────────────────────────────────────────────
+
+def test_the_wake_up_after_a_test_run_carries_its_result_and_every_arm_is_told_when_its_page_can_be_seen( make ):
+    ports = make( passing={ "sha-a" : 1 }, slice_hours=1.0 )
+    keep_busy( ports )
+    ports.sim.at( 600, lambda : ports.fleet.commit( "sha-a" ) )
+    drive( ports, 10.0 )
+    ports.session.note_result( "Last result: 1 of 4 tests passed." )
+    drive( ports, 10.0 )
+    assert [ text for _, _, text in ports.fleet.wakes ] == [ session.FLEET_RESUME.replace( session.SERVER_TOKEN, URL ) + " Last result: 1 of 4 tests passed." ]
+    assert "only after the harness has taken a READY-FOR-TEST commit" in session.FLEET_RESUME and "run them yourself" not in session.FLEET_RESUME
+    assert all( session.SHOWN_LINE.strip() in brief for brief in session.BRIEFS.values() )
+    for brief in session.BRIEFS.values():
+        assert "src/tests/experiment_acceptance" in brief and "no browser and no sender key" in brief
+        assert "Run the acceptance tests" not in brief and "EXPERIMENT_SERVER_URL" not in brief

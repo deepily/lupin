@@ -293,13 +293,15 @@ def test_seats_prints_the_records_and_the_process_count( monkeypatch ):
     assert answer[ "claude_processes" ] == 3 and answer[ "seats" ][ 0 ][ "session_id" ] == SESSION
 
 
-def test_wake_types_the_fixed_prompt_for_this_runs_server_and_nothing_else():
+def test_wake_types_the_fixed_prompt_for_this_runs_server_with_the_result_as_plain_text_after_it():
     typed = []
     index = [ bridge( "cc-1.json", tmux_session="t", spawned_by="run-1" ) ]
-    fleet.wake( "run-1", SESSION, "8123", io.BytesIO( b"ignored" ), io.BytesIO(), inject=lambda *args, **kwargs : typed.append( ( args, kwargs ) ), bridges=lambda : index, alive=lambda pid : True )
-    assert typed == [ ( ( SESSION, session.FLEET_RESUME.replace( session.SERVER_TOKEN, "http://127.0.0.1:8123" ) ), { "wrap" : False } ) ]
+    fleet.wake( "run-1", SESSION, "8123", io.BytesIO( b"Last result:\n1 of 2\x03\x1b[A passed." ), io.BytesIO(), inject=lambda *args, **kwargs : typed.append( ( args, kwargs ) ), bridges=lambda : index, alive=lambda pid : True )
+    assert typed == [ ( ( SESSION, session.FLEET_RESUME.replace( session.SERVER_TOKEN, "http://127.0.0.1:8123" ) + " Last result: 1 of 2[A passed." ), { "wrap" : False } ) ]
+    fleet.wake( "run-1", SESSION, "8123", io.BytesIO(), io.BytesIO(), inject=lambda *args, **kwargs : typed.append( ( args, kwargs ) ), bridges=lambda : index, alive=lambda pid : True )
+    assert typed[ 1 ][ 0 ][ 1 ] == session.FLEET_RESUME.replace( session.SERVER_TOKEN, "http://127.0.0.1:8123" )
     with pytest.raises( fleet.Refused ): fleet.wake( "run-1", CHILD, "8123", io.BytesIO(), io.BytesIO(), inject=typed.append, bridges=lambda : index, alive=lambda pid : True )
-    assert len( typed ) == 1
+    assert len( typed ) == 2
 
 
 @pytest.mark.parametrize( "status, ok", [ ( "killed", True ), ( "already_gone", True ), ( "failed", False ) ] )

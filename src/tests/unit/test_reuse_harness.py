@@ -1058,3 +1058,17 @@ def test_a_final_run_that_fails_only_a_host_test_after_an_all_pass_slice_is_not_
     ports.tests = ScriptedWithFinal( set( SCORED_IDS + HOST_IDS[ 1: ] ), set( SCORED_IDS + HOST_IDS ) )
     result      = harness.run_one( spec( test_ids=SCORED_IDS + HOST_IDS ), ports )
     assert ( result[ "stop" ], result[ "passing_tests" ], result[ "host_passing_tests" ], result[ "time_to_all_pass_working_days" ] ) == ( harness.STOP_FINAL_NOT_ALL_PASS, 12, 14, None )
+
+
+def test_the_session_is_told_each_result_and_the_verdict_records_whether_the_client_built():
+    class Summed( FinalTests ):
+        def run( self, handle, path, test_ids ):
+            return { **super().run( handle, path, test_ids ), "client_builds" : False, "summary" : "Last result: 3 of 4." }
+
+    told  = []
+    ports = Ports( per_slice=1 )
+    ports.session.note_result = told.append
+    ports.tests = Summed( ports.session, ports.server, 4, [] )
+    harness.run_one( spec( cap_working_days=2 / 24 ), ports )
+    assert told == [ "Last result: 3 of 4." ] * 2
+    assert [ record[ "client_builds" ] for record in ports.log.records if record[ "event" ] == "verdict" ] == [ False, False ]

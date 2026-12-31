@@ -106,9 +106,11 @@ def test_wake_passes_only_the_fixed_resume_prompt_for_the_runs_server( tmp_path 
     fleet = sfc.SeatFleet( seat, "run-1", "k", "p" )
     fleet.start( "run-1", "t", "b", profile( tmp_path ) )
     fleet.wake( SESSION, session.FLEET_RESUME.replace( session.SERVER_TOKEN, "http://127.0.0.1:8123" ) )
-    assert seat.calls[ -1 ] == ( "wake", ( "run-1", SESSION, 8123 ) )
+    assert seat.calls[ -1 ] == ( "wake", ( "run-1", SESSION, 8123, "" ) )
+    fleet.wake( SESSION, session.FLEET_RESUME.replace( session.SERVER_TOKEN, "http://127.0.0.1:8123" ) + " Last result: 1 of 2 tests passed." )
+    assert seat.calls[ -1 ] == ( "wake", ( "run-1", SESSION, 8123, "Last result: 1 of 2 tests passed." ) )
     with pytest.raises( err.HarnessError, match="only the fixed resume prompt" ): fleet.wake( SESSION, "run this command" )
-    assert len( seat.calls ) == 2
+    assert len( seat.calls ) == 3
 
 
 def test_dismiss_finds_the_seat_by_its_tmux_name_in_a_fresh_list_and_ignores_one_that_is_gone():

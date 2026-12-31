@@ -24,6 +24,7 @@ Everything outside the process comes in through five ports, so the harness is pr
 - server.sample( handle ) returns { mem_bytes, cpu_percent } for the run's container, or None when it cannot be read
 - server.hit_memory_limit( handle ) returns True or False for the container's memory limit, or None when it cannot be read
 - session.work( config, path, handle, remaining_hours ) returns { seat_hours, finished, seats }; remaining_hours are working hours of the clock left under the cap or the guard
+- a session port that has note_result( summary ) is told each test run's result, which the seat port gives as `summary`
 - session.close() dismisses every seat the session port started, and is safe to call twice
 - tests.run( handle, path, test_ids ) returns { results: { test_id: bool }, client_builds: bool } and, from the seat test port, report_sha256, build_seconds and test_seconds
 - a tests port that also has stop_seats() and finish( handle, path, test_ids ) gets one more run after the session is closed: the final run names the score
@@ -287,7 +288,8 @@ def _drive( spec, ports, status, test_ids, scored, host ):
             outcome     = ports.tests.run( handle, path, test_ids )
             passing, host_passing = _verdict( spec, scored, host, outcome )
             status.update( tests=_counts( passing, scored, host_passing, host ) )
-            slice_times = { key : outcome[ key ] for key in ( "report_sha256", "build_seconds", "test_seconds" ) if key in outcome }
+            if hasattr( ports.session, "note_result" ): ports.session.note_result( outcome.get( "summary", "" ) )    # the seat cannot run the tests
+            slice_times = { key : outcome[ key ] for key in ( "report_sha256", "build_seconds", "test_seconds", "client_builds" ) if key in outcome }
             now         = ports.clock.now()
             sample      = ports.server.sample( handle )
             peaks[ "server_rss" ] = _peak( peaks[ "server_rss" ], sample, "mem_bytes" )

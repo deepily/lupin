@@ -323,7 +323,7 @@ def test_one_whole_short_run_through_the_seat_account_never_has_the_harness_look
         open( out, "w" ).write( f"<testsuites><testsuite>{cases}</testsuite></testsuites>" )
         return types.SimpleNamespace( returncode=1 if len( reports ) == 1 else 0 )
 
-    def npm( argv, cwd, env ):
+    def npm( argv, cwd, env, output=None ):
         """Stand in for npm: a build writes one client file."""
         if "build" in argv: open( os.path.join( cwd, "src/lupin_app/static/built.js" ), "w" ).write( "b" )
         return 0

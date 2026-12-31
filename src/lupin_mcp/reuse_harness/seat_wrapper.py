@@ -30,6 +30,7 @@ BROWSERS       = "/mnt/lupin-data/reuse-experiment/browsers"
 TEST_SECONDS   = 1800
 CLIENT_ROOT    = "src/lupin_app/static"
 BUILD_SECONDS  = 600
+BUILD_TAIL      = 1500    # bytes of a failed build step's output passed back to the harness
 STOP_SECONDS   = 30
 DUMPABLE       = 4    # prctl's PR_SET_DUMPABLE
 SUBREAPER      = 36   # prctl's PR_SET_CHILD_SUBREAPER
@@ -372,16 +373,16 @@ def test( home, run_id, number, port, source, sink, run=subprocess.run, root=TES
         sink.write( report.read_bytes() )
 
 
-def run_step( argv, cwd, env, popen=subprocess.Popen, killpg=os.killpg ):
+def run_step( argv, cwd, env, output=subprocess.DEVNULL, popen=subprocess.Popen, killpg=os.killpg ):
     """
-    Run one build step in its own group, output discarded, and return its code.
+    Run one build step in its own group, output to a file or discarded, and return its code.
 
     Ensures:
         - no pipe or stream of this program is handed to the step
         - a step past BUILD_SECONDS has its whole group killed, and returns None; so does one that cannot start
     """
     try:
-        child = popen( argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True )
+        child = popen( argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT if output != subprocess.DEVNULL else subprocess.DEVNULL, start_new_session=True )
     except OSError:
         return None
     try:
@@ -390,6 +391,13 @@ def run_step( argv, cwd, env, popen=subprocess.Popen, killpg=os.killpg ):
         killpg( child.pid, signal.SIGKILL )
         child.wait()
         return None
+
+
+def tail_of( log ):
+    """Return the last BUILD_TAIL bytes of an open build log as text."""
+    size = log.seek( 0, os.SEEK_END )
+    log.seek( max( 0, size - BUILD_TAIL ) )
+    return log.read().decode( "utf-8", "replace" ).strip()
 
 
 def stamps_of( folder ):
@@ -465,17 +473,18 @@ def build( home, run_id, number, source, sink, step=run_step, end=None, root=TES
 
     Raises:
         - Refused if the copy is missing
-        - NotBuilt when either step fails, cannot start or runs past BUILD_SECONDS
+        - NotBuilt when either step fails, cannot start or runs past BUILD_SECONDS, ending with the last BUILD_TAIL characters the step wrote
     """
     source_tree = check_tree( root, run_id, number )
     with tempfile.TemporaryDirectory( prefix="reuse-build-" ) as scratch:
         tree, env = copy_into( source_tree, Path( scratch ) )
         for args in ( "ci --ignore-scripts", "run build" ):
             if args.startswith( "ci" ): before = stamps_of( tree / CLIENT_ROOT )
-            code = step( [ "npm", "--prefix", CLIENT_ROOT, *args.split() ], str( tree ), env )
-            ( end_descendants if end is None else end )()
-            if code != 0:
-                raise NotBuilt( f"npm {args} failed" )
+            with open( Path( scratch ) / "step.log", "w+b" ) as log:
+                code = step( [ "npm", "--prefix", CLIENT_ROOT, *args.split() ], str( tree ), env, output=log )
+                ( end_descendants if end is None else end )()
+                if code != 0:
+                    raise NotBuilt( f"npm {args} failed: {tail_of( log )}" )
         client = tree / CLIENT_ROOT
         with tarfile.open( fileobj=sink, mode="w|" ) as tar:
             for name, stamp in sorted( stamps_of( client ).items() ):
