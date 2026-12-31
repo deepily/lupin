@@ -80,6 +80,6 @@ supersede. 4003 is `CLOSE_CODE_AUTH_SUBSCRIPTION_DENIED`.
 It is reserved server-side and never emitted.
 But the code is **live on the client**.
 `QueueTransport.ts` lists it in `PERMANENT_CLOSE_CODES`.
-`notifications.js` renders it "Permission denied for one or more notification streams".
+`notifications.js` tells the user a subscription was refused.
 A reserved server code can still be a spoken-for client one, which is worth remembering.
 4004 is free in both places.

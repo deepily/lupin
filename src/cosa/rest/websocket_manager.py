@@ -20,9 +20,8 @@ from lupin_cli.claude_code.hooks.lib import session_bridge
 #   4003  CLOSE_CODE_AUTH_SUBSCRIPTION_DENIED. Reserved server-side and never emitted
 #         — but NOT unused: it is live on the client, in QueueTransport.ts's
 #         PERMANENT_CLOSE_CODES {4001,4002,4003}, in multiplexer/shared/types.ts, and
-#         in notifications.js, which renders it "Permission denied for one or more
-#         notification streams." A reserved SERVER code can still be a spoken-for
-#         CLIENT one.
+#         in notifications.js, which tells the user a subscription was refused. A
+#         code the server only reserves can still be spoken for by the client.
 #
 # 4004 is free in both places. It carries the property the mobile client needs — this
 # is permanent, do not reconnect — without borrowing a meaning that is already spoken
