@@ -58,3 +58,7 @@ for ( const factory of [ "createNotificationsHeaderRenderer", "createSubmitJobsP
     assert.match( calls[ 0 ][ 1 ], /\bappTimezoneFn\b/ );
   } );
 }
+
+test( "boot draws the commons activity again once the zone has arrived", () => {
+  assert.match( BOOT_CODE, /void clientConfigApplied\.then\(\s*\(\)\s*=>\s*commonsActivityRenderer\.repaint\(\)\s*\);/ );
+} );
