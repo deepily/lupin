@@ -113,11 +113,21 @@ BRIEF_REVIEW    = ("First run the cascaded plan review of the build plan, with i
                    "Dismiss every review seat before anything is built. ")
 BRIEF_TEAM      = ("Build it with the SWE team: exactly one implementer, one reviewer, one tester and one counter-reviewer, run to green. ")
 BRIEF_ALONE     = "Build it yourself. "
+# The arms with the tools are told when to use them (Rick, 31 December). The arm without them is told nothing: its brief does not change.
+BRIEF_CHECK     = ("Before you write a new function, call check_exists for it, with language ts. "
+                   "At the end of each phase of the build plan, call fetch_similar on every function that phase added, read the matches, "
+                   "and merge duplicates before you commit. Every seat that writes code does this; put it in each brief you give. ")
+# Typed after the resume prompt once every test first passes. The seat account types only that prompt and the text after it.
+FINAL_REVIEW    = ("Every test passes. Now review your own code before you finish: call fetch_similar with language ts on every function you wrote "
+                   f"in the client folder, read the matches, and merge the duplicates. Then commit with {READY_WORD} in the message, "
+                   "with an empty commit if you changed nothing.")
+# The calls counted as lookups in a run's report.
+LOOKUP_TOOLS    = ( "check_exists", "fetch_similar" )
 BRIEFS          = {
-    arms.ARM_EVERYTHING : BRIEF_MANAGER + BRIEF_REVIEW + BRIEF_TEAM + BRIEF_CORE,
+    arms.ARM_EVERYTHING : BRIEF_MANAGER + BRIEF_REVIEW + BRIEF_TEAM + BRIEF_CHECK + BRIEF_CORE,
     arms.ARM_NOTHING    : BRIEF_ALONE + BRIEF_CORE,
-    arms.ARM_PLANNING   : BRIEF_MANAGER + BRIEF_REVIEW + BRIEF_ALONE + BRIEF_CORE,
-    arms.ARM_TEAM       : BRIEF_MANAGER + BRIEF_TEAM + BRIEF_CORE,
+    arms.ARM_PLANNING   : BRIEF_MANAGER + BRIEF_REVIEW + BRIEF_ALONE + BRIEF_CHECK + BRIEF_CORE,
+    arms.ARM_TEAM       : BRIEF_MANAGER + BRIEF_TEAM + BRIEF_CHECK + BRIEF_CORE,
 }
 
 
@@ -576,6 +586,7 @@ class FleetSessions:
         self.last_ready    = None
         self.wake_pending  = False
         self.result        = ""
+        self.review        = ""        # FINAL_REVIEW once the harness has asked for it
         self.stops         = 0
         self.nudged_at     = None
         self.closed        = False
@@ -716,6 +727,36 @@ class FleetSessions:
         """
         self.result = summary
 
+    def ask_final_review( self ):
+        """
+        Have the next wake ask the first seat to review all the code it wrote.
+
+        Ensures:
+            - returns False, changing nothing, when the seats are already dismissed
+            - otherwise the next slice wakes the seat, every later wake carries FINAL_REVIEW too, and the quiet-stop count starts over
+        """
+        if self.closed: return False
+        self.review = FINAL_REVIEW
+        self.stops, self.nudged_at, self.wake_pending = 0, None, True
+        return True
+
+    def count_lookups( self ):
+        """
+        Count the lookup calls in the seats' transcripts.
+
+        Ensures:
+            - returns one count per name of LOOKUP_TOOLS, and unread_seats, the seats whose transcript gave nothing
+        """
+        counts = { name : 0 for name in LOOKUP_TOOLS }
+        unread = 0
+        for where in self.transcripts.values():
+            events  = list( self.read_events( where ) )
+            unread += not events
+            for block in blocks_of( events, "tool_use" ):
+                name = str( block.get( "name" ) ).rpartition( "__" )[ 2 ]
+                if name in counts: counts[ name ] += 1
+        return dict( counts, unread_seats=unread )
+
     def find_secret_calls( self ):
         """
         List the seats' tool calls that name the run's own key or password file.
@@ -788,7 +829,7 @@ class FleetSessions:
 
     def _resume_text( self ):
         """Return the resume prompt for the run's server, with the last test result after it."""
-        return " ".join( part for part in ( self._named( FLEET_RESUME ), self.result ) if part )
+        return " ".join( part for part in ( self._named( FLEET_RESUME ), self.review, self.result ) if part )
 
     def _wake( self, text ):
         """Type text into the run's first seat, found by its session record."""

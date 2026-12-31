@@ -406,3 +406,14 @@ def test_the_result_never_carries_the_sender_key_or_a_control_character( world )
     assert "RETSEC" not in said and "ck_live" not in said and "test_a (withheld)" in said and "did not install or build: withheld." in said
     assert "test_b (error: bad tab yyy" in said and "next" not in said and "\n" not in said and "\t" not in said
     assert len( its._summarize( str( report ), { f"{TEST_DIR}/test_x.py::t{n}" : False for n in range( 400 ) }, None ) ) == seat_acceptance.SUMMARY_CHARS
+
+
+def test_the_save_point_keeps_the_tested_commit_in_a_bundle_that_a_clone_can_check_out( world, tmp_path ):
+    seat  = FakeSeat( seat_commit( world ), built=tar_of( { f"{CLIENT_ROOT}/built.js" : "b" } ) )
+    tests = port( world, seat )
+    tests.run( HANDLE, str( world[ "harness" ] ), IDS )
+    sha = tests.keep_save_point()
+    assert sha == text( world[ "seat" ], "rev-parse", "HEAD" )
+    clone = tmp_path / "saved"
+    git_in( tmp_path, "clone", "-q", "-b", "run", str( world[ "reports" ] / seat_acceptance.SAVE_BUNDLE ), str( clone ) )
+    assert text( clone, "rev-parse", "HEAD" ) == sha

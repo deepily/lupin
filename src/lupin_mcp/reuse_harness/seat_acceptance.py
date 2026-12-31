@@ -30,6 +30,7 @@ from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT
 
 BRANCH         = "refs/heads/run"
 LOCAL_REF      = "refs/seat/run"
+SAVE_BUNDLE    = "before-final-review.bundle"    # the run's branch as it stood before the final review
 GIT_SECONDS    = 900
 TREE_MAX_BYTES = 2 * 1024 * 1024 * 1024
 # The result typed to the seat: one reason's length and the whole text's length, in characters.
@@ -115,6 +116,20 @@ class SeatAcceptance( Acceptance ):
         self.calls += 1
         return self._once( handle, path, test_ids, "junit-final.xml", self.calls, keep=True )
 
+    def keep_save_point( self ):
+        """
+        Keep the commit the last verdict was about, before the seat reviews its own code.
+
+        Requires:
+            - run() has answered
+
+        Ensures:
+            - the last tested bundle is written to report_dir as SAVE_BUNDLE, which holds that commit and its history
+            - returns that commit's sha
+        """
+        with open( os.path.join( self.report_dir, SAVE_BUNDLE ), "wb" ) as f: f.write( self.last_bundle )
+        return self.last_tip
+
     def prepare( self, path ):
         """
         Give the seat account its tree: the run's start commit, sent as a git bundle.
@@ -141,7 +156,9 @@ class SeatAcceptance( Acceptance ):
     def _once( self, handle, path, test_ids, name, number, keep ):
         """Fetch the seat's commit, check it, have it built and tested, and read the report."""
         start = self._start_commit( path )
-        tree  = self._fetch( self.seat.commits( self.run_id ), number, start )
+        self.last_bundle = self.seat.commits( self.run_id )
+        tree  = self._fetch( self.last_bundle, number, start )
+        self.last_tip = self._git( tree, "rev-parse", "HEAD" ).stdout.decode( "utf-8", "replace" ).strip()
         try:
             self._check_untouched( tree, start )
             began = self.clock()
