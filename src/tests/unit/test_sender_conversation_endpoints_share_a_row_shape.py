@@ -70,7 +70,7 @@ class TestOneRowShape:
         assert full[ "created_at" ].endswith( "-05:00" ) and full[ "created_at" ] == full[ "timestamp" ]
         assert full[ "delivered_at" ].endswith( "-05:00" ) and full[ "responded_at" ].endswith( "-05:00" )
         assert full[ "delivered_at" ][ 11:16 ] != full[ "responded_at" ][ 11:16 ]
-        assert full[ "time_display" ] == f"{full[ 'created_at' ][ 11:16 ]} EST"
+        assert full[ "time_display" ] == full[ 'created_at' ][ 11:16 ]
         assert ( full[ "title" ], full[ "abstract" ], full[ "response_value" ], full[ "job_id" ] ) == ( "a title", "an abstract", { "value" : "yes" }, "job-1" )
 
     def test_an_unset_time_is_null_in_both( self, engine ):
@@ -105,7 +105,7 @@ class TestTheRowTakesTheZone:
         when = datetime( 2026, 12, 2, 18, 0, tzinfo=timezone.utc )
         row  = router_module._notification_row( self._notif( when ), ZoneInfo( "Asia/Kolkata" ) )
         assert row[ "created_at" ] == "2026-12-02T23:30:00+05:30" == row[ "timestamp" ]
-        assert row[ "time_display" ] == "23:30 IST"
+        assert row[ "time_display" ] == "23:30"
         assert row[ "delivered_at" ] is None and row[ "responded_at" ] is None
 
     def test_an_unset_creation_time_is_null_in_all_three_fields( self ):

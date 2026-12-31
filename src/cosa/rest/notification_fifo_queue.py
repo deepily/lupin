@@ -219,7 +219,7 @@ class NotificationItem:
             - self.timestamp is the aware ISO string set at creation
 
         Ensures:
-            - returns "HH:MM TZ" (e.g. "14:30 EST") for self.timestamp in the configured zone,
+            - returns "HH:MM" (e.g. "14:30") for self.timestamp in the configured zone,
               however long after creation it is asked for
         """
         import lupin_app.main as main_module
@@ -227,7 +227,7 @@ class NotificationItem:
         timezone_name = get_app_timezone( process_config_mgr( main_module.config_mgr ) )
 
         # Format as "HH:MM TZ" (e.g., "14:30 EST")
-        return datetime.fromisoformat( self.timestamp ).astimezone( zoneinfo.ZoneInfo( timezone_name ) ).strftime( '%H:%M %Z' )
+        return datetime.fromisoformat( self.timestamp ).astimezone( zoneinfo.ZoneInfo( timezone_name ) ).strftime( '%H:%M' )
 
     def to_dict( self ) -> Dict[str, Any]:
         """Convert notification to dictionary for JSON serialization."""
@@ -241,7 +241,7 @@ class NotificationItem:
             "source"             : self.source,
             "user_id"            : self.user_id,
             "timestamp"          : self.timestamp,
-            "time_display"       : self._get_time_display(),  # "HH:MM TZ" for UI display
+            "time_display"       : self._get_time_display(),  # "HH:MM" for UI display
             "played"             : self.played,
             "play_count"         : self.play_count,
             "last_played"        : self.last_played,
