@@ -20,6 +20,7 @@ from lupin_mcp.reuse_harness import worktree
 # The real build plan, so a port built with the real cleaner (as the driver's tests build one) can cut a tree from these files.
 with open( os.path.join( cu.get_project_root(), clean_plan.SOURCE ), encoding="utf-8" ) as plan_file: PLAN = plan_file.read()
 NO_START = { "spared" : [], "scrub" : [], "checks" : [] }
+SETTINGS = f"[block]\n# a comment\n{worktree.SWITCH_FROM}\nother = 1\n"
 
 
 def cleaned( text ):
@@ -35,7 +36,7 @@ def git_in( root, *args ):
 def host_files( login="    return '/app';\n" ):
     """Return { path : text } of a host with the given login fallback, and the build plan."""
     files = { f"{worktree.CLIENT_ROOT}/{relative}" : f"// {relative}\n" + ( login if relative == worktree.LOGIN_FILE else "" ) for relative in worktree.HOST_FILES }
-    return { **files, clean_plan.SOURCE : PLAN }
+    return { **files, clean_plan.SOURCE : PLAN, worktree.SETTINGS_FILE : SETTINGS }
 
 
 def write_files( root, files ):
@@ -77,7 +78,7 @@ def repo( tmp_path ):
 
 def test_create_cuts_the_tree_at_the_frozen_sha_not_at_the_tip( repo ):
     path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
-    assert ( open( os.path.join( path, arms.SKILL_PATH, "SKILL.md" ) ).read(), git_in( path, "rev-parse", "HEAD^" ) ) == ( "frozen skill", repo[ "frozen" ] )
+    assert ( open( os.path.join( path, arms.SKILL_PATH, "SKILL.md" ) ).read(), git_in( path, "rev-parse", worktree.FROZEN_REF ) ) == ( "frozen skill", repo[ "frozen" ] )
 
 
 def test_create_puts_the_tree_under_the_worktrees_folder_and_returns_its_path( repo ):
@@ -94,7 +95,8 @@ def test_create_leaves_only_the_host_in_the_client_folder_and_keeps_the_server( 
 
 def test_the_host_files_keep_the_commits_content_except_the_login_fallback( repo ):
     path     = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
-    expected = { relative : text.replace( worktree.LOGIN_FROM, worktree.LOGIN_TO ) for relative, text in host_files().items() }
+    expected = { relative : text.replace( worktree.LOGIN_FROM, worktree.LOGIN_TO ).replace( worktree.SWITCH_FROM, worktree.SWITCH_TO )
+                 for relative, text in host_files().items() }
     assert { relative : open( os.path.join( path, relative ) ).read() for relative in expected } == expected
     assert open( os.path.join( path, worktree.CLIENT_ROOT, worktree.LOGIN_FILE ) ).read().endswith( "    return '/app/notifications';\n" )
 
@@ -277,10 +279,10 @@ def test_a_remove_path_through_a_symlinked_folder_that_leaves_the_tree_is_refuse
 # The start commit, the notes folder and the lock (build step 3), and the removals and scrubs it is made of (steps 4 and 5).
 
 
-def test_the_starting_state_is_one_commit_on_the_frozen_one_and_the_start_ref_names_it( repo ):
+def test_the_starting_state_is_one_commit_and_the_start_ref_names_it( repo ):
     path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [ arms.SKILL_PATH ], NO_START )
     head = git_in( path, "rev-parse", "HEAD" )
-    assert ( git_in( path, "rev-parse", "HEAD^" ), git_in( path, "rev-parse", worktree.START_REF ), git_in( path, "log", "-1", "--format=%s" ) ) == ( repo[ "frozen" ], head, worktree.START_MESSAGE )
+    assert ( git_in( path, "rev-list", "--count", "HEAD" ), git_in( path, "rev-parse", worktree.START_REF ), git_in( path, "log", "-1", "--format=%s" ) ) == ( "1", head, worktree.START_MESSAGE )
     assert git_in( path, "status", "--porcelain" ) == ""
     assert "lupin@localhost" in git_in( path, "log", "-1", "--format=%ae" )
 
@@ -397,3 +399,42 @@ def test_a_start_whose_search_words_are_kept_where_they_stay_is_committed( recor
 def test_a_search_git_cannot_run_raises_and_does_not_read_as_no_leak( records_repo ):
     with pytest.raises( RuntimeError ) as caught: records_repo[ "trees" ].create( "run1", records_repo[ "frozen" ], [], { **SPARED, "checks" : [ { "search" : [], "keep" : [] } ] } )
     assert "git grep failed" in str( caught.value ) and ( records_repo[ "root" ] / worktree.BASE_DIR / "run1" ).exists() is False
+
+
+def test_the_runs_settings_file_turns_the_switch_on_and_changes_no_other_line( repo ):
+    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
+    with open( os.path.join( path, worktree.SETTINGS_FILE ) ) as f: assert f.read() == SETTINGS.replace( worktree.SWITCH_FROM, worktree.SWITCH_TO )
+    assert git_in( path, "show", f"{worktree.START_REF}:{worktree.SETTINGS_FILE}" ).splitlines()[ 2 ] == worktree.SWITCH_TO
+
+
+@pytest.mark.parametrize( "lines", [ "", "cj flow persistence keep mock jobs = true\n", f"{worktree.SWITCH_FROM}\n{worktree.SWITCH_FROM}\n",
+                                     f"{worktree.SWITCH_FROM}\nCJ Flow Persistence Keep Mock Jobs: false\n", f"# {worktree.SWITCH_FROM}\n" ] )
+def test_create_refuses_a_switch_not_set_by_its_one_line( tmp_path, lines ):
+    trees, sha = make_repo( tmp_path, { **host_files(), worktree.SETTINGS_FILE : f"[block]\n{lines}" } )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", sha, [], NO_START )
+    assert caught.value.code == err.WORKTREE_NOT_READY and "switch" in caught.value.detail
+    assert not os.path.exists( os.path.join( str( tmp_path ), worktree.BASE_DIR, "run1" ) )
+
+
+def test_create_refuses_a_commit_without_the_settings_file( tmp_path ):
+    files = host_files()
+    del files[ worktree.SETTINGS_FILE ]
+    trees, sha = make_repo( tmp_path, files )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", sha, [], NO_START )
+    assert caught.value.code == err.WORKTREE_NOT_READY and worktree.SETTINGS_FILE in caught.value.detail
+
+
+def test_the_real_settings_file_holds_the_switch_line_once_under_the_key_the_server_reads():
+    from cosa.rest.job_persistence import MOCK_JOB_HISTORY_KEY
+    with open( os.path.join( cu.get_project_root(), worktree.SETTINGS_FILE ), encoding="utf-8" ) as f: text = f.read()
+    assert worktree.SWITCH_LINE.findall( text ) == [ worktree.SWITCH_FROM ] and worktree.SWITCH_FROM.startswith( f"{MOCK_JOB_HISTORY_KEY} =" )
+
+
+def test_the_builders_plan_states_the_nine_files_the_run_tree_holds():
+    assert "holds those nine files at the start." in clean_plan.clean( PLAN ) and len( worktree.HOST_FILES ) == 9
+
+
+def test_the_start_commit_has_no_parent_and_the_frozen_commit_is_named_beside_it( repo ):
+    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
+    assert git_in( path, "rev-list", "--parents", "-n", "1", "HEAD" ).split() == [ git_in( path, "rev-parse", worktree.START_REF ) ]
+    assert git_in( path, "rev-parse", worktree.FROZEN_REF ) == repo[ "frozen" ]

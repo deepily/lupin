@@ -20,13 +20,17 @@ from types import SimpleNamespace
 import pytest
 
 from lupin_mcp.reuse_harness import acceptance
+from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import built_files
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import seat_acceptance
+from lupin_mcp.reuse_harness import seat_wrapper
+from lupin_mcp.reuse_harness import worktree
 from lupin_mcp.reuse_harness.freeze import TEST_DIR
 from lupin_mcp.reuse_harness.seat_client import NotBuilt
 from lupin_mcp.reuse_harness.start_tree import NOTES_README
-from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT, START_REF
+from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT, FROZEN_REF, START_REF
+from tests.unit.test_reuse_harness_worktree import NO_START, Provisioner, host_files, write_files
 
 CLASS  = TEST_DIR.replace( "/", "." ) + ".test_x"
 HANDLE = { "url" : "http://127.0.0.1:18267", "container" : "c", "db_name" : "d" }
@@ -104,8 +108,10 @@ def world( tmp_path ):
     ( harness / NOTES_README ).parent.mkdir()
     ( harness / NOTES_README ).write_text( "notes\n" )
     git_in( harness, "add", "." )
-    git_in( harness, "commit", "-q", "-m", "start" )
-    git_in( harness, "update-ref", START_REF, "HEAD" )
+    made = text( harness, "commit-tree", text( harness, "write-tree" ), "-m", "start" )
+    git_in( harness, "reset", "-q", "--soft", made )
+    git_in( harness, "update-ref", START_REF, made )
+    git_in( harness, "update-ref", FROZEN_REF, frozen )
     seat = tmp_path / "seat"
     git_in( tmp_path, "clone", "-q", str( harness ), str( seat ) )
     git_in( seat, "checkout", "-q", "-b", "run", text( harness, "rev-parse", "HEAD" ) )
@@ -406,3 +412,32 @@ def test_the_result_never_carries_the_sender_key_or_a_control_character( world )
     assert "RETSEC" not in said and "ck_live" not in said and "test_a (withheld)" in said and "did not install or build: withheld." in said
     assert "test_b (error: bad tab yyy" in said and "next" not in said and "\n" not in said and "\t" not in said
     assert len( its._summarize( str( report ), { f"{TEST_DIR}/test_x.py::t{n}" : False for n in range( 400 ) }, None ) ) == seat_acceptance.SUMMARY_CHARS
+
+
+def test_the_repository_the_seat_is_sent_holds_no_blob_of_the_original_client( tmp_path ):
+    """The real port cuts the tree, the real sender bundles it and the real wrapper receives it."""
+    root    = tmp_path / "repo"
+    old     = { f"{CLIENT_ROOT}/js/notifications.js" : "the first client\n", f"{CLIENT_ROOT}/html/notifications.html" : "its page\n" }
+    root.mkdir()
+    git_in( root, "init", "-q", "-b", "main" )
+    write_files( root, { **host_files(), **old, arms.SKILL_PATH + "/SKILL.md" : "skill" } )
+    git_in( root, "add", "." )
+    git_in( root, "commit", "-q", "-m", "an earlier client" )
+    blobs = set()
+    for name in old: blobs.add( text( root, "rev-parse", f"HEAD:{name}" ) )
+    write_files( root, { name : body + "a later change\n" for name, body in old.items() } )
+    git_in( root, "commit", "-q", "-am", "the frozen client" )
+    for name in old: blobs.add( text( root, "rev-parse", f"HEAD:{name}" ) )
+    frozen = text( root, "rev-parse", "HEAD" )
+    trees  = worktree.Worktrees( str( root ), venv=Provisioner(), artifacts=Provisioner() )
+    path   = trees.create( "run1", frozen, [], NO_START )
+    home   = tmp_path / "home"
+
+    class Receiver:
+        def put_start( self, run_id, bundle ): seat_wrapper.put_start( home, run_id, io.BytesIO( bundle ), None )
+
+    seat_acceptance.SeatAcceptance( frozen, "k", str( tmp_path ), Receiver(), "run1", tmp_path / "trees" ).prepare( path )
+    received = seat_wrapper.tree_of( home, "run1" )
+    held     = set( text( received, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)" ).split() )
+    assert len( blobs ) == 4 and blobs <= set( text( root, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)" ).split() )
+    assert not blobs & held and text( received, "rev-list", "--all", "--count" ) == "1"
