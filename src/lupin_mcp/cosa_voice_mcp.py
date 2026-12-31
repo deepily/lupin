@@ -4837,16 +4837,19 @@ def request_job(
 
     The server checks the file and options, and sends a yes/no card to this session's notification account.
     It returns at once, and never waits or starts anything. A yes on the recipient's login starts the job.
-    So does 60 seconds of silence; an API key's yes is refused. Read the card with `job_request_status`.
+    So does 60 seconds of silence, except for a host_run, which only a yes starts. An API key's yes is refused.
+    Read the card with `job_request_status`.
 
     Args:
-        kind: The job kind, a name in the server's registry: "podcast" or "process_explainer".
+        kind: The job kind, a name in the server's registry: "podcast", "process_explainer" or "host_run".
         path: Absolute path to a file in the main checkout of a registered repo. A file inside a git
             worktree is refused: the server cannot see it, so write it to the main checkout's io/tmp.
         options: The kind's choices, checked by the server against its registry entry; omit for the defaults.
             For a podcast: script_type, languages, review and length. For a process_explainer, whose file is a
-            `<name>.scenes.json`: answers, the id of the run whose notes this preview answers. They are recorded
-            on the card, so they cannot change after the yes.
+            `<name>.scenes.json`: answers, the id of the run whose notes this preview answers. A host_run takes no
+            options: its file is a JSON run order with arm, model_id, frozen_sha, start_reds, and either pilot
+            true or cap_working_days. Its recipient must be an admin. Options are recorded on the card, so they
+            cannot change after the yes.
 
     Returns:
         { status: "asked", card_id, expires_at } from one request;

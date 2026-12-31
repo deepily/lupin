@@ -266,6 +266,19 @@ services:
         target: /mnt/lupin-data/projects-data/lupin-workbench/reuse-review
         read_only: true
         bind: { create_host_path: false }
+      # ── The host run follower's two folders (row a38f4c8b) ──
+      # The job writes requests the host's run watcher claims, and only reads what the host writes back. So
+      # requests/ is writable and status/ is read-only. Both must pre-exist, made by the watcher's installer,
+      # or `up` stops here. ⚠️ Mounts resolve at container CREATE: --force-recreate, between runs.
+      - type: bind
+        source: /mnt/lupin-data/projects-data/lupin/reuse-harness/requests
+        target: /mnt/lupin-data/projects-data/lupin/reuse-harness/requests
+        bind: { create_host_path: false }
+      - type: bind
+        source: /mnt/lupin-data/projects-data/lupin/reuse-harness/status
+        target: /mnt/lupin-data/projects-data/lupin/reuse-harness/status
+        read_only: true
+        bind: { create_host_path: false }
     environment:
       LUPIN_ROOT: /var/lupin
       # The image has no .git, so sender_id would guess "src" from the path (row 4eaa3c32). Name it.

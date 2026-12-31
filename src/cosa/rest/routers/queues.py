@@ -555,6 +555,7 @@ def _cancel_and_take( queue, job_ids=None ):
         - a second removal waits until this one has put its failed jobs back
         - the caller runs this in a worker thread, so a slow write or that wait holds up no other request
         - a job whose write failed is back in its old place
+        - a removed job that was restored after a restart is also asked to stop, which writes its stop request
         - returns ( jobs removed for good, ids whose write failed )
     """
     def _wanted( job ): return job_ids is None or job.id_hash in job_ids
@@ -564,6 +565,9 @@ def _cancel_and_take( queue, job_ids=None ):
         for job in queue.take_all( _wanted ):
             ( removed if persist_job_cancelled( job.id_hash ) else failed ).append( job )
         if failed: queue.put_back( failed )
+    # A restored follower can wait here while its work already runs outside the server, so tell it to stop.
+    for job in removed:
+        if isinstance( job, AgenticJobBase ) and job.reattached: job.request_cancel()
     return removed, [ job.id_hash for job in failed ]
 
 

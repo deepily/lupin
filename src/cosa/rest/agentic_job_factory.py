@@ -942,6 +942,49 @@ def _build_process_explainer( command, args_dict, user_id, user_email, session_i
     return _finish( job, command, args_dict, scheduled_at, monopolize, spawned_by_id_hash )
 
 
+def _build_host_run_follower( command, args_dict, user_id, user_email, session_id, debug, verbose,
+                              scheduled_at, monopolize, spawned_by_id_hash ):
+    """
+    Build the job for `agent router go to host run follower`.
+
+    Requires:
+        - args_dict carries order, a JSON run order file inside the project, or order_values, the order itself
+        - order_values is what this builder keeps on the job, so a job restored after a restart needs no file
+
+    Ensures:
+        - the job is built only for an admin person, except while a restart restores a job that was running,
+          which passed that check when it was first built
+        - `_finish` records this command and the order's values on the job
+
+    Raises:
+        - ValueError when the submitter is not an admin person, or the order is missing or refused
+    """
+    from cosa.agents.host_run_follower.host_port import check_order, read_order_file
+    from cosa.agents.host_run_follower.job import HostRunFollowerJob
+    from cosa.rest.job_persistence import is_building_reattached_job
+    from cosa.rest.v2.source_document import resolve_within_root
+    import cosa.utils.util as cu
+
+    if not is_building_reattached_job(): _require_admin_person( user_email, reason="a run on the VM host spends hours of the Max plan" )
+    values = args_dict.get( "order_values" )
+    if values is None:
+        if not args_dict.get( "order" ): raise ValueError( "a host run needs order, the path of its run order file" )
+        path, error = resolve_within_root( cu.get_project_root(), args_dict[ "order" ] )
+        if error is not None: raise ValueError( error )
+        order = read_order_file( path )
+    else:
+        order = check_order( values )
+    job = HostRunFollowerJob(
+        order      = order,
+        user_id    = user_id,
+        user_email = user_email,
+        session_id = session_id,
+        debug      = debug,
+        verbose    = verbose
+    )
+    return _finish( job, command, { **args_dict, "order_values": order }, scheduled_at, monopolize, spawned_by_id_hash )
+
+
 def _build_bug_fix_expediter( command, args_dict, user_id, user_email, session_id, debug, verbose,
                         scheduled_at, monopolize, spawned_by_id_hash ):
     """
@@ -1101,6 +1144,7 @@ _UNWRAPPED_JOB_BUILDERS = {
     "agent router go to demo narration"            : _build_demo_narration,
     "agent router go to demo builder"              : _build_demo_builder,
     "agent router go to process explainer"         : _build_process_explainer,
+    "agent router go to host run follower"         : _build_host_run_follower,
     "agent router go to bug fix expediter"         : _build_bug_fix_expediter,
     "agent router go to test fix expediter"        : _build_test_fix_expediter,
     "agent router go to test fix expediter resume" : _build_test_fix_expediter_resume,

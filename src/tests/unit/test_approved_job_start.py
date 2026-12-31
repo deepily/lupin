@@ -416,3 +416,26 @@ def test_the_state_reads_the_ini_max_age_when_none_is_given( world ):
 def test_copy_directory_is_io_podcast_proxy_under_the_project_root():
     import cosa.utils.util as cu
     assert aj.copy_directory() == os.path.join( cu.get_project_root(), "io", "podcast-proxy" )
+
+
+# ---- a kind only a click starts (row a38f4c8b) ----
+
+def _host_run_card( world, **kwargs ):
+    facts = pp.check_source( "demo/io/tmp/summary.md", world[ "registry" ] )
+    return _card( world, payload=aj.approved_card_payload( facts, "Maya (b9537836)", "b9537836", aj.REGISTRY[ "host_run" ], { } ), **kwargs )
+
+
+@pytest.mark.parametrize( "default", [ "no", "yes" ] )
+def test_silence_never_starts_a_host_run_whatever_default_the_card_holds( world, default ):
+    card    = _host_run_card( world, default=default )
+    outcome = _start( world, card )
+    assert ( outcome[ "started" ], outcome[ "code" ] ) == ( False, "not_answered" )
+    assert world[ "flow" ].calls == [ ] and _spent( world ) == [ ]
+
+
+def test_a_login_yes_starts_a_host_run_with_the_order_file( world ):
+    card    = _host_run_card( world, answer=_login_yes() )
+    outcome = _start( world, card )
+    [ call ] = world[ "flow" ].calls
+    assert outcome[ "started" ] is True and call[ "command" ] == "agent router go to host run follower"
+    assert set( call[ "args" ] ) == { "order", "interactive" } and open( call[ "args" ][ "order" ] ).read() == world[ "path" ].read_text()

@@ -54,6 +54,8 @@ class JobKind:
         - options maps each allowed option name to a validator that returns the stored value or raises ValueError
         - describe( options ) returns ( noun, notes ): the words naming the job on the card, and extra abstract lines
         - source_argument is None, or the argument that is given the original file's `<scope>/<path>` beside its copy
+        - silence_starts is False for a kind that only a person's own yes may start
+        - answer_seconds is how long the card stays open
 
     Ensures:
         - frozen: an entry is table data
@@ -65,6 +67,13 @@ class JobKind:
     title           : str
     describe        : Callable
     source_argument : str | None = None
+    silence_starts  : bool       = True
+    answer_seconds  : int        = proxy.ASK_TIMEOUT_SECONDS
+
+    @property
+    def card_default( self ):
+        """The answer a card of this kind takes when nobody answers it."""
+        return proxy.RESPONSE_DEFAULT if self.silence_starts else "no"
 
     def bound_argument( self ):
         """
@@ -137,6 +146,22 @@ def _describe_explainer( options ):
     return "a process explainer preview", notes
 
 
+# What a run started from an approved card does.
+HOST_RUN_FLOW = "the host starts one run, which spends hours of the Max plan; the queue card follows it and can cancel it"
+# A run card starts only on a click, so it stays open longer than a card that silence answers.
+HOST_RUN_ANSWER_SECONDS = 600
+
+
+def _describe_host_run( options ):
+    """
+    The run card's words.
+
+    Ensures:
+        - returns ( noun, notes ): noun is "a run on the VM host"; notes says what the run spends and how to stop it
+    """
+    return "a run on the VM host", [ HOST_RUN_FLOW ]
+
+
 REGISTRY = {
     "podcast" : JobKind(
         name     = "podcast",
@@ -157,6 +182,15 @@ REGISTRY = {
         title           = "Preview a process explainer",
         describe        = _describe_explainer,
         source_argument = "source",
+    ),
+    "host_run" : JobKind(
+        name           = "host_run",
+        command        = "agent router go to host run follower",
+        options        = { },
+        title          = "Start a run on the VM host",
+        describe       = _describe_host_run,
+        silence_starts = False,
+        answer_seconds = HOST_RUN_ANSWER_SECONDS,
     ),
 }
 
@@ -267,12 +301,13 @@ def approved_card_text( payload, recipient ):
         - the abstract says the job starts as the reader when they say yes
         - for a person's account it adds that 60 seconds of silence starts it as them too, and ends with that rule
         - for a service account both are left out, because a timeout starts nothing for it
+        - for a kind that silence does not start, both are left out and the abstract says only a yes starts it
     """
     kind          = REGISTRY[ payload[ "job_kind" ] ]
     options       = { name: payload[ name ] for name in kind.options if name in payload }
     noun, notes   = kind.describe( options )
     size          = proxy.human_size( payload[ "size" ] )
-    person        = not has_role( recipient, SERVICE_ACCOUNT_ROLE )
+    person        = kind.silence_starts and not has_role( recipient, SERVICE_ACCOUNT_ROLE )
     question      = f"{payload[ 'asked_by' ]} asks for {noun} of {payload[ 'name' ]}, {size}. Start it?"
     chosen        = ""
     for name, value in options.items():
@@ -288,6 +323,7 @@ def approved_card_text( payload, recipient ):
         + "".join( f"- {note}\n" for note in notes )
     )
     if person: abstract += "\nIf you do not answer within a minute, the job starts as you: silence is a yes here."
+    if not kind.silence_starts: abstract += "\nOnly your yes starts it. If you do not answer, nothing starts."
     return question, abstract
 
 
@@ -343,6 +379,7 @@ def approved_start_refusal( card, now, max_age, lookup=None ):
           recipient_inactive for an account whose is_active is not True, which also fails closed
         - otherwise not_answered for no answer or a timed-out default that is not yes, declined for a no or a neither,
           api_key_yes for a yes on an API key, and not_recipient for a yes not on the recipient's own login
+        - a kind that silence does not start is carded with a default of no, so no timeout can start it
         - a yes on the recipient's own login starts as that login, a voice yes the same as a click
         - too_old last, so a more specific code always wins over the card's age
         - the card's message and abstract are never read
@@ -367,7 +404,8 @@ def _answer_verdict( card, now, max_age, lookup ):
     """
     lookup       = lookup or user_service.get_user_by_id
     recipient_id = str( card.recipient_id )
-    if proxy.default_yes_due( card, now ):
+    # The kind is asked as well as the stored default, so a card carrying a default of yes still needs a click.
+    if REGISTRY[ card.payload[ "job_kind" ] ].silence_starts and proxy.default_yes_due( card, now ):
         recipient = lookup( recipient_id )
         if recipient is None:
             return proxy.StartRefusal( 404, "no_recipient", "The card's recipient could not be read, so the timed-out yes starts nothing yet." ), None
@@ -594,7 +632,7 @@ def answer_door_refusal( card_kind, response_value, answered_by ):
     if answered_by.get( "method" ) != API_KEY_METHOD_NAME: return None
     word = proxy.answer_word( response_value.get( "value" ) if isinstance( response_value, dict ) else response_value )
     if word != "yes": return None
-    return proxy.refusal_detail( API_KEY_YES_REFUSED, "A yes posted with an API key does not count on an approved-job card. The recipient decides, and silence starts the job at the timeout." )
+    return proxy.refusal_detail( API_KEY_YES_REFUSED, "A yes posted with an API key does not count on an approved-job card. The recipient decides on their own login." )
 
 
 def start_after_answer( card_id, card_kind, start=None ):

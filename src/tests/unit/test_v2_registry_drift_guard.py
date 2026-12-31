@@ -239,6 +239,13 @@ INITIAL_DETECTION_EXEMPTIONS = {
             "himself, once it works end to end. There is no utterance to route and no confirmation card. Hence "
             "it waives 'prompt', 'training' and 'card'.",
     },
+    "agent router go to host run follower": {
+        "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
+        "reason":
+            "Never reached by initial router detection; it starts a run on the VM host, so only an admin person's "
+            "submit or click on a request card builds it (row a38f4c8b). There is no utterance to route and no "
+            "confirmation card. Hence it waives 'prompt', 'training' and 'card'.",
+    },
     "agent router go to principle extractor": {
         "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
         "reason":
