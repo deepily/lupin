@@ -505,6 +505,15 @@ def test_a_total_row_with_other_numbers_beside_the_total_fails_the_check( repo )
     assert text.count( "REPEATED" ) == 1
 
 
+def test_a_rows_section_printed_twice_fails_the_check( repo ):
+    _dash( repo, "write" )
+    page = _page( repo )
+    ( repo / PAGE ).write_text( page + "\n" + page[ page.index( "## Rows" ): ], encoding="utf-8" )
+    rc, text = _dash( repo, "check" )
+    assert rc == dm.EXIT_PAGE_STALE
+    assert f"REPEATED src/app: 2 rows on {PAGE}; regenerate with: " in text and f"REPEATED total: 2 rows on {PAGE}; " in text
+
+
 def test_check_exits_3_when_a_tracked_package_has_no_row_on_the_page( repo ):
     _dash( repo, "write" )
     _put( repo, { "src/later/__init__.py": '"""Later."""\n', "src/scratch/untracked.py": '"""Scratch."""\n' } )
@@ -651,6 +660,7 @@ MUTANTS = [
     ( "if rose or missing or repeated or stale_base:", "if rose or repeated or stale_base:", "test_a_missing_row_is_matched_by_its_whole_name_and_not_by_a_prefix" ),
     ( "if rose or missing or repeated or stale_base:", "if rose or missing or stale_base:", "test_a_row_printed_twice_fails_the_check_and_is_named" ),
     ( "for name in listed if listed.count( name ) > 1 }", "for name in listed[ 1 : -2 ] if listed.count( name ) > 1 }", "test_a_total_row_with_other_numbers_beside_the_total_fails_the_check" ),
+    ( "for part in text.split( \"```text\\n\" )[ 1 : ] ]", "for part in text.split( \"```text\\n\" )[ 1 : 2 ] ]", "test_a_rows_section_printed_twice_fails_the_check" ),
     ( "return ( EXIT_ROSE if rose else EXIT_PAGE_STALE ), lines", "return ( EXIT_ROSE if rose and not missing else EXIT_PAGE_STALE ), lines", "test_a_rise_outranks_a_missing_row_and_both_are_printed" ),
     ( "return ( EXIT_ROSE if rose else EXIT_PAGE_STALE ), lines", "return ( EXIT_ROSE if rose and not stale_rows else EXIT_PAGE_STALE ), lines", "test_check_recomputes_from_the_tree_and_does_not_trust_the_page" ),
     ( "board = build_dashboard( root, args.base, args.head )", "board = build_dashboard( root, args.base )", "test_write_with_a_head_revision_measures_that_commit_and_not_the_tree" ),

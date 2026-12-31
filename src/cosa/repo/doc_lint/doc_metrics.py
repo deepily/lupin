@@ -617,7 +617,7 @@ def check_dashboard( root, base, page ):
         - the tree is measured again; a rise is judged from that measurement and never from the page
         - EXIT_ROSE when a compared value of any row has risen, each one printed with its raw counts
         - EXIT_PAGE_STALE when no value rose and a row of the tree has no line on the page, each one named, or the Before line does not name the base commit
-        - EXIT_PAGE_STALE when no value rose and a name, the total included, starts more than one line of the rows block, each one named
+        - EXIT_PAGE_STALE when no value rose and a name, the total included, starts more than one line of the page's text blocks, each one named; a whole section printed twice counts
         - EXIT_NUMBERS_STALE when none of these holds and the rows block of the page is not byte for byte the fresh one; rows in another order count
         - whenever the rows block differs, one line starting with "WARNING" gives the write command; it counts the rows that differ, or says the rows are in another order or repeated when none does
         - EXIT_OK otherwise
@@ -638,7 +638,8 @@ def check_dashboard( root, base, page ):
     fresh_rows = set( fresh.split( "\n" ) )
     differ     = max( len( fresh_rows - page_rows ), len( page_rows - fresh_rows ) )
     stale_rows = on_page != fresh
-    listed     = [ line.split( "|" )[ 0 ].strip() for line in on_page.split( "\n" ) if "|" in line ]
+    blocks     = [ part.partition( "```" )[ 0 ] for part in text.split( "```text\n" )[ 1 : ] ]
+    listed     = [ line.split( "|" )[ 0 ].strip() for block in blocks for line in block.split( "\n" ) if "|" in line ]
     repeated   = { name : listed.count( name ) for name in listed if listed.count( name ) > 1 }
     rose       = [ r for r in board[ "rows" ] if r[ "rose" ] ]
     rises      = [ rise_line( r, name ) for r in rose for name in r[ "rose" ] ]

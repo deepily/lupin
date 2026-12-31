@@ -15,7 +15,7 @@ pins:
   - cosa.repo.doc_lint.doc_metrics.rows_block@fa0f46247a
   - cosa.repo.doc_lint.doc_metrics.page_packages@445052e704
   - cosa.repo.doc_lint.doc_metrics.rise_line@bb621149bc
-  - cosa.repo.doc_lint.doc_metrics.check_dashboard@95b19ff7d2
+  - cosa.repo.doc_lint.doc_metrics.check_dashboard@3bc8a8057b
   - cosa.repo.doc_lint.doc_metrics.dashboard_main@b9114e9ce6
 ---
 # Doc-lint metrics dashboard
