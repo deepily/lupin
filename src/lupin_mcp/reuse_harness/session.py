@@ -85,7 +85,8 @@ FLEET_RESUME    = (f"Continue. The harness runs the acceptance tests against {SE
 # Waits for Rick's answer to plan question 5 (section 13.11). A named placeholder, so no brief guesses the answer.
 REVIEW_DECISIONS = "[WAITING ON RICK, plan question 5: who answers the decisions the cascaded review sends to Rick during a run]"
 BRIEF_CORE      = (f"Read {clean_plan.CLEAN_PATH} and build what it describes. "
-                   f"Run the acceptance tests in src/tests/experiment_acceptance, with EXPERIMENT_SERVER_URL set to {SERVER_TOKEN}, until every one passes. "
+                   "The acceptance tests are in src/tests/experiment_acceptance; read them. The harness runs them, not you, and you read the result it gives you when it wakes you. "
+                   f"You have no browser and no sender key. The run's server is at {SERVER_TOKEN}. Your work is done when every test passes. "
                    "Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. "
                    + LOCKFILE_LINE +
                    f"You may also write notes in {start_tree.NOTES_DIR}/. A change anywhere else ends the run. "

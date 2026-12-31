@@ -749,3 +749,6 @@ def test_the_wake_up_after_a_test_run_carries_its_result_and_every_arm_is_told_w
     assert [ text for _, _, text in ports.fleet.wakes ] == [ session.FLEET_RESUME.replace( session.SERVER_TOKEN, URL ) + " Last result: 1 of 4 tests passed." ]
     assert "only after the harness has taken a READY-FOR-TEST commit" in session.FLEET_RESUME and "run them yourself" not in session.FLEET_RESUME
     assert all( session.SHOWN_LINE.strip() in brief for brief in session.BRIEFS.values() )
+    for brief in session.BRIEFS.values():
+        assert "src/tests/experiment_acceptance" in brief and "no browser and no sender key" in brief
+        assert "Run the acceptance tests" not in brief and "EXPERIMENT_SERVER_URL" not in brief
