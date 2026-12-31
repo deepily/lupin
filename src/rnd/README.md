@@ -433,6 +433,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The shared hooks guard (2026-12-30)**](v0.2.6/2026.12.30-shared-hooks-guard-reuse-review.md) — row `2a7ef907`. Rulings and search lines for the guard's new definitions.
 
+**Code reuse review**: [**The duplicate check of 31 December**](v0.2.6/2026.12.31-duplicate-check-31-dec-reuse-review.md) — row `45b6c130`. Verdicts for 33 new functions.
+
 **Code reuse review**: [**The arbiter's answering-blocker check (2026-12-30)**](v0.2.6/2026.12.30-arbiter-blocker-renudge-reuse-review.md) — row `a33b7f17`. Outcome lines for its three new functions.
 
 **Code reuse review**: [**Clearing the waiting queue cancels its saved rows (2026-12-30)**](v0.2.6/2026.12.30-queue-reset-cancel-reuse-review.md) — row `3f346fa8`. Rulings and search lines for the queue removal fix.
