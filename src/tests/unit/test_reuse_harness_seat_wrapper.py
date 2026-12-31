@@ -7,6 +7,7 @@ import io
 import json
 import os
 import pwd
+import re
 import signal
 import subprocess
 import sys
@@ -54,6 +55,21 @@ def test_a_run_gets_one_tree_and_a_bad_bundle_is_refused( tmp_path, capsys ):
     assert "git fetch failed" in capsys.readouterr().err
     assert call( home, "put-start", "run-1" )[ 0 ] == 2
     assert "already has a tree" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize( "place", [ "seat", "shared" ] )
+def test_a_run_is_refused_while_earlier_lookup_records_can_be_read( tmp_path, capsys, monkeypatch, place ):
+    shared = tmp_path / "shared"
+    monkeypatch.setattr( wrapper, "SHARED_DATA", shared )
+    root   = tmp_path / "home" / "runs" / "projects-data" if place == "seat" else shared
+    folder = root / "tree" / "reuse-review"
+    ( folder / "snapshots" ).mkdir( parents=True )
+    ( root / "tree" / "jev-spend-ledger.jsonl" ).write_text( "{}\n" )
+    wrapper.check_no_records( tmp_path / "home" )                      # empty folders and a ledger are not records
+    ( folder / "snapshots" / "one.json" ).write_text( "{}" )
+    assert call( tmp_path / "home", "put-start", "run1" )[ 0 ] == 2
+    assert f"move them away first: {folder}" in capsys.readouterr().err
+    assert not ( tmp_path / "home" / "runs" / "run1" ).exists()
 
 
 @pytest.mark.parametrize( "argv, said", [
@@ -623,3 +639,8 @@ seat_wrapper.usage( Path( {str( tmp_path )!r} ), "run-1", {SESSION!r}, None, Stu
 """
     done = subprocess.run( [ sys.executable, "-c", program ], env=dict( os.environ, PYTHONPATH=os.pathsep.join( sys.path ) ), capture_output=True, timeout=30 )
     assert done.returncode == -signal.SIGALRM
+
+
+def test_the_records_folder_is_the_one_the_settings_name():
+    settings = ( Path( __file__ ).resolve().parents[ 2 ] / "conf" / "lupin-app.ini" ).read_text()
+    assert re.search( r"^reuse review data subdir\s*=\s*(\S+)$", settings, re.M ).group( 1 ) == wrapper.RECORDS_FOLDER
