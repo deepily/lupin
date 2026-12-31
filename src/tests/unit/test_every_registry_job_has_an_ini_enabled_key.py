@@ -35,15 +35,15 @@ def missing_switches( jobs, ini_text ):
     return [ j[ "job" ] for j in jobs if ( j.get( "cron_managed" ) or j.get( "switch_reader" ) ) and ( j.get( "enabled_key" ) != f"cron job {j[ 'job' ]} enabled" or have.get( j.get( "enabled_key" ) ) not in ( "true", "false" ) ) ]
 
 
-def test_the_registry_holds_thirty_five_cron_managed_jobs_and_each_has_a_switch_in_the_ini():
+def test_the_registry_holds_thirty_four_cron_managed_jobs_and_each_has_a_switch_in_the_ini():
     jobs = registry_jobs()
-    assert len( jobs ) == 48 and len( [ j for j in jobs if j.get( "cron_managed" ) ] ) == 35
+    assert len( jobs ) == 48 and len( [ j for j in jobs if j.get( "cron_managed" ) ] ) == 34
     assert missing_switches( jobs, read( INI ) ) == []
 
 
 def test_a_job_outside_cron_management_carries_a_key_only_when_it_names_the_loop_that_reads_it():
     unmanaged = [ j for j in registry_jobs() if not j.get( "cron_managed" ) ]
-    assert len( unmanaged ) == 13
+    assert len( unmanaged ) == 14
     assert [ j[ "job" ] for j in unmanaged if "enabled_key" in j and not j.get( "switch_reader" ) ] == []
     assert sorted( switch_values( read( INI ) ) ) == sorted( j[ "enabled_key" ] for j in registry_jobs() if "enabled_key" in j )
 

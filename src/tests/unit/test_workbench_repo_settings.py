@@ -65,8 +65,8 @@ def test_the_shipped_roster_template_names_the_workbench_manager():
     assert '\nCOSA_VOICE_MANAGERS__LUPIN_WORKBENCH="Maria"\n' in text
 
 
-def test_the_sync_job_and_the_workbench_jobs_ship_switched_off( config ):
+def test_the_workbench_jobs_ship_switched_off( config ):
     registry = json.loads( ( pathlib.Path( cu.get_project_root() ) / "src" / "conf" / "job-registry.json" ).read_text() )
-    rows     = [ job for job in registry[ "jobs" ] if job.get( "repo" ) == NAME or job[ "job" ] == "workbench-sync" ]
-    assert len( rows ) == 5
-    assert [ config.get( row[ "enabled_key" ] ) for row in rows ] == [ "false" ] * 5
+    rows     = [ job for job in registry[ "jobs" ] if job.get( "repo" ) == NAME ]
+    assert len( rows ) == 4                       # the sync job is not here: Rick turns it on, row 603954f4
+    assert [ config.get( row[ "enabled_key" ] ) for row in rows ] == [ "false" ] * 4

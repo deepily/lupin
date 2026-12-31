@@ -11,11 +11,17 @@ import json
 import os
 import pathlib
 import subprocess
+import types
 
 import pytest
 
+from cosa.rest import cron_job_switches as switches
+from cosa.rest import job_registry as jr
+from cosa.rest import job_service
+from lupin_mcp import cron_generate
 from lupin_mcp import daily_test_promotion as dtp
 from lupin_mcp import job_run
+from lupin_mcp import job_summary as js
 from lupin_mcp import vm_access
 from lupin_mcp import workbench_sync as ws
 
@@ -367,3 +373,59 @@ def test_main_defaults_to_the_project_root_and_the_clock( root, monkeypatch ):
     monkeypatch.setattr( ws.cu, "get_project_root", lambda: str( root ) )
     assert ws.main( [], environ={}, runner=Wrapper() ) == 0
     assert ( root / "io" / "jobs" / ws.JOB / "state.json" ).exists()
+
+
+# ── the shipped registry entry: Run now only (row 603954f4) ──────────────────
+
+REPO = pathlib.Path( __file__ ).resolve().parents[ 3 ]
+
+
+def test_the_sync_job_runs_only_on_run_now( tmp_path, monkeypatch ):
+    registry = jr.load_registry( REPO )
+    entry    = next( job for job in registry[ "jobs" ] if job[ "job" ] == ws.JOB )
+    root     = tmp_path
+    ( root / "src" / "conf" ).mkdir( parents=True )
+    ( root / jr.REGISTRY_FILE ).write_text( json.dumps( { "schema": "job-registry/1", "defaults": registry[ "defaults" ], "jobs": [ entry ] } ) )
+
+    # no crontab line can be written for it, and a switched-on job with none is not named missing
+    monkeypatch.setattr( cron_generate.cjs, "read_enabled", lambda job: True )
+    assert ws.JOB not in [ job[ "job" ] for job in cron_generate.managed_jobs( registry ) ]
+    assert cron_generate.missing_jobs( { "jobs": [ entry ] }, "" ) == []
+    assert jr.unlisted_crontab_jobs( registry, f"* * * * * {REPO}/src/scripts/cron-job.sh {ws.JOB} cron" ) == []
+
+    # the switch still works on the page
+    row = switches.build_row( entry, {} )
+    assert ( row[ "honoured" ], row[ "enabled" ], row[ "reads" ], row[ "schedule" ] ) == ( True, True, "run", "not scheduled" )
+    assert "only when someone presses Run now" in row[ "description" ]
+
+    # a last run a month old is neither silent nor missed, and Run now is offered
+    now  = datetime.datetime( 2026, 12, 30, 12, 0, tzinfo=datetime.timezone.utc )
+    when = ( now - datetime.timedelta( days=30 ) ).isoformat()
+    path = jr.resolve_path( entry[ "summary_path" ], root, tmp_path )
+    js.write_summary( path, ws.JOB, { "started_at": when, "finished_at": when, "trigger": "hand", "outcome": "clean" } )
+    deps = types.SimpleNamespace( boot_time=lambda: now - datetime.timedelta( days=40 ), crontab_text=lambda: "", host_zone=lambda: None,
+                                  lock_held=lambda p: False, unit_state=lambda u, h=None: None, store_counts=lambda *a, **k: None )
+    got  = job_service.build_response( root, tmp_path, now, deps )[ "jobs" ][ 0 ]
+    assert ( got[ "state" ], got[ "unscheduled" ], got[ "runnable" ], got[ "reasons" ] ) == ( "healthy", True, True, [] )
+    assert [ item[ "outcome" ] for item in got[ "strip" ] ] == [ "clean" ]
+    assert got[ "schedule" ][ "entries" ] == [] and got[ "schedule" ][ "last_due" ] is None and not got[ "schedule_unverified" ]
+
+
+@pytest.mark.parametrize( "switch,ran", [ ( "true", True ), ( "false", False ) ] )
+def test_a_run_now_request_reaches_the_command_only_with_the_switch_on( tmp_path, monkeypatch, switch, ran ):
+    registry = jr.load_registry( REPO )
+    entry    = next( job for job in registry[ "jobs" ] if job[ "job" ] == ws.JOB )
+    ( tmp_path / "src" / "conf" ).mkdir( parents=True )
+    ( tmp_path / jr.REGISTRY_FILE ).write_text( json.dumps( { "schema": "job-registry/1", "defaults": registry[ "defaults" ], "jobs": [ entry ] } ) )
+    monkeypatch.setattr( job_run.hs, "refresh_best_effort", lambda environ=None: None )
+    commands = []
+
+    def stand_in( command, **kwargs ):
+        commands.append( command )
+        return types.SimpleNamespace( returncode=0, stdout="", stderr="" )
+
+    # this is what the host watcher starts for a Run now press: cron-job.sh <job> hand
+    config = types.SimpleNamespace( get_required=lambda key: switch )
+    code   = job_run.main( [ "--job", ws.JOB, "--from-registry", "--trigger", "hand" ], { "LUPIN_ROOT": str( tmp_path ) }, stand_in, config=config )
+    assert code == 0 and bool( commands ) is ran
+    if ran: assert commands[ 0 ][ 1: ] == [ "-m", "lupin_mcp.workbench_sync", "--trigger", "hand" ]
