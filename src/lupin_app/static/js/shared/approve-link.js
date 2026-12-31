@@ -193,14 +193,19 @@ const CLOSED_STATUSES = new Set( [ "dropped", "wont_fix" ] );
  * One block of text: a row's title, priority, owner, status and body.
  *
  * Requires: row is a task row as the server sent it.
- * Ensures: a missing field reads as a dash, "unowned" or "(no body)", never as "undefined".
+ * Ensures:
+ *   - a missing field reads as a dash, "unowned" or "(no body)", never as "undefined"
+ *   - amendment divider times show in the zone the page's shared formatter holds
  *
  * @param {import("./approve-link.js").ApproveLinkRow} row
  * @returns {string}
  */
 export function taskOverlayText( row ) {
   const facts = `Priority: ${ row.priority ?? "—" } · Owner: ${ row.owner_persona ?? "unowned" } · Status: ${ row.status ?? "—" }`;
-  return `${ row.title ?? "(no title)" }\n${ facts }\n\n${ row.body ?? "(no body)" }`;
+  // The page's own instance holds the server zone; an import here would be a second one that does not.
+  const stamps = typeof window === "undefined" ? undefined : window.LUPIN_ROW_STAMP;
+  const body   = row.body ?? "(no body)";
+  return `${ row.title ?? "(no title)" }\n${ facts }\n\n${ stamps ? stamps.formatAmendmentStamps( body, null ) : body }`;
 }
 
 /**

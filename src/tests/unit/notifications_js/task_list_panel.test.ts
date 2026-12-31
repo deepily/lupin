@@ -2850,3 +2850,12 @@ test( "🔴 TASK LIST: a real bubbling click on Update reaches the handler and P
   assert.deepEqual( patches[ 0 ][ 1 ], { priority: "P1" },
     "the PATCH carried something other than the one field the operator changed" );
 } );
+
+test( "openTaskBodyOverlay: an amendment divider shows its time in the app timezone", () => {
+  const ui = newUI();
+  buildPanelDOM();
+  ( ui as unknown as { appTimezone: string } ).appTimezone = "America/New_York";
+  ui.openTaskBodyOverlay( "[amendment · a · 2026-12-31T21:08:00+00:00]\nnote", "id8" );
+  assert.equal( document.querySelector( ".task-body-overlay-body" )?.textContent, "[amendment · a · 2026.12.31 at 16:08:00]\nnote" );
+  ui._dismissTaskBodyOverlay();
+} );

@@ -25,6 +25,7 @@ import { createAbstractTooltip } from "../../../../lupin_app/static/js/multiplex
 import type { AbstractTooltip } from "../../../../lupin_app/static/js/multiplexer/render/abstractTooltip";
 import { createReadingPaneRenderer } from "../../../../lupin_app/static/js/multiplexer/render/ReadingPaneRenderer";
 import type { ReadingPaneRenderer, WindowLike, WindowDocLike } from "../../../../lupin_app/static/js/multiplexer/render/ReadingPaneRenderer";
+import { publishOnWindow, setConfiguredZone } from "../../../../lupin_app/static/js/shared/row-stamp.js";
 import { approveRowId, viewRowId, taskOverlayText, markApproveLinks, handleViewLinkClick, taskReaderFor } from "../../../../lupin_app/static/js/multiplexer/render/approveLink";
 import type { ApproveSender, TaskReader } from "../../../../lupin_app/static/js/multiplexer/render/approveLink";
 import type { HoldingTransitionResult } from "../../../../lupin_app/static/js/multiplexer/stores/HoldingAreaStore";
@@ -508,3 +509,19 @@ for ( const label of [ "\u{1F4CB}", "\u{1F4C4}" ] ) {
     assert.ok( paneText().includes( "Fix X" ) );
   } );
 }
+
+test( "taskOverlayText shows an amendment divider's time through the page's formatter", () => {
+  const body = "[amendment · a · 2026-12-31T21:08:00+00:00]\nnote";
+  const win  = globalThis as unknown as { window?: { LUPIN_ROW_STAMP?: unknown } };
+  const had  = win.window;
+  win.window = {};
+  try {
+    assert.ok( taskOverlayText( { body } ).endsWith( `\n\n${ body }` ), "with no formatter the body is as stored" );
+    publishOnWindow( win.window );
+    setConfiguredZone( "America/New_York" );
+    assert.ok( taskOverlayText( { body } ).endsWith( "[amendment · a · 2026.12.31 at 16:08:00]\nnote" ) );
+  } finally {
+    setConfiguredZone( null );
+    win.window = had;
+  }
+} );

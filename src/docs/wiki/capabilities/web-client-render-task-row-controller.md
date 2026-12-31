@@ -13,7 +13,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.render.taskRowController.TaskRowController.renderRowError@52a66df123
   - src.lupin_app.static.js.multiplexer.render.taskRowController.deriveEditErrorMessage@997b63b391
   - src.lupin_app.static.js.multiplexer.render.taskBodyOverlay.dismissTaskBodyOverlay@369332111e
-  - src.lupin_app.static.js.multiplexer.render.taskBodyOverlay.openTaskBodyOverlay@d785194270
+  - src.lupin_app.static.js.multiplexer.render.taskBodyOverlay.openTaskBodyOverlay@97866fb376
 ---
 # Web client: task row controller
 
@@ -33,7 +33,7 @@ The row it drives is in [[web-client-render-task-row-cells]]; the verb table is 
 - `renderRowError( id, message )` paints or clears the stripe. `operatorStateHandlers` returns the verb, priority and error handlers. `dispose` closes the 📄 overlay by calling `dismissTaskBodyOverlay`.
 
 ## The body overlay
-- `openTaskBodyOverlay( bodyText, idLabel )` shows one `#task-body-overlay` with a header ("Task <id>", or "Task detail" for a blank label) and the text in a `<pre>`. It is set as text, never as HTML. A second call replaces the first.
+- `openTaskBodyOverlay( bodyText, idLabel )` shows one `#task-body-overlay` with a header ("Task <id>", or "Task detail" for a blank label) and the text in a `<pre>`. It is set as text, never as HTML. A second call replaces the first. Times in amendment dividers show in the app timezone.
 - A backdrop click or Escape runs `dismissTaskBodyOverlay`, which removes the overlay and its key listener. It is safe to call with none open. The controller opens it from the 📄 and the id cell. A card's 📋 ticket link does not use it ([[task-approve-link]]).
 
 ## Don't

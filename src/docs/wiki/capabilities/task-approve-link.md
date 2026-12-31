@@ -9,7 +9,7 @@ pins:
   - src.lupin_app.static.js.shared.approve-link.markApproveLinks@43ccfdc951
   - src.lupin_app.static.js.shared.approve-link.observeApproveLinks@111e61ca09
   - src.lupin_app.static.js.shared.approve-link.rowIdAfter@c390d00b40
-  - src.lupin_app.static.js.shared.approve-link.taskOverlayText@064c2555e2
+  - src.lupin_app.static.js.shared.approve-link.taskOverlayText@de76f8befb
   - src.lupin_app.static.js.shared.approve-link.taskReaderFor@faff6fa2e0
   - src.lupin_app.static.js.shared.approve-link.viewRowId@9ada654ba0
 ---
@@ -29,7 +29,7 @@ A manager who asks Rick to approve held rows writes each as a card bullet with a
 - A second click while a request is out sends nothing. On success the link becomes a disabled "approved ✅"; on a refusal or a pending answer it becomes the server's message, word for word.
 - The reading pane offers a click to this handler before its doc-link branch ([[web-client-render-transcript-and-reading]]). `bootMultiplexer` supplies the sender, the row reader and the tooltip ([[web-client-transport-and-auth]]). The older page does the same in `NotificationsUI`, calling the same functions through `window.LUPIN_APPROVE_LINK` ([[web-client-notifications-script]]). The code is in `src/lupin_app/static/js/shared/approve-link.js`; `multiplexer/render/approveLink.ts` re-exports it with types.
 - A click on the 📋 link reads `GET /api/tasks/{id}` and shows the row the way the abstract 📋 shows text. That is the reading pane in horizontal layout, and the tooltip otherwise. No overlay and no tab opens. The multiplexer handler is `handleViewLinkClick`; the older page calls it from `_handleViewLinkClick`.
-- The text is `taskOverlayText`: the title, then priority, owner and status, then the full body. A missing field reads as a dash, "unowned" or "(no body)". A failed read says "Could not read this ticket."
+- The text is `taskOverlayText`: the title, then priority, owner and status, then the full body. Times in amendment dividers show in the app timezone. A missing field reads as a dash, "unowned" or "(no body)". A failed read says "Could not read this ticket."
 - `taskReaderFor( api )` builds the `TaskReader` on the api client, and any failure reads as null. `viewRowId` and `approveRowId` both find the id with `rowIdAfter`. The body overlay in `render/taskBodyOverlay.ts` is only for the task list's 📄 ([[web-client-render-task-row-controller]]).
 - A card drawn after a reload is checked once per row id (`markApproveLinks`), started by a mutation observer (`observeApproveLinks`). A priority link counts as an approve link. A held row keeps its live link.
 - A row that left `not_approved` for a live or done status reads a disabled "approved ✅". A `dropped` or `wont_fix` row reads its status as plain text. A failed read leaves the live link.
