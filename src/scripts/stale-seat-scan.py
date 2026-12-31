@@ -53,20 +53,7 @@ from pathlib import Path
 REPO_ROOT = Path( __file__ ).resolve().parents[ 2 ]
 sys.path.insert( 0, str( REPO_ROOT / "src" ) )
 
-from cosa.utils.main_checkout import run_git
-
-
-def _git( repo, *args ):
-    """
-    Run git in `repo` and return ( returncode, stdout ).
-
-    Ensures:
-        - never raises for a failing git command; the caller decides what a
-          failure means, because "this ref does not exist" and "this worktree is
-          gone" want different answers
-    """
-    done = run_git( [ "git", "-C", str( repo ) ] + list( args ), timeout=None )
-    return done.returncode, done.stdout
+from cosa.utils.main_checkout import git_in as _git
 
 
 def current_branch( repo=None ):
