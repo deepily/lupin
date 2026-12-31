@@ -35,9 +35,9 @@ Design:
     - There is no retry here. A timeout, a non-zero exit, a missing or failed result, and
       an empty answer all raise `AgyCallError`; the caller owns the retry policy.
 The message and result shapes were read from agy 1.2.17, and again, unchanged, from 1.5.25,
-1.5.26, 1.5.27, 1.5.29, 1.5.30, 1.5.32, 1.6.0, 1.6.1 and 1.6.6. On each of those nine, under
-LOCKDOWN_SETTINGS, agy denied a `write_file` and listed it in `denied_actions`; in 1.6.6 the
-step also ends in `ERROR`. Allow rules in the user's settings file still apply under `strict`.
+1.5.26, 1.5.27, 1.5.29, 1.5.30, 1.5.32, 1.6.0, 1.6.1, 1.6.6 and 1.6.7. On each of those ten, under
+LOCKDOWN_SETTINGS, agy denied a `write_file` and listed it in `denied_actions`. In 1.6.6 and 1.6.7
+the step also ends in `ERROR`. Allow rules in the user's settings file still apply under `strict`.
 The 503 text is from 1.2.17 only, the picture settings from 1.6.0, picture calls from 1.6.0 and 1.6.1.
 """
 
@@ -63,7 +63,7 @@ LOCKDOWN_SETTINGS = { "agentMode" : "", "toolPermission" : "strict" }
 # The agy versions a run may use. model_transport.configure_agy refuses any other before the first
 # call. 1.2.17 is left out: its only capture reports the permission mode "request-review", which
 # parse_result refuses, so it would fail at its first call instead.
-KNOWN_AGY_VERSIONS = ( "1.5.25", "1.5.26", "1.5.27", "1.5.29", "1.5.30", "1.5.32", "1.6.0", "1.6.1", "1.6.6" )
+KNOWN_AGY_VERSIONS = ( "1.5.25", "1.5.26", "1.5.27", "1.5.29", "1.5.30", "1.5.32", "1.6.0", "1.6.1", "1.6.6", "1.6.7" )
 DEFAULT_TIMEOUT_SECONDS = 300
 
 # Makes agy keep its login in a file and not in the desktop keyring, however the process was
