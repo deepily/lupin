@@ -132,6 +132,7 @@ def test_with_the_key_on_a_finished_mock_job_is_in_history_with_its_state( fails
     todo, running, client = lanes
     job_id = _submit( client, fails=fails )
     _run_next( todo, running )
+    assert client.delete( f"/api/queue/{'dead' if fails else 'done'}/{job_id}" ).status_code == 200
     assert _history( client ) == [ ( job_id, state, "[Mock] history job" ) ]
 
 
@@ -142,6 +143,7 @@ def test_with_the_key_on_a_job_deleted_from_history_stays_deleted( switch, lanes
     removed = _submit( client )
     _run_next( todo, running )
     _run_next( todo, running )
+    for job_id in ( kept, removed ): assert client.delete( f"/api/queue/done/{job_id}" ).status_code == 200
     assert client.delete( f"/api/job-history/{removed}" ).status_code == 200
     assert [ row[ 0 ] for row in _history( client ) ] == [ kept ]
 
