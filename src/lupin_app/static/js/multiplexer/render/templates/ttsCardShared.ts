@@ -39,5 +39,5 @@ export function ttsCardTime( item: TtsQueueItem, appTimezone?: string ): string 
   const disp = item.notification?.time_display;
   if ( disp ) return disp;
   const ts = new Date( item.addedAt ?? 0 );
-  return formatClock( ts, appTimezone, "en-US", { hour: "2-digit", minute: "2-digit", hour12: false } );
+  return formatClock( ts, appTimezone );
 }

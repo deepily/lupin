@@ -211,7 +211,7 @@ class TestReadingAConversation:
         harness.repo.returns( "get_sender_conversation", [ _Row() ] )
         item = harness.client.get( self._URL ).json()[ 0 ]
         assert item[ "created_at" ].startswith( "2026-06-15T00:30" )
-        assert item[ "time_display" ] == "00:30 EDT"
+        assert item[ "time_display" ] == "00:30"
 
     def test_the_timestamp_field_mirrors_created_at( self, harness ):
         """Both are emitted; a divergence would silently reorder the chat view."""

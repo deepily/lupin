@@ -595,14 +595,14 @@ test( "a successful resume clears the input; an unsuccessful one keeps it (J30)"
 test( "the candidate list renders confidence, id, stalled stamp, summary and reason (J28)", () => {
   const h = setup();
   h.store.setCands( [
-    { job_id: "tfe-a", confidence: 0.87, stalled_at: "2026-09-20", summary: "ran out of budget", reason: "cap" },
+    { job_id: "tfe-a", confidence: 0.87, stalled_at: "2026-09-20T14:05:09.123456", summary: "ran out of budget", reason: "cap" },
   ] );
   h.repaint();
 
   const row = h.q<HTMLElement>( "multiplexer-tfe-resume-candidate" );
   assert.match( row.textContent ?? "", /87%/ );
   assert.match( row.textContent ?? "", /tfe-a/ );
-  assert.match( row.textContent ?? "", /stalled 2026-09-20/ );
+  assert.match( row.textContent ?? "", /stalled 2026\.09\.20 at 14:05:09 UTC/ );
   assert.match( row.textContent ?? "", /ran out of budget — cap/ );
   h.renderer.unmount();
 } );

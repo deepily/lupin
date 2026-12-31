@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import vm from "node:vm";
 
+import { publishOnWindow } from "../../../lupin_app/static/js/shared/row-stamp.js";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 const HERE             = dirname( fileURLToPath( import.meta.url ) );
@@ -21,6 +22,7 @@ const NOTIFICATIONS_JS = resolve( HERE, "../../../lupin_app/static/js/notificati
 
 before( () => {
   if ( typeof globalThis.document === "undefined" ) GlobalRegistrator.register();
+  publishOnWindow( window );
   const fullSource = readFileSync( NOTIFICATIONS_JS, "utf8" );
   const initIdx    = fullSource.indexOf( "// Initialize when DOM is ready" );
   assert.ok( initIdx > 0, "bottom-of-file init marker must be found" );
@@ -78,7 +80,7 @@ for ( const zone of ZONES ) {
     Object.assign( ui, { queueChannel: channel, audioChannel: channel, updateHealthStatus: ( t: string ) => seen.push( t ) } );
     ui.checkWebSocketHealth();
     assert.equal( seen.length, 1 );
-    expectZone( zone, seen[ 0 ], /checked [\d:]+ [AP]M\)/, /checked [\d:]+ [AP]M UTC\)/ );
+    expectZone( zone, seen[ 0 ], /checked \d\d:\d\d\)/, /checked \d\d:\d\d UTC\)/ );
   } );
 
   for ( const [ label, notification ] of [ [ "with a timestamp", { timestamp: AT } ], [ "without a timestamp", {} ] ] as const ) {
@@ -86,8 +88,8 @@ for ( const zone of ZONES ) {
       const ui = makeUI( zone );
       const content = addEl( "interactions-content-j1" );
       ui.appendNotificationToJobCard( "j1", { type: "user_initiated_message", message: "hi", ...notification } );
-      expectZone( zone, content.querySelector( ".message-time" )?.textContent, /[AP]M$/, /[AP]M UTC$/ );
-      if ( "timestamp" in notification ) assert.match( content.querySelector( ".message-time" )!.textContent!, zone === null ? /10:30:45 AM UTC/ : /7:30:45 PM/ );
+      expectZone( zone, content.querySelector( ".message-time" )?.textContent, /^\d\d:\d\d$/, /^\d\d:\d\d UTC$/ );
+      if ( "timestamp" in notification ) assert.match( content.querySelector( ".message-time" )!.textContent!, zone === null ? /^10:30 UTC$/ : /^19:30$/ );
     } );
 
     test( `[${name}] updateProgressGroupEntry restamps the head ${label}`, () => {
@@ -95,13 +97,13 @@ for ( const zone of ZONES ) {
       const element = document.createElement( "div" );
       element.innerHTML = '<div class="progress-group-head"><span class="activity-message">old</span><span class="activity-timestamp">old time</span></div>';
       ui.updateProgressGroupEntry( element, { message: "new", ...notification } );
-      expectZone( zone, element.querySelector( ".progress-group-head .activity-timestamp" )?.textContent, /[AP]M$/, /[AP]M UTC$/ );
+      expectZone( zone, element.querySelector( ".progress-group-head .activity-timestamp" )?.textContent, /^\d\d:\d\d$/, /^\d\d:\d\d UTC$/ );
     } );
 
     test( `[${name}] createActivityLogEntry stamps the entry ${label}`, () => {
       const ui = makeUI( zone );
       const entry = ui.createActivityLogEntry( { message: "m", priority: "low", ...notification } );
-      expectZone( zone, entry.textContent, /[AP]M/, /[AP]M UTC/ );
+      expectZone( zone, entry.textContent, /\d\d:\d\d/, /\d\d:\d\d UTC/ );
     } );
 
     test( `[${name}] addMessageToDateAccordion stamps a legacy message ${label}`, () => {
@@ -123,7 +125,7 @@ for ( const zone of ZONES ) {
       const ui = makeUI( zone );
       const container = addEl( "sender-messages-s" );
       ui.addMessageToSenderCard( "s", { message: "m", ...notification }, false );
-      expectZone( zone, container.querySelector( ".message-time" )?.textContent, /[AP]M$/, /[AP]M UTC$/ );
+      expectZone( zone, container.querySelector( ".message-time" )?.textContent, /^\d\d:\d\d$/, /^\d\d:\d\d UTC$/ );
     } );
   }
 
@@ -131,12 +133,12 @@ for ( const zone of ZONES ) {
     const ui = makeUI( zone );
     const content = addEl( "interactions-content-j1" );
     ui.appendJobUserMessage( "j1", "hi", "normal" );
-    expectZone( zone, content.querySelector( ".message-time" )?.textContent, /[AP]M$/, /[AP]M UTC$/ );
+    expectZone( zone, content.querySelector( ".message-time" )?.textContent, /^\d\d:\d\d$/, /^\d\d:\d\d UTC$/ );
   } );
 
   test( `[${name}] renderInteractionItem stamps a user message`, () => {
     const html = makeUI( zone ).renderInteractionItem( { type: "user_initiated_message", message: "hi", timestamp: AT } );
-    expectZone( zone, html.match( /message-time">([^<]*)</ )![ 1 ], /7:30:45 PM$/, /10:30:45 AM UTC$/ );
+    expectZone( zone, html.match( /message-time">([^<]*)</ )![ 1 ], /^19:30$/, /^10:30 UTC$/ );
   } );
 
   test( `[${name}] renderFinishedTasks stamps the updated time`, () => {
@@ -144,7 +146,7 @@ for ( const zone of ZONES ) {
     const updated = document.createElement( "span" );
     Object.assign( ui, { _finishedTasksEls: () => ( { pills: [], count: document.createElement( "span" ), updated, container: null } ), _finishedTasksLitStatuses: () => [] } );
     ui.renderFinishedTasks( { done: [] }, null );
-    expectZone( zone, updated.textContent, /[AP]M$/, /[AP]M UTC$/ );
+    expectZone( zone, updated.textContent, /^\d\d:\d\d$/, /^\d\d:\d\d UTC$/ );
   } );
 
   test( `[${name}] renderFinishedTasks leaves the updated time blank when nothing was measured`, () => {
@@ -160,7 +162,7 @@ for ( const zone of ZONES ) {
     const ui = makeUI( zone );
     const log = addEl( "debug-log" );
     ui.addDebugMessage( "hello" );
-    expectZone( zone, log.textContent, /^\[[\d:]+ [AP]M\] hello$/, /^\[[\d:]+ [AP]M UTC\] hello$/ );
+    expectZone( zone, log.textContent, /^\[\d\d:\d\d\] hello$/, /^\[\d\d:\d\d UTC\] hello$/ );
   } );
 
   for ( const [ method, slot ] of [ [ "renderActiveTTSCard", "tts-active-slot" ], [ "renderMinimizedTTSCard", "tts-pending-queue" ] ] as const ) {
@@ -175,9 +177,9 @@ for ( const zone of ZONES ) {
   }
 }
 
-test( "renderInteractionItem falls back to the raw timestamp when the browser rejects the zone", () => {
+test( "renderInteractionItem shows labelled UTC when the browser rejects the zone", () => {
   const html = makeUI( "Not/AZone" ).renderInteractionItem( { type: "user_initiated_message", message: "hi", timestamp: AT } );
-  assert.match( html, new RegExp( `message-time">${AT}<` ) );
+  assert.match( html, /message-time">10:30 UTC</ );
 } );
 
 test( "the today window asks for the hours counted in the display zone", async () => {

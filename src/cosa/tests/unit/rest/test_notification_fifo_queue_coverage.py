@@ -95,8 +95,8 @@ class TestNotificationItemTimestamps( _Base ):
             with patch( "cosa.rest.notification_fifo_queue.du.get_current_datetime_raw", return_value=datetime( 2026, 1, 2, 3, 4, 0 ) ):
                 display = item._get_time_display()
                 record  = item.to_dict()
-        self.assertEqual( display, "14:30 EST" )
-        self.assertEqual( record[ "time_display" ], "14:30 EST" )
+        self.assertEqual( display, "14:30" )
+        self.assertEqual( record[ "time_display" ], "14:30" )
 
 
 class TestInitAndPushDebug( _Base ):

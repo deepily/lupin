@@ -82,10 +82,10 @@ def test_default_log_fn_emits_one_json_line( capsys ):
     assert line[ "kind" ] == "stuck_poke" and line[ "recipients" ] == [ "P" ] and "ts" in line
 
 
-def test_fmt_local_labels_the_passed_zone_and_degrades():
+def test_fmt_local_uses_the_passed_zone_and_degrades():
     from zoneinfo import ZoneInfo
-    assert _fmt_local( NOW, ZoneInfo( "Asia/Kolkata" ) ).endswith( "IST" )   # the zone passed, never a built-in one
-    assert _fmt_local( NOW, ZoneInfo( "America/New_York" ) ).split()[ -1 ] in ( "EDT", "EST" )
+    assert _fmt_local( NOW, ZoneInfo( "Asia/Kolkata" ) ) == "23:30"   # the zone passed, never a built-in one
+    assert _fmt_local( NOW, ZoneInfo( "America/New_York" ) ) == "14:00"
     assert _fmt_local( None, ZoneInfo( "UTC" ) ) == "unknown"
     assert _fmt_local( "not-a-datetime", ZoneInfo( "UTC" ) ) == "unknown"   # exception → degrade
 

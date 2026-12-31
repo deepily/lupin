@@ -143,7 +143,7 @@ def test_a_notification_built_before_startup_gets_the_configured_zone( monkeypat
     monkeypatch.setattr( main_module, "config_mgr", None )
     try:
         item = NotificationItem( message="m", type="task", priority="medium", user_id="u1" )
-        assert item.timestamp.endswith( "+09:00" ) and item.to_dict()[ "time_display" ].endswith( "JST" )
+        assert item.timestamp.endswith( "+09:00" ) and item.to_dict()[ "time_display" ] == item.timestamp[ 11:16 ]
     finally:
         ConfigurationManager.reset_for_testing()
 

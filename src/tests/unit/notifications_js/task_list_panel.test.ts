@@ -965,7 +965,7 @@ test( "renderTaskList: populated → grouped table, count = OPEN rows only, stam
   const container = document.getElementById( "task-list-container" )!;
   assert.match( container.innerHTML, /task-list-table/ );
   assert.equal( document.getElementById( "task-list-count" )!.textContent, "Live: 3" );
-  assert.match( document.getElementById( "task-list-updated" )!.textContent, /updated \d{2}:\d{2}:\d{2}/ );
+  assert.match( document.getElementById( "task-list-updated" )!.textContent, /updated \d{2}:\d{2}( UTC)?$/ );
 } );
 
 test( "renderTaskList: falsy row inside tasks is filtered defensively (isTaskOpenStatus on {})", () => {
@@ -1025,7 +1025,7 @@ test( "_stampTaskListUpdated: stamps the span when present", () => {
   const ui = newUI();
   buildPanelDOM();
   ui._stampTaskListUpdated();
-  assert.match( document.getElementById( "task-list-updated" )!.textContent, /updated \d{2}:\d{2}:\d{2}/ );
+  assert.match( document.getElementById( "task-list-updated" )!.textContent, /updated \d{2}:\d{2}( UTC)?$/ );
 } );
 
 test( "_stampTaskListUpdated: no span → no-op (no throw)", () => {

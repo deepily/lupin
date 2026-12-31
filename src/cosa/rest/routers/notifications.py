@@ -500,7 +500,7 @@ def _local_now_text( fmt ):
 
 def get_formatted_time_display():
     """
-    Get a "HH:MM TZ" time string with the timezone abbreviation, e.g. "17:45 EST".
+    Get the "HH:MM" time of day in the configured zone, e.g. "17:45".
 
     Requires:
         - lupin_app.main module is available
@@ -508,11 +508,11 @@ def get_formatted_time_display():
         - zoneinfo module is available
 
     Ensures:
-        - Returns formatted time string like "17:45 EST"
+        - Returns formatted time string like "17:45"
         - Uses the configured timezone; a missing or invalid zone raises
 
     """
-    return _local_now_text( '%H:%M %Z' )
+    return _local_now_text( '%H:%M' )
 
 
 def get_formatted_date_display():
@@ -3722,7 +3722,7 @@ def _notification_row( notif, tz ) -> Dict[ str, Any ]:
     Ensures:
         - Returns the same 19 keys, in the same order, for every notification
         - each time is converted to tz and given as ISO-8601 text, or None when unset
-        - created_at and timestamp are the same value; time_display is created_at as "HH:MM TZ" in tz, or None
+        - created_at and timestamp are the same value; time_display is created_at as "HH:MM" in tz, or None
 
     Returns:
         The row dict
@@ -3749,7 +3749,7 @@ def _notification_row( notif, tz ) -> Dict[ str, Any ]:
         "job_id"             : notif.job_id,
         "progress_group_id"  : notif.progress_group_id,
         "timestamp"          : format_ts( notif.created_at ),
-        "time_display"       : None if notif.created_at is None else notif.created_at.astimezone( tz ).strftime( '%H:%M %Z' )
+        "time_display"       : None if notif.created_at is None else notif.created_at.astimezone( tz ).strftime( '%H:%M' )
     }
 
 

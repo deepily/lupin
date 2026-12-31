@@ -31,6 +31,8 @@ export interface JobsActions {
   cronRows : readonly CronJobRow[];
   /** A click on a flip button; the owner of the list decides what it does. */
   requestFlip( row: CronJobRow, note: HTMLElement, button: HTMLElement ): void;
+  /** The server's zone, for every time shown; absent shows labelled UTC. */
+  appTimezone?: string;
   /** The ids of the open rows: a toggle writes it and a redraw reads it. */
   open : Set<string>;
 }
@@ -74,9 +76,9 @@ function itemId( job: JobEntry ): string {
 }
 
 /** The 📋 of a job: the delegated click handler opens its abstract. */
-function abstractIndicator( doc: Document, job: JobEntry, todayIso: string, testid: string, cronRows: readonly CronJobRow[] ): HTMLElement {
+function abstractIndicator( doc: Document, job: JobEntry, todayIso: string, testid: string, cronRows: readonly CronJobRow[], appTimezone?: string ): HTMLElement {
   // raw: the multiplexer reads the markdown raw. abstractMarkdown always opens with a title line, so it is never blank.
-  return buildAbstractIndicator( abstractMarkdown( job, todayIso, cronRows ), { doc, className: "jobs-abstract", title: "View details", testid } )!;
+  return buildAbstractIndicator( abstractMarkdown( job, todayIso, cronRows, appTimezone ), { doc, className: "jobs-abstract", title: "View details", testid } )!;
 }
 
 /** One job's switch: state, flip button, when it changed, whether it is read, and the notes. */
@@ -87,7 +89,7 @@ function switchCells( doc: Document, row: CronJobRow, actions: JobsActions ): HT
   wrap.append(
     el( doc, "span", "cron-schedule", row.schedule, "cron-schedule" ),
     el( doc, "span", `cron-state cron-state-${ cronStateText( row.enabled ).toLowerCase() }`, cronStateText( row.enabled ), "cron-state" ),
-    el( doc, "span", "cron-changed", cronChangedText( row ), "cron-changed" ),
+    el( doc, "span", "cron-changed", cronChangedText( row, actions.appTimezone ), "cron-changed" ),
     el( doc, "span", "cron-honoured", cronReadsText( row ), "cron-honoured" ),
   );
   if ( row.drift ) wrap.appendChild( el( doc, "span", "cron-drift", CRON_DRIFT_TEXT, "cron-drift" ) );
@@ -180,7 +182,7 @@ export function renderJob( doc: Document, job: JobEntry, todayIso: string, actio
     if ( cls.startsWith( "jobs-dot" ) ) span.setAttribute( "aria-hidden", "true" );
     line.appendChild( span );
   }
-  line.appendChild( abstractIndicator( doc, job, todayIso, "jobs-abstract", actions.cronRows ) );
+  line.appendChild( abstractIndicator( doc, job, todayIso, "jobs-abstract", actions.cronRows, actions.appTimezone ) );
   line.appendChild( last );                                    // Rick, 15 Nov: the ⋯ sits at the right-hand end of the row
   heading.appendChild( line );
   item.appendChild( heading );

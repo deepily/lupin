@@ -527,19 +527,19 @@ def _fmt_minutes( seconds ):
 
 def _fmt_local( dt, tz ):
     """
-    Rick-facing wall-clock: aware datetime → 'HH:MM EDT/EST' in the configured zone tz.
+    Rick-facing wall-clock: aware datetime → 'HH:MM' in the configured zone tz.
 
-    The journal and commons speak UTC, so every human-facing advisory converts
-    and labels the zone; a bare UTC time in text for the owner misleads.
+    The journal and commons speak UTC, so every human-facing advisory converts to the
+    owner's zone; a UTC time in text for the owner misleads.
 
     Ensures:
-        - returns the zone-labeled local time string; None / unusable input
+        - returns the local time of day; None / unusable input
           degrades to 'unknown'; never raises
     """
     if dt is None:
         return "unknown"
     try:
-        return dt.astimezone( tz ).strftime( "%H:%M %Z" )
+        return dt.astimezone( tz ).strftime( "%H:%M" )
     except Exception:
         return "unknown"
 

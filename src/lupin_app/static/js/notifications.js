@@ -8758,10 +8758,7 @@ class NotificationsUI {
         let scheduledBadge = '';
         if ( job.scheduled_at ) {
             const schedDate = new Date( job.scheduled_at );
-            const tz = this._displayZone();
-            const schedTimeStr = schedDate.toLocaleTimeString( [], { hour: '2-digit', minute: '2-digit', timeZone: tz } ) + this._zoneLabel();
-            const schedDateStr = schedDate.toLocaleDateString( [], { month: 'short', day: 'numeric', timeZone: tz } );
-            scheduledBadge = `<span class="scheduled-badge" title="Scheduled for ${schedDate.toISOString()}">🕐 ${schedDateStr} ${schedTimeStr}</span>`;
+            scheduledBadge = `<span class="scheduled-badge" title="Scheduled for ${window.LUPIN_ROW_STAMP.formatDateTime( schedDate, this.appTimezone )}">🕐 ${window.LUPIN_ROW_STAMP.formatDateTime( schedDate, this.appTimezone )}</span>`;
         }
 
         // Monopolize job: subtle lock badge (no-op in serial mode)
@@ -9594,7 +9591,7 @@ class NotificationsUI {
 
         const html = candidates.map( ( c, i ) => {
             const conf = c.confidence != null ? `${Math.round( c.confidence * 100 )}%` : '?';
-            const stalled = c.stalled_at ? `stalled ${c.stalled_at}` : '';
+            const stalled = c.stalled_at ? `stalled ${window.LUPIN_ROW_STAMP.formatDateTime( c.stalled_at, this.appTimezone )}` : '';
             const summary = this.escapeHtml( c.summary || '' );
             const jobId = this.escapeHtml( c.job_id );
             const reason = this.escapeHtml( c.reason || '' );
@@ -9988,26 +9985,15 @@ class NotificationsUI {
     /**
      * Formats a job timestamp as a short date and time in the app time zone.
      *
-     * Returns an empty string when the timestamp is missing. Returns it unchanged when no zone is configured. Returns the text Invalid Date when it cannot be parsed.
+     * Returns an empty string when the timestamp is missing. With no zone configured and no offset in the text, shows it as labelled UTC. Returns the text Invalid Date when it cannot be parsed.
      */
     formatJobTimestamp( timestamp ) {
         if ( !timestamp ) return '';
-        // No configured zone and no offset in the text: the instant is unknown, so show the server's own text
-        if ( !this.appTimezone && !/(Z|[+-]\d\d:?\d\d)$/.test( timestamp ) ) return timestamp;
-        try {
-            // Handle "2026-01-14 @ 10:30:45 EST" format
-            const cleaned = timestamp.replace( ' @ ', 'T' ).replace( ' EST', '' ).replace( ' EDT', '' );
-            const date = new Date( cleaned );
-            return date.toLocaleString( 'en-US', {
-                month    : 'short',
-                day      : 'numeric',
-                hour     : 'numeric',
-                minute   : '2-digit',
-                timeZone : this._displayZone()
-            } ) + this._zoneLabel();
-        } catch ( e ) {
-            return timestamp;
-        }
+        // No configured zone and no offset in the text: read it as the server's UTC and say so
+        if ( !this.appTimezone && !/(Z|[+-]\d\d:?\d\d)$/.test( timestamp ) ) return window.LUPIN_ROW_STAMP.formatDateTime( timestamp, null );
+        // The "2026-01-14 @ 10:30:45 EST" form carries its own offset in the zone letters
+        const iso = timestamp.replace( ' @ ', 'T' ).replace( ' EST', '-05:00' ).replace( ' EDT', '-04:00' );
+        return window.LUPIN_ROW_STAMP.formatDateTime( iso, this.appTimezone );
     }
 
     // ========================================
@@ -10666,15 +10652,9 @@ class NotificationsUI {
          *     - An invalid ianaZone never throws — degrades to UTC
          *     - Pure: no DOM, no side effects
          */
-        const opts = { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short" };
-        if ( ianaZone ) {
-            try {
-                return new Intl.DateTimeFormat( undefined, { ...opts, timeZone: ianaZone } ).format( date );
-            } catch ( error ) {
-                this.log( `Invalid fleet timezone "${ianaZone}", falling back to UTC: ${error}` );
-            }
-        }
-        return new Intl.DateTimeFormat( undefined, { ...opts, timeZone: "UTC" } ).format( date );
+        window.LUPIN_ROW_STAMP.reportRejectedZone( ianaZone,
+            ( zone, error ) => this.log( `Invalid fleet timezone "${zone}", falling back to UTC: ${error}` ) );
+        return window.LUPIN_ROW_STAMP.formatTimeOfDay( date, ianaZone );
     }
 
     /**
@@ -11751,13 +11731,12 @@ class NotificationsUI {
     }
 
     /**
-     * Formats a task row timestamp as the shortest readable date and time.
+     * Formats a task row timestamp as "2026.12.08 at 10:48:00" in the server's zone.
      *
-     * Reads like "Dec 8 10:48" in the server's zone. The year shows only when it is not the current one.
      * Without a usable server zone the time is UTC and says so. No offset means UTC. Unparseable gives a dash.
      */
-    _formatTaskStamp( iso, nowMs = Date.now() ) {
-        return window.LUPIN_ROW_STAMP.formatShortStamp( iso, this.appTimezone, nowMs,
+    _formatTaskStamp( iso ) {
+        return window.LUPIN_ROW_STAMP.formatShortStamp( iso, this.appTimezone,
             ( zone, error ) => this.log( `Invalid app timezone "${zone}", falling back to UTC: ${error}` ) );
     }
 
@@ -15299,7 +15278,7 @@ class NotificationsUI {
             const rawStatus = String( event.transition || "" ).split( "->" ).pop();
             const status    = this.escapeHtml( rawStatus );
             const glyph     = NotificationsUI.FINISHED_STATUS_GLYPHS[ rawStatus ] || "";
-            const absolute  = this.escapeHtml( String( event.ts || "" ) );
+            const absolute  = this.escapeHtml( window.LUPIN_ROW_STAMP.formatDateTime( event.ts, this.appTimezone ) );
             return `<tr class="finished-task-row" data-testid="finished-task-row" data-status="${ status }">
                 <td class="finished-when" title="${ absolute }"><span class="finished-status-glyph" data-testid="finished-status-glyph" data-status="${ status }" title="${ status }">${ glyph }</span>${ this.escapeHtml( when ) }</td>
                 <td class="finished-what">${ title }</td>
@@ -20903,7 +20882,7 @@ class NotificationsUI {
         time.className = "commons-activity-entry-time";
         if ( entry.ts ) {
             try {
-                time.textContent = this._zonedTime( new Date( entry.ts ), "en-GB", { hour: "2-digit", minute: "2-digit", hour12: false } );
+                time.textContent = this._zonedTime( new Date( entry.ts ) );
             } catch ( _ ) {
                 time.textContent = "";
             }
@@ -22949,8 +22928,8 @@ class NotificationsUI {
      * @param {Object} [options] - Intl options; the display zone is added here
      * @returns {string} Time text
      */
-    _zonedTime( date, locale, options = {} ) {
-        return date.toLocaleTimeString( locale, { ...options, timeZone: this._displayZone() } ) + this._zoneLabel();
+    _zonedTime( date ) {
+        return window.LUPIN_ROW_STAMP.formatTimeOfDay( date, this.appTimezone );
     }
 
     /**
@@ -22963,13 +22942,6 @@ class NotificationsUI {
         const parts = new Intl.DateTimeFormat( 'en-GB', { timeZone: this._displayZone(), hourCycle: 'h23', hour: 'numeric', minute: 'numeric', second: 'numeric' } ).formatToParts( now );
         const at    = Object.fromEntries( parts.map( p => [ p.type, Number( p.value ) ] ) );
         return Math.max( 1, Math.ceil( ( at.hour * 3600 + at.minute * 60 + at.second + now.getMilliseconds() / 1000 ) / 3600 ) );
-    }
-
-    /**
-     * Return the label that marks a displayed time as UTC, or an empty string.
-     */
-    _zoneLabel() {
-        return this.appTimezone ? '' : ' UTC';
     }
 
     /**
@@ -23004,19 +22976,7 @@ class NotificationsUI {
      * @returns {string} Formatted time string with timezone
      */
     getLocalTimeDisplay() {
-        const now = new Date();
-        const time = now.toLocaleTimeString( 'en-US', {
-            hour     : '2-digit',
-            minute   : '2-digit',
-            hour12   : false,
-            timeZone : this._displayZone()
-        } );
-        // Extract timezone abbreviation (e.g., "EST" or "EDT")
-        const tzAbbrev = now.toLocaleTimeString( 'en-US', {
-            timeZoneName : 'short',
-            timeZone     : this._displayZone()
-        } ).split( ' ' ).pop();
-        return `${time} ${tzAbbrev}`;
+        return window.LUPIN_ROW_STAMP.formatTimeOfDay( new Date(), this.appTimezone );
     }
 
     /**
@@ -23297,7 +23257,7 @@ class NotificationsUI {
         accordion.className = 'date-accordion';
         accordion.innerHTML = `
             <div class="date-accordion-header" onclick="window.notificationsUI.toggleDateAccordion('${escapedSenderId}', '${dateString}')">
-                <span class="date-text">${dateString}</span>
+                <span class="date-text">${dateString.replaceAll( '-', '.' )}</span>
                 <span class="date-count">(0)</span>
                 <button class="date-delete-btn" onclick="event.stopPropagation(); window.notificationsUI.softDeleteByDate('${escapedSenderId}', '${dateString}')" title="Delete this day">×</button>
                 <span class="date-toggle">▼</span>
@@ -23425,11 +23385,7 @@ class NotificationsUI {
             timeStr = notification.time_display;
         } else {
             const timestamp = new Date( notification.timestamp || Date.now() );
-            timeStr = this._zonedTime( timestamp, 'en-US', {
-                hour   : '2-digit',
-                minute : '2-digit',
-                hour12 : false
-            });
+            timeStr = this._zonedTime( timestamp );
         }
 
         // Clean message (remove [PREFIX] since it's already shown in card header)
@@ -23623,11 +23579,7 @@ class NotificationsUI {
                 timeStr = notification.time_display;
             } else {
                 const timestamp = new Date( notification.timestamp || Date.now() );
-                timeStr = this._zonedTime( timestamp, 'en-US', {
-                    hour   : '2-digit',
-                    minute : '2-digit',
-                    hour12 : false
-                });
+                timeStr = this._zonedTime( timestamp );
             }
             oldTimeSpan.textContent = timeStr;
         }
@@ -23684,7 +23636,7 @@ class NotificationsUI {
      * @param {string} dateString - ISO date string
      */
     async softDeleteByDate( senderId, dateString ) {
-        if ( !confirm( `Hide all notifications from ${dateString}?` ) ) {
+        if ( !confirm( `Hide all notifications from ${dateString.replaceAll( '-', '.' )}?` ) ) {
             return;
         }
 
@@ -23790,7 +23742,7 @@ class NotificationsUI {
             time = notification.time_display;
         } else {
             const timestamp = new Date( notification.timestamp || Date.now() );
-            time = this._zonedTime( timestamp, [], { hour: '2-digit', minute: '2-digit' } );
+            time = this._zonedTime( timestamp );
         }
 
         // Process message (remove [PREFIX] since we already show project name)
@@ -26284,7 +26236,7 @@ class NotificationsUI {
             timeSpan.textContent = item.notification.time_display;
         } else {
             const ts = new Date( item.addedAt );
-            timeSpan.textContent = this._zonedTime( ts, 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false } );
+            timeSpan.textContent = this._zonedTime( ts );
         }
 
         const messageDiv = document.createElement( 'div' );
@@ -26353,7 +26305,7 @@ class NotificationsUI {
             timeSpan.textContent = item.notification.time_display;
         } else {
             const ts = new Date( item.addedAt );
-            timeSpan.textContent = this._zonedTime( ts, 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false } );
+            timeSpan.textContent = this._zonedTime( ts );
         }
 
         const textDiv = document.createElement( 'div' );

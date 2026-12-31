@@ -25,6 +25,7 @@
 // status like its three siblings. It lives here rather than in the store so the store
 // stays unit-testable without a DOM — and so the divergence is visible at the seam.
 
+import { formatDateTime } from "../../shared/row-stamp.js";
 import type { EventBus } from "../shared/EventBus";
 import type { StoreSubmitJobsChangedPayload } from "../shared/types";
 import type { SubmitJobsStore, CardKey, TfeCandidate } from "../stores/SubmitJobsStore";
@@ -61,6 +62,7 @@ export interface SubmitJobsPaneRenderer {
  * The bus and the stores are required. Without a mic handler the mic buttons do nothing. The alert hook is for tests.
  */
 export interface SubmitJobsPaneRendererOptions {
+  appTimezoneFn?: () => string | undefined;
   eventBus : EventBus;
   stores   : SubmitJobsPaneRendererStores;
   /** The shared card-mic handler. Omitted ⇒ the two 🎤 buttons do nothing. */
@@ -106,6 +108,7 @@ class SubmitJobsPaneRendererImpl implements SubmitJobsPaneRenderer {
   private collapseOff: ( () => void ) | null = null;
   private mounted = false;
   /** The candidate list last painted, so a repaint does not rebuild an identical one. */
+  private readonly appTimezoneFn: () => string | undefined;
   private paintedCandidates: ReadonlyArray<TfeCandidate> | null = null;
   // J20 — the auto-fix default AS LAST APPLIED to the box, so a repaint can tell an
   // arriving config from a redundant re-write. null until the first paint. See paint().
@@ -118,6 +121,7 @@ class SubmitJobsPaneRendererImpl implements SubmitJobsPaneRenderer {
    */
   constructor( opts: SubmitJobsPaneRendererOptions ) {
     this.bus        = opts.eventBus;
+    this.appTimezoneFn = opts.appTimezoneFn ?? ( () => undefined );
     this.store      = opts.stores.submitJobs;
     this.micHandler = opts.micHandler ?? null;
     /* c8 ignore next */ // production-default fallback: the browser's own alert; tests inject a spy.
@@ -423,7 +427,7 @@ class SubmitJobsPaneRendererImpl implements SubmitJobsPaneRenderer {
       stalled.className   = "tfe-resume-candidate-stalled";
       stalled.textContent = c.stalled_at === null || c.stalled_at === undefined || c.stalled_at === ""
         ? ""
-        : `stalled ${c.stalled_at}`;
+        : `stalled ${formatDateTime( c.stalled_at, this.appTimezoneFn() )}`;
 
       const detail = document.createElement( "div" );
       detail.className = "tfe-resume-candidate-detail";

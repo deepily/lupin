@@ -323,8 +323,8 @@ test( "S7: the healthy line is stamped in the server zone, or in labelled UTC wi
     intervals[ 0 ]!.cb();
     return text( "multiplexer-ws-health-status" );
   };
-  assert.equal( healthy(), "✓ Healthy (checked 8:30:07 PM UTC)" );
-  assert.equal( healthy( () => "Asia/Tokyo" ), "✓ Healthy (checked 5:30:07 AM)" );
+  assert.equal( healthy(), "✓ Healthy (checked 20:30 UTC)" );
+  assert.equal( healthy( () => "Asia/Tokyo" ), "✓ Healthy (checked 05:30)" );
 } );
 
 test( "S7: either socket failed → the circuit message, which wins over a half-connected pair", () => {
