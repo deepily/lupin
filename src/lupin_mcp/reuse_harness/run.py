@@ -344,6 +344,7 @@ def _drive( spec, ports, status, test_ids, scored, host ):
         # Read now: stopping the seat account's processes also moves its transcripts away.
         secrets = { "secret_path_calls" : ports.session.find_secret_calls() } if hasattr( ports.session, "find_secret_calls" ) else {}
         lookups = { "lookups" : ports.session.count_lookups() } if hasattr( ports.session, "count_lookups" ) else {}    # the report only: the log is read blind
+        if hasattr( ports.session, "find_route_reads" ): secrets[ "open_route_reads" ] = ports.session.find_route_reads()
         if hasattr( ports.tests, "finish" ):    # the seat test port; a port without the final run scores the last slice
             ports.tests.stop_seats()
             stopped = True

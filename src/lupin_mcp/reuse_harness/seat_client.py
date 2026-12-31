@@ -19,9 +19,9 @@ EXIT_NOT_BUILT = 3
 MIB            = 1024 * 1024
 # The most each verb may write back. A bundle holds the repository's history, which packs to about 170 MiB (measured 16 December 2026).
 LIMITS         = { "put-start" : 4096, "commits" : 512 * MIB, "transcript" : 256 * MIB, "usage" : 4096, "stop-all" : 4096, "test" : 16 * MIB, "build" : built_files.MAX_BYTES + MIB,
-                   "start" : 4096, "seats" : MIB, "wake" : 4096, "dismiss" : 4096, "probe" : 16 * MIB }
+                   "start" : 4096, "seats" : MIB, "wake" : 4096, "dismiss" : 4096, "probe" : 16 * MIB, "locked" : 4096 }
 SECONDS        = { "put-start" : 600, "commits" : 600, "transcript" : 600, "usage" : 90, "stop-all" : 120, "test" : 2400, "build" : 1500,
-                   "start" : 420, "seats" : 120, "wake" : 120, "dismiss" : 420, "probe" : 520 }
+                   "start" : 420, "seats" : 120, "wake" : 120, "dismiss" : 420, "probe" : 520, "locked" : 300 }
 TAIL           = 2000
 USAGE_KEYS     = ( "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens", "replies" )
 # The only two commands the harness runs as root. The admin user already holds the sudo right, and no sudoers line is added for them.
@@ -169,6 +169,16 @@ class SeatClient:
         if len( answer ) > limit: raise err.HarnessError( err.OUTPUT_TOO_BIG, f"{verb} wrote more than {limit} bytes" )
         if code != 0: raise err.HarnessError( err.SEAT_WRAPPER, f"{verb} answered {code}: {why}" )
         return answer
+
+    def locked( self, run_id ):
+        """
+        Have the seat account prove it cannot read what a run must not.
+
+        Raises:
+            - HarnessError SEAT_WRAPPER naming what is still open, or when the check itself could not run
+        """
+        answer = self.read_only( "locked", ( run_id, ) )
+        if answer != b"LOCKED\n": raise err.HarnessError( err.SEAT_WRAPPER, f"locked answered something else: {answer[ :200 ]!r}" )
 
     def usage( self, run_id, session_id ):
         """

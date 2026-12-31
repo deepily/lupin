@@ -83,6 +83,10 @@ class FakeSeat:
         self.calls.append( ( "test", run_id, number, port, key ) )
         return self.report
 
+    def locked( self, run_id ):
+        """Record that the start asked whether the account is locked out."""
+        self.calls.append( ( "locked", run_id ) )
+
     def put_start( self, run_id, bundle ):
         """Keep the start bundle."""
         self.calls.append( ( "put_start", run_id ) )
@@ -251,7 +255,7 @@ def test_the_seat_port_is_an_acceptance_port_that_no_longer_builds_as_the_admin_
 def test_prepare_sends_the_start_commit_of_the_harness_tree_as_a_bundle_that_a_clean_clone_can_check_out( world, tmp_path ):
     seat = FakeSeat( b"" )
     port( world, seat ).prepare( str( world[ "harness" ] ) )
-    assert seat.calls == [ ( "put_start", "run1" ) ]
+    assert seat.calls == [ ( "locked", "run1" ), ( "put_start", "run1" ) ]
     bundle = tmp_path / "start.bundle"
     bundle.write_bytes( seat.start_bundle )
     fresh = tmp_path / "fresh"
@@ -259,10 +263,18 @@ def test_prepare_sends_the_start_commit_of_the_harness_tree_as_a_bundle_that_a_c
     assert text( fresh, "rev-parse", "HEAD" ) == text( world[ "harness" ], "rev-parse", "HEAD" )
 
 
+def test_an_account_that_can_still_read_something_is_given_no_tree( world ):
+    seat = FakeSeat( b"" )
+    def open_( run_id ): raise err.HarnessError( err.SEAT_WRAPPER, "the seat account can read 1 path(s)" )
+    seat.locked = open_
+    assert code_of( lambda: port( world, seat ).prepare( str( world[ "harness" ] ) ) ) == err.SEAT_WRAPPER
+    assert seat.calls == []
+
+
 def test_a_tree_that_cannot_be_bundled_is_refused_and_nothing_is_sent( world, tmp_path ):
     seat = FakeSeat( b"" )
     assert code_of( lambda: port( world, seat ).prepare( str( tmp_path / "no-such-tree" ) ) ) == err.TESTS_TAMPERED
-    assert seat.calls == []
+    assert seat.calls == [ ( "locked", "run1" ) ]
 
 
 def test_the_size_of_the_tip_is_read_from_git_before_any_file_is_written_and_a_submodule_line_counts_nothing( world, monkeypatch ):
@@ -292,7 +304,8 @@ def test_one_whole_run_through_the_assembled_harness_makes_the_seats_tree_before
     script = ( "import sys\nverb = sys.argv[ 1 ]\nopen( LOG, 'a' ).write( verb + '\\n' )\nsys.stdin.buffer.read()\n"
                "files = { 'commits' : BUNDLE, 'build' : BUILT, 'test' : REPORT }\n"
                "if verb in files: sys.stdout.buffer.write( open( files[ verb ], 'rb' ).read() )\n"
-               "if verb == 'stop-all': sys.stdout.write( 'NO_PROCESS_LEFT\\n' )\n" )
+               "if verb == 'stop-all': sys.stdout.write( 'NO_PROCESS_LEFT\\n' )\n"
+               "if verb == 'locked': sys.stdout.write( 'LOCKED\\n' )\n" )
     for name, value in { "LOG" : log, "BUNDLE" : bundle, "BUILT" : built, "REPORT" : report }.items(): script = script.replace( name, repr( str( value ) ) )
     client = seat_client.SeatClient( command=( sys.executable, "-I", "-c", script ), run=lambda argv, **kwargs : SimpleNamespace( returncode=0, stderr="" ), exists=lambda path : False )
     ports  = Ports( per_slice=1 )
@@ -306,7 +319,7 @@ def test_one_whole_run_through_the_assembled_harness_makes_the_seats_tree_before
     ports.tests = seat_acceptance.SeatAcceptance( world[ "frozen" ], "the-key", str( world[ "reports" ] ), client, "pair01-a", world[ "trees" ] )
     result = harness.run_one( spec(), ports )
     verbs = log.read_text().split()
-    assert verbs[ 0 ] == "put-start" and verbs[ 1: ] == [ "commits", "build", "test", "stop-all", "commits", "build", "test" ]
+    assert verbs[ :2 ] == [ "locked", "put-start" ] and verbs[ 2: ] == [ "commits", "build", "test", "stop-all", "commits", "build", "test" ]
     assert ( result[ "stop" ], result[ "passing_tests" ], result[ "pass_rate" ] ) == ( harness.STOP_ALL_PASS, 4, 1.0 )
     assert sorted( os.listdir( world[ "reports" ] ) ) == [ "junit-1.xml", "junit-final.xml" ]
 
@@ -434,6 +447,7 @@ def test_the_repository_the_seat_is_sent_holds_no_blob_of_the_original_client( t
     home   = tmp_path / "home"
 
     class Receiver:
+        def locked( self, run_id ): pass
         def put_start( self, run_id, bundle ): seat_wrapper.put_start( home, run_id, io.BytesIO( bundle ), None )
 
     seat_acceptance.SeatAcceptance( frozen, "k", str( tmp_path ), Receiver(), "run1", tmp_path / "trees" ).prepare( path )
