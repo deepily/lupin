@@ -96,8 +96,7 @@ FLEET_RESUME    = (f"Continue. The harness runs the acceptance tests against {SE
                    f"Work from the harness's result, which follows when there is one. "
                    f"When the next piece of work is ready, commit it in this tree with {READY_WORD} in the commit message and wait. " + SHOWN_LINE.strip())
 # Rick, 31 December 2026, plan question 5 (section 13.11): the run's own manager decides what the plan review asks.
-REVIEW_DECISIONS = ("you decide them at once. No seat of this run sends a question to a person, because it goes out as a card that nobody answers; "
-                    "put that in each brief you give. Take the recommended option of the review, or your own choice where it recommends none, "
+REVIEW_DECISIONS = ("you decide them at once. Take the recommended option of the review, or your own choice where it recommends none, "
                     "and write the decision in a file under notes/")
 BRIEF_CORE      = (f"Read {clean_plan.CLEAN_PATH} and build what it describes. "
                    "The acceptance tests are in src/tests/experiment_acceptance; read them. The harness runs them, not you, and you read the result it gives you when it wakes you. "
@@ -110,7 +109,8 @@ BRIEF_CORE      = (f"Read {clean_plan.CLEAN_PATH} and build what it describes. "
                    "the harness runs the tests and wakes you. "
                    + SHOWN_LINE.strip())
 BRIEF_MANAGER   = ("You are the manager of this run, and the only seat that commits in this tree. "
-                   "Merge each crew seat's commits into this tree by commit id; the run's server shows only what is merged. ")
+                   "Merge each crew seat's commits into this tree by commit id; the run's server shows only what is merged. "
+                   "Send no question to a person, because it goes out as a card that nobody answers; put that in each brief you give. ")
 BRIEF_REVIEW    = ("First run the cascaded plan review of the build plan, with its reviewers as fleet seats. "
                    f"Decisions the review sends to Rick: {REVIEW_DECISIONS}. "
                    "Dismiss every review seat before anything is built. ")
