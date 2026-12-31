@@ -1,7 +1,7 @@
 {
   "title": "Your PR is a postmortem",
   "explainer": "lupin/src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-the-pr-is-a-postmortem.md",
-  "target_seconds": 210,
+  "target_seconds": 220,
   "grid": {
     "columns": 7,
     "rows": 4,
@@ -13,7 +13,7 @@
   "title_card": {
     "heading": "Your PR is a postmortem",
     "lines": [
-      "Where human attention goes, before and after"
+      "Human attention before and after Lupin AF"
     ]
   },
   "closing_card": {
@@ -227,6 +227,46 @@
         "label": "Attention",
         "kind": "finding",
         "width": 1,
+        "height": 1
+      }
+    },
+    "gen-ai": {
+      "before": {
+        "column": 3,
+        "row": 1,
+        "label": "Generative AI",
+        "kind": "card",
+        "width": 3,
+        "height": 1
+      }
+    },
+    "human-attention": {
+      "before": {
+        "column": 3,
+        "row": 3,
+        "label": "Human attention",
+        "kind": "finding",
+        "width": 3,
+        "height": 1
+      }
+    },
+    "was": {
+      "before": {
+        "column": 1,
+        "row": 3,
+        "label": "Before Lupin AF",
+        "kind": "section",
+        "width": 2,
+        "height": 1
+      }
+    },
+    "now": {
+      "before": {
+        "column": 6,
+        "row": 3,
+        "label": "After Lupin AF",
+        "kind": "section",
+        "width": 2,
         "height": 1
       }
     },
@@ -599,6 +639,21 @@
   "arrows": {
     "before": [
       {
+        "name": "g-h",
+        "from": "gen-ai",
+        "to": "human-attention"
+      },
+      {
+        "name": "h-w",
+        "from": "human-attention",
+        "to": "was"
+      },
+      {
+        "name": "h-n",
+        "from": "human-attention",
+        "to": "now"
+      },
+      {
         "name": "t-c",
         "from": "ticket",
         "to": "code"
@@ -775,6 +830,45 @@
   },
   "scenes": [
     {
+      "name": "why-watch",
+      "motion": "build",
+      "state": "before",
+      "shows": [
+        "gen-ai",
+        "human-attention",
+        "was",
+        "now"
+      ],
+      "quote": "Generative AI has changed software engineering almost beyond recognition.",
+      "lines": [
+        {
+          "text": "Generative AI has changed software engineering almost beyond recognition.",
+          "on": [
+            "gen-ai"
+          ]
+        },
+        {
+          "text": "Agents can now write the code, run the tests and review the result.",
+          "on": [
+            "gen-ai"
+          ]
+        },
+        {
+          "text": "That leaves a question: where should human attention go?",
+          "on": [
+            "human-attention"
+          ]
+        },
+        {
+          "text": "To answer it, let's look at the same work twice, before and after.",
+          "on": [
+            "was",
+            "now"
+          ]
+        }
+      ]
+    },
+    {
       "name": "the-old-way",
       "motion": "build",
       "state": "before",
@@ -787,7 +881,7 @@
       "quote": "The developer writes the code on a branch in dev.",
       "lines": [
         {
-          "text": "Here is the old way: a ticket arrives, and a developer plans briefly, often in their head.",
+          "text": "Software engineering, before Lupin AF: a ticket arrives, and a developer plans briefly, often in their head.",
           "on": [
             "ticket",
             "developer"
