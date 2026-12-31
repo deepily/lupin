@@ -1056,6 +1056,7 @@
         {
           "text": "The charts show where attention goes; they do not prove that the code is better.",
           "on": [
+            "plan",
             "att-plan",
             "att-use"
           ]
