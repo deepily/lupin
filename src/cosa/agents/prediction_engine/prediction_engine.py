@@ -2321,6 +2321,7 @@ class PredictionEngine:
             - answer_source is the endpoint's answer_source_of label, or None when the caller cannot say
 
         Ensures:
+            - stores nothing and embeds nothing when the engine is off
             - owner is answered_by["user_id"]
             - the stored source follows answer_source, not the presence of an owner: "human" stays "human", "default" is stored
               as "timeout_default", and "not_operator", "unattributed" and None are stored as "unknown",
@@ -2329,6 +2330,8 @@ class PredictionEngine:
             - Stores decision_value as the actual response
             - Uses response_type-specific formatting
         """
+        if not self.enabled: return
+
         try:
             store    = self._get_embedding_store()
             provider = self._get_embedding_provider()
