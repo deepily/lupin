@@ -100,6 +100,10 @@ if [ -n "$jev_url" ]; then
     [ "$( grep -c '' "$JEV_KEY" )" = 1 ] && grep -qxE '[A-Za-z0-9._~+/=:-]+' "$JEV_KEY" || die "$JEV_KEY does not hold a key alone on one line (value not shown)"
 fi
 
+# A running build reads the wrapper and the seat files, so nothing is replaced under it.
+. "$( dirname "${BASH_SOURCE[0]}" )/reuse-seat-idle.sh"
+refuse_while_running "$SEAT_USER"
+
 # Everything is checked before anything is put in place.
 new="$( mktemp )"
 settings_new="$( mktemp )"

@@ -5,7 +5,7 @@
 # the first list below, and every entry of the harness's checkout but its .venv and src. In src it closes the web client and
 # the tests, and every picture, and outside that folder the pushed git bundle. It moves earlier runs and the old full
 # checkout out of the seat's home, to a folder only root can enter. It deletes nothing. Run it again before each build:
-# files made after a run are readable until then. The wrapper's "locked" verb has the last word, at every run's start.
+# files made after a run are readable until then. It refuses while a build runs. The wrapper's "locked" verb has the last word, at every run's start.
 set -euo pipefail
 
 die() { echo "$*" >&2; exit 3; }
@@ -20,6 +20,8 @@ BUNDLE="${LUPIN_VM_BUNDLE:-/mnt/lupin-data/lupin-wip.bundle}"
 SEAT_HOME="$( getent passwd "$SEAT_USER" | cut -d: -f6 )"
 [ -n "$SEAT_HOME" ] && [ -d "$SEAT_HOME" ] || die "no home of $SEAT_USER"
 [ -d "$CHECKOUT/src" ] || die "no checkout at $CHECKOUT"
+. "$( dirname "${BASH_SOURCE[0]}" )/reuse-seat-idle.sh"
+refuse_while_running "$SEAT_USER"
 
 # Made now if missing, so that what the harness writes there later is already behind a closed folder.
 for folder in "$EXPERIMENT_DIR/runs" "$EXPERIMENT_DIR/status" "$EXPERIMENT_DIR/token-watch"; do

@@ -13,6 +13,7 @@ A run's seats must not read the web client, its tests, pictures or git history, 
 - The account keeps only what `SEAT_MAY_ENTER` and `IN_CHECKOUT` name: tool folders, profiles, test trees, and the checkout's `.venv` and `src`.
 - `reuse-seat-lockout.sh` closes everything else and the pushed git bundle. It moves earlier runs and `rights-clone` out of the seat's home, deleting nothing.
 - `reuse-seat-install.sh` runs it, so before each build run `sudo bash src/scripts/lib/reuse-seat-lockout.sh`, or the installer again.
+- Both refuse while a seat process or a harness program is alive (`reuse-seat-idle.sh`), so neither runs under a build.
 - `locked` is the wrapper verb every run asks before the seat gets its tree. `open_to_seat` lists what is still readable, using `readable`.
 - `SeatClient.locked` calls the verb, and anything else than the locked answer fails the start.
 - Two routes stay open, the rest of `/mnt/lupin-data` and port 7999. `find_route_reads` lists the seats' tool calls that name them, in the stop record's `open_route_reads`.

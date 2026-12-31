@@ -34,6 +34,9 @@ SETTINGS = { "LUPIN_PROXY_ADDRESS" : "172.30.0.1", "LUPIN_PROXY_PORT" : "17999",
              "LUPIN_PROXY_KEY_NAME" : "model-key" }
 
 
+PGREP = 'if [ "$1" = -u ]; then exit "${STUB_SEAT_ALIVE:-1}"; fi; exit "${STUB_HARNESS_ALIVE:-1}"'
+
+
 def write_settings( tmp_path, **changed ):
     ( tmp_path / "experiment/proxy.env" ).write_text( "".join( f'{name}="{value}"\n' for name, value in { **SETTINGS, **changed }.items() ) )
 
@@ -41,7 +44,7 @@ def write_settings( tmp_path, **changed ):
 @pytest.fixture
 def host( tmp_path ):
     """Stub commands and folders in place of the system's."""
-    for name, body in STUBS.items():
+    for name, body in { **STUBS, "pgrep" : PGREP }.items():
         ( tmp_path / name ).write_text( f"#!/bin/bash\n{body}\n" ); ( tmp_path / name ).chmod( 0o755 )
     ( tmp_path / "experiment/lupin/src/tests" ).mkdir( parents=True )
     write_settings( tmp_path )

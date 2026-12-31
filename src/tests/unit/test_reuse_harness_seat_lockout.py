@@ -23,12 +23,13 @@ EXP     = ( "secrets", "variables.env", "mcp.json", ".hidden", "token-watch", "r
 OPEN    = ( "browsers", "uv-python", "uv-cache", "profiles", "test-trees", "lupin", "lupin/.venv", "lupin/src", "lupin/src/lupin_mcp",
             "lupin/.venv/logo.png", "lupin/src/docs/node_modules/logo.png" )
 CLOSED  = EXP
+PGREP   = 'if [ "$1" = -u ]; then exit "${STUB_SEAT_ALIVE:-1}"; fi; exit "${STUB_HARNESS_ALIVE:-1}"'
 
 
 @pytest.fixture
 def vm( tmp_path ):
     """Lay out the experiment folder and the seat's home, with stub id and getent."""
-    for name, body in ( ( "id", 'echo "${STUB_UID:-0}"' ), ( "getent", 'echo "lupin-seat:x:2001:2001::${STUB_SEAT_HOME}:/bin/bash"' ) ):
+    for name, body in ( ( "id", 'echo "${STUB_UID:-0}"' ), ( "getent", 'echo "lupin-seat:x:2001:2001::${STUB_SEAT_HOME}:/bin/bash"' ), ( "pgrep", PGREP ) ):
         ( tmp_path / name ).write_text( f"#!/bin/bash\n{body}\n" ); ( tmp_path / name ).chmod( 0o755 )
     for folder in ( "secrets", "answer-sheet", "browsers", "uv-python", "uv-cache", "profiles", "lupin/.git", "lupin/io", "lupin/.claude", "lupin/src/lupin_app/static",
                     "lupin/src/tests", "lupin/src/lupin_mcp", "lupin/src/docs/node_modules", "lupin/.venv", "test-trees/old-1" ):
