@@ -828,6 +828,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[repo-tools-symindex-repair-check]] — replaying a missed reuse receipt before and after a summary rewrite. `cosa.repo.symindex` (repair_check)
 - [[repo-tools-symindex-vectors-refresh]] — the daily vector refresh job and the purpose-line and vector build it runs. `cosa.repo.symindex` (vector_refresh, candidate_build)
 - [[repo-tools-symindex-purpose-writers]] — the bounded Claude Code or agy purpose-line writer and the reply reader. `cosa.repo.symindex` (candidate_build)
+- [[repo-tools-model-server-power]] — switching the Cloud Run model server on for a scheduled embed job and putting it back. `cosa.repo.symindex` (model_server_power)
 - [[repo-tools-symindex-vectors-status]] — the stale-vector-set check and its status file and store row. `cosa.repo.symindex` (vector_status)
 - [[repo-tools-candidate-ranking]] — candidate shortlist ranking: identifier splitting, BM25, rank fusion, the wiki page list and error codes. `cosa.repo.symindex.candidates` (bm25, rank_fusion, identifier_split, wiki_list, errors)
 - [[repo-tools-candidate-vector-store]] — the sealed on-disk vector set, its hashes, swap-in and load checks. `cosa.repo.symindex.candidates` (vector_store)

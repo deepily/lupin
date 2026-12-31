@@ -10,7 +10,7 @@ pins:
   - cosa.repo.duplicate_check.judge.parse_reply@a4690fda14
   - cosa.repo.duplicate_check.judge.rehomed@0bd68846c1
   - cosa.repo.duplicate_check.judge.prompt_parts@a14ac429b6
-  - cosa.repo.duplicate_check.pipeline.judge_all@35a247a7eb
+  - cosa.repo.duplicate_check.pipeline.judge_all@e6033ff7f1
   - cosa.repo.duplicate_check.score_run.aggregate_runs@3ebf5a13a3
   - cosa.repo.duplicate_check.score_run.main@a728498f59
   - cosa.repo.duplicate_check.score_run.score_run@cd812d42a2
@@ -32,7 +32,7 @@ The judge makes one blind, ledgered model call per new definition and rules on e
 - `AgyBackend` sends the same prompts through agy and pins the binary when built. A call after the process left the agy transport raises `RuntimeError`. `models` maps the model id a caller asks for to the name agy knows it by. Each call goes out under the mapped name, and `server_label` adds the names. Before pinning, it checks each mapped name against `agy models`. A missing name raises `ValueError` naming the setting and agy's list, and nothing is pinned. When that check fails, or the list cannot be read, it asks agy for its version first. A reply shaped like a version that is not on the known list raises the transport's unknown-version refusal instead ([[doc-lint-model-transport]]). That is because a new agy can change the list itself. `backend_for` passes `models` on to `AgyBackend`. `backend_for( transport )` returns `MaxPlanBackend` for `claude`, `AgyBackend` for `agy`, and raises `ValueError` otherwise.
 - With `skip_breaching`, `judge_run` and `judge_all` leave a definition with a scrub token unjudged as `BLINDNESS_BREACH`. They also leave out a candidate that carries one. The cap is tested before a definition is blinded and before each prompt is built. The daily check sets it, and also sets `redact_tools` in the wiring for `judge_all`. A definition naming `check_exists` is then judged with the name replaced by `TOOLNAME`, and no longer stops the run.
 - The wiring may hold `same_language_only`, the repo's setting, which `judge_all` passes to the candidate stage; without it a candidate may be in another language ([[duplicate-check-candidates]]).
-- `judge_all` drops server definitions that carry a scrub token, then embeds the pool, picks each definition's candidates and judges them once. `breaching_ids` finds those definitions and returns only their sorted ids, with no count. `judge_all` returns the count and ids under `dropped`. The scorer and the proof both call `judge_all`.
+- `judge_all` drops server definitions that carry a scrub token, then embeds the pool, picks each definition's candidates and judges them once. It gives up the model server after the embeddings, even when they fail, because the judge needs no GPU ([[repo-tools-model-server-power]]). `breaching_ids` finds those definitions and returns only their sorted ids, with no count. `judge_all` returns the count and ids under `dropped`. The scorer and the proof both call `judge_all`.
 - `score_run` scores one run's client and reports the dropped definitions as `dropped_from_pool`. `aggregate_runs` hands the reports to the named unscorable-run policy and refuses when none is named.
 - `main` scores the run directory named on the command line and writes its report there.
 - `TimedBackend` wraps a backend and times each call. `build_record` and `write_record` keep the live smoke record, with each rate as an unreduced fraction string. `percentile` is nearest-rank.

@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.symindex.vector_status.read_stale_hours@1424cc7813
   - cosa.repo.symindex.vector_status.age_hours@7805d161b6
-  - cosa.repo.symindex.vector_status.compute@b17f3dabb6
+  - cosa.repo.symindex.vector_status.compute@35c89d358f
   - cosa.repo.symindex.vector_status.stale_title@f4d979a3ed
   - cosa.repo.symindex.vector_status.stale_row@d08dc3a7e3
   - cosa.repo.symindex.vector_status.check@a91a247441
@@ -24,7 +24,7 @@ Says whether the stored vector set is stale, files one store row when it is, and
 - `read_stale_hours` reads the key `reuse vector stale hours` and falls back to 36 when it is absent, unparsable or not above zero.
 - `age_hours( built_at, now )` returns the age rounded to two places, or None when the time has no offset.
 - `compute` reads the set's build info, the published index and its searchable entries, the stored purpose lines and the job's state file. It is stale when the set has no build info or its time cannot be read. A set older than the limit is stale only when `vector_refresh.check_fresh` does not call it fresh. It is also stale when the index changed since the build and the daily job has already run today. It names every reason that held.
-- That is the refresh job's own rule, and it reads the engines from the server. A server or file it cannot read, or an info reply of the wrong shape, leaves an old set stale, and the reason says so.
+- That is the refresh job's own rule, and it reads the engines from the server. A switched-off model server leaves them unchecked and is not switched on. A server or file it cannot read, or an info reply of the wrong shape, leaves an old set stale, and the reason says so.
 - An index that is not published leaves its fields None. It counts against the set only past the age limit, because the refresh cannot then be asked.
 - `set_counts( root )`, in the refresh module, returns `vector_rows` from the live manifest and `index_rows`, the screened ids of the current index. A count it cannot read is None. Every refresh run record carries both.
 
