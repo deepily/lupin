@@ -546,7 +546,7 @@ def test_no_extractor_module_imports_a_module_that_sends_to_the_owner():
 def test_settings_come_from_the_ini_keys_when_not_given_and_the_extractor_version_names_the_model():
     job = PrincipleExtractorJob( str( uuid.uuid4() ), str( OWNER ), "o@example.com" )
     model, timeout, encoder = job._settings()
-    assert model == "claude-sonnet-5-5" and timeout == 180 and encoder == "nomic-ai/nomic-embed-text-v1.5:statement-rationale-v1"
+    assert model == "claude-sonnet-5-5" and timeout == 180 and encoder == "nomic-ai/nomic-embed-text-v1.5:statement-rationale-v1"  # model-literal: pins the committed INI value, a full id
     assert job_module.encoder_version() == encoder
 
 
@@ -685,7 +685,7 @@ def test_live_the_unread_yes_no_texts_each_produce_a_stored_row_through_the_real
     assert len( texts ) == 4
     for item in texts:
         ask = _ask( db, answer=item[ "text" ], title=item[ "title" ], message=item[ "message" ], abstract=item[ "abstract" ] )
-        job = PrincipleExtractorJob( ask, str( OWNER ), "owner@example.com", embed_fn=embed, session_factory=_factory( db ), model="claude-sonnet-5-5",
+        job = PrincipleExtractorJob( ask, str( OWNER ), "owner@example.com", embed_fn=embed, session_factory=_factory( db ), model="claude-sonnet-5-5",  # model-literal: a live run needs a real model id
                                      timeout_seconds=180, encoder=ENCODER, clock=lambda: NOW )
         before = db.query( PreferenceEvidence ).count()
         assert json.loads( asyncio.run( job._execute() ) )[ "status" ] == "extracted"

@@ -35,6 +35,8 @@ from pathlib import Path
 
 import pytest
 
+from lupin_mcp import daily_test_promotion
+
 
 lupin_root  = os.environ[ "LUPIN_ROOT" ]
 script_path = Path( lupin_root ) / "src" / "scripts" / "bounce_dev_warn.py"
@@ -205,8 +207,8 @@ def test_the_dirty_file_list_reaches_the_message( monkeypatch, wired ):
     monkeypatch.setenv( "BOUNCE_DIRTY_FILES", " M src/cosa/rest/queues.py" )
     seen = {}
     monkeypatch.setattr( bounce_dev_warn, "build_bounce_message",
-                         lambda kind, dirty_files=None, reason=None:
-                             seen.update( dirty_files=dirty_files, reason=reason ) or "msg" )
+                         lambda kind, dirty_files=None, reason=None, minutes_ahead=None:
+                             seen.update( dirty_files=dirty_files, reason=reason, minutes_ahead=minutes_ahead ) or "msg" )
 
     bounce_dev_warn.main()
 
@@ -218,12 +220,25 @@ def test_the_reason_reaches_the_message( monkeypatch, wired ):
     monkeypatch.setenv( "BOUNCE_REASON", "picking up the replay user_id fix" )
     seen = {}
     monkeypatch.setattr( bounce_dev_warn, "build_bounce_message",
-                         lambda kind, dirty_files=None, reason=None:
-                             seen.update( dirty_files=dirty_files, reason=reason ) or "msg" )
+                         lambda kind, dirty_files=None, reason=None, minutes_ahead=None:
+                             seen.update( dirty_files=dirty_files, reason=reason, minutes_ahead=minutes_ahead ) or "msg" )
 
     bounce_dev_warn.main()
 
     assert seen[ "reason" ] == "picking up the replay user_id fix"
+
+
+@pytest.mark.parametrize( "value, minutes", [ ( "2", 2 ), ( "", None ), ( None, None ) ] )
+def test_the_minutes_ahead_reach_the_message_and_unset_means_now( monkeypatch, wired, value, minutes ):
+    if value is None: monkeypatch.delenv( "BOUNCE_MINUTES_AHEAD", raising=False )
+    else: monkeypatch.setenv( "BOUNCE_MINUTES_AHEAD", value )
+    seen = {}
+    monkeypatch.setattr( bounce_dev_warn, "build_bounce_message",
+                         lambda kind, dirty_files=None, reason=None, minutes_ahead=None: seen.update( minutes_ahead=minutes_ahead ) or "msg" )
+
+    bounce_dev_warn.main()
+
+    assert seen == { "minutes_ahead": minutes }
 
 
 @pytest.mark.parametrize( "var", [ "BOUNCE_DIRTY_FILES", "BOUNCE_REASON" ] )
@@ -235,8 +250,8 @@ def test_an_empty_env_var_becomes_none_rather_than_an_empty_string( monkeypatch,
     monkeypatch.setenv( var, "" )
     seen = {}
     monkeypatch.setattr( bounce_dev_warn, "build_bounce_message",
-                         lambda kind, dirty_files=None, reason=None:
-                             seen.update( dirty_files=dirty_files, reason=reason ) or "msg" )
+                         lambda kind, dirty_files=None, reason=None, minutes_ahead=None:
+                             seen.update( dirty_files=dirty_files, reason=reason, minutes_ahead=minutes_ahead ) or "msg" )
 
     bounce_dev_warn.main()
 
@@ -422,6 +437,22 @@ def test_the_success_line_reports_how_many_acked_of_how_many( monkeypatch, wired
     out = capsys.readouterr().out
     assert f"2/{RECIPIENTS}" in out
     assert f"{RECIPIENTS}/2" not in out, "acked and recipients are printed in the wrong order"
+
+
+def test_the_sent_line_is_printed_before_the_wait_in_the_words_the_promotion_reads( monkeypatch, wired, capsys ):
+    def crash( **kw ): raise RuntimeError( "the wait broke" )
+    monkeypatch.setattr( bounce_dev_warn, "poll_acks_until_satisfied", crash )
+    with pytest.raises( RuntimeError ): bounce_dev_warn.main()
+    out = capsys.readouterr().out
+    assert daily_test_promotion.WARNING_SENT + f" {RECIPIENTS} " in out and daily_test_promotion.NOBODY_TO_WARN not in out
+
+
+@pytest.mark.parametrize( "answer, nobody", [ ( ( True, 200, _ok_body( recipients=0 ) ), True ), ( ( False, 500, "no" ), False ) ] )
+def test_nothing_says_sent_when_nothing_was_sent( monkeypatch, wired, capsys, answer, nobody ):
+    monkeypatch.setattr( bounce_dev_warn, "_request", lambda *a, **kw: answer )
+    bounce_dev_warn.main()
+    out = capsys.readouterr().out
+    assert daily_test_promotion.WARNING_SENT not in out and ( daily_test_promotion.NOBODY_TO_WARN in out ) is nobody
 
 
 def test_the_partial_line_says_how_many_of_how_many_before_the_kill( monkeypatch, wired, capsys ):

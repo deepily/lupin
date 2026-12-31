@@ -214,6 +214,37 @@ def parse_sections( docstring ):
     return sections
 
 
+def definition_nodes( source ):
+    """
+    Map each function and class to its syntax node, under the names definition_sections uses.
+
+    Requires:
+        - source is Python text that parses
+
+    Ensures:
+        - returns { name: node } for every def and class, nested ones included, in tree-walk order
+        - a class is named "K (class)" so it cannot collide with a function of the same name
+        - a second definition of the same name, such as a property setter, is named "name#2", "name#3" and so on
+
+    Raises:
+        - SyntaxError when source does not parse
+    """
+    found, seen = {}, {}
+
+    def walk( node, prefix ):
+        for child in ast.iter_child_nodes( node ):
+            if isinstance( child, ( ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef ) ):
+                base = prefix + child.name + ( " (class)" if isinstance( child, ast.ClassDef ) else "" )
+                seen[ base ] = seen.get( base, 0 ) + 1
+                found[ base if seen[ base ] == 1 else f"{base}#{seen[ base ]}" ] = child
+                walk( child, prefix + child.name + "." )
+            else:
+                walk( child, prefix )
+
+    walk( ast.parse( source ), "" )
+    return found
+
+
 def definition_sections( source ):
     """
     Map each function and class to its parsed sections.
@@ -230,21 +261,7 @@ def definition_sections( source ):
     Raises:
         - SyntaxError when source does not parse
     """
-    found, seen = {}, {}
-
-    def walk( node, prefix ):
-        for child in ast.iter_child_nodes( node ):
-            if isinstance( child, ( ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef ) ):
-                base = prefix + child.name + ( " (class)" if isinstance( child, ast.ClassDef ) else "" )
-                seen[ base ] = seen.get( base, 0 ) + 1
-                name = base if seen[ base ] == 1 else f"{base}#{seen[ base ]}"
-                found[ name ] = parse_sections( ast.get_docstring( child, clean=False ) )
-                walk( child, prefix + child.name + "." )
-            else:
-                walk( child, prefix )
-
-    walk( ast.parse( source ), "" )
-    return found
+    return { name: parse_sections( ast.get_docstring( node, clean=False ) ) for name, node in definition_nodes( source ).items() }
 
 
 def diff_contracts( old_source, new_source ):

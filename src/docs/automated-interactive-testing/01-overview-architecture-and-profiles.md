@@ -58,8 +58,8 @@ per run. The **notification proxy** + **test framework** solve this by:
 
 ### How It Fits into the 5-Surface Validation Ladder
 
-The automated interactive testing system maps to **Surface 2** and **Surface 3** of the
-agentic voice workflow's testing ladder (see `src/workflow/agentic-voice-workflow.md`):
+The automated interactive testing system covers **Surface 2** and **Surface 3** below.
+What a new agent must prove at each level is in section 7 of `.claude/skills/agentic-voice-workflow/SKILL.md`.
 
 | Surface | What It Tests | Proxy Needed? |
 |---------|---------------|---------------|

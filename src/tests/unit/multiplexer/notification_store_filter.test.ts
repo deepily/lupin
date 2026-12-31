@@ -183,7 +183,7 @@ test("removeByIdHashes with no matches is a no-op (no emit)", () => {
 test("removeByIdHashes does not decrement unread below zero when item was read", () => {
   const { store, bus } = setup();
   pushIncoming(bus, "n1");
-  store.markRead("n1");                 // unread → 0, n1 in readSet
+  store.markRead("n1");                 // unread → 0, n1 no longer counted
   assert.equal(store.unreadCount(), 0);
   store.removeByIdHashes(["n1"]);       // read item removed; unread stays 0
   assert.equal(store.unreadCount(), 0);

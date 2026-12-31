@@ -252,12 +252,12 @@ async def forecast_all( work, factory, c0, embedder, encoder, extractor, store, 
             if arm == ARM_BASELINE: result = await context_baseline.run_context_forecast( card, factory, c0, gates[ arm ], enabled=True )
             elif arm == ARM_PRINCIPLES: result = await principles_forecast.run_b1( factory, card, c0, embedder, encoder, extractor, gates[ arm ], enabled=True, limits=limits )
             elif arm == FULL_BASELINE: result = await principles_forecast.run_arm( arm, context_baseline.SWITCH_KEY, "", False, factory, card, c0, None, "", "", gates[ arm ], enabled=True )
-            elif arm == FULL_PRINCIPLES: result = await principles_forecast.run_arm( arm, principles_forecast.SWITCH_KEY, principles_forecast.VERSION_SUFFIX, True, factory, card, c0,
+            elif arm == FULL_PRINCIPLES: result = await principles_forecast.run_arm( arm, principles_forecast.SWITCH_KEY, principles_forecast.version_suffix(), True, factory, card, c0,
                                                                                     embedder, encoder, extractor, gates[ arm ], enabled=True, limits=limits )
             else: result = await answer_history_forecast.run_answer_history( factory, card, c0, store, embedder, budget, half_life_days, gates[ arm ], enabled=True )
         counts[ ( arm, result[ "status" ], result[ "reason" ] ) ] += 1
         finished += 1
-        if finished % 100 == 0 or finished == len( work ): out( f"[forecast] {finished}/{len( work )} " + json.dumps( sorted( [ list( map( str, k ) ) + [ n ] for k, n in counts.items() ] ) ) )
+        if full_answer_arm.progress_due( finished, len( work ) ): out( f"[forecast] {finished}/{len( work )} " + json.dumps( sorted( [ list( map( str, k ) ) + [ n ] for k, n in counts.items() ] ) ) )
 
     with mock.patch.object( principle_retrieval, "dot_topk", archive_replay.scratch_topk ), \
          mock.patch.object( answer_history_forecast, "eligible_cases", eligible_without_meaning ):

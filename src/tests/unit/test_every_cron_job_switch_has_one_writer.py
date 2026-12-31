@@ -24,7 +24,7 @@ import cosa.utils.util as cu
 
 OWNER_MODULE = "src/cosa/rest/cron_job_switches.py"
 ROUTER       = "src/cosa/rest/routers/cron_jobs.py"
-INI_WRITERS  = ( "write_bool_to_disk", "write_int_to_disk", "_replace_value_line", "set_config" )
+INI_WRITERS  = ( "write_bool_to_disk", "write_bool_in_section", "write_int_to_disk", "_replace_value_line", "set_config" )
 KEY_TEXT     = re.compile( r"cron job\b[^\n]{0,40}\benabled|switch_key\s*\(|KEY_TEMPLATE" )
 CALLER       = re.compile( r"\bwrite_switch\s*\(" )
 

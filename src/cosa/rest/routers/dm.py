@@ -35,6 +35,7 @@ from cosa.rest import dm_experiment
 # Import dependencies and services
 from ..notification_fifo_queue import NotificationFifoQueue
 from ..middleware.api_key_auth import require_api_key_or_jwt
+from ..dm_address import DEFAULT_RELAY_TAG
 from ..db.database import get_db
 from ..db.repositories.notification_repository import NotificationRepository
 # Central EDT-stamp formatter (2026-06-24): the ONE owner of Rick's bracketed
@@ -79,11 +80,14 @@ class DmSendRequest( BaseModel ):
     # step 2, gated on every live MCP process being respawned onto a client that
     # sends it (editing the client does not reach a running one).
     sender_project       : Optional[ str ] = Field( default=None, min_length=1, max_length=64 )
+    # Set only by the cross-host relay: the message's id on the host that sent it. The relay finds a
+    # message it already delivered by this field, never by the body (row 3529bce2).
+    relay_origin_id      : Optional[ str ] = Field( default=None, min_length=1, max_length=64 )
 
 
 def _persist_dm_send_sync(
     sender_id, recipient_user_id, message, direction,
-    sender_persona, sender_icon, reply_to, thread_id, job_id
+    sender_persona, sender_icon, reply_to, thread_id, job_id, payload=None
 ):
     """
     Persist a peer DM to the notifications table, synchronously.
@@ -97,6 +101,7 @@ def _persist_dm_send_sync(
 
     Ensures:
         - creates the Notification row with direction='ai_to_ai' + DM fields
+        - stores payload as given; a relayed DM keeps its address there as {"relay_to": ...}
         - returns the new notification id (str)
 
     Raises:
@@ -116,6 +121,7 @@ def _persist_dm_send_sync(
             sender_icon    = sender_icon,
             reply_to       = reply_to,
             thread_id      = thread_id,
+            payload        = payload,
         )
         return str( db_notification.id )
 
@@ -2792,6 +2798,10 @@ def _dispatch_outbound( *, prep, body, authenticated_user_id, notification_queue
 
     Ensures:
         - persists the DM (direction='ai_to_ai', stamped body inline) and pushes it
+        - for a target_persona holding "@" (a relayed send), persist_fn's payload holds
+          "relay_to": target_persona, because the row's job_id names only the relay mailbox
+        - a body carrying relay_origin_id puts it in the payload under that name
+        - with neither, persist_fn gets no payload argument at all
         - returns the 201 result dict (message_id, thread_id, recipient_session,
           recipient_session_hash8, recipient_persona, dispatched,
           delivery_confirmed)
@@ -2807,7 +2817,14 @@ def _dispatch_outbound( *, prep, body, authenticated_user_id, notification_queue
     paths share it verbatim.
     """
     sender_id, job_id, message_id, thread_id, stamped_body = prep
+    # The mailbox tag says "for the relay", not for whom. Without the address on the row no relay
+    # could deliver it. Passed only when relayed, so a local send is persisted exactly as before.
+    payload = { }
+    if "@" in ( target_persona or "" ): payload[ "relay_to" ]        = target_persona
+    if body.relay_origin_id is not None: payload[ "relay_origin_id" ] = body.relay_origin_id
+    relay_fields = { "payload": payload } if payload else { }
     db_id = persist_fn(
+        **relay_fields,
         sender_id         = sender_id,
         recipient_user_id = authenticated_user_id,
         message           = stamped_body,
@@ -3028,6 +3045,7 @@ def execute_dm_send(
     arrival_utc_fn   = None,
     defer_grade_fn   = None,
     deliver_grade_fn = None,
+    relay_tag        = DEFAULT_RELAY_TAG,
 ):
     """
     Pure-logic core for POST /api/dm/send: a notification-native AI to AI DM.
@@ -3100,6 +3118,9 @@ def execute_dm_send(
 
     target_session_id = resolution[ "session_id" ]
     target_persona    = resolution.get( "persona_name" )
+    # A host-qualified address bound for another host is stored in the relay mailbox, not delivered.
+    # The 201 says so with `relayed: "pending"`; the relay reports how far it got (row 3529bce2).
+    relayed           = resolution.get( "relayed" ) is True
     # The CALLER's project drives the stamp when it sent one (row 12b5a766).
     # `build_sender_id` takes it as a second argument rather than resolving it:
     # asking the server to resolve the caller's project is the defect, not the
@@ -3136,7 +3157,7 @@ def execute_dm_send(
     # the experiment path (gate + suppressed grade + crash-safe corpus row).
     assignment = dm_experiment.assignment_at( arrival_utc )
     if assignment is not None:
-        return _execute_experiment(
+        return _mark_relayed( relayed, _execute_experiment(
             body                  = body,
             assignment            = assignment,
             arrival_utc           = arrival_utc,
@@ -3150,7 +3171,7 @@ def execute_dm_send(
             now_fn                = now_fn,
             grade_quality_fn      = grade_quality_fn,
             defer_grade_fn        = defer_grade_fn,
-        )
+        ) )
 
     # ── BASELINE (outside the experiment window) — and, since the two-arm pilot is
     # suspended, the ONLY live path. This is where the tutor runs.
@@ -3161,7 +3182,10 @@ def execute_dm_send(
     # rewrite that nobody received — the corpus would then describe a treatment the
     # fleet never got.
     submitted_text     = body.body
-    delivered_text, tutor_meta = _apply_dm_tutor( submitted_text )
+    # Rick's ruling D6 (row 3529bce2): a send from the cross-host relay skips the tutor, because the
+    # sending host already ran its own. The sender id is caller-supplied: not an authentication boundary.
+    from_relay         = body.sender_session_id == relay_tag
+    delivered_text, tutor_meta = ( submitted_text, None ) if from_relay else _apply_dm_tutor( submitted_text )
     if delivered_text != submitted_text:
         # Mutating the request model is deliberate: _prepare_outbound and
         # _dispatch_outbound both read body.body, and threading a separate text
@@ -3225,7 +3249,62 @@ def execute_dm_send(
         },
     )
 
+    return _mark_relayed( relayed, result )
+
+
+def _mark_relayed( relayed, result ):
+    """
+    Mark a successful send that went to the relay mailbox.
+
+    Ensures:
+        - when relayed is True and the result's http_status is below 400, sets result["relayed"] = "pending"
+        - returns the same result dict, otherwise unchanged
+    """
+    if relayed and result.get( "http_status", 500 ) < 400: result[ "relayed" ] = "pending"
     return result
+
+
+def make_dm_recipient_resolver( *, resolve_fn, settings ):
+    """
+    Route a host-qualified recipient before any name matching runs.
+
+    Requires:
+        - resolve_fn( recipient_session_id, recipient_persona, authenticated_user_id, allow_guess ) returns
+          the `_resolve_dm_recipient` result shape
+        - settings is the dict `dm_address.read_relay_settings` returns
+
+    Ensures:
+        - returns resolve( recipient_session_id, recipient_persona, authenticated_user_id )
+        - a supplied recipient_session_id keeps its precedence: resolve_fn is called as before
+        - a persona with no "@" is resolved exactly as before (allow_guess=True); when it is not found,
+          `add_remote_hint` may suggest the same name on a remote host
+        - a persona naming a remote host returns 200 addressed to the relay mailbox tag, with the address
+          kept whole as persona_name and `relayed: True`; resolve_fn is not called
+        - a persona naming this host is resolved by exact name only (allow_guess=False)
+        - any other "@" persona returns the 422 refusal from `route_recipient`; resolve_fn is not called
+    """
+    from cosa.rest.dm_address import route_recipient, add_remote_hint, read_remote_rosters, ROUTE_RELAY, ROUTE_LOCAL
+
+    def _resolve( recipient_session_id, recipient_persona, authenticated_user_id ):
+        if recipient_session_id is not None:
+            return resolve_fn( recipient_session_id, recipient_persona, authenticated_user_id, True )
+        # Known limitation (Rick, 5 Dec 2026, row b05af934 ruling D1; the rethink is row 8b6b837e).
+        # "<persona>@<host label>" is a two-host stopgap: one remote host, the test VM, and one relay.
+        # A third host needs the addressing rethought: label allocation, chained or per-pair relays,
+        # and replies across more than one hop. This parser is not to grow a third host before that.
+        route = route_recipient( recipient_persona, settings )
+        if route is None:
+            # A bare name never crosses hosts (ruling D7); a miss can still say where the name does exist.
+            local = resolve_fn( None, recipient_persona, authenticated_user_id, True )
+            return add_remote_hint( local, recipient_persona, settings, read_remote_rosters )
+        if route[ "route" ] == ROUTE_RELAY:
+            return { "http_status": 200, "session_id": route[ "session_id" ],
+                     "persona_name": route[ "persona_name" ], "relayed": True }
+        if route[ "route" ] == ROUTE_LOCAL:
+            return resolve_fn( None, route[ "persona" ], authenticated_user_id, False )
+        return { "http_status": route[ "http_status" ], "detail": route[ "detail" ] }
+
+    return _resolve
 
 
 async def _run_dm_send( body, authenticated_user_id, notification_queue ) -> JSONResponse:
@@ -3242,6 +3321,9 @@ async def _run_dm_send( body, authenticated_user_id, notification_queue ) -> JSO
 
     Ensures:
         - runs execute_dm_send off the event loop with the recipient resolver, sender-id builder and persist seams
+        - a local success adds listener_connected: whether the seat's own listener is connected
+        - a relayed success carries no listener_connected, because the relay mailbox has no listener
+        - a queue with no websocket_mgr adds no listener_connected, because the answer is unknown
         - returns a JSONResponse carrying the core's body and status when the status is below 400
         - raises HTTPException with the core's status and detail otherwise
     """
@@ -3252,11 +3334,15 @@ async def _run_dm_send( body, authenticated_user_id, notification_queue ) -> JSO
         find_active_sessions, build_sender_id_for_cc,
     )
 
-    def _resolve( recipient_session_id, recipient_persona, authenticated_user_id ):
+    from cosa.rest.dm_address import read_relay_settings
+    settings = read_relay_settings()
+
+    def _resolve_here( recipient_session_id, recipient_persona, authenticated_user_id, allow_guess ):
         return _commons._resolve_dm_recipient(
             recipient_session_id             = recipient_session_id,
             recipient_persona                = recipient_persona,
             authenticated_user_id            = authenticated_user_id,
+            allow_guess                      = allow_guess,
             # require_persona=False so a null-persona worker (pool exhausted /
             # allocation raced) is still addressable by its session_id — it has
             # no persona name to resolve by, so excluding it makes it a black
@@ -3274,13 +3360,19 @@ async def _run_dm_send( body, authenticated_user_id, notification_queue ) -> JSO
         authenticated_user_id = authenticated_user_id,
         body                  = body,
         notification_queue    = notification_queue,
-        resolve_recipient_fn  = _resolve,
+        resolve_recipient_fn  = make_dm_recipient_resolver( resolve_fn=_resolve_here, settings=settings ),
+        relay_tag             = settings[ "relay_tag" ],
         build_sender_id       = _make_sender_id_builder( build_sender_id_for_cc ),
         persist_fn            = _persist_dm_send_sync,
     )
     http_status = result.pop( "http_status" )
     if http_status >= 400:
         raise HTTPException( status_code=http_status, detail=result[ "detail" ] )
+    # An idle seat with no listener re-reads this message only at its next prompt, so the sender is told.
+    if "relayed" not in result and "recipient_session_hash8" in result:
+        ws_manager = notification_queue.websocket_mgr
+        if ws_manager is not None:
+            result[ "listener_connected" ] = ws_manager.reachable_listener( result[ "recipient_session_hash8" ] ) is not None
     return JSONResponse( status_code=http_status, content=result )
 
 
@@ -3335,6 +3427,9 @@ class DmRespondRequest( BaseModel ):
     # core, so it must share the stamp fix or the reply path keeps stamping the
     # server's project (row 12b5a766).
     sender_project       : Optional[ str ] = Field( default=None, min_length=1, max_length=64 )
+    # Set only by the cross-host relay: the message's id on the host that sent it. The relay finds a
+    # message it already delivered by this field, never by the body (row 3529bce2).
+    relay_origin_id      : Optional[ str ] = Field( default=None, min_length=1, max_length=64 )
 
 
 @router.post(
@@ -3386,8 +3481,11 @@ def _serialize_dm( notification ):
           consumers may rely on.
         - `job_id` is retained unchanged for the existing consumers that already
           filter on it; this is an added name, not a rename.
+        - a relayed DM also carries `relay_to`, the "<persona>@<host label>" the relay
+          must deliver to; no other row has the key
+        - a DM the relay delivered carries `relay_origin_id`; no other row has the key
     """
-    return {
+    wire = {
         "message_id"              : str( notification.id ),
         "thread_id"               : notification.thread_id,
         "reply_to"                : notification.reply_to,
@@ -3401,6 +3499,9 @@ def _serialize_dm( notification ):
         "recipient_session_hash8" : notification.job_id,
         "created_at"              : notification.created_at.isoformat() if notification.created_at is not None else None,
     }
+    stored = notification.payload if isinstance( notification.payload, dict ) else { }
+    wire.update( { key: stored[ key ] for key in ( "relay_to", "relay_origin_id" ) if key in stored } )
+    return wire
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -3729,6 +3830,32 @@ async def list_dms(   # pragma: no cover
     if http_status >= 400:
         raise HTTPException( status_code=http_status, detail=result[ "detail" ] )
     return JSONResponse( status_code=http_status, content=result )
+
+
+@router.get(
+    "/relay-capability",
+    summary     = "Say which host this server is and which relay rule it serves",
+    description = (
+        "Returns `{host_label, rule_version}`. The cross-host DM relay reads it on both servers before posting: "
+        "a server without the rule would hand `maria@test-vm` to its persona guesser instead of refusing it. "
+        "`host_label` is empty where cross-host addressing is off. Read-only."
+    ),
+)
+async def get_dm_relay_capability(
+    authenticated_user_id: Annotated[ str, Depends( require_api_key_or_jwt ) ],
+) -> JSONResponse:
+    """
+    Report this server's host label and relay rule version.
+
+    Ensures:
+        - returns 200 with {"host_label": <this server's label or "">, "rule_version": <int>}
+        - writes nothing
+    """
+    from cosa.rest.dm_address import read_relay_settings, RELAY_RULE_VERSION
+    return JSONResponse( status_code=200, content={
+        "host_label"   : read_relay_settings()[ "own_label" ],
+        "rule_version" : RELAY_RULE_VERSION,
+    } )
 
 
 @router.get(

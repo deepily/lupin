@@ -2,7 +2,7 @@
 capability: embedding-pipeline
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.memory.embedding_provider.EmbeddingProvider@7dde559138
+  - cosa.memory.embedding_provider.EmbeddingProvider@180b4cb3b0
   - cosa.memory.embedding_provider.EmbeddingProvider.generate_embedding@0b32f677e5
   - cosa.memory.embedding_provider.EmbeddingProvider.declare_in_process_engine_owner@a4cbc76f67
   - cosa.memory.embedding_provider.EmbeddingProvider.read_info@dd673dcea6
@@ -33,7 +33,7 @@ This capability turns text into vectors, caches them, and searches them in Postg
 - Don't retry a smaller batch on `EmbeddingProviderUnreachable`. It is raised after every retry is spent on a transport error or a retryable status: 429, 500, 502, 503 or 504. The service has not given a good answer, so a smaller retry fails the same way.
 
 ## Invariants
-- A non-owner process never touches the GPU. When HTTP cannot complete, the call raises `RuntimeError`. A role sent to openai raises `EmbeddingRoleUnsupported`. The model server must echo a role it was sent, or the call raises the same error.
+- The testing server makes no paid OpenAI embedding call: building the OpenAI engine there raises `RuntimeError`. A non-owner process never touches the GPU. When HTTP cannot complete, the call raises `RuntimeError`. A role sent to openai raises `EmbeddingRoleUnsupported`. The model server must echo a role it was sent, or the call raises the same error.
 - HTTP retries cover transport failures and 429, 500, 502, 503 and 504. Any other 4xx is raised on the first attempt.
 - Embedding calls are blocking. The `/api/embeddings` endpoints run them in a thread so the event loop stays free. When the pool's backlog is full, new work is dropped and counted.
 - `swap` refuses unless verification passes. `validate_fresh_vector` rejects a vector that is missing, the wrong size, not finite, or outside the model's norm band.

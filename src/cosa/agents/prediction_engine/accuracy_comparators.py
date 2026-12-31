@@ -523,19 +523,19 @@ def _ask_judge( judge, predicted_text, actual_text, card, field_key="", stance=N
     Put one pair of free-text conditions to the injected judge, with what was asked.
 
     Requires:
-        - judge is a callable( predicted_text, actual_text, asked_text ) returning { keeps_every_restriction,
-          invents_nothing } as booleans; either text may be None for a side that wrote no condition
+        - judge is a callable( predicted_text, actual_text, asked_text, stance=None ) returning
+          { keeps_every_restriction, invents_nothing } as booleans; either text may be None for a side that wrote no condition
         - card, field_key and stance are as asked_text takes them
 
     Ensures:
         - returns ( passed, verdict ); passed is True only when the judge says both
-        - the judge is called once, and only here
+        - the judge is called once, and only here, with the same stance, which the hybrid judge routes a bare yes on
 
     Raises:
         - ValueError when there is no card: the judge is never asked without the question
     """
     if card is None: raise ValueError( "the judge needs the card that was asked" )
-    verdict = judge( predicted_text, actual_text, asked_text( card, field_key, stance ) )
+    verdict = judge( predicted_text, actual_text, asked_text( card, field_key, stance ), stance=stance )
     return ( bool( verdict[ "keeps_every_restriction" ] ) and bool( verdict[ "invents_nothing" ] ), verdict )
 
 

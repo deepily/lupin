@@ -476,15 +476,15 @@ class TestEventHandling:
                     "type"    : "user_initiated_message",
                     "job_id"  : "sess1234",
                     "message" : "Bug Fix: WS crash",
-                    "title"   : "action:set_session_topic",
+                    "title"   : "action:broadcast_received",
                 }
             } )
 
-            mock_action.assert_called_once_with( "set_session_topic", {
+            mock_action.assert_called_once_with( "broadcast_received", {
                 "type"    : "user_initiated_message",
                 "job_id"  : "sess1234",
                 "message" : "Bug Fix: WS crash",
-                "title"   : "action:set_session_topic",
+                "title"   : "action:broadcast_received",
             } )
             mock_inject.assert_not_called()
 

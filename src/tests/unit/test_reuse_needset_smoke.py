@@ -53,7 +53,7 @@ def test_resolve_second_models_fills_only_the_names_left_out_from_the_ini_key( m
 
 
 def test_the_ini_holds_the_second_model_the_code_used_to_hold():
-    assert smoke.chs.model_id( smoke.chs.SECOND_MODEL_KEY ) == "claude-opus-5-5"
+    assert smoke.chs.model_id( smoke.chs.SECOND_MODEL_KEY ) == "claude-opus-5-5"  # model-literal: pins the committed INI value, a full id
 
 
 def test_the_command_line_names_the_split_and_has_no_default_for_it( monkeypatch ):

@@ -44,7 +44,6 @@ What it cannot see:
 
 import argparse
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -52,21 +51,9 @@ from pathlib import Path
 # that steering from purge-pycache.sh after it cleaned the main checkout from inside
 # a worktree and printed its success banner.
 REPO_ROOT = Path( __file__ ).resolve().parents[ 2 ]
+sys.path.insert( 0, str( REPO_ROOT / "src" ) )
 
-
-def _git( repo, *args ):
-    """
-    Run git in `repo` and return ( returncode, stdout ).
-
-    Ensures:
-        - never raises for a failing git command; the caller decides what a
-          failure means, because "this ref does not exist" and "this worktree is
-          gone" want different answers
-    """
-    done = subprocess.run(
-        [ "git", "-C", str( repo ), *args ], capture_output=True, text=True
-    )
-    return done.returncode, done.stdout
+from cosa.utils.main_checkout import git_in as _git
 
 
 def current_branch( repo=None ):

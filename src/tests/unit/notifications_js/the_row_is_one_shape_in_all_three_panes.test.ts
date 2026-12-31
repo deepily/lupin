@@ -57,16 +57,17 @@ import { dirname, resolve } from "node:path";
 import vm from "node:vm";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { publishOnWindow as publishRowStamp } from "../../../lupin_app/static/js/shared/row-stamp.js";
 
 const HERE = dirname( fileURLToPath( import.meta.url ) );
 const NOTIFICATIONS_JS = resolve( HERE, "../../../lupin_app/static/js/notifications.js" );
 
 // The five fields Rick ruled onto the always-visible line, in his order, plus the
 // control cell. Pinned as a LITERAL on purpose — see the note on arm 5b above.
-const LINE_1_FIELDS  = [ "id", "title", "class", "status", "priority" ];
+const LINE_1_FIELDS  = [ "id", "title", "created", "status", "priority" ];
 const DISCLOSE_CELL  = "task-col-disclose";
 const LINE_1_CELLS   = [ ...LINE_1_FIELDS.map( f => `task-col-${f}` ), DISCLOSE_CELL ];
-const LINE_2_FIELDS  = [ "blocked", "chase", "accountable", "filer", "project" ];
+const LINE_2_FIELDS  = [ "class", "blocked", "chase", "accountable", "filer", "project" ];
 const LINE_3_FIELDS  = [ "detail", "actions" ];
 
 // A title longer than the retired 60-char cap AND longer than one rendered line, so the
@@ -93,6 +94,7 @@ before( () => {
   const fullSource = readFileSync( NOTIFICATIONS_JS, "utf8" );
   const initIdx    = fullSource.indexOf( "// Initialize when DOM is ready" );
   assert.ok( initIdx > 0, "bottom-of-file init marker must be found" );
+  publishRowStamp( window );
   vm.runInThisContext(
     fullSource.slice( 0, initIdx ) + "\n;globalThis.NotificationsUI = NotificationsUI;",
     { filename: NOTIFICATIONS_JS }
@@ -131,7 +133,7 @@ function line1Cells( html: string ): string[] {
 function panes(): Array<{ name: string; html: string }> {
   const ui = newUI();
   return [
-    { name: "task list / holding area", html: ui._renderTaskRow( ROW, "America/New_York" ) },
+    { name: "task list / holding area", html: ui._renderTaskRow( ROW ) },
     { name: "epic board",               html: ui._renderEpicRow( ROW ) },
   ];
 }
@@ -213,7 +215,7 @@ test( "4. one renderer — the two entry points agree cell-for-cell", () => {
   const ui = newUI();
   assert.deepEqual(
     line1Cells( ui._renderEpicRow( ROW ) ),
-    line1Cells( ui._renderTaskRow( ROW, "America/New_York" ) ),
+    line1Cells( ui._renderTaskRow( ROW ) ),
     "the epic board and the task list must be the same markup, not two copies of it" );
 } );
 
@@ -229,8 +231,8 @@ test( "5. the line split is DATA — ROW_SCHEMA declares it and the renderer wal
 
 test( "5b. ROW_SCHEMA carries Rick's ruled membership — pinned to literals, not to itself", () => {
   const ui = newUI();
-  assert.deepEqual( ui.ROW_SCHEMA.line1, LINE_1_FIELDS, "line 1: id · title · class · status · priority" );
-  assert.deepEqual( ui.ROW_SCHEMA.line2, LINE_2_FIELDS, "line 2: blocked-by · next chase · accountable · filed-by · project" );
+  assert.deepEqual( ui.ROW_SCHEMA.line1, LINE_1_FIELDS, "line 1: id · title · created · status · priority" );
+  assert.deepEqual( ui.ROW_SCHEMA.line2, LINE_2_FIELDS, "line 2: class · blocked-by · next chase · accountable · filed-by · project" );
   assert.deepEqual( ui.ROW_SCHEMA.line3, LINE_3_FIELDS, "line 3: detail · actions" );
 } );
 

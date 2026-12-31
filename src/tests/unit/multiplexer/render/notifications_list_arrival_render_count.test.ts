@@ -357,8 +357,6 @@ test("a collapsed day stays collapsed when a row arrives into it, and a collapse
 const FOCUSABLE_IN_HEADER: ReadonlyArray<[ string, string ]> = [
   [ "the header",        ".sender-card-header" ],
   [ "the 📋 copy",       ".sender-session-copy" ],
-  [ "the ✨ gist button", ".sender-gist-btn" ],
-  [ "the session name",  ".sender-session-name" ],
   [ "the × delete",      ".sender-delete-btn" ],
 ];
 
@@ -395,12 +393,12 @@ test("the reply box keeps focus and its text when a message moves its card to th
 test("focus on a header control survives an arrival that REPLACES the card", async () => {
   const h    = setup(3);
   const card = cardOf(h, idFor(1));
-  card.querySelector<HTMLElement>(".sender-gist-btn")!.focus();
+  card.querySelector<HTMLElement>(".sender-session-copy")!.focus();
 
   await arrive(h, "replaces-card", idFor(1), T0 + 60_000, { progress_group_id: "pg-focus" });
 
   assert.equal(cardOf(h, idFor(1)) !== card, true, "precondition: a progress row replaced the card");
-  assert.ok(document.activeElement === cardOf(h, idFor(1)).querySelector(".sender-gist-btn"), "focus left the header control when the card was replaced");
+  assert.ok(document.activeElement === cardOf(h, idFor(1)).querySelector(".sender-session-copy"), "focus left the header control when the card was replaced");
 });
 
 // Row 1a11fe96 — the focus-restore arms the tests above never reach.
@@ -480,7 +478,7 @@ test("focus on a classed control in a row that is gone from the replaced card go
 
 test("focus outside the arriving card's header is left where it is", async () => {
   const h     = setup(3);
-  const other = cardOf(h, idFor(2)).querySelector<HTMLElement>(".sender-gist-btn")!;
+  const other = cardOf(h, idFor(2)).querySelector<HTMLElement>(".sender-session-copy")!;
   other.focus();
 
   await arrive(h, "focus-elsewhere", idFor(1), T0 + 60_000);

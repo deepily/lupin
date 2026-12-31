@@ -15,7 +15,7 @@ from lupin_mcp.reuse_needset import errors as er
 from tests.unit.test_reuse_needset_run import SENTENCE, make_env, table
 from tests.unit.test_reuse_needset_run import build_world
 
-CHECKER = "claude-opus-5-5"
+CHECKER = "stub-opus-a"
 GOOD    = ( "def add( a: int, b: int ) -> int:\n    return a + b\n", "def total( a: int, b: int ) -> int:\n    return b + a\n" )
 BAD     = ( "def add( a: int, b: int ) -> int:\n    return a + b\n", "def total( a: int, b: int ) -> int:\n    return a - b\n" )
 UNKNOWN = ( "def add( self, a ):\n    return a\n", "def total( a ):\n    return a\n" )

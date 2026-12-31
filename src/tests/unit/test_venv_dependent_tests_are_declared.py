@@ -136,6 +136,11 @@ BREAKS_WITHOUT_VENV = {
 # Detected, but measured GREEN without a venv. Each entry states why it survives, so the next
 # reader can refute the classification instead of re-deriving it.
 DETECTED_BUT_DOES_NOT_BREAK = {
+    "test_reuse_harness_start_reds.py":
+        "the `/tree/.venv/bin/python` string is an EXPECTED VALUE: the interpreter `run_some` is asserted to name, "
+        "handed to a stand-in runner. Nothing starts it. Measured both ways on 14 Dec 2026 at 6d9e9b56f, the "
+        "`.venv` symlink moved aside and restored between the runs, the interpreter pinned to the main checkout: "
+        "25 passed with, 25 passed without, 25 passed with again.",
     "test_lupin_reuse_plugin_manifest.py":
         "the `${LUPIN_ROOT}/.venv/bin/python` string is an EXPECTED VALUE: the command the plugin manifest "
         "is asserted to name. Nothing starts that interpreter. Measured both ways on 4 Dec 2026 at 1478f35f2: "
@@ -259,6 +264,47 @@ DETECTED_BUT_DOES_NOT_BREAK = {
         "the `.venv/bin/python` strings are pinned argv literals compared with what "
         "run_command builds; nothing opens or runs them. Measured both ways on 29 November: "
         "the file passes in a tree with a `.venv` and in a detached worktree without one.",
+    "test_code_health_gate.py":
+        "the one `.venv/bin/python` it names is planted by the helper `_commit_through_copy`, which writes a "
+        "stub script into a copied checkout under tmp_path. The copy links this tree's `src` only, never its "
+        "`.venv`. Measured both ways on 8 December 2026 at a7269e751, the `.venv` symlink removed and restored, "
+        "the interpreter pinned to the main checkout: 50 passed with, 50 passed without, 50 passed with again.",
+    "test_job_run_reads_the_hosts_settings_block.py":
+        "one `.venv/bin/python` is a failing stub the test writes into its own temp tree, and the other is a "
+        "suffix that no built argv or environment value may end with. Neither reads this tree's `.venv`. "
+        "Measured in the same three-arm run as `test_code_health_gate.py`: 21 passed with, 21 passed without, "
+        "21 passed with again.",
+    "test_cron_generate_missing.py":
+        "one `.venv/bin/python` is a stub the helper `_dev` writes into its own tmp_path tree, and the other is the "
+        "expected text of the install command. Neither reads this tree's `.venv`. Measured both ways on 8 December "
+        "2026 at 223fcc853, the `.venv` symlink removed and restored, the interpreter pinned to the main checkout: "
+        "13 passed with, 13 passed without, 13 passed with again.",
+    "test_reuse_harness_mcp_config.py":
+        "the one `.venv/bin/python` is the EXPECTED VALUE of the command `write_config` is asserted to put in "
+        "the MCP config, built from the made-up root `/srv/lupin`. No server or interpreter is started. Measured "
+        "three ways on 14 December 2026 at 0eef6536e, the `.venv` symlink removed and restored, the interpreter "
+        "pinned to the main checkout, on a host with no /opt/venv: 5 passed with, 5 passed without, 5 passed with again.",
+    "test_reuse_harness_seat_account.py":
+        "the `.venv/bin/python` strings are a stub the test writes into a clone under tmp_path and a path in the "
+        "expected layout of the experiment folder. Neither reads this tree's `.venv`. "
+        "Measured three ways on 30 December 2026 at ceca88b1b, the three reuse-harness files run together, the `.venv` "
+        "symlink moved aside and restored, the interpreter pinned to the main checkout: 236 passed with a `.venv`, "
+        "236 passed without, 236 passed with again.",
+    "test_reuse_harness_seat_wrapper.py":
+        "the one `.venv/bin/python` is the expected first word of the argv, under a fixed VM path. Nothing opens or "
+        "runs it. "
+        "Measured three ways on 30 December 2026 at ceca88b1b, the three reuse-harness files run together, the `.venv` "
+        "symlink moved aside and restored, the interpreter pinned to the main checkout: 236 passed with a `.venv`, "
+        "236 passed without, 236 passed with again.",
+    "test_reuse_harness_vm_run.py":
+        "the one `.venv/bin/python` is the EXPECTED VALUE of the `ExecStopPost` line that the runner is asserted to "
+        "give its systemd unit, under a made-up clone in `tmp_path`. Nothing starts that interpreter. Measured both "
+        "ways on 30 Dec 2026 at 4bd4f9b9a: 24 passed with no `.venv`, 24 passed with one.",
+    "test_reuse_harness_vm_provision.py":
+        "the one `.venv/bin/python` is a recording stub the test plants in its own tmp_path clone. "
+        "Measured three ways on 30 December 2026 at ceca88b1b, the three reuse-harness files run together, the `.venv` "
+        "symlink moved aside and restored, the interpreter pinned to the main checkout: 236 passed with a `.venv`, "
+        "236 passed without, 236 passed with again.",
 }
 
 KNOWN_VENV_PATH_BUILDERS = BREAKS_WITHOUT_VENV | set( DETECTED_BUT_DOES_NOT_BREAK )

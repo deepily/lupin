@@ -205,13 +205,13 @@ class TestEmbeddingsRouter( unittest.TestCase ):
     def test_router_prefix_and_routes( self ):
         """
         Ensures:
-            - Router carries /api/embeddings prefix with all three routes registered
+            - Router carries /api/embeddings prefix with all four routes registered
         """
         self.assertEqual( router.prefix, "/api/embeddings" )
         paths = { route.path for route in router.routes }
         self.assertEqual(
             paths,
-            { "/api/embeddings/generate", "/api/embeddings/batch", "/api/embeddings/info" },
+            { "/api/embeddings/generate", "/api/embeddings/batch", "/api/embeddings/info", "/api/embeddings/upstream" },
         )
 
 

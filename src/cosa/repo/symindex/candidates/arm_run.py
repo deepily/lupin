@@ -10,7 +10,6 @@ import gzip
 import hashlib
 import json
 import os
-import pathlib
 import types
 
 from cosa.utils.file_hash import file_sha256
@@ -19,10 +18,8 @@ from cosa.repo.symindex.candidates import arm_metrics as am
 from cosa.repo.symindex.candidates import arm_report as ar
 from cosa.repo.symindex.candidates import arms
 from cosa.repo.symindex.candidates import rank_fusion as rf
-from cosa.repo.symindex.candidates import vector_store as vs
 from cosa.repo.symindex.candidates.errors import CandidateError
 
-QUERY_VECTOR_MISSING = "QUERY_VECTOR_MISSING"
 REPEATS          = ( 1, 2, 3, 4, 5 )
 REPLAY_KS        = ( 128, 512 )
 TWIN_SOURCE_KEYS = ( "exact", "near" )
@@ -438,34 +435,6 @@ def run_all_arms( env, snapshot_paths, needs_path, fresh_sha, manifest_path, vse
              "vector_entries": len( held_ids ), "snapshot_entries": len( entry_ids ), "twin_manifest_sha": file_sha256( manifest_path ), "pages": len( pages ),
              "reference": { "needs": len( per_need ), "items": sum( per_need.values() ), "per_need": per_need },
              "needs": len( needs ) }
-
-
-def cached_query_vectors( cache_dir, manifest_hash ):
-    """
-    Build a read-only source of query vectors from a cache another process filled.
-
-    Requires:
-        - cache_dir holds files named <sha256 of the text>.json, as vector_store.query_vectors writes them
-        - manifest_hash is the hash of the vector set the vectors must have been made under
-
-    Ensures:
-        - returns a callable text -> { concat, prose, code } that never embeds and never writes
-        - a text with no file, an unreadable file, or a file made under another set is a named error, not a recomputation
-
-    Raises:
-        - CandidateError QUERY_VECTOR_MISSING from the returned callable
-    """
-    def read( text ):
-        path = pathlib.Path( cache_dir ) / f"{vs.query_key( text )}.json"
-        try:
-            stored = json.loads( path.read_text( encoding="utf-8" ) )
-            made_under, vectors = stored[ "manifest_hash" ], stored[ "vectors" ]
-        except ( OSError, ValueError, KeyError ) as e:
-            raise CandidateError( QUERY_VECTOR_MISSING, f"no readable cached query vector for {vs.query_key( text )[ :12 ]}: {type( e ).__name__}" )
-        if made_under != manifest_hash:
-            raise CandidateError( QUERY_VECTOR_MISSING, f"the cached vector for {vs.query_key( text )[ :12 ]} was made under another set" )
-        return vectors
-    return read
 
 
 def render_all_arms_page( result, redactable ):

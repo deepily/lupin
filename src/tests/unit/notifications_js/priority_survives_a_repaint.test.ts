@@ -59,6 +59,7 @@ import { dirname, resolve } from "node:path";
 import vm from "node:vm";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { publishOnWindow as publishRowStamp } from "../../../lupin_app/static/js/shared/row-stamp.js";
 
 const HERE = dirname( fileURLToPath( import.meta.url ) );
 const NOTIFICATIONS_JS = resolve( HERE, "../../../lupin_app/static/js/notifications.js" );
@@ -68,6 +69,7 @@ before( () => {
   const fullSource = readFileSync( NOTIFICATIONS_JS, "utf8" );
   const initIdx    = fullSource.indexOf( "// Initialize when DOM is ready" );
   assert.ok( initIdx > 0, "bottom-of-file init marker must be found" );
+  publishRowStamp( window );
   vm.runInThisContext(
     fullSource.slice( 0, initIdx ) + "\n;globalThis.NotificationsUI = NotificationsUI;",
     { filename: NOTIFICATIONS_JS }

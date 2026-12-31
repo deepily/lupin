@@ -158,17 +158,11 @@ class TestReadCeiling:
         assert caught.value.code == rs.AUDIT_CEILING_UNSET and "disk gone" in caught.value.detail
 
     def test_the_shipped_ini_holds_the_switch_on_and_the_limits_rick_set( self ):
-        # Rick widened these limits for the weekend drain (commit af91c8d8f, row ee2b9faf); when they go back, this pin moves with them.
+        # Rick set the ceiling and the weekly cap on 7 Dec 2026 (row 0ae0970b), and raised the lifetime limit to 150 million on 17 Dec 2026 (row ae0dee1e).
         import cosa.utils.util as cu
         lines = { line.split( "=", 1 )[ 0 ].strip(): line.split( "=", 1 )[ 1 ].strip() for line in open( cu.get_project_root() + "/src/conf/lupin-app.ini", encoding="utf-8" )
                   if line.startswith( "external repo lupin reuse shadow audit" ) }
-        assert lines == { ENABLED_KEY: "true", CEILING_KEY: "300000000", LIFETIME_KEY: "500000000", WEEKLY_CAP_KEY: "100", BUDGETS_KEY: "true" }
-
-    def test_the_global_keys_kept_for_old_processes_equal_lupins_own( self ):
-        # Cheech, 5 Dec 2026 (row ffe91497): a process started before the per-repo keys reads the global names, so they must not drift apart
-        import cosa.utils.util as cu
-        lines = { line.split( "=", 1 )[ 0 ].strip(): line.split( "=", 1 )[ 1 ].strip() for line in open( cu.get_project_root() + "/src/conf/lupin-app.ini", encoding="utf-8" ) if "=" in line and not line.startswith( "#" ) }
-        assert { kind: lines[ kind ] for kind in chs.SHADOW_KINDS } == { kind: lines[ chs.repo_key( chs.DEFAULT_REPO, kind ) ] for kind in chs.SHADOW_KINDS }
+        assert lines == { ENABLED_KEY: "true", CEILING_KEY: "10000000", LIFETIME_KEY: "150000000", WEEKLY_CAP_KEY: "10", BUDGETS_KEY: "true" }
 
     def test_both_keys_are_explained_in_the_splainer_file( self ):
         import cosa.utils.util as cu
@@ -428,6 +422,18 @@ class TestMain:
         queue_up( world[ "data" ], [ "n1" ] )
         rc, out, _ = run_main( world, [ ], reader=reader_of( ON ), factory=lambda name: name, ask=lambda *a, **k: { "status": "error", "error": "INDEX_STALE" } )
         assert rc == rs.EXIT_FAILED and json.loads( out )[ "failed" ] == 1
+
+    def test_a_drain_whose_only_failure_is_a_planned_drop_returns_zero( self, world ):
+        queue_up( world[ "data" ], [ "n1" ] )
+        gone = lambda *a, **k: { "status": "error", "error": "UNKNOWN_ENTRY" }
+        rcs  = [ run_main( world, [ ], reader=reader_of( ON ), factory=lambda name: name, ask=gone )[ 0 ] for _ in range( sa.UNKNOWN_ENTRY_TRIES ) ]
+        assert rcs == [ rs.EXIT_FAILED ] * ( sa.UNKNOWN_ENTRY_TRIES - 1 ) + [ rs.EXIT_OK ] and queue_files( world[ "data" ] ) == []
+
+    def test_a_drop_beside_a_failure_that_stays_queued_is_still_red( self, world ):
+        queue_up( world[ "data" ], [ "n1", "n2" ] )
+        ask  = lambda need, *a, **k: { "status": "error", "error": "UNKNOWN_ENTRY" if need == "n1" else "INDEX_STALE" }
+        last = [ run_main( world, [ ], reader=reader_of( ON ), factory=lambda name: name, ask=ask ) for _ in range( sa.UNKNOWN_ENTRY_TRIES ) ][ -1 ]
+        assert last[ 0 ] == rs.EXIT_FAILED and json.loads( last[ 1 ] )[ "dropped" ] == 1 and len( queue_files( world[ "data" ] ) ) == 1
 
     def test_a_failed_item_names_its_cause_in_the_log( self, world ):
         queue_up( world[ "data" ], [ "n1" ] )

@@ -17,7 +17,7 @@ SENTENCE = "A function that adds up a list of numbers but stops once a ceiling h
 def checked( need, result="agree" ):
     """Return a copy of a drafted need, checked with the given result."""
     out = copy.deepcopy( need )
-    out[ "check" ], out[ "status" ] = { "model": "claude-opus-5-5", "result": result, "note": "n", "mechanical": [] }, "checked"
+    out[ "check" ], out[ "status" ] = { "model": "stub-opus-a", "result": result, "note": "n", "mechanical": [] }, "checked"
     schema.validate_need( out )
     return out
 

@@ -25,7 +25,7 @@ def test_the_approved_prompt_text_has_the_version_that_was_approved():
 def test_the_decided_values_are_the_rulings_of_2026_10_25():
     cfg = fz.live_config()
     assert ( cfg[ "backend" ], cfg[ "temperature" ], cfg[ "unscorable_policy" ] ) == ( "max-plan", "unsettable:bounded-cc", "worst-rank" )
-    assert cfg[ "model_id" ] == "claude-opus-5-5" and cfg[ "body_chars" ] == 10000
+    assert cfg[ "model_id" ] == "claude-opus-5-5" and cfg[ "body_chars" ] == 10000  # model-literal: frozen judge-model pin names an exact id
     assert cfg[ "jscpd" ] == { "version": "5.3.3", "min_tokens": 50, "min_lines": 5, "max_size": "5mb", "chosen_in": "label-prep-max-size" }
     assert cfg[ "backend" ] == judge.MaxPlanBackend().name and cfg[ "temperature" ] == judge.MaxPlanBackend().temperature_record
 
@@ -67,14 +67,14 @@ def select( monkeypatch, model ):
 
 
 def test_the_selected_model_is_read_from_the_ini_key_each_time_it_is_asked( monkeypatch ):
-    assert fz.selected_model() == "claude-opus-5-5", "lupin-app.ini names the Opus model since the switch of 13 Nov"
-    select( monkeypatch, "claude-fable-5-1" )
-    assert fz.selected_model() == "claude-fable-5-1"
+    assert fz.selected_model() == "claude-opus-5-5", "lupin-app.ini names the Opus model since the switch of 13 Nov"  # model-literal: frozen judge-model pin names an exact id
+    select( monkeypatch, "claude-fable-5-1" )  # model-literal: frozen judge-model pin names an exact id
+    assert fz.selected_model() == "claude-fable-5-1"  # model-literal: frozen judge-model pin names an exact id
 
 
 def test_frozen_path_finds_the_one_file_whose_model_id_is_the_selected_model( monkeypatch ):
     assert fz.frozen_path().endswith( "/src/conf/semdup-frozen-3-opus.json" )
-    select( monkeypatch, "claude-fable-5-1" )
+    select( monkeypatch, "claude-fable-5-1" )  # model-literal: frozen judge-model pin names an exact id
     assert fz.frozen_path().endswith( "/src/conf/semdup-frozen-2.json" )
 
 
@@ -83,40 +83,40 @@ def conf_with( tmp_path, monkeypatch, models ):
     folder = tmp_path / "src" / "conf"
     folder.mkdir( parents=True )
     for n, model in enumerate( models ): ( folder / f"semdup-frozen-{n}.json" ).write_text( json.dumps( { "model_id": model } ) )
-    ( folder / "other.json" ).write_text( json.dumps( { "model_id": "claude-opus-5-5" } ) )
+    ( folder / "other.json" ).write_text( json.dumps( { "model_id": "claude-opus-5-5" } ) )  # model-literal: frozen judge-model pin names an exact id
     monkeypatch.setenv( "LUPIN_ROOT", str( tmp_path ) )
 
 
 def test_a_model_with_no_frozen_file_gets_a_path_that_names_it_and_verify_frozen_cannot_open_and_two_files_are_drift( tmp_path, monkeypatch ):
-    conf_with( tmp_path, monkeypatch, [ "claude-fable-5-1" ] )
-    select( monkeypatch, "claude-opus-5-5" )
+    conf_with( tmp_path, monkeypatch, [ "claude-fable-5-1" ] )  # model-literal: frozen judge-model pin names an exact id
+    select( monkeypatch, "claude-opus-5-5" )  # model-literal: frozen judge-model pin names an exact id
     path = fz.frozen_path()
-    assert path == f"{tmp_path}/src/conf/semdup-frozen-claude-opus-5-5.json" and not pathlib.Path( path ).exists()
+    assert path == f"{tmp_path}/src/conf/semdup-frozen-claude-opus-5-5.json" and not pathlib.Path( path ).exists()  # model-literal: frozen judge-model pin names an exact id
     with pytest.raises( FileNotFoundError ): cf.verify_frozen( path, fz.live_config() )
     other = tmp_path / "second"
     other.mkdir()
-    conf_with( other, monkeypatch, [ "claude-opus-5-5", "claude-opus-5-5" ] )
+    conf_with( other, monkeypatch, [ "claude-opus-5-5", "claude-opus-5-5" ] )  # model-literal: frozen judge-model pin names an exact id
     with pytest.raises( err.DuplicateCheckError ) as twice: fz.frozen_path()
     assert twice.value.code == err.CONFIG_DRIFT and "semdup-frozen-0.json" in twice.value.detail and "semdup-frozen-1.json" in twice.value.detail
 
 
 def test_live_config_carries_the_selected_model_and_its_own_sha( monkeypatch ):
     opus = fz.live_config()
-    select( monkeypatch, "claude-fable-5-1" )
+    select( monkeypatch, "claude-fable-5-1" )  # model-literal: frozen judge-model pin names an exact id
     live = fz.live_config()
-    assert live[ "model_id" ] == "claude-fable-5-1" and live[ "config_sha" ] == cf.config_sha( live ) != opus[ "config_sha" ]
+    assert live[ "model_id" ] == "claude-fable-5-1" and live[ "config_sha" ] == cf.config_sha( live ) != opus[ "config_sha" ]  # model-literal: frozen judge-model pin names an exact id
 
 
 def test_the_committed_opus_file_is_the_live_configuration_under_opus_and_differs_from_the_fable_file_in_model_and_sha_only( monkeypatch ):
     opus  = cf.verify_frozen( fz.frozen_path(), fz.live_config() )
-    select( monkeypatch, "claude-fable-5-1" )
+    select( monkeypatch, "claude-fable-5-1" )  # model-literal: frozen judge-model pin names an exact id
     fable = cf.verify_frozen( fz.frozen_path(), fz.live_config() )
-    assert opus[ "model_id" ] == "claude-opus-5-5"
+    assert opus[ "model_id" ] == "claude-opus-5-5"  # model-literal: frozen judge-model pin names an exact id
     assert sorted( k for k in fable if fable[ k ] != opus[ k ] ) == [ "config_sha", "model_id" ]
 
 
 def test_the_opus_file_refuses_a_fable_run_as_drift( monkeypatch ):
     path = fz.frozen_path()
-    select( monkeypatch, "claude-fable-5-1" )
+    select( monkeypatch, "claude-fable-5-1" )  # model-literal: frozen judge-model pin names an exact id
     with pytest.raises( err.DuplicateCheckError ) as caught: cf.verify_frozen( path, fz.live_config() )
     assert caught.value.code == err.CONFIG_DRIFT and "model_id" in caught.value.detail

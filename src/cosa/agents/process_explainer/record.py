@@ -1,0 +1,402 @@
+"""
+Records a process explainer's chart as a silent video, one drawn moment at a time.
+
+No clock is involved: frame n shows the chart at n / FRAME_RATE seconds, however long it takes to draw.
+Headless Chromium turns each drawing into a picture, and ffmpeg makes the pictures into a video.
+"""
+
+import contextlib
+import fcntl
+import os
+import shutil
+import signal
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import psutil
+from playwright.sync_api import sync_playwright
+
+from cosa.agents.demo_narration.video_folder import NARRATED_NAME
+from cosa.agents.process_explainer.draw import draw
+from cosa.agents.process_explainer.layout import HEIGHT, WIDTH
+from cosa.utils.command_runner import RUN_TIMEOUT
+from lupin_mcp.demo_video.compose import FRAME_RATE, ComposeError
+
+DRAWN_NAME = "drawn.mp4"     # the silent video's name in a run folder; the gallery and the narrate door do not look for it
+LOG_NAME   = "ffmpeg.log"
+WORK_START = ".record-"    # the start of a working folder's name, beside the video
+FRAME_SECONDS = 60         # the longest one frame may take, or closing the browser, before both programs are killed
+LEFT_SECONDS  = 60         # how old an unlocked working folder must be before another run removes it
+
+# Chromium loads a font only when text needs it, so the page is laid out before it is asked whether the fonts are in.
+SHOW_SVG = """async svg => {
+    document.body.innerHTML = svg;
+    document.body.getBoundingClientRect();
+    await document.fonts.ready;
+    if ( [ ...document.fonts ].some( font => font.status === "error" ) ) throw new Error( "the chart's font did not load" );
+}"""
+
+# A new page may not have painted yet, and Chromium then cannot take its picture. Two animation frames make sure it has.
+FIRST_PAINT = "() => new Promise( done => requestAnimationFrame( () => requestAnimationFrame( done ) ) )"
+
+# The colours are written the way players read a large picture, and the file says so. Four threads give the same
+# file on every machine.
+ENCODE = [ "ffmpeg", "-y", "-loglevel", "error", "-xerror", "-f", "image2pipe", "-framerate", str( FRAME_RATE ), "-c:v", "png", "-i", "-",
+           "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-threads", "4", "-movflags", "+faststart" ]
+
+
+def record_video( scenes, times, output_path, on_progress, should_stop ):
+    """
+    Draw every moment of the chart into a silent mp4.
+
+    Requires:
+        - scenes and times are as draw takes them, and the last scene ends after 0
+        - output_path is an .mp4 in a folder that exists, and not narrated.mp4, which would list it as narrated
+        - on_progress takes ( scene, scene count, frame, frame count ), each counted from 1
+        - should_stop takes nothing and says whether to stop
+        - the caller runs it in a thread of its own, because Playwright refuses a thread with a running event loop
+
+    Ensures:
+        - returns { "frames", "drawn" }: how many frames the video has, and how many of them had to be drawn
+        - a frame that shows the same as the one before it is written again, not drawn again
+        - the video lasts until the last scene ends, to one frame, and is 1920 by 1080 at FRAME_RATE, as compose() takes it
+        - on_progress is called as each scene starts and once for each second of video
+        - should_stop is asked before every frame and once at the end; a yes returns None
+        - output_path is written in one move, and only when the video is whole; what was there before stays until then
+        - the browser, ffmpeg and the working folder are gone on every path, also when a callback raises
+        - a frame that takes longer than FRAME_SECONDS kills the browser and ffmpeg, so a frozen program cannot hold it
+        - a working folder that a killed run left beside output_path is removed once it is LEFT_SECONDS old
+
+    Raises:
+        - ScriptError as draw raises it, before anything is started
+        - ComposeError for a wrong output_path, or a browser or ffmpeg that does not start
+        - ComposeError naming the time the drawing stopped at, with ffmpeg's own words when ffmpeg failed,
+          or saying that a frame took longer than FRAME_SECONDS
+        - whatever a callback raises, unchanged
+    """
+    output = Path( output_path ).resolve()
+    if output.suffix != ".mp4" or output.name == NARRATED_NAME: raise ComposeError( f"A silent video must end in .mp4 and not be {NARRATED_NAME}, got {output}" )
+    draw( scenes, times, 0 )
+    _remove_left_folders( output.parent )
+    with tempfile.TemporaryDirectory( dir=output.parent, prefix=WORK_START ) as work, _hold( work ), _start_encoder( work ) as encoder, \
+            _watch( encoder ) as deadline, _open_page( deadline ) as page:
+        result = _write_frames( scenes, times, page, encoder, work, on_progress, should_stop, deadline )
+        if result is not None: ( Path( work ) / DRAWN_NAME ).replace( output )
+    return result
+
+
+def write_stills( scenes, times, folder, lead ):
+    """
+    Draw one still of each scene as a PNG, for the judge.
+
+    Requires:
+        - scenes and times are as draw takes them; folder exists
+        - lead is how many seconds before a scene ends its still is taken, so every light has come up
+        - the caller runs it in a thread with no running event loop, as record_video
+
+    Ensures:
+        - returns the paths scene-1.png, scene-2.png and so on in folder, one per scene, 1920 by 1080
+        - a still is taken at its scene's end less lead, and never before the scene starts
+        - the browser is gone on every path
+
+    Raises:
+        - ScriptError as draw raises it, before the browser starts
+        - ComposeError when Chromium does not start, or a still takes longer than FRAME_SECONDS, naming the scene
+    """
+    moments = [ max( time[ "start" ], time[ "end" ] - lead ) for time in times ]
+    drawn   = [ draw( scenes, times, moment ) for moment in moments ]
+    paths   = []
+    with _watch( None ) as deadline, _open_page( deadline ) as page:
+        for number, svg in enumerate( drawn, start=1 ):
+            deadline.renew()
+            try:
+                page.evaluate( SHOW_SVG, svg )
+                picture = page.screenshot()
+            except Exception as error:   # whatever went wrong, the message must say which scene
+                raise ComposeError( f"The still of scene {number} could not be drawn: {deadline.reason or error}" ) from error
+            paths.append( Path( folder ) / f"scene-{number}.png" )
+            paths[ -1 ].write_bytes( picture )
+    return paths
+
+
+def check_browser():
+    """
+    Open and close a page as the recorder does, to show that Chromium starts here.
+
+    Requires:
+        - the caller runs it in a thread with no running event loop, as record_video
+
+    Ensures:
+        - returns None when a page opened and closed; nothing is left running
+
+    Raises:
+        - ComposeError when Chromium does not start, or takes longer than FRAME_SECONDS to open or close
+    """
+    with _watch( None ) as deadline, _open_page( deadline ):
+        deadline.renew()
+
+
+def _write_frames( scenes, times, page, encoder, work, on_progress, should_stop, deadline ):
+    """
+    Give ffmpeg the picture of every frame, and wait until it has finished the video.
+
+    Requires:
+        - page is what _open_page gives, encoder what _start_encoder gives, and work the folder it works in
+        - deadline is what _watch gives; it is renewed before each frame
+        - the others are as record_video takes them
+
+    Ensures:
+        - returns what record_video returns; the video is whole when that is not None
+
+    Raises:
+        - as record_video, for what happens after the start
+    """
+    total  = max( round( times[ -1 ][ "end" ] * FRAME_RATE ), 1 )
+    before = shown = None
+    drawn  = 0
+    for frame in range( total ):
+        t     = frame / FRAME_RATE
+        scene = max( sum( time[ "start" ] <= t for time in times ), 1 )
+        if should_stop(): return None
+        if scene != before or frame % FRAME_RATE == 0: on_progress( scene, len( times ), frame + 1, total )
+        before = scene
+        deadline.renew()
+        try:
+            svg = draw( scenes, times, t )
+            if svg != shown:
+                page.evaluate( SHOW_SVG, svg )
+                picture = page.screenshot()
+                shown   = svg
+                drawn  += 1
+            encoder.stdin.write( picture )
+            encoder.stdin.flush()
+        except BrokenPipeError as error:
+            raise ComposeError( f"The drawing stopped at {t:.2f} s: {deadline.reason or _end_encoder( encoder, work )}" ) from error
+        except Exception as error:   # whatever went wrong, the message must say when
+            raise ComposeError( f"The drawing stopped at {t:.2f} s: {deadline.reason or error}" ) from error
+    deadline.renew()   # ffmpeg's last frames and the end of the file
+    ending = _end_encoder( encoder, work )
+    if encoder.returncode != 0: raise ComposeError( f"The drawing stopped at {t:.2f} s: {deadline.reason or ending}" )
+    deadline.renew()   # closing the browser is watched too
+    return None if should_stop() else { "frames": total, "drawn": drawn }
+
+
+@contextlib.contextmanager
+def _start_encoder( folder ):
+    """
+    Start ffmpeg, which reads PNG pictures and writes DRAWN_NAME in folder.
+
+    Ensures:
+        - its messages go to a file, so however many there are, they never hold the drawing up
+        - it has ended when the context does, whatever happened inside
+
+    Raises:
+        - ComposeError when it cannot be started
+    """
+    with open( Path( folder ) / LOG_NAME, "wb" ) as log:
+        try:
+            encoder = subprocess.Popen( [ *ENCODE, DRAWN_NAME ], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log, cwd=folder )
+        except OSError as error:
+            raise ComposeError( f"ffmpeg did not start: {error}" ) from error
+    try:
+        yield encoder
+    finally:
+        encoder.kill()
+        with contextlib.suppress( BrokenPipeError ): encoder.stdin.close()
+        encoder.wait()
+
+
+def _end_encoder( encoder, folder ):
+    """
+    Tell ffmpeg there are no more pictures, and wait until it has finished the video.
+
+    Ensures:
+        - returns its exit code and its own messages, as text
+        - one that does not finish within RUN_TIMEOUT is stopped, and its exit code then says so
+    """
+    with contextlib.suppress( BrokenPipeError ): encoder.stdin.close()
+    try:
+        encoder.wait( timeout=RUN_TIMEOUT )
+    except subprocess.TimeoutExpired:
+        encoder.kill()
+    return f"ffmpeg exited {encoder.wait()}: {( Path( folder ) / LOG_NAME ).read_text( encoding='utf-8', errors='replace' ).strip()[ -2000: ]}"
+
+
+@contextlib.contextmanager
+def _open_page( deadline ):
+    """
+    Open an empty page of the video's size in headless Chromium.
+
+    Requires:
+        - deadline is what _watch gives; it is told which helper program to kill with ffmpeg
+
+    Ensures:
+        - the browser has closed when the context ends, whatever happened inside
+        - the browser is not asked to close once its helper is dead or the deadline has killed it, because then the asking
+          never ends
+
+    Raises:
+        - ComposeError when the browser cannot be started
+    """
+    with contextlib.ExitStack() as stack:
+        try:
+            playwright = stack.enter_context( sync_playwright() )
+            helper     = _find_helper( playwright )
+            deadline.guard( helper )
+            browser = playwright.chromium.launch()
+            stack.callback( lambda: deadline.reason is None and process_alive( helper ) and browser.close() )
+            page = browser.new_page( viewport={ "width": WIDTH, "height": HEIGHT } )
+            page.set_content( "<body style='margin:0'></body>" )
+            page.evaluate( FIRST_PAINT )
+        except Exception as error:   # Playwright raises a bare Exception when its helper is gone
+            raise ComposeError( f"Chromium did not start: {deadline.reason or error}" ) from error
+        yield page
+
+
+def _find_helper( playwright ):
+    """
+    Give the process number of the Node program that runs the browser for Playwright.
+
+    Requires:
+        - playwright is a started sync Playwright
+
+    Ensures:
+        - returns the number; Playwright has no public way to say it, so its private fields are read
+    """
+    return playwright._impl_obj._connection._transport._proc.pid
+
+
+def process_alive( pid ):
+    """
+    Say whether a process still runs and has not ended as a zombie.
+
+    Requires:
+        - pid is a process number
+
+    Ensures:
+        - returns False for a process that is gone or has ended, True otherwise
+    """
+    try:
+        return psutil.Process( pid ).status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
+
+
+def descendants_of( pid ):
+    """
+    Give the numbers of every process under a process, at any depth.
+
+    Requires:
+        - pid is a process number
+
+    Ensures:
+        - returns a list of numbers, empty when the process is gone or has no children
+    """
+    try:
+        return [ child.pid for child in psutil.Process( pid ).children( recursive=True ) ]
+    except psutil.NoSuchProcess:
+        return []
+
+
+class _Deadline:
+    """The time by which the next frame must be done, and what to kill when it is not."""
+
+    def __init__( self, encoder ):
+        """
+        Watch an ffmpeg that is running, or None when there is none.
+
+        Ensures:
+            - the first frame is due FRAME_SECONDS from now, and reason is None
+        """
+        self.encoder = encoder
+        self.helper  = None
+        self.reason  = None
+        self.renew()
+
+    def renew( self ):
+        """Move the deadline to FRAME_SECONDS from now."""
+        self.due = time.monotonic() + FRAME_SECONDS
+
+    def guard( self, helper ):
+        """Kill this helper program, and everything it started, with ffmpeg."""
+        self.helper = helper
+
+    def expire( self ):
+        """
+        Kill ffmpeg, the helper and the browser, and say why.
+
+        Ensures:
+            - reason says how long the frame was allowed; a process that is already gone is passed over
+        """
+        self.reason = f"one frame took more than {FRAME_SECONDS} s, so Chromium and ffmpeg were stopped"
+        victims     = ( [] if self.encoder is None else [ self.encoder.pid ] ) + ( [] if self.helper is None else [ self.helper, *descendants_of( self.helper ) ] )
+        for number in victims:
+            with contextlib.suppress( ProcessLookupError ): os.kill( number, signal.SIGKILL )
+
+
+@contextlib.contextmanager
+def _watch( encoder ):
+    """
+    Watch the drawing from a thread of its own, and kill its programs when a frame is late.
+
+    Requires:
+        - encoder is a running ffmpeg, or None
+
+    Ensures:
+        - yields a _Deadline; a call the programs never answer then fails, so the drawing ends with an error
+        - the thread has ended when the context does
+    """
+    deadline = _Deadline( encoder )
+    done     = threading.Event()
+
+    def look():
+        while not done.wait( max( deadline.due - time.monotonic(), 0 ) ):
+            if time.monotonic() >= deadline.due: return deadline.expire()
+
+    watcher = threading.Thread( target=look, name="record-deadline", daemon=True )
+    watcher.start()
+    try:
+        yield deadline
+    finally:
+        done.set()
+        watcher.join()
+
+
+@contextlib.contextmanager
+def _hold( work ):
+    """
+    Lock a working folder while its run lives, so no other run takes it for a dead one.
+
+    Ensures:
+        - the lock goes with the run, however the run ends, because the system drops it when the process ends
+    """
+    folder = os.open( work, os.O_RDONLY | os.O_DIRECTORY )
+    try:
+        fcntl.flock( folder, fcntl.LOCK_EX )
+        yield
+    finally:
+        os.close( folder )
+
+
+def _remove_left_folders( parent ):
+    """
+    Remove the working folders that killed runs left in a folder.
+
+    Ensures:
+        - a folder named WORK_START… is removed when no run holds its lock and it is LEFT_SECONDS old
+        - a younger one is left, since a run may not have locked it yet
+    """
+    for left in sorted( Path( parent ).glob( WORK_START + "*" ) ):
+        if not left.is_dir() or time.time() - left.stat().st_mtime < LEFT_SECONDS: continue
+        folder = os.open( left, os.O_RDONLY | os.O_DIRECTORY )
+        try:
+            fcntl.flock( folder, fcntl.LOCK_EX | fcntl.LOCK_NB )
+            shutil.rmtree( left )
+        except BlockingIOError:
+            continue
+        finally:
+            os.close( folder )

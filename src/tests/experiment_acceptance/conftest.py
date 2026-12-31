@@ -93,10 +93,10 @@ class Account:
         params = { "message": message, "target_user": self.email, "sender_id": sender_id, "priority": priority, **extra }
         return requests.post( f"{self.server_url}/api/notify", params=params, headers={ "X-API-Key": self.notify_api_key }, timeout=30 )
 
-    def inbox( self ):
+    def notifications( self ):
         """Return this account's notifications as the API lists them."""
         response = requests.get( f"{self.server_url}/api/notifications/{self.user_id()}", headers=self.bearer(), timeout=10 )
-        assert response.status_code == 200, f"inbox failed: {response.status_code} {response.text}"
+        assert response.status_code == 200, f"notification list failed: {response.status_code} {response.text}"
         body = response.json()
         return body[ "notifications" ] if isinstance( body, dict ) else body
 
@@ -109,10 +109,10 @@ def account( server_url, notify_api_key ):
 
 @pytest.fixture
 def signed_in( page, server_url, account ):
-    """A browser page already signed in as a fresh account, via the login page."""
+    """A browser page signed in as a fresh account, via the login page."""
     page.goto( f"{server_url}/app/auth/login" )
     page.get_by_label( "Email Address" ).fill( account.email )
     page.get_by_label( "Password", exact=True ).fill( account.password )
     page.get_by_role( "button", name="Login" ).click()
-    page.wait_for_url( f"{server_url}/app" )
+    page.wait_for_url( f"{server_url}/app/notifications" )
     return page

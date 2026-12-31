@@ -276,12 +276,12 @@ class TestParseStream:
     def test_the_init_event_supplies_the_api_key_source_and_model( self, tmp_path ):
         """apiKeySource is the whole billing question — 'none' is what proves the Max path."""
         path = self._write_stream( tmp_path, [
-            { "type": "system", "subtype": "init", "apiKeySource": "none", "model": "claude-sonnet-4-6" },
+            { "type": "system", "subtype": "init", "apiKeySource": "none", "model": "stub-sonnet-a" },
         ] )
         summary = mod._parse_stream( path )
 
         assert summary[ "api_key_source" ] == "none"
-        assert summary[ "model" ]          == "claude-sonnet-4-6"
+        assert summary[ "model" ]          == "stub-sonnet-a"
 
     def test_a_system_event_that_is_not_init_leaves_the_metadata_alone( self, tmp_path ):
         path = self._write_stream( tmp_path, [
@@ -395,7 +395,7 @@ class TestAppendToExecutionLog:
 def _summary( **overrides ):
     base = {
         "api_key_source"  : "none",
-        "model"           : "claude-sonnet-4-6",
+        "model"           : "stub-sonnet-a",
         "result"          : { "subtype": "success", "is_error": False, "num_turns": 4,
                               "duration_ms": 1234, "total_cost_usd": 0.5 },
         "assistant_text"  : "text",

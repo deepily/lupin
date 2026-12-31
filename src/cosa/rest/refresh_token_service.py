@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional, Dict, Tuple
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from cosa.rest.db.database import get_db
 from cosa.rest.db.repositories import RefreshTokenRepository
@@ -46,7 +46,8 @@ def store_refresh_token(
     token: str,
     jti: str,
     user_agent: Optional[str] = None,
-    ip_address: Optional[str] = None
+    ip_address: Optional[str] = None,
+    raise_on_db_error: bool = False
 ) -> Tuple[bool, str]:
     """
     Store refresh token in database with metadata.
@@ -67,7 +68,7 @@ def store_refresh_token(
         - Token can be retrieved later for validation
 
     Raises:
-        - None (returns error message in tuple)
+        - SQLAlchemyError if the database failed and raise_on_db_error is True
 
     Returns:
         tuple: (success: bool, message: str)
@@ -111,10 +112,11 @@ def store_refresh_token(
         return False, "Token already exists"
 
     except Exception as e:
+        if raise_on_db_error and isinstance( e, SQLAlchemyError ): raise
         return False, f"Database error: {e}"
 
 
-def validate_refresh_token( token: str ) -> Tuple[bool, str, Optional[Dict]]:
+def validate_refresh_token( token: str, raise_on_db_error: bool = False ) -> Tuple[bool, str, Optional[Dict]]:
     """
     Validate refresh token and return user data.
 
@@ -131,7 +133,7 @@ def validate_refresh_token( token: str ) -> Tuple[bool, str, Optional[Dict]]:
         - Updates last_used_at timestamp on success
 
     Raises:
-        - None (returns error message in tuple)
+        - SQLAlchemyError if the database failed and raise_on_db_error is True
 
     Returns:
         tuple: (success: bool, message: str, token_data: Optional[Dict])
@@ -189,10 +191,11 @@ def validate_refresh_token( token: str ) -> Tuple[bool, str, Optional[Dict]]:
             return True, "Token is valid", token_data
 
     except Exception as e:
+        if raise_on_db_error and isinstance( e, SQLAlchemyError ): raise
         return False, f"Validation error: {e}", None
 
 
-def revoke_refresh_token( jti: str ) -> Tuple[bool, str]:
+def revoke_refresh_token( jti: str, raise_on_db_error: bool = False ) -> Tuple[bool, str]:
     """
     Revoke refresh token by JTI.
 
@@ -207,7 +210,7 @@ def revoke_refresh_token( jti: str ) -> Tuple[bool, str]:
         - Idempotent (can revoke already-revoked tokens)
 
     Raises:
-        - None (returns error message in tuple)
+        - SQLAlchemyError if the database failed and raise_on_db_error is True
 
     Returns:
         tuple: (success: bool, message: str)
@@ -234,6 +237,7 @@ def revoke_refresh_token( jti: str ) -> Tuple[bool, str]:
             return True, "Token revoked successfully"
 
     except Exception as e:
+        if raise_on_db_error and isinstance( e, SQLAlchemyError ): raise
         return False, f"Revocation failed: {e}"
 
 
@@ -353,13 +357,13 @@ def rotate_refresh_token(
           rotations of the same old token at once are not serialised
 
     Raises:
-        - None (returns error message in tuple)
+        - SQLAlchemyError if the database failed; False is only for a token or user that is refused
 
     Returns:
         tuple: (success: bool, message: str, new_token: Optional[str])
     """
     # Validate old token
-    is_valid, message, token_data = validate_refresh_token( old_token )
+    is_valid, message, token_data = validate_refresh_token( old_token, raise_on_db_error=True )
     if not is_valid:
         return False, f"Invalid token: {message}", None
 
@@ -370,7 +374,7 @@ def rotate_refresh_token(
     try:
         from cosa.rest.user_service import get_user_by_id
 
-        user = get_user_by_id( user_id )
+        user = get_user_by_id( user_id, raise_on_db_error=True )
         if not user:
             return False, "User not found", None
 
@@ -382,7 +386,7 @@ def rotate_refresh_token(
 
         # Store new token
         success, store_msg = store_refresh_token(
-            user_id, new_token, new_jti, user_agent, ip_address
+            user_id, new_token, new_jti, user_agent, ip_address, raise_on_db_error=True
         )
 
         if not success:
@@ -391,7 +395,7 @@ def rotate_refresh_token(
         stored_jti = new_jti
 
         # Revoke old token last
-        success, revoke_msg = revoke_refresh_token( old_jti )
+        success, revoke_msg = revoke_refresh_token( old_jti, raise_on_db_error=True )
         if not success:
             _take_back_new_token( stored_jti )
             return False, f"Failed to revoke old token: {revoke_msg}", None
@@ -401,6 +405,7 @@ def rotate_refresh_token(
     except Exception as e:
         if stored_jti is not None:
             _take_back_new_token( stored_jti )
+        if isinstance( e, SQLAlchemyError ): raise
         return False, f"Token rotation failed: {e}", None
 
 

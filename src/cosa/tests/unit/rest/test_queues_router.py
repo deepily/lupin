@@ -121,6 +121,8 @@ class TestQueuesRouter( unittest.TestCase ):
         mock_queue.get_html_list.return_value = html_jobs
         mock_queue.push_job.return_value = { "id_hash": "generated_hash", "status": "queued" }
         mock_queue.clear.return_value = None
+        mock_queue.get_all_jobs.return_value = [ ]
+        mock_queue.take_all.return_value = [ ]
 
         return mock_queue
 
@@ -524,7 +526,7 @@ class TestQueuesRouter( unittest.TestCase ):
                 mock_notification_queue.size.assert_called_once()
                 
                 # Verify all queues were cleared
-                mock_todo_queue.clear.assert_called_once()
+                mock_todo_queue.take_all.assert_called_once()
                 mock_running_queue.clear.assert_called_once()
                 mock_done_queue.clear.assert_called_once()
                 mock_dead_queue.clear.assert_called_once()

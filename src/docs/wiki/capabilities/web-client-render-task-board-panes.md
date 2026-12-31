@@ -11,7 +11,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.render.HoldingAreaRenderer.planButtonId@e10e89d967
   - src.lupin_app.static.js.multiplexer.render.HoldingAreaRenderer.createHoldingAreaRenderer@1d5f9a6644
   - src.lupin_app.static.js.multiplexer.render.TaskListRenderer.createTaskListRenderer@f4640f460f
-  - src.lupin_app.static.js.multiplexer.render.JobsPaneRenderer.JobsPaneRendererImpl@fafff4b6c6
+  - src.lupin_app.static.js.multiplexer.render.JobsPaneRenderer.JobsPaneRendererImpl@c066e9edb3
   - src.lupin_app.static.js.multiplexer.render.JobsPaneRenderer.historyWindowLabel@9fc5b246a7
   - src.lupin_app.static.js.multiplexer.render.JobsPaneRenderer.deriveErrorMessage@58879229f0
 ---

@@ -151,7 +151,7 @@ class PresentationGeneratorJob( AgenticJobBase ):
             audience: Override audience level (None = use INI default)
             audience_context: Custom audience description (None = use INI default)
             theme: Override theme name (None = use INI default)
-            content_model: Override Claude model (None = use INI default, e.g. claude-haiku-4-5-20251001)
+            content_model: Override Claude model (None = use INI default, a tier name or a full model id)
             dry_run: Simulate execution without API calls
             debug: Enable debug output
             verbose: Enable verbose output

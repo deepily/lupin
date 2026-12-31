@@ -24,6 +24,7 @@ What is denied:
 
 A line may be added when its job is in the `job-registry.json` beside the file and has no line yet.
 The value must be true or false. That is how a registry job's key is first created.
+A seat may also add a false line to a server's own section, one that nothing inherits from.
 The same rule covers a single `echo '<line>' >> lupin-app.ini`. It is the commit check's rule.
 
 What stays allowed is reading the file (`cat`, `grep`, `git diff`, `git show`). So is text that
@@ -31,14 +32,13 @@ only mentions it: quoted strings, commit messages, heredoc bodies fed to a non-s
 So is the endpoint itself, which writes from the server process and passes through no tool call.
 
 There is no escape hatch. Every seat runs as one Unix user, so a variable cannot be Rick's alone.
-Rick needs none. He flips switches through the admin endpoint, and this guard binds only tool calls.
+Rick needs none: this guard binds only tool calls, and he uses the admin endpoint.
 
 The threat model is accident, not evasion, as in stash_guard. Text matching cannot resolve a
 variable that holds the path, an eval, or a base64 payload.
 
 The guard fails closed for a tool call that touches a file named `lupin-app.ini`.
 An unexpected error there denies the call. Every other call fails open and returns None.
-Before this change it failed open for both.
 """
 import json
 import os
@@ -52,6 +52,7 @@ from lupin_cli.claude_code.hooks.lib.branch_lock_guard import (
     _segments,
     _split_heredocs,
 )
+from lupin_mcp.fleet_cap_ini_io import inherit_chain
 
 
 FILE_TOOL_NAMES = ( "Edit", "MultiEdit", "Write" )
@@ -117,20 +118,85 @@ def switch_lines( text ) -> Dict[ str, Tuple[ str, ... ] ]:
     return { job: tuple( values ) for job, values in found.items() }
 
 
-def changed_jobs( before, after ) -> List[ str ]:
+def switch_places( text ) -> Dict[ Tuple[ str, str ], Tuple[ str, ... ] ]:
     """
-    The jobs whose switch lines differ between two configuration texts.
+    Every switch line in a configuration text, by section and job.
+
+    Requires:
+        - text is a str
+
+    Ensures:
+        - returns { ( section, job ): ( value, ... ) }, the section "" above the first header
+        - values are stripped and lowercased
+        - never raises
+    """
+    found: Dict[ Tuple[ str, str ], List[ str ] ] = {}
+    section = ""
+    for line in text.split( "\n" ):
+        stripped = line.strip()
+        if stripped.startswith( "[" ) and stripped.endswith( "]" ):
+            section = stripped[ 1:-1 ]
+            continue
+        match = _SWITCH_LINE_RE.match( line )
+        if match:
+            found.setdefault( ( section, match.group( "job" ) ), [] ).append( match.group( "value" ).strip().lower() )
+    return { place: tuple( values ) for place, values in found.items() }
+
+
+def own_sections( text ) -> set:
+    """
+    The sections only one kind of server reads.
+
+    Requires:
+        - text is a str
+
+    Ensures:
+        - returns the sections that inherit from another and that no section inherits from,
+          so a line in one changes nothing for any other block
+        - never raises
+    """
+    lines   = text.split( "\n" )
+    names   = { line.strip()[ 1:-1 ] for line in lines if line.strip().startswith( "[" ) and line.strip().endswith( "]" ) }
+    chains  = [ inherit_chain( lines, name ) for name in names ]
+    parents = { parent for chain in chains for parent in chain[ 1: ] }
+    return { chain[ 0 ] for chain in chains if len( chain ) > 1 } - parents
+
+
+def changed_places( before, after ) -> List[ Tuple[ str, str ] ]:
+    """
+    The ( section, job ) pairs whose switch lines differ between two configuration texts.
 
     Requires:
         - before and after are str
 
     Ensures:
-        - returns the sorted job ids that were added, removed, duplicated or given a new value
-        - returns [] when every switch line is the same in both
+        - returns them sorted by job and then section; a line moved to another section is two of them
     """
-    old = switch_lines( before )
-    new = switch_lines( after )
-    return sorted( job for job in set( old ) | set( new ) if old.get( job ) != new.get( job ) )
+    old = switch_places( before )
+    new = switch_places( after )
+    return sorted( ( place for place in set( old ) | set( new ) if old.get( place ) != new.get( place ) ), key=lambda place: ( place[ 1 ], place[ 0 ] ) )
+
+
+def new_line_problem( place, before, after ) -> Optional[ str ]:
+    """
+    Why a seat may not add this switch line, or None when it may.
+
+    Requires:
+        - before and after are str, and place is a ( section, job ) held once, as true or false,
+          in after and not at all in before
+
+    Ensures:
+        - in a section only one kind of server reads, only false is allowed
+        - anywhere else, only a job's first line is allowed: that is how its key is created
+    """
+    section, job = place
+    own          = own_sections( before ) & own_sections( after )
+    if section in own:
+        return None if switch_places( after )[ place ] == ( "false", ) else "a new line in a server's own section may only be false"
+    shared = [ other for other in switch_places( after ) if other[ 1 ] == job and other[ 0 ] not in own ]
+    if job in switch_lines( before ) or len( shared ) > 1:
+        return "a second line is allowed only in a server's own section"
+    return None
 
 
 def registry_jobs_beside( ini_path ) -> Optional[ set ]:
@@ -161,20 +227,21 @@ def refused_changes( before, after, registry ) -> List[ str ]:
         - registry is the set of registry job ids, or None when it is unknown
 
     Ensures:
-        - a changed value, a removed line and a duplicated line are refused
-        - a line added for a job in the registry, once, with the value true or false, is allowed:
-          that is how a registry job's key is first created
+        - a changed value, a removed or moved line and a line held twice in one section are refused
+        - a line added for a registry job, as true or false, is allowed when `new_line_problem`
+          finds nothing against it
         - returns the sorted job ids refused, [] when every change is allowed
     """
-    old = switch_lines( before )
-    new = switch_lines( after )
-    refused = []
-    for job in changed_jobs( before, after ):
-        added = job not in old and len( new.get( job, () ) ) == 1 and new[ job ][ 0 ] in ( "true", "false" )
-        if added and registry is not None and job in registry:
+    old     = switch_places( before )
+    new     = switch_places( after )
+    refused = set()
+    for place in changed_places( before, after ):
+        job   = place[ 1 ]
+        added = place not in old and len( new.get( place, () ) ) == 1 and new[ place ][ 0 ] in ( "true", "false" )
+        if added and registry is not None and job in registry and new_line_problem( place, before, after ) is None:
             continue
-        refused.append( job )
-    return refused
+        refused.add( job )
+    return sorted( refused )
 
 
 def _is_ini_path( path ) -> bool:
@@ -258,8 +325,8 @@ def _is_allowed_append( original ) -> bool:
 
     Ensures:
         - True only for `echo` or `printf` of one `cron job <job> enabled = true|false` line,
-          appended with `>>` to a lupin-app.ini whose neighbouring registry lists the job
-          and whose current text holds no line for it
+          appended with `>>` to a lupin-app.ini whose neighbouring registry lists the job,
+          where `refused_changes` allows the line in the section it would land in
         - False for anything else, including a changed value, a second line and an unreadable file
     """
     match = _APPEND_RE.match( original )
@@ -272,7 +339,10 @@ def _is_allowed_append( original ) -> bool:
     path     = match.group( "path" )
     registry = registry_jobs_beside( path )
     current  = _read_text( path )
-    return registry is not None and current is not None and line.group( "job" ) in registry and line.group( "job" ) not in switch_lines( current )
+    if current is None:
+        return False
+    after = f"{current}{text}\n"
+    return bool( changed_places( current, after ) ) and not refused_changes( current, after, registry )
 
 
 def _segment_writes_ini( original, blanked ) -> bool:
@@ -364,7 +434,8 @@ _WHY = (
     "and the pre-commit check refuses to commit it."
 )
 _INSTEAD = (
-    "To turn a job on or off, ask Rick to flip it in the accordion. To edit any other key in "
+    "To turn a job on or off, ask Rick to flip it in the accordion. You may add a job's first line "
+    "to one server's own section (one nothing inherits from) when its value is false. To edit any other key in "
     "lupin-app.ini, use the Edit tool: it compares the switch lines before and after, and "
     "allows every change that leaves them as they are."
 )
@@ -418,7 +489,7 @@ def cron_switch_deny_reason( tool_name, tool_input ) -> Optional[ str ]:
     Ensures:
         - None unless the call is an Edit, MultiEdit or Write that changes a switch line of a
           lupin-app.ini file, or a Bash command that writes such a file or writes a switch from Python
-        - a line added for a registry job that has none is not refused
+        - a registry job's first line is not refused, nor a false line in a server's own section
         - the reason says what was refused, why, and what to do instead
         - fail-closed for a call that touches lupin-app.ini: an unexpected error returns DENY_UNJUDGED
         - fail-open for every other call: an unexpected error returns None

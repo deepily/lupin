@@ -39,7 +39,10 @@ _ROUTE_TABLE = {
     "/app/console"               : "html/console.html",
     "/app/tasks/approve"         : "html/task-approve.html",
     "/app/tasks/view"            : "html/task-view.html",
+    "/app/tasks/narrate"         : "html/task-narrate.html",
     "/app/pair-labelling"        : "html/pair-labelling.html",
+    "/app/demo-videos"           : "html/demo-videos.html",
+    "/app/explainers/preview"    : "html/explainer-preview.html",
 }
 
 
@@ -177,6 +180,48 @@ async def page_tasks_view():
         - Changes nothing: the page reads `?row=` client-side and only displays the row
     """
     return _serve_file( _ROUTE_TABLE[ "/app/tasks/view" ] )
+
+@router.get( "/app/tasks/narrate", include_in_schema=False )
+async def page_tasks_narrate():
+    """
+    Serve the page behind a row's Narrate link.
+
+    Requires:
+        - html/task-narrate.html exists under the static directory
+
+    Ensures:
+        - Returns the page shell with the no-cache revalidation header
+        - Changes nothing: the page reads `?row=` client-side and asks for narration only
+          when its button is pressed
+    """
+    return _serve_file( _ROUTE_TABLE[ "/app/tasks/narrate" ] )
+
+@router.get( "/app/demo-videos", include_in_schema=False )
+async def page_demo_videos():
+    """
+    Serve the demo video gallery.
+
+    Requires:
+        - html/demo-videos.html exists under the static directory
+
+    Ensures:
+        - Returns the page shell with the no-cache revalidation header
+    """
+    return _serve_file( _ROUTE_TABLE[ "/app/demo-videos" ] )
+
+@router.get( "/app/explainers/preview", include_in_schema=False )
+async def page_explainer_preview():
+    """
+    Serve the process explainer's preview viewer.
+
+    Requires:
+        - html/explainer-preview.html exists under the static directory
+
+    Ensures:
+        - Returns the page shell with the no-cache revalidation header
+        - Changes nothing: the page reads `?id=` client-side, and only its Redraw and Accept buttons change a run
+    """
+    return _serve_file( _ROUTE_TABLE[ "/app/explainers/preview" ] )
 
 @router.get( "/app/console", include_in_schema=False )
 async def page_console():

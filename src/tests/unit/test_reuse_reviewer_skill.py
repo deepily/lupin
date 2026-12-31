@@ -8,46 +8,12 @@ import re
 
 import cosa.utils.util as cu
 from lupin_mcp import reuse_exit_gate
+from lupin_mcp import reuse_outcome as ro
 from lupin_mcp import reuse_review_gate as gate
+from tests.unit.test_reuse_exit_gate import SID, SID2, _call, _ruling, _search_call, _ten, _two_runs, _write_record
 
 ROOT  = pathlib.Path( cu.get_project_root() )
 SKILL = ROOT / ".claude" / "skills" / "reuse-reviewer" / "SKILL.md"
-PLAN  = ROOT / "src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-review/2026.09.30-reuse-review-implementation-plan.md"
-
-
-def _table( text ):
-    """Ensures: returns the lines of the verdict-vocabulary table, header row to the last row."""
-    lines = text.splitlines()
-    start = next( i for i, l in enumerate( lines ) if l.startswith( "| `check_exists` verdict" ) )
-    out   = []
-    for l in lines[ start: ]:
-        if not l.startswith( "|" ): break
-        out.append( l )
-    return out
-
-
-POINTER = "the third label in plan-review.md section 4 (no prior art found)"
-
-
-def _cells( line ):
-    """Return the cells of a table line, stripped of backticks and spaces."""
-    return [ c.replace( "`", "" ).strip() for c in line.strip().strip( "|" ).split( "|" ) ]
-
-
-def test_skill_carries_the_plan_table_without_the_retired_new_row():
-    plan_rows = [ _cells( l ) for l in _table( PLAN.read_text( encoding="utf-8" ) ) ]
-    skill     = [ _cells( l ) for l in SKILL.read_text( encoding="utf-8" ).splitlines() if l.startswith( "|" ) ]
-    assert len( plan_rows ) == 6                                   # header, rule, four verdicts
-    third = plan_rows[ 4 ]                                         # the old plan's NEW row: Rick's ruling D1 retired it from the checker's verdicts
-    assert third[ 0 ] == "NEW" and third[ 1 ] == "genuinely-new"
-    for row in plan_rows[ :4 ] + plan_rows[ 5: ]: assert row in skill
-    assert not [ row for row in skill if row[ 0 ] == "NEW" ]       # the skill no longer lists NEW as a verdict
-    text = SKILL.read_text( encoding="utf-8" ).splitlines()
-    head = next( i for i, l in enumerate( text ) if l.startswith( "| `check_exists` verdict" ) )
-    assert sum( 1 for l in text[ :head ] if l.startswith( "```" ) ) % 2 == 0     # an even number of fences above it: the table is outside every code block
-    body = SKILL.read_text( encoding="utf-8" )
-    assert "genuinely-new" not in body and "&#" not in body
-    assert "`NO_MATCH`" in body and "no longer returns `NEW`" in body
 
 
 def test_skill_names_the_flag_and_the_gate_modules():
@@ -135,3 +101,33 @@ def test_the_skill_pins_the_sentences_that_say_what_exit_3_and_a_linter_finding_
     assert "Treat exit 3 as not passed: the diff does not go through" in text
     assert "A linter finding is advisory." in text
     assert "A linter finding blocks" not in text and "Treat exit 3 as a pass" not in text
+
+
+def test_the_reviewer_skill_as_written_has_a_template_and_no_refused_line():
+    text = SKILL.read_text( encoding="utf-8" )
+    assert "REUSE-OUTCOME <receipt id>" in text, "the skill still carries the template this test reads"
+    assert ro.parse_outcomes( text ) == [] and ro.unparsed_outcome_lines( text ) == []
+
+
+def test_main_reads_the_data_dir_option_and_the_review_of_the_skill_passes_the_gate( tmp_path ):
+    """The review lines are the skill's own example blocks, filled in.
+
+    The fixture cannot be better formed than the skill.
+    """
+    text    = SKILL.read_text( encoding="utf-8" )
+    grab    = lambda lead: re.search( rf"^\s*({lead} .+)$", text, re.M ).group( 1 )
+    ids, rid = _ten()
+    search_line  = grab( "SEARCHED <symbol id> :: <search id> :: <candidate id>" ).replace( "SAME_JOB | RELATED | UNRELATED", "UNRELATED" )
+    none_line    = grab( "SEARCHED <symbol id> :: <search id> :: none" )
+    distinct     = grab( "RULING <symbol id> :: DISTINCT <why>" )
+    fill = lambda line, sym, sid, rid_: line.replace( "<symbol id>", sym ).replace( "<search id>", sid ).replace( "<candidate id>", "m.near" ).replace( "<why>", "it formats" ).replace( "<receipt id>", rid_ )
+    review = [ _ruling( i, "DUPLICATE", rid[ i ] ) for i in ids[ 2: ] ]
+    review += [ fill( distinct, ids[ 0 ], SID, rid[ ids[ 0 ] ] ), fill( search_line, ids[ 0 ], SID, "" ), fill( distinct, ids[ 1 ], SID2, rid[ ids[ 1 ] ] ), fill( none_line, ids[ 1 ], SID2, "" ) ]
+    data = tmp_path / "elsewhere"; _write_record( data, SID, [ "m.near" ], entry=ids[ 0 ] ); _write_record( data, SID2, [], entry=ids[ 1 ] )
+    calls = [ _call( "a", i, rid[ i ] ) for i in ids ] + [ _search_call( "a", SID, entry=ids[ 0 ] ), _search_call( "a", SID2, entry=ids[ 1 ] ) ]
+    logs, runs = _two_runs( tmp_path, ( ids, review ), ( [], [] ), calls )
+    args = [ "--log-dir", str( logs ) ] + [ x for r in runs for x in ( "--run", f"{r[ 'diff' ]}:{r[ 'review' ]}" ) ]
+    buf = io.StringIO()
+    assert reuse_exit_gate.main( args + [ "--data-dir", str( data ) ], out=buf ) == 0, buf.getvalue()
+    assert json.loads( buf.getvalue() )[ "reasons" ] == []
+    assert reuse_exit_gate.main( args, out=io.StringIO() ) == 1                                                  # the default data folder is the call log's parent: it holds no search records

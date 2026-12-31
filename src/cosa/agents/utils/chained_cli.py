@@ -55,7 +55,7 @@ def add_deep_research_arguments( parser: argparse.ArgumentParser ) -> None:
         "--lead-model",
         type    = str,
         default = None,
-        help    = "Model for DR lead agent (default: claude-opus-4-6)"
+        help    = "Model for DR lead agent (default: INI `deep research lead model`)"
     )
 
     parser.add_argument(

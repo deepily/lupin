@@ -14,7 +14,7 @@ from cosa.agents.io_models.xml_models import (
     CodeBrainstormResponse, CalendarResponse, CodeResponse,
     IterativeDebuggingFullResponse, IterativeDebuggingMinimalistResponse,
     BugInjectionResponse, ReceptionistResponse, WeatherResponse,
-    VoxCommandResponse, AgentRouterResponse, GistResponse, ConfirmationResponse,
+    VoxCommandResponse, AgentRouterResponse, GistResponse,
     QualifierClassification, FuzzyFileMatchResponse
 )
 from cosa.agents.runtime_argument_expeditor.xml_models import ExpeditorResponse, ArgConfirmationResponse
@@ -50,7 +50,6 @@ class PromptTemplateProcessor:
         'agent router': AgentRouterResponse,
         'vox command': VoxCommandResponse,
         'gist generation': GistResponse,
-        'confirmation dialog': ConfirmationResponse,
         'fuzzy file matching'          : FuzzyFileMatchResponse,
         'qualifier classification'     : QualifierClassification,
         'runtime argument expeditor'              : ExpeditorResponse,

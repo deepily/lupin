@@ -1,8 +1,8 @@
 """
 Ask whether a TCP port on this host has a listener.
 
-The reuse harness asks before it binds a server's port. The VM ticket copier asks before it opens a
-tunnel, and again while it waits for the tunnel to come up.
+The reuse harness asks before it binds a server's port. The VM access helpers ask before they open a
+tunnel, and again while they wait for the tunnel to come up.
 """
 import socket
 

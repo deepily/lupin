@@ -12,7 +12,8 @@ from pydantic import BaseModel
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from cosa.rest.middleware.api_key_auth import require_api_key_or_jwt
-from cosa.memory.embedding_provider import get_embedding_provider, EmbeddingRoleUnsupported
+from cosa.memory.embedding_provider import get_embedding_provider, EmbeddingRoleUnsupported, EmbeddingProviderUnreachable
+from cosa.repo.symindex.model_server_power import SWITCHED_OFF
 
 router = APIRouter( prefix="/api/embeddings", tags=[ "embeddings" ] )
 
@@ -68,6 +69,29 @@ class EmbedInfoResponse( BaseModel ):
 # Endpoints
 # ============================================================================
 
+def _refuse_when_switched_off( error ):
+    """
+    Answer 503 for a switched-off model server, so a caller does not get a bare 500.
+
+    Raises:
+        - HTTPException 503 when error says the server is switched off
+    """
+    if SWITCHED_OFF in str( error ):
+        raise HTTPException( status_code=503, detail=f"{SWITCHED_OFF} (manual scaling, 0 instances), not slow to start" )
+
+
+@router.get(
+    "/upstream",
+    summary     = "Where embeds are sent",
+    description = "Return the model server address this server sends embeds to, or null when it embeds by itself. Never calls the model server."
+)
+async def get_upstream(
+    authenticated_user_id : Annotated[ str, Depends( require_api_key_or_jwt ) ] = None
+):
+    """Give a scheduled job the address it may need to switch on."""
+    return { "model_server_url": get_embedding_provider().upstream_url() }
+
+
 @router.post(
     "/generate",
     response_model = EmbedResponse,
@@ -92,6 +116,9 @@ async def generate_embedding(
         embedding = await asyncio.to_thread( provider.generate_embedding, request.text, content_type=request.content_type, role=request.role )
     except EmbeddingRoleUnsupported as e:
         raise HTTPException( status_code=422, detail=str( e ) )
+    except EmbeddingProviderUnreachable as e:
+        _refuse_when_switched_off( e )
+        raise
 
     return EmbedResponse(
         embedding  = embedding,
@@ -124,6 +151,9 @@ async def generate_embeddings_batch(
         embeddings = await asyncio.to_thread( provider.generate_embeddings_batch, request.texts, content_type=request.content_type, role=request.role )
     except EmbeddingRoleUnsupported as e:
         raise HTTPException( status_code=422, detail=str( e ) )
+    except EmbeddingProviderUnreachable as e:
+        _refuse_when_switched_off( e )
+        raise
 
     return EmbedBatchResponse(
         embeddings = embeddings,

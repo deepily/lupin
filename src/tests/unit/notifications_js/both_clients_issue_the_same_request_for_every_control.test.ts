@@ -139,6 +139,7 @@ import { dirname, resolve } from "node:path";
 import vm from "node:vm";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { publishOnWindow as publishRowStamp } from "../../../lupin_app/static/js/shared/row-stamp.js";
 
 import { createEventBusForTesting } from "../../../lupin_app/static/js/multiplexer/shared/EventBus";
 import {
@@ -212,6 +213,7 @@ before( () => {
   const src = readFileSync( NOTIFICATIONS_JS, "utf8" );
   const i   = src.indexOf( "// Initialize when DOM is ready" );
   assert.ok( i > 0, "bottom-of-file init marker must be found" );
+  publishRowStamp( window );
   vm.runInThisContext( src.slice( 0, i ) + "\n;globalThis.NotificationsUI = NotificationsUI;",
                        { filename: NOTIFICATIONS_JS } );
 } );
@@ -606,7 +608,7 @@ function paintLegacyTaskList( ui: Record<string, any>, status: string, id: strin
   c.innerHTML = ui.renderTaskListTable(
     ui.groupTasksByOwner( [ { id, title: "a row under the seven-verb parity walk", status,
                               owner_persona: "maya", correlation_key: "epic:parity", priority: "P2" } ] ),
-    undefined, ui.loadCollapsedTaskOwners() );
+    ui.loadCollapsedTaskOwners() );
   return c;
 }
 
@@ -792,7 +794,7 @@ function paintLegacyPane( ui: Record<string, any>, pane: string, status: string,
   if ( pane === "task list" ) {
     ui._taskListAccordionWired = false; ui._wireTaskListAccordion();
     const c = document.getElementById( "task-list-container" )!;
-    c.innerHTML = ui.renderTaskListTable( ui.groupTasksByOwner( [ task ] ), undefined, ui.loadCollapsedTaskOwners() );
+    c.innerHTML = ui.renderTaskListTable( ui.groupTasksByOwner( [ task ] ), ui.loadCollapsedTaskOwners() );
     return c;
   }
   if ( pane === "holding area" ) {

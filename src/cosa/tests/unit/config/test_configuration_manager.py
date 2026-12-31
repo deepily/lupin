@@ -194,6 +194,31 @@ class TestConstructionPaths( _CfgBase ):
         self.assertEqual( mgr.get( "file_key" ), "file_value" )
         self.assertEqual( mgr.get( "local" ), "localval" )
 
+    def _build_from( self, text, block_id ):
+        """Build a manager on a main INI holding exactly this text."""
+        with open( self.config_path, "w" ) as f: f.write( text )
+        return self._build( block_id=block_id )
+
+    def test_a_blocks_own_value_beats_the_default_block( self ):
+        mgr = self._build_from( "[default]\nreader = strings\n\n[testing]\nreader = acts\n", "testing" )
+        self.assertEqual( mgr.get( "reader" ), "acts" )
+
+    def test_an_inherited_value_beats_the_default_block( self ):
+        text = "[default]\nreader = strings\n\n[base]\nreader = acts\n\n[testing]\ninherits = base\n"
+        self.assertEqual( self._build_from( text, "testing" ).get( "reader" ), "acts" )
+
+    def test_a_blank_value_in_the_block_is_kept_over_the_default( self ):
+        mgr = self._build_from( "[default]\nfolders = /srv\n\n[testing]\nfolders =\n", "testing" )
+        self.assertEqual( mgr.get( "folders" ), "" )
+
+    def test_a_block_without_the_key_still_gets_the_default( self ):
+        mgr = self._build_from( "[default]\nreader = strings\n\n[testing]\nother = 1\n", "testing" )
+        self.assertEqual( mgr.get( "reader" ), "strings" )
+
+    def test_an_immutable_default_key_replaces_the_blocks_value( self ):
+        mgr = self._build_from( "[default]\n@_fixed = keep\n\n[testing]\n@_fixed = changed\n", "testing" )
+        self.assertEqual( mgr.get( "@_fixed" ), "keep" )
+
     def test_default_block_skips_defaults_and_inheritance( self ):
         mgr = self._build( block_id="default", silent=False )
         self.assertEqual( mgr.get( "common" ), "base_default" )

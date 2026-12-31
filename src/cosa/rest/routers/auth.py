@@ -8,6 +8,8 @@ logout, and user information retrieval.
 from fastapi import APIRouter, HTTPException, status, Header, Depends, Request
 from typing import Optional, Dict
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from cosa.rest.auth_models import (
     RegisterRequest, RegisterResponse,
     LoginRequest, LoginResponse,
@@ -379,7 +381,8 @@ async def login( login_request: LoginRequest, request: Request ) -> LoginRespons
     response_model  = RefreshResponse,
     status_code     = status.HTTP_200_OK,
     summary         = "Refresh access token",
-    description     = "Exchange refresh token for new token pair. Old refresh token is revoked (token rotation)."
+    description     = "Exchange refresh token for new token pair. Old refresh token is revoked (token rotation). Only 401 means the refresh token is bad. 503 means the database did not answer: keep the token and try again.",
+    responses       = { 503: { "model": ErrorResponse, "description": "The database did not answer. The refresh token was not judged, so keep it" } }
 )
 async def refresh( request: RefreshRequest ) -> RefreshResponse:
     """
@@ -392,10 +395,12 @@ async def refresh( request: RefreshRequest ) -> RefreshResponse:
         - Old token revoked
         - New token pair generated
         - Returns 200 on success
-        - Returns 401 if token invalid/expired/revoked
+        - Returns 401 only if the token is invalid, expired or revoked
+        - Returns 503 if the database failed; the old token is kept and the log has the reason
 
     Raises:
         - HTTPException 401 if token invalid
+        - HTTPException 503 if the database fails
         - HTTPException 500 if refresh fails
 
     Returns:
@@ -404,10 +409,30 @@ async def refresh( request: RefreshRequest ) -> RefreshResponse:
     Rotation means the old refresh token is revoked, and a new refresh token and a new access
     token are issued.
     """
-    # Rotate token (validates, revokes old, issues new)
-    success, message, new_refresh_token = rotate_refresh_token(
-        old_token = request.refresh_token
-    )
+    try:
+        # Read the user first: once the old token is revoked, a database failure would lose the new one.
+        try:
+            payload   = decode_and_validate_token( request.refresh_token, expected_type="refresh" )
+            user_dict = get_user_by_id( payload["sub"], raise_on_db_error=True )
+        except SQLAlchemyError:
+            raise
+        except Exception:
+            user_dict = None  # A bad token. The rotation below says what is wrong with it.
+
+        # Rotate token (validates, revokes old, issues new)
+        success, message, new_refresh_token = rotate_refresh_token(
+            old_token = request.refresh_token
+        )
+
+    except SQLAlchemyError as e:
+        # Clients sign the user out on a 401, so a database failure must not look like a bad token.
+        # The text after "[SQL:" holds the statement and its parameters, which do not belong in the log.
+        print( f"[AUTH] Token refresh answered 503, the database failed: {type( e ).__name__}: {str( e ).split( '[SQL:' )[ 0 ].strip()}" )
+        raise HTTPException(
+            status_code = status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail      = "The database is not answering. Keep your refresh token and try again in a few seconds.",
+            headers     = { "Retry-After": "5" }
+        )
 
     if not success:
         raise HTTPException(
@@ -421,8 +446,6 @@ async def refresh( request: RefreshRequest ) -> RefreshResponse:
         user_id = payload["sub"]
         email = payload["email"]
 
-        # Get user to get roles
-        user_dict = get_user_by_id( user_id )
         if not user_dict:
             raise HTTPException(
                 status_code = status.HTTP_500_INTERNAL_SERVER_ERROR,

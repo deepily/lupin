@@ -13,8 +13,7 @@ module fills the untested remainder:
     - logging plumbing  (_setup_logging / _write_central / _log / _log_central)
     - event routing      (_handle_event all branches)
     - peer-DM delivery   (_deliver_peer_dm / _recipient_is_injectable / _handle_peer_dm)
-    - action routing     (_handle_action / _inject_exit_conversation_reminder /
-                          _update_session_topic)
+    - action routing     (_handle_action / _inject_exit_conversation_reminder)
     - tmux resolution    (_resolve_tmux_session bridge-lookup + error branches)
     - gist auto-response (_send_gist_response)
     - buffering          (_buffer_message)
@@ -177,9 +176,9 @@ class TestHandleEvent:
 
     def test_action_title_routes_to_handle_action( self, listener ):
         listener._handle_action = MagicMock()
-        notif = { "title": "action:set_session_topic", "job_id": "abc12345", "message": "Topic" }
+        notif = { "title": "action:broadcast_received", "job_id": "abc12345", "message": "Topic" }
         self._run( listener, "notification_queue_update", { "notification": notif } )
-        listener._handle_action.assert_called_once_with( "set_session_topic", notif )
+        listener._handle_action.assert_called_once_with( "broadcast_received", notif )
 
     def test_skips_non_user_initiated_type_debug( self, listener ):
         listener.debug = True
@@ -456,16 +455,6 @@ class TestHandlePeerDm:
 
 class TestHandleAction:
 
-    def test_set_session_topic_with_topic( self, listener ):
-        listener._update_session_topic = MagicMock()
-        listener._handle_action( "set_session_topic", { "message": "  New Topic  " } )
-        listener._update_session_topic.assert_called_once_with( "New Topic" )
-
-    def test_set_session_topic_empty_skips( self, listener ):
-        listener._update_session_topic = MagicMock()
-        listener._handle_action( "set_session_topic", { "message": "   " } )
-        listener._update_session_topic.assert_not_called()
-
     def test_disable_speakerphone_routes( self, listener ):
         listener._inject_exit_conversation_reminder = MagicMock()
         listener._handle_action( "disable_speakerphone", {} )
@@ -504,43 +493,6 @@ class TestInjectExitConversationReminder:
             listener._inject_exit_conversation_reminder()
         listener._inject_via_tmux.assert_not_called()
         assert any( "speakerphone_exit_reminder" in str( c ) for c in listener._log.call_args_list )
-
-
-# ═════════════════════════════════════════════════════════════════════════════
-# _update_session_topic
-# ═════════════════════════════════════════════════════════════════════════════
-
-class TestUpdateSessionTopic:
-
-    def test_no_bridge_path_logs( self, listener ):
-        listener._log = MagicMock()
-        with patch(
-            "lupin_cli.claude_code.hooks.lib.session_bridge.get_session_metadata",
-            return_value={},
-        ):
-            listener._update_session_topic( "Topic" )
-        assert any( "No bridge path" in str( c ) for c in listener._log.call_args_list )
-
-    def test_happy_writes_topic( self, listener, tmp_path ):
-        bridge = tmp_path / "bridge.json"
-        bridge.write_text( json.dumps( { "session_id": "abc12345" } ) )
-        with patch(
-            "lupin_cli.claude_code.hooks.lib.session_bridge.get_session_metadata",
-            return_value={ "_bridge_path": str( bridge ) },
-        ):
-            listener._update_session_topic( "My New Topic" )
-        data = json.loads( bridge.read_text() )
-        assert data[ "session_topic" ] == "My New Topic"
-
-    def test_write_error_logged( self, listener, tmp_path ):
-        listener._log = MagicMock()
-        missing = tmp_path / "does-not-exist.json"
-        with patch(
-            "lupin_cli.claude_code.hooks.lib.session_bridge.get_session_metadata",
-            return_value={ "_bridge_path": str( missing ) },
-        ):
-            listener._update_session_topic( "Topic" )
-        assert any( "Failed to set session topic" in str( c ) for c in listener._log.call_args_list )
 
 
 # ═════════════════════════════════════════════════════════════════════════════

@@ -89,14 +89,14 @@ def test_a_retry_that_would_pass_the_limit_is_refused_before_its_request( tmp_pa
 def test_drafter_calls_and_jev_attempts_share_one_count( tmp_path ):
     cap, poster = call_cap.CallCap( str( tmp_path / "c.jsonl" ), 5 ), Poster( [] )
     with cap.installed(), call_cap.stage( "mixed" ):
-        asyncio.run( mt.complete( "claude-fable-5-1", "system", "user", query_fn=Llm() ) )
+        asyncio.run( mt.complete( "stub-fable-a", "system", "user", query_fn=Llm() ) )
         transport( poster ).post_with_meta( BODY )
-        asyncio.run( mt.complete( "claude-fable-5-1", "system", "user", query_fn=Llm() ) )
+        asyncio.run( mt.complete( "stub-fable-a", "system", "user", query_fn=Llm() ) )
         transport( poster ).post_with_meta( BODY )
         transport( poster ).post_with_meta( BODY )
         with pytest.raises( er.NeedsetError ) as e: transport( poster ).post_with_meta( BODY )
     assert e.value.code == er.CALL_CAP_REACHED and poster.sent == 3 and cap.used() == 5 and cap.by_stage() == { "mixed": 5 }
-    assert [ r[ "model" ] for r in cap.rows() ] == [ "claude-fable-5-1", JEV_MODEL, "claude-fable-5-1", JEV_MODEL, JEV_MODEL ]
+    assert [ r[ "model" ] for r in cap.rows() ] == [ "stub-fable-a", JEV_MODEL, "stub-fable-a", JEV_MODEL, JEV_MODEL ]
 
 
 def test_the_hooks_that_were_set_before_come_back_after_the_block( tmp_path ):

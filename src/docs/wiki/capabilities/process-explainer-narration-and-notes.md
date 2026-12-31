@@ -1,0 +1,35 @@
+---
+capability: process-explainer-narration-and-notes
+pin_algorithm: py3.13.xd4331a/ts5.9.3
+pins:
+  - cosa.agents.process_explainer.narrate.copy_back_note@6e1e72ed0e
+  - cosa.agents.process_explainer.narrate.make_compose@be46568acf
+  - cosa.agents.process_explainer.narrate.spoken_text@5af289451b
+  - cosa.agents.process_explainer.notes.NotesRefused@c63b415dc9
+  - cosa.agents.process_explainer.notes.claude_is_working@b2461144c8
+  - cosa.agents.process_explainer.notes.is_unanswered@4347ce13d3
+  - cosa.agents.process_explainer.notes.main@f38c1ca0b6
+  - cosa.agents.process_explainer.notes.mark_answered@6301274a71
+  - cosa.agents.process_explainer.notes.read_notes@24555d9e0f
+  - cosa.agents.process_explainer.notes.save_notes@1fc863e3aa
+  - cosa.agents.process_explainer.notes.touch_waiting@d6469c85c4
+  - cosa.agents.process_explainer.notes.wait_for_notes@00263d94dd
+---
+# Process explainer: narration and chart notes
+What runs after a preview: narrating it, or sending notes about its charts. Both start on [[process-explainer-viewer]].
+
+## Narration (`narrate.py`)
+- `make_compose( job, directory )` builds the function the demo narration job runs ([[demo-video-gallery-and-narration]]). It checks the run again and buys nothing if it may not be narrated.
+- It renews the claim after the checks, each sentence, the drawing and the joining. Progress updates one line in place for voicing and one for drawing.
+- `spoken_text` gives the words from the scene copy, so a hand-edited `narration.txt` changes nothing.
+- `copy_back_note` names the copy-back command on the finished card when edited words are not copied back.
+
+## Chart notes (`notes.py`)
+- `save_notes` writes `notes.json`, one trimmed text per scene. It raises `NotesRefused` for an unknown scene, all-empty notes or notes already answered.
+- `read_notes` returns the notes or `None`. `is_unanswered` says whether no new run has answered them.
+- `mark_answered` writes the answering run's id, under the folder's lock.
+- `wait_for_notes` polls for notes, calling `touch_waiting` before each look. `main` is that waiting command: it exits 0 with notes, 1 with none, 2 without a folder.
+- `claude_is_working` is true when the waiting file was refreshed within the freshness window.
+
+## Don't
+- Don't send notes and expect to narrate that run. A new preview run answers them.

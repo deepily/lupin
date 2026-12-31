@@ -43,7 +43,7 @@ VM_DEEPILY_DATA_DIR="/mnt/lupin-data/projects-data"
 # The gitignored esbuild bundles the pages load from static/dist/. The compose file bind-mounts the VM checkout's
 # ./src over the image's, so the image's copy is hidden and the checkout must carry them; git cannot (bug 527fec6e).
 # One name per build-*.sh in package.json's "build" script; preflight-vm-lib.sh keeps the same list.
-DIST_BUNDLES="multiplexer console doc-podcast"
+DIST_BUNDLES="multiplexer console doc-podcast explainer-preview"
 # The CPU VM (post GPU→CPU downgrade) runs the cloud-GPU topology: model-server on Cloud Run,
 # NO local nvidia container. Using cloud-test.yml here recreates a local GPU model-server that
 # cannot start on the CPU VM ("could not select device driver nvidia"). Source of truth:
@@ -92,6 +92,8 @@ SSH_KEEPALIVE="--ssh-flag=-oServerAliveInterval=60 --ssh-flag=-oServerAliveCount
 ARBITER_SERVICE="lupin-arbiter-app.service"      # host systemd --user unit for the :8001 arbiter
 ARBITER_PORT=8001                                # in-VM arbiter port (host systemd --user)
 
+# A harness run on the VM keeps a file here; see refuse_while_held. A test points it elsewhere.
+VM_HOLD_DIR="${LUPIN_VM_HOLD_DIR:-/mnt/lupin-data/reuse-experiment/HOLD.d}"
 DRY_RUN=0
 
 log()  { echo "[lupin-vm] $*"; }
@@ -201,6 +203,7 @@ Sibling repos (the VM has no git creds — archive+SCP a LOCAL checkout):
   push-repo <local-path> [dest-name]
                          copy a local git repo (tracked files @ HEAD) to /mnt/lupin-data/<dest-name>,
                          a sibling of lupin. e.g. push-repo ../planning-is-prompting
+                         Writes /mnt/lupin-data/<dest-name>.source-ref: the commit shipped and when.
 
 Update lupin ON the VM (refresh its bundle 'remote' from THIS dev checkout):
   push-bundle [branch] [--checkout]
@@ -210,7 +213,7 @@ Update lupin ON the VM (refresh its bundle 'remote' from THIS dev checkout):
                          Code-sync ONLY — does NOT restart the servers.
 
 Full deploy (bundle -> checkout -> restart BOTH servers -> verify) — RUN FROM THE DEV BOX:
-  deploy [branch] [--discard-vm-changes]
+  deploy [branch] [--discard-vm-changes] [--restart-not-before <epoch>]
                          one-shot: push-bundle --checkout, then force-recreate :$APP_PORT $REST_SERVICE
                          (compose) + restart :$ARBITER_PORT arbiter (systemd --user), then probe
                          /health on both. Neither server hot-reloads on the VM, so both are bounced.
@@ -281,7 +284,7 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           on the VM starts every seat without the key and the reuse tools answer KEY_UNREADABLE.
                           The value travels on stdin: it is never in a command line, a log or this verb's output.
                           It says only set / replaced / unchanged. deploy runs it after the code sync.
-  push-dist [commit]    ship the built static/dist bundles (multiplexer, console, doc-podcast) to the
+  push-dist [commit]    ship the built static/dist bundles (multiplexer, console, doc-podcast, explainer-preview) to the
                           VM checkout, which git cannot carry. With a commit, build them from it in a
                           detached tree and stamp it; deploy does this with the commit it bundled.
                           With none, ship this checkout's own: prints each bundle's build time beside
@@ -295,6 +298,36 @@ Dev-box CLI parity (make the VM host feel like your dev box) — RUN FROM THE DE
                           refuses, writing nothing, if no Python on the host can import the job. Warns
                           if ~/.lupin/reuse-vector-refresh.env is absent (push-test-mock-login writes it).
                           Ends by printing the cron status. A person runs it, never a Claude seat.
+
+Harness runs:
+  harness-setup <branch>
+                         put the clone (at the branch's committed tip), the sheet files, sheet-config.json and
+                         variables.env in the experiment folder on the VM. Set LUPIN_REUSE_JEV_PACK_SIZE,
+                         LUPIN_REUSE_JEV_TOKEN_CEILING first. It makes the experiment database's passwords on the VM. It builds
+                         no venv and no database (harness-provision does). It refuses while a hold file is there. It checks that the freeze
+                         point of LUPIN_VM_SHEET_FREEZE (default F1) is in the sheet folder it sends.
+  harness-provision      after harness-setup and install-cli: build the clone's .venv with
+                         Chromium (sudo for its system libraries), start a database server of its own on 127.0.0.1
+                         (LUPIN_VM_EXPERIMENT_DB_PORT, default 5433), make its roles and try the test login. A run
+                         is given no model key: it calls the key proxy on port LUPIN_VM_EXPERIMENT_PROXY_PORT,
+                         default 17999. It
+                         refuses while a hold file is there. --dry-run prints every remote command.
+  harness-run <run-id> <driver args>
+                         start one run on the VM as the unit reuse-run-<run-id>, from the clone in /mnt/lupin-data/reuse-experiment
+                         with its variables.env and sheet-config.json. It adds --run-id, --repo-root, --data-root,
+                         --hold-dir, --keep-hold-on-failure, --status-dir, --workflow-stamp, --sheet-config and
+                         --sheet-freeze (LUPIN_VM_SHEET_FREEZE, default F1) itself. Follow it on the VM with
+                         journalctl --user -u reuse-run-<run-id> -f
+                         and stop it there with  systemctl --user stop reuse-run-<run-id>
+                         A stopped run cleans up after itself for up to LUPIN_VM_STOP_SECONDS (default 900), then it is
+                         killed. Either way a last step removes its seats, container, database and hold file, and
+                         writes status/<run-id>.end.json in the experiment folder. It refuses while another run holds the VM.
+  harness-cleanup <run-id>
+                         do that last step by hand, such as after a reboot of the VM. It refuses while the run is alive.
+
+Hold files: while any file is in $VM_HOLD_DIR on the VM, deploy, push-bundle --checkout, push-repo,
+push-env, install-voice, svc up|down|restart, vm-stop and vm-suspend refuse and name it. A harness run writes
+its own file there; harness-cleanup removes one a crashed run left. LUPIN_VM_HOLD_DIR names another folder.
 
 Env: LUPIN_GCP_PROJECT_ID (required), LUPIN_VM_NAME, LUPIN_VM_ZONE
      LUPIN_VM_DEV_EMAIL (push-env only, required there): the notify target address; read from the
@@ -425,7 +458,8 @@ remote_test_compose() {
 # ---- the kernel's settings check, against a commit of this checkout --------
 # $1 = the ref about to be deployed. Sends that ref's settings files (never the working tree) to a temporary folder on
 # the VM and runs the kernel's own checker on it, then removes the folder. Nothing in the VM's checkout is touched.
-# Exit 0 no fault, 1 the checker named a fault (the deploy stops), 3 not checked: no kernel checker on the VM, or it
+# Exit 0 no fault, or findings while the kernel has its check suspended (a warning counts them); 1 the checker named a
+# fault (the deploy stops); 3 not checked: no kernel checker on the VM, or it
 # could not run. A breakage in the other repository must not stall every lupin deploy, so 3 only warns.
 vm_kernel_settings_check() {
     local ref="${1:-HEAD}" rc rc_ssh out kc_root
@@ -458,10 +492,43 @@ vm_kernel_settings_check() {
     rc=0; pfv_kernel_check_verdict "$rc_ssh" "$out" >/dev/null || rc=$?
     case "$rc" in
         0) log "[OK]    the kernel's settings check found no fault in $ref" ;;
+        4) log "[WARN]  the kernel's settings check is suspended, so it refuses nothing; $ref has $( grep -c '^suspended:' <<< "$out" ) finding(s) it would refuse otherwise (above)"; rc=0 ;;
         1) log "[FAIL]  the kernel's settings check found a fault in $ref (above): the kernel would refuse to start on this deploy" ;;
         *) log "[WARN]  the kernel's settings check did NOT run, or gave no fault count (exit $rc_ssh); $ref is unchecked for the kernel's keys" ;;
     esac
     return "$rc"
+}
+
+# ---- hold a deploy's restart until the warned seats have had their time ----
+# $1 = epoch second by this host's clock; 0 or a past second waits for nothing.
+wait_for_epoch() {
+    local wait_s=$(( $1 - $( date +%s ) ))
+    if [ "$wait_s" -gt 0 ]; then
+        log "waiting ${wait_s}s before the restart: the VM's seats were warned and have until then"
+        sleep "$wait_s"
+    fi
+}
+
+# ---- hold files of a running experiment (plan 3, section 7.4.2, item 4) ----
+# A harness run on the VM writes its own file in $VM_HOLD_DIR and removes it at the end. While any file is there,
+# every verb that would change or stop the VM refuses and names it. harness-cleanup removes the file a crashed run left.
+# A check that cannot be made refuses too, so a stopped VM is started before vm-stop or vm-suspend.
+# $1 = the verb. --dry-run contacts nothing. Call after require_project.
+refuse_while_held() {
+    if [ "$DRY_RUN" -eq 1 ]; then
+        log "(dry-run) would refuse '$1' while any file is in $VM_NAME:$VM_HOLD_DIR"
+        return 0
+    fi
+    local out held
+    out="$( gcloud compute ssh "$VM_NAME" \
+        --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
+        --command "if sudo test -e $VM_HOLD_DIR; then sudo find $VM_HOLD_DIR -mindepth 1 -printf 'HELD_BY %p\\n'; fi" </dev/null )" \
+        || die "$1 refused: could not look for hold files in $VM_NAME:$VM_HOLD_DIR, so nothing was changed. Is the VM running (vm-start)?"
+    held="$( sed -n 's/^HELD_BY //p' <<< "$out" )"
+    [ -z "$held" ] && return 0
+    die "$1 refused: a run holds $VM_NAME, so nothing was changed. Hold files:
+$held
+If the run that wrote a file has crashed, a person runs harness-cleanup with the run id, which is the file's name, and then $1 again."
 }
 
 # ---- run one script on the VM, or print it under --dry-run ----------------
@@ -688,6 +755,7 @@ case "$SUBCMD" in
 
     vm-stop)
         require_project
+        refuse_while_held vm-stop
         runit gcloud compute instances stop "$VM_NAME" \
             --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID"
         ;;
@@ -696,6 +764,7 @@ case "$SUBCMD" in
         # Put a RUNNING instance back to SUSPENDED, the state vm-start resumes from. The daily test
         # promotion uses it to leave the VM as it found it.
         require_project
+        refuse_while_held vm-suspend
         runit gcloud compute instances suspend "$VM_NAME" \
             --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID"
         ;;
@@ -718,6 +787,9 @@ case "$SUBCMD" in
 
     svc)
         action="${1:-}"
+        case "$action" in
+            up|down|restart) require_project; refuse_while_held "svc $action" ;;
+        esac
         case "$action" in
             status)  remote_compose "ps" ;;
             # Bare `up -d` (no service) is the whole-graph bring-up — running socket-init IS
@@ -935,12 +1007,17 @@ case "$SUBCMD" in
         esac
         DATA_ROOT="/mnt/lupin-data"
         require_project
+        refuse_while_held push-repo
+        # One commit for the archive and for the stamp, so a commit made during the push cannot split them.
+        SOURCE_SHA="$( git -C "$LOCAL_PATH" rev-parse --verify HEAD )" || die "push-repo: $LOCAL_PATH has no commit at HEAD"
+        # The shipped tree has no .git, so this file beside it is how the VM knows what it holds.
+        STAMP="$DATA_ROOT/$DEST_NAME.source-ref"
         TARBALL="$( mktemp -t "lupin-pushrepo-XXXXXX.tar.gz" )"
         log "archiving $LOCAL_PATH @ HEAD -> $DEST_NAME.tar.gz"
         if [ "$DRY_RUN" -eq 1 ]; then
-            log "(dry-run) would: git archive HEAD | gzip; gcloud compute scp -> VM:/tmp; sudo tar -xz into $DATA_ROOT/.push-staging-$DEST_NAME; only then empty $DATA_ROOT/$DEST_NAME in place and move the staged entries in; chown 1001"
+            log "(dry-run) would: git archive HEAD | gzip; gcloud compute scp -> VM:/tmp; sudo tar -xz into $DATA_ROOT/.push-staging-$DEST_NAME; only then empty $DATA_ROOT/$DEST_NAME in place and move the staged entries in; chown 1001; stamp $STAMP = '$SOURCE_SHA <utc ts> push-repo'"
         else
-            git -C "$LOCAL_PATH" archive --format=tar --prefix="$DEST_NAME/" HEAD | gzip > "$TARBALL" \
+            git -C "$LOCAL_PATH" archive --format=tar --prefix="$DEST_NAME/" "$SOURCE_SHA" | gzip > "$TARBALL" \
                 || die "git archive failed"
             log "scp -> $VM_NAME:/tmp/$DEST_NAME.tar.gz"
             gcloud compute scp "$TARBALL" "$VM_NAME:/tmp/$DEST_NAME.tar.gz" \
@@ -953,7 +1030,7 @@ case "$SUBCMD" in
             log "extracting on VM into $STAGE, then into $DEST, emptied in place so its inode survives (owner 1001)"
             gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
-                --command "sudo rm -rf $STAGE && sudo mkdir -p $STAGE && if ! sudo tar -xzf /tmp/$DEST_NAME.tar.gz -C $STAGE --strip-components=1; then sudo rm -rf $STAGE; rm -f /tmp/$DEST_NAME.tar.gz; echo 'EXTRACT FAILED $DEST: the existing copy was left as it was'; exit 1; fi && sudo mkdir -p $DEST && sudo find $DEST -mindepth 1 -delete && sudo find $STAGE -mindepth 1 -maxdepth 1 -exec mv -t $DEST {} + && sudo rmdir $STAGE && sudo chown -R 1001:1001 $DEST && rm -f /tmp/$DEST_NAME.tar.gz && echo INSTALLED $DEST && ls -ld $DEST"
+                --command "sudo rm -rf $STAGE && sudo mkdir -p $STAGE && if ! sudo tar -xzf /tmp/$DEST_NAME.tar.gz -C $STAGE --strip-components=1; then sudo rm -rf $STAGE; rm -f /tmp/$DEST_NAME.tar.gz; echo 'EXTRACT FAILED $DEST: the existing copy was left as it was'; exit 1; fi && sudo mkdir -p $DEST && sudo rm -f $STAMP && sudo find $DEST -mindepth 1 -delete && sudo find $STAGE -mindepth 1 -maxdepth 1 -exec mv -t $DEST {} + && sudo rmdir $STAGE && sudo chown -R 1001:1001 $DEST && echo $SOURCE_SHA \$( date -u +%FT%TZ ) push-repo | sudo tee $STAMP >/dev/null && sudo chown 1001:1001 $STAMP && rm -f /tmp/$DEST_NAME.tar.gz && echo INSTALLED $DEST && ls -ld $DEST"
             rm -f "$TARBALL"
         fi
         ;;
@@ -992,6 +1069,7 @@ case "$SUBCMD" in
                             fi ;;
             esac
         done
+        if [ -n "$DO_CHECKOUT" ]; then require_project; refuse_while_held "push-bundle --checkout"; fi
         do_push_bundle "$BRANCH" "$DO_CHECKOUT"
         # POST-checkout preflight (row 4aa2b9d5). ONLY when the working tree actually
         # MOVED — a fetch-only run changes no code, so there is nothing new to assert
@@ -1052,16 +1130,24 @@ case "$SUBCMD" in
         #   3. restart :8001 arbiter (host `systemd --user` unit — reload=False by design),
         #   4. verify: print the checked-out HEAD and probe /health on :7999 and :8001.
         #
-        #   deploy [branch] [--discard-vm-changes]   branch defaults to this repo's current branch
+        #   deploy [branch] [--discard-vm-changes] [--restart-not-before <epoch>]   branch defaults to this repo's current branch
+        #   --restart-not-before: wait, just before step 2, until this host's clock reads that epoch second. The test
+        #   promotion warned the VM's seats and gives them until then (row ef5023d9).
         require_project
         DEPLOY_BRANCH=""
-        for a in "$@"; do
-            case "$a" in
+        RESTART_NOT_BEFORE=0
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
                 --discard-vm-changes) DISCARD_VM_CHANGES=1 ;;
-                --*)                  die "deploy: unknown flag $a" ;;
-                *)                    DEPLOY_BRANCH="$a" ;;
+                --restart-not-before)
+                    case "${2:-}" in ''|*[!0-9]*) die "deploy: --restart-not-before needs an epoch second, got '${2:-}'" ;; esac
+                    RESTART_NOT_BEFORE="$2"; shift ;;
+                --*)                  die "deploy: unknown flag $1" ;;
+                *)                    DEPLOY_BRANCH="$1" ;;
             esac
+            shift
         done
+        refuse_while_held deploy
         # 0. PRE-flight (Rick's ruling 2026-07-26 — run BOTH arms). Answers "is this VM fit
         #    to deploy onto?" BEFORE anything is touched. Skips B-parity (HEAD is about to
         #    change) and D (the server is about to restart). A blocking failure here aborts
@@ -1217,14 +1303,24 @@ if grep -Fxq $TEST_REST_SERVICE <<< \"\$all_names\"; then
 else
   echo 'overlay $TEST_REST_SERVICE is not on this VM; skipped'
 fi
+echo '== switch flips made on this server panel =='
+sudo docker exec -w /var/lupin -e PYTHONPATH=/var/lupin/src $REST_CONTAINER python -m cosa.rest.cron_job_switches reapply || echo 'WARN: the recorded switch flips were not re-applied (above), so the panel shows the deployed values'
+echo '== settings block the host cron jobs read =='
+bash src/scripts/lib/set-host-config-block.sh $COMPOSE_FILE || echo 'WARN: the host settings block was not written (above), so cron jobs keep reading the Development switches'
 echo '== install git hooks (pre-commit, pre-push) =='
 bash src/scripts/install-git-hooks.sh || echo 'WARN: git hook install reported a problem (above); the post-deploy preflight below will say which hook is missing'
+echo '== host tool venv: claude-agent-sdk at the pin =='
+bash src/scripts/lib/sync-host-sdk-pin.sh pyproject.toml || echo 'WARN: the tool venv was not brought to the SDK pin (above); the post-deploy preflight below says what it holds'
+echo '== host Node packages: npm ci =='
+bash src/scripts/lib/sync-host-node-modules.sh $VM_ROOT || echo 'WARN: node_modules was not filled (above), so the duplicate check cannot run until it is'
 echo '== [4/4] POST-deploy preflight (--phase post) =='
 bash src/scripts/preflight-vm.sh --phase post || echo 'POST-deploy preflight reported BLOCKING failures (above). NOT rolling back — a rollback on a half-applied deploy is more dangerous than a named failure. Fix forward.'"
         if [ "$DRY_RUN" -eq 1 ]; then
+            if [ "$RESTART_NOT_BEFORE" -gt 0 ]; then log "(dry-run) would hold the restart until epoch second $RESTART_NOT_BEFORE"; fi
             log "(dry-run) restart+verify on VM:"
             printf '%s\n' "$RESTART_CMD" >&2
         else
+            wait_for_epoch "$RESTART_NOT_BEFORE"
             log "restarting :$APP_PORT rest + :$ARBITER_PORT arbiter, then verifying"
             gcloud compute ssh "$VM_NAME" \
                 --zone="$VM_ZONE" --project="$LUPIN_GCP_PROJECT_ID" --tunnel-through-iap \
@@ -1603,6 +1699,7 @@ echo \"\$registered\" | while IFS=\$'\\t' read -r scope value; do
 done
 hooks=\"\$( pfv_cc_hooks_status \"\$HOME/.claude/settings.json\" $VM_ROOT/src/conf/claude-code-hooks.json $VM_ROOT/src/scripts/lib )\" || { rc=\$?; echo \"HOOK READBACK FAILED (rc=\$rc; 1 = a hook type or template hook is missing, 2 = unreadable, 3 = unparseable, 4 = cannot compare): \$hooks\" >&2; echo \"  a refused hook merge leaves the old hooks: check settings.json holds no hook the template lacks, then re-run from the dev box with LUPIN_INSTALL_FORCE_HOOKS=1\" >&2; exit \$rc; }
 echo \"hooks: every template hook command is in settings.json\""
+        refuse_while_held install-voice
         if [ "$DRY_RUN" -eq 1 ]; then
             log "(dry-run) register cosa-voice on VM:"
             printf '%s\n' "$RCMD_VOICE" >&2
@@ -1613,6 +1710,13 @@ echo \"hooks: every template hook command is in settings.json\""
                 --command "$RCMD_VOICE"
         fi
         ;;
+    harness-run|harness-cleanup|harness-setup|harness-provision)
+        # The verbs of the harness live in a library of their own. The arm trees leave it out, so a seat there cannot read it.
+        HARNESS_VERBS="$( dirname "${BASH_SOURCE[0]}" )/lib/reuse-harness-vm.sh"
+        [ -f "$HARNESS_VERBS" ] || die "$SUBCMD is not in this checkout: no $HARNESS_VERBS"
+        . "$HARNESS_VERBS"
+        ;;
+
     push-env)
         # Sync your dev-box shell environment to the VM host so both feel identical. SCPs your alias
         # file + the uppercase generator, REGENERATES the uppercase aliases ON the VM (from the just-
@@ -1623,6 +1727,7 @@ echo \"hooks: every template hook command is in settings.json\""
         UC_GEN="$HOME/.bash_aliases_to_uc.py"
         [ -f "$ALIASES" ] || die "no $ALIASES on the dev box"
         [ -f "$UC_GEN" ]  || die "no $UC_GEN on the dev box (the uppercase-alias generator)"
+        refuse_while_held push-env
         # NOTE: LUPIN_API_KEY is NOT shipped by push-env. The notify() X-API-Key (ck_live_) is
         # validated per-DATABASE (hash in the server's api_keys table). The VM runs its own test DB,
         # so the dev-box key can never validate there — a VM key must be MINTED against the VM DB
@@ -2123,8 +2228,9 @@ export LUPIN_CONFIG_MGR_CLI_ARGS
 [ -r \"\$HOME/.lupin/reuse-vector-refresh.env\" ] || echo \"WARN: \$HOME/.lupin/reuse-vector-refresh.env is missing, so the refresh cannot log in; run lupin-vm.sh push-test-mock-login $IR_WHERE\"
 cd '$IR_ROOT'
 $IR_PREP
-# cron_generate writes the one job's lines (--only leaves every other crontab line alone). The VM has no .venv.
-CGPY=\"\$LUPIN_ROOT/.venv/bin/python\"; [ -x \"\$CGPY\" ] || CGPY=\"\$HOME/.venv-lupin-mcp/bin/python\"
+# cron_generate writes the one job's lines (--only leaves every other crontab line alone). cron-job.sh picks the
+# interpreter: the VM's checkout has a .venv that cannot import requests, so an executable check is not enough (2026-12-30).
+CGPY=\"\$( src/scripts/cron-job.sh --which-python )\"
 $IR_BACKUP
 PYTHONPATH=\"\$LUPIN_ROOT/src\" \"\$CGPY\" -m lupin_mcp.cron_generate --only vector-refresh-lupin --install
 bash src/scripts/reuse-vector-refresh.sh --status"

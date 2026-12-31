@@ -19,7 +19,7 @@ import pytest
 
 import cosa.agents.principle_learner.principles_call as pc
 import cosa.rest.db.database as database
-from cosa.agents.prediction_engine.principles_forecast import CAP_KEY, SWITCH_KEY, CapGate
+from cosa.agents.prediction_engine.principles_forecast import CAP_KEY, SWITCH_KEY, CapGate, version_suffix
 from cosa.agents.principle_learner import extractor_job
 from cosa.agents.principle_learner.extractor_prompt import PROMPT_VERSION, extractor_version_of
 from cosa.research.preference_replay.arm_summary import per_arm_summary, render_summary
@@ -88,7 +88,7 @@ def test_the_call_is_the_baselines_prompt_plus_the_block_and_stores_a_principles
     assert result == { "status": "ran", "reason": None } and len( c0.calls ) == 1
     assert ( call[ "model" ], call[ "system" ], call[ "timeout" ] ) == ( "haiku-x", "SYSTEM", 30 )
     assert "link what you ask me to approve" in call[ "user" ] and call[ "user" ].startswith( "USER prompt for Which plan?" )
-    assert ( row.arm, row.displayed, row.predictor_version, row.evidence_ids ) == ( "B1", False, "c0-v1+principles", [ str( pid ) ] )
+    assert ( row.arm, row.displayed, row.predictor_version, row.evidence_ids ) == ( "B1", False, "c0-v1" + version_suffix(), [ str( pid ) ] )
 
 
 def test_the_baseline_gate_and_embedder_default_to_this_processs_own( factory, monkeypatch ):

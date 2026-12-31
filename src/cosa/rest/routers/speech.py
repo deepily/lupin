@@ -27,6 +27,7 @@ import torch
 from openai import OpenAI
 import cosa.utils.util as du
 from cosa.utils.speech_text import strip_markdown_links_for_speech
+from cosa.utils.testing_server import in_testing_server
 from cosa.rest.websocket_manager import WebSocketManager
 from cosa.memory.input_and_output_table import InputAndOutputTable
 from cosa.memory.speech_to_text_provider import ModelServerHTTPError, SpeechToTextProvider
@@ -758,36 +759,52 @@ def validate_tts_request( session_id, msg, tag, check_params=None ):
     return session_id, strip_markdown_links_for_speech( msg ).strip()
 
 
-def require_live_session( ws_manager, session_id, user_id, tag, debug=False ):
+# How long a speech request waits for a connected socket to sign in: three seconds in all
+SIGN_IN_CHECKS        = 15
+SIGN_IN_CHECK_SECONDS = 0.2
+
+
+async def require_live_session( ws_manager, session_id, user_id, tag, debug=False ):
     """
-    Register the session and require a live WebSocket, for both TTS endpoints.
+    Require a live WebSocket session of the caller's own, for both TTS endpoints.
 
     Requires:
+        - user_id is the signed-in caller's uid
         - tag names the endpoint in the log lines, for example "TTS"
 
     Ensures:
-        - the session is registered with user_id
-        - returns None when the session is connected
+        - returns None when the session is connected and belongs to user_id
+        - an open socket with no owner is given three seconds to sign in, when nobody else has the session
+        - the wait also covers a page that replaces that socket, and it never blocks the event loop
+        - naming a session with no owner never claims it, and a refused request registers nothing
+        - every other refusal comes at once, with the same answer
+        - so a slow refusal does reveal one thing: the id named an open socket not yet signed in
 
     Raises:
-        - HTTPException 404 when the session has no WebSocket connection
+        - HTTPException 404 when the session is not connected, has no owner or belongs to another user
     """
-    if debug: print( f"[{tag}-DEBUG] Registering session {session_id} for user {user_id}" )
-    ws_manager.register_session_user( session_id, user_id )
+    if ws_manager.is_connected( session_id ) or session_id in ws_manager.sockets_awaiting_sign_in.values():
+        for _ in range( SIGN_IN_CHECKS ):
+            if ws_manager.session_to_user.get( session_id ) is not None: break
+            await asyncio.sleep( SIGN_IN_CHECK_SECONDS )
 
     is_connected = ws_manager.is_connected( session_id )
-    if debug: print( f"[{tag}-DEBUG] WebSocket connection check for {session_id}: {is_connected}" )
+    is_own       = ws_manager.session_to_user.get( session_id ) == user_id
+    if debug: print( f"[{tag}-DEBUG] Session check for {session_id}: connected={is_connected}, belongs to {user_id}={is_own}" )
 
-    if not is_connected:
-        print( f"[{tag}-ERROR] No WebSocket connection for session {session_id}" )
+    # One answer for every refusal, whatever its cause
+    if not is_connected or not is_own:
+        print( f"[{tag}-ERROR] No WebSocket connection of user {user_id} for session {session_id}" )
         if debug: print( f"[{tag}-DEBUG] Active connections: {list( ws_manager.active_connections.keys() )}" )
         raise HTTPException( status_code=404, detail="Audio connection lost. Please refresh the page and try again." )
+
+    ws_manager.register_session_user( session_id, user_id )
 
 
 @router.post(
     "/get-speech",
     summary     = "Synthesize speech (OpenAI)",
-    description = "Generate TTS audio via OpenAI and stream to the client's WebSocket session."
+    description = "Generate TTS audio via OpenAI and stream to the caller's own WebSocket session. Any other session answers 404."
 )
 async def get_tts_audio(
     request: Request,
@@ -806,8 +823,7 @@ async def get_tts_audio(
         - ws_manager and active_tasks are properly initialized
         
     Ensures:
-        - Session is registered with authenticated user for tracking
-        - WebSocket connection status is verified before processing
+        - Speaks only into a connected session of the caller's, waiting three seconds for its sign-in
         - TTS streaming task is created and managed in background
         - Returns immediate status response without blocking
         - Active task is tracked in active_tasks dictionary
@@ -815,15 +831,16 @@ async def get_tts_audio(
         
     Raises:
         - HTTPException with 400 status if session_id or text missing
-        - HTTPException with 404 status if WebSocket connection not found
+        - HTTPException with 403 status on the testing server, which starts no paid OpenAI speech
+        - HTTPException with 404 status if the session is not connected or is not the caller's
         - HTTPException with 500 status if TTS generation setup fails
-        
+
     Args:
         request: FastAPI request containing JSON with session_id and text
         ws_manager: WebSocket manager for connection handling
         active_tasks: Dictionary for background task management
         current_user_id: Authenticated user identifier
-        
+
     Returns:
         JSONResponse: Immediate status confirmation with session details
     """
@@ -854,7 +871,10 @@ async def get_tts_audio(
 
         session_id, msg = validate_tts_request( session_id, msg, "TTS" )
 
-        require_live_session( ws_manager, session_id, current_user_id, "TTS", app_debug and app_verbose )
+        if in_testing_server():
+            raise HTTPException( status_code=403, detail="OpenAI speech is switched off on the testing server." )
+
+        await require_live_session( ws_manager, session_id, current_user_id, "TTS", app_debug and app_verbose )
 
         if app_debug and app_verbose: print(f"[TTS-SUCCESS] Starting TTS for session: {session_id}, msg: '{msg}'")
         
@@ -878,7 +898,7 @@ async def get_tts_audio(
 @router.post(
     "/get-speech-elevenlabs",
     summary     = "Synthesize speech (ElevenLabs)",
-    description = "Generate low-latency TTS audio via ElevenLabs and stream to WebSocket."
+    description = "Generate low-latency TTS audio via ElevenLabs and stream to the caller's own WebSocket session. Any other session answers 404."
 )
 async def get_tts_audio_elevenlabs(
     request: Request,
@@ -899,8 +919,7 @@ async def get_tts_audio_elevenlabs(
         - Optional voice_id, stability, and similarity_boost parameters are valid
         
     Ensures:
-        - Session is registered with authenticated user for tracking
-        - WebSocket connection status is verified before processing
+        - Speaks only into a connected session of the caller's, waiting three seconds for its sign-in
         - ElevenLabs TTS streaming task is created and managed in background
         - Returns immediate status response with provider and voice information
         - Active task is tracked in active_tasks dictionary
@@ -909,7 +928,7 @@ async def get_tts_audio_elevenlabs(
         
     Raises:
         - HTTPException with 400 status if session_id or text missing
-        - HTTPException with 404 status if WebSocket connection not found
+        - HTTPException with 404 status if the session is not connected or is not the caller's
         - HTTPException with 500 status if ElevenLabs TTS setup fails
         
     Args:
@@ -975,7 +994,7 @@ async def get_tts_audio_elevenlabs(
             if debug_simulate_error:
                 print(f"[TTS-ELEVENLABS-DEBUG] 🧪 Debug mode: Error simulation enabled for this request")
 
-        require_live_session( ws_manager, session_id, current_user_id, "TTS-ELEVENLABS", app_debug and app_verbose )
+        await require_live_session( ws_manager, session_id, current_user_id, "TTS-ELEVENLABS", app_debug and app_verbose )
 
         if app_debug and app_verbose: print(f"[TTS-ELEVENLABS-SUCCESS] Starting ElevenLabs TTS for session: {session_id}, msg: '{msg}'")
         

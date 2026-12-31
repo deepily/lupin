@@ -65,7 +65,7 @@ First message a client must send after connecting to `/ws/queue/{session_id}`.
 
 ### `auth_error` (Server → Client)
 
-Sent immediately before the server closes the connection.
+The queue server closes the socket right after it, with code 4001. The audio server leaves the socket open, so the client can send `auth_request` again.
 
 ```json
 {

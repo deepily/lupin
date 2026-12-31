@@ -98,11 +98,13 @@ async function refreshToken() {
     body: JSON.stringify({ refresh_token: refresh })
   });
 
-  if ( !response.ok ) {
-    // Refresh failed - redirect to login
+  if ( response.status === 401 ) {
+    // The refresh token is bad - redirect to login
     window.location.href = '/login';
     return;
   }
+  // A 503 says nothing about the token: keep it and try again later
+  if ( !response.ok ) throw new Error( `Refresh not answered: ${response.status}` );
 
   const data = await response.json();
   localStorage.setItem( 'access_token', data.tokens.access_token );
@@ -235,9 +237,11 @@ class AuthService {
     }
 
     this.refreshInProgress = (async () => {
+      let sessionOver = false;
       try {
         const refreshToken = localStorage.getItem( this.refreshTokenKey );
         if ( !refreshToken ) {
+          sessionOver = true;
           throw new Error( 'No refresh token available' );
         }
 
@@ -248,6 +252,7 @@ class AuthService {
         });
 
         if ( !response.ok ) {
+          sessionOver = response.status === 401;  // a 503 says nothing about the token
           throw new Error( 'Refresh failed' );
         }
 
@@ -260,10 +265,12 @@ class AuthService {
         return data.tokens.access_token;
 
       } catch ( error ) {
-        // Refresh failed - clear tokens and redirect to login
-        localStorage.removeItem( this.accessTokenKey );
-        localStorage.removeItem( this.refreshTokenKey );
-        window.location.href = '/login';
+        // Clear tokens and redirect to login only when the refresh token is missing or bad
+        if ( sessionOver ) {
+          localStorage.removeItem( this.accessTokenKey );
+          localStorage.removeItem( this.refreshTokenKey );
+          window.location.href = '/login';
+        }
         throw error;
 
       } finally {

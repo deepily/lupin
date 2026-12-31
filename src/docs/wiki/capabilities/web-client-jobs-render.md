@@ -3,7 +3,7 @@ capability: web-client-jobs-render
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - src.lupin_app.static.js.multiplexer.jobs.jobsRender.el@b8269a10a4
-  - src.lupin_app.static.js.multiplexer.jobs.jobsRender.runNowBlock@3c0553f301
+  - src.lupin_app.static.js.multiplexer.jobs.jobsRender.runNowBlock@0b8a2f82e9
   - src.lupin_app.static.js.multiplexer.jobs.jobsRender.itemId@e66f8d44b3
   - src.lupin_app.static.js.multiplexer.jobs.jobsRender.abstractIndicator@70e25c608a
   - src.lupin_app.static.js.multiplexer.jobs.jobsRender.switchCells@c92d6c920c
@@ -26,6 +26,6 @@ Builds the one jobs list from a merged summary. The wording comes from [[web-cli
 - The panel holds two lines. `lineTwo` has the Scan, Fix and Clears figures that apply, then the job's switch from `switchCells`. `lineThree` has Run now and the job's targets.
 - `switchCells` draws the schedule, the on or off word, who changed it and when, and whether the job reads it. It adds the drift, unreadable and off-while-the-host-is-off notes. It ends with the flip button and its error span. A click on the button goes to `actions.requestFlip`.
 - `targetLine` is one target as a compact line with its own status, last run and 📋.
-- `runNowBlock` appears only for the operator and a runnable job. A click disables the button, shows "Starting...", then the message or the failure, and re-enables it.
+- `runNowBlock` appears only for the operator and a runnable job. A click disables the button, shows "Starting...", then the message or the failure, and re-enables it. When `runOff` is set, the sentence is shown instead of the button.
 - `itemId` makes a safe element id from the job and target.
 - `renderAccordion` clears the mount and draws the switch note, a header row (`headerRow`) and then one item per job. The header names the seven columns. Service, Status and Last run are sort buttons (`arrow` marks the direction). The pick is kept per mount, so a poll redraws in the chosen order. It ends with the server's "switched off" line when there is one.

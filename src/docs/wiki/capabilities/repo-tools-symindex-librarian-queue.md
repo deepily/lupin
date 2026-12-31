@@ -12,7 +12,7 @@ pins:
   - cosa.repo.symindex.librarian_queue.clear_note@50a9c2fb3e
   - cosa.repo.symindex.librarian_queue.read_pending@cd24118452
   - cosa.repo.symindex.librarian_queue.write_pending@964e71e16c
-  - cosa.repo.symindex.librarian_queue.Librarian@e2e5ed07b8
+  - cosa.repo.symindex.librarian_queue.Librarian@a98dd91d5f
   - cosa.repo.symindex.wiki_lint.package_of@696be45858
 ---
 # Wiki librarian queue
@@ -25,7 +25,7 @@ Turns wiki lint findings into task-store rows. The daily tick ([[repo-tools-symi
 - `fingerprint` is a SHA-1 of the sorted JSON of the findings, so the order does not matter. `read_fingerprint` returns the last such line in a body, because an amendment appends and keeps the old text.
 
 ## `Librarian.sync( findings, index_sha )`
-- The store object needs `query( key )`, `create( payload )` and `amend( id, note )`, each returning `( ok, status, body )`. Rows carry the key `epic:wiki-librarian`, priority P5 by default and the owner and manager personas given. A second corpus passes its own `correlation_key` and `rollup_prefix`, so neither sync touches the other's rows.
+- The store object needs `query( key )`, `create( payload )`, `amend( id, note )` and `drop( id, reason )`. Each returns `( ok, status, body )`. Rows carry the key `epic:wiki-librarian`, priority P5 by default and the owner and manager personas given. A second corpus passes its own `correlation_key` and `rollup_prefix`, so neither sync touches the other's rows.
 - Every notice the librarian tells names the project the rows belong to.
 - A package with findings and no row gets a row. A changed fingerprint gets one amendment. An unchanged one is counted as unchanged.
 - A rollup whose package has no findings left is amended once with `clear_note`, which starts with `rollup-cleared:` and the index sha. The tick never closes it. `is_cleared` is true when the last clear notice sits after the last fingerprint, so findings that come back reopen the amendment path.
@@ -36,3 +36,4 @@ Turns wiki lint findings into task-store rows. The daily tick ([[repo-tools-symi
 - A create the store refuses is appended to the pending file and retried first on the next sync. `read_pending` skips lines that are not JSON objects. `write_pending` writes a temporary file and renames it, and an empty list removes the file.
 - `max_creates` caps create calls per sync, retries first. Rollups held back by the cap are counted as deferred and derived again next run.
 - `hold_or_create( title, body )` makes one row unless a row with that title is open, and is not subject to the cap.
+- `close_resolved( title, reason )` removes a pending create with that title and drops the open row. It answers `absent`, `closed`, `refused`, or `held` for a `not_approved` or `parked` row. The vector status check uses it ([[repo-tools-symindex-vectors-status]]).

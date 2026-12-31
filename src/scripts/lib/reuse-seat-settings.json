@@ -1,0 +1,85 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"@CHECKOUT@/.venv/bin/python3\" \"@CHECKOUT@/src/lupin_cli/claude_code/hooks/register_session.py\""
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"@CHECKOUT@/.venv/bin/python3\" \"@CHECKOUT@/src/lupin_cli/claude_code/hooks/post_tool_use.py\""
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"@CHECKOUT@/.venv/bin/python3\" \"@CHECKOUT@/src/lupin_cli/claude_code/hooks/pre_tool_use.py\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"@CHECKOUT@/.venv/bin/python3\" \"@CHECKOUT@/src/lupin_cli/claude_code/hooks/stop.py\""
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"@CHECKOUT@/.venv/bin/python3\" \"@CHECKOUT@/src/lupin_cli/claude_code/hooks/notification.py\""
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"@CHECKOUT@/.venv/bin/python3\" \"@CHECKOUT@/src/lupin_cli/claude_code/hooks/user_prompt_submit.py\""
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"@CHECKOUT@/.venv/bin/python3\" \"@CHECKOUT@/src/lupin_cli/claude_code/hooks/session_end.py\""
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"@CHECKOUT@/.venv/bin/python3\" \"@CHECKOUT@/src/lupin_cli/claude_code/hooks/permission_request.py\"",
+            "timeout": 30000
+          }
+        ]
+      }
+    ]
+  }
+}

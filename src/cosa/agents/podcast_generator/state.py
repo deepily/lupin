@@ -14,6 +14,19 @@ from datetime import datetime
 
 from .length import WORDS_PER_MINUTE, count_spoken_words
 
+# The speaker names the speech client has a voice for, in lower case. Any other name gets the female voice.
+VOICE_TYPE_BY_SPEAKER = {
+    "maria"     : "female",
+    "nora"      : "female",
+    "alex"      : "female",
+    "curious"   : "female",
+    "mr radio"  : "male",
+    "mr. radio" : "male",
+    "quentin"   : "male",
+    "jordan"    : "male",
+    "expert"    : "male",
+}
+
 
 class OrchestratorState( Enum ):
     """

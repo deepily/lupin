@@ -16,13 +16,15 @@ import { createApiClient } from "../api/ApiClient";
 import { createQueueTransport } from "../transport/QueueTransport";
 import { bootConsolePage, generateConsoleSessionId } from "./consolePage";
 
+const newConsoleSessionId = () => generateConsoleSessionId( Math.random );
+
 const result = bootConsolePage( {
   doc          : document,
   win          : window,
   location     : window.location,
   storage,
   bus          : eventBus,
-  newSessionId : () => generateConsoleSessionId( Math.random ),
+  newSessionId : newConsoleSessionId,
   connect      : () => {
     const authManager = createAuthManager( {
       refreshUrl       : "/auth/refresh",
@@ -33,7 +35,10 @@ const result = bootConsolePage( {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     return {
       api   : createApiClient( { baseUrl : window.location.origin, defaultTimeoutMs : 10_000, authManager } ),
-      queue : createQueueTransport( { authManager, bus : eventBus, baseUrl : `${ proto }//${ window.location.host }` } ),
+      queue : createQueueTransport( {
+        authManager, bus : eventBus, baseUrl : `${ proto }//${ window.location.host }`,
+        replaceSessionId : newConsoleSessionId,
+      } ),
     };
   },
 } );

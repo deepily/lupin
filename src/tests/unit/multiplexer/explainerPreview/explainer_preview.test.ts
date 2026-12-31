@@ -1,0 +1,952 @@
+// The process explainer's preview viewer, at /app/explainers/preview.
+//
+// Every case drives the real module over a real DOM (happy-dom). The server is a scripted ApiClient, and the window's
+// timer is a stand-in that records what was scheduled, so polling is read rather than waited for. The assertions name
+// what Rick sees: which sentence is lit, what is written beside a box, what was sent and when the page looks again.
+//
+// Run: npx tsx --test src/tests/unit/multiplexer/explainerPreview/explainer_preview.test.ts
+
+import { test, before, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { ApiError } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
+import type { ApiClient } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
+import {
+  VIEW_URL, REDRAW_URL, ACCEPT_URL, NOTES_URL, NARRATE_URL, VIEWER_URL, POLL_MS, IDS,
+  notesText, narrateWords, stageText, verdictText, canAccept, lineAt, videoChoice, playingWords, spanOf, refusalOf, videoLoader, bindExplainerPreview, loadTimeFormatter,
+} from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
+import type { LineView, RunView, PreviewWindowLike } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
+
+before( () => { if ( typeof globalThis.document === "undefined" ) GlobalRegistrator.register(); } );
+
+const RUN = "demo-20261217T170000Z-a1b2";
+const SHA = "a".repeat( 64 );
+
+test( "the page calls the explainer doors, written out", () => {
+  // The other cases compare against the imported constants, so this one pins the literals.
+  assert.deepEqual( [ VIEW_URL, REDRAW_URL, ACCEPT_URL, POLL_MS ], [ "/api/explainers/preview", "/api/explainers/redraw", "/api/explainers/accept", 3000 ] );
+} );
+
+function line( over: Partial<LineView> = {} ): LineView {
+  return { number: 1, text: "The phone asks the server to wait.", on: [], result: "pass", fault: null, reason: "ok", acceptance: null, accepted: false,
+           rests_on: "r1", start: 4, end: 6, narrated_start: null, narrated_end: null, ...over };
+}
+
+function runView( over: Partial<RunView> = {} ): RunView {
+  return {
+    run_id: RUN, answers: null, title: "How a snooze works", stage: "ready", stopped_because: null, busy: false,
+    checks: { result: "refused", cause: null, detail: null, quotes: [] }, target_seconds: 20, seconds: 12.4,
+    video: "/api/docs/file?path=preview.mp4", notes: null, may_narrate: true, why_not: null, narrator_note: null, narrated: false, narrated_video: null, claim_lost: null, scenes_sha256: SHA,
+    scenes: [
+      { name: "a-tap", quote: "The phone asks the server to wait.", lines: [
+        line(),
+        line( { number: 2, text: "The server keeps the reminder.", result: "refused", fault: "adds", reason: "The page says nothing of keeping.", rests_on: "r2", start: 6, end: 8 } ),
+      ] },
+      { name: "a-restart", quote: "nothing is lost on the way", lines: [ line( { text: "A restart loses nothing.", rests_on: "r3", start: 8, end: 10 } ) ] },
+    ],
+    ...over,
+  };
+}
+
+// ---- the helpers ----
+
+test( "stageText says where the run stands in plain words", () => {
+  assert.equal( stageText( runView() ), "The preview is ready." );
+  assert.equal( stageText( runView( { stage: "checking", busy: true } ) ), "Checking the quotes and the narration." );
+  assert.equal( stageText( runView( { stage: "ready", busy: true } ) ), "Another job is working on this run now, so the words cannot change." );
+  assert.equal( stageText( runView( { stage: "failed", stopped_because: "the drawing broke" } ) ), "This run failed: the drawing broke." );
+  assert.equal( stageText( runView( { stage: "failed" } ) ), "This run failed: no reason was recorded." );
+  assert.equal( stageText( runView( { stage: "something new" } ) ), "something new" );
+  assert.equal( stageText( runView( { stage: "narrating", busy: true } ) ), "Buying the speech, drawing the narrated video and joining it." );
+  const lost = { job_id: "px-1", at: "2026-12-17T22:00:00+00:00", because: "Run x is not held for this redraw any more." };
+  assert.equal( stageText( runView( { stage: "interrupted", claim_lost: lost } ) ), "This run lost its hold on the folder and stopped. Run x is not held for this redraw any more." );
+  assert.equal( stageText( runView( { stage: "checking", busy: true, claim_lost: lost } ) ), "Checking the quotes and the narration." );
+} );
+
+test( "verdictText names the fault, the reason and an acceptance", () => {
+  const at = ( iso: string ): string => `[${iso}]`;
+  assert.equal( verdictText( line(), at ), "Passed the checks." );
+  assert.equal( verdictText( line( { result: null } ), at ), "" );
+  assert.equal( verdictText( line( { result: "refused", fault: "adds", reason: "Not in the page." } ), at ),
+                "The judge refused this sentence: it says something the explainer does not say. Not in the page." );
+  assert.equal( verdictText( line( { result: "refused", fault: "misleads", reason: null } ), at ), "The judge refused this sentence: it invites a misreading the video must avoid." );
+  assert.equal( verdictText( line( { result: "refused", fault: null, reason: null } ), at ), "The judge refused this sentence: ." );
+  assert.equal( verdictText( line( { result: "refused", fault: "odd", reason: "Why." } ), at ), "The judge refused this sentence: odd. Why." );
+  assert.equal( verdictText( line( { result: "could not check", reason: null } ), at ), "The judge could not check this sentence." );
+  assert.equal( verdictText( line( { result: "could not check", reason: "Not signed in." } ), at ), "The judge could not check this sentence. Not signed in." );
+  const given = { by: "rick@example.com", at: "2026-12-17T22:00:00+00:00", rests_on: "r1", fault: "adds" };
+  assert.equal( verdictText( line( { result: "refused", accepted: true, acceptance: given } ), at ), "Accepted by rick@example.com at [2026-12-17T22:00:00+00:00]." );
+  assert.match( verdictText( line( { result: "refused", fault: "adds", accepted: false, acceptance: given } ), at ), /^The judge refused/ );
+  assert.match( verdictText( line( { result: "refused", fault: "adds", accepted: true, acceptance: null } ), at ), /^The judge refused/ );
+} );
+
+test( "Accept is offered only for a refused or unchecked line that no acceptance counts for", () => {
+  assert.equal( canAccept( line( { result: "refused" } ) ), true );
+  assert.equal( canAccept( line( { result: "could not check" } ) ), true );
+  assert.equal( canAccept( line( { result: "refused", accepted: true } ) ), false );
+  assert.equal( canAccept( line() ), false );
+  assert.equal( canAccept( line( { result: null } ) ), false );
+} );
+
+test( "lineAt finds the sentence being shown, and nothing between or outside the sentences", () => {
+  const scenes = runView().scenes;
+  assert.equal( lineAt( scenes, 4 ), "a-tap/1" );
+  assert.equal( lineAt( scenes, 7.9 ), "a-tap/2" );
+  assert.equal( lineAt( scenes, 8 ), "a-restart/1" );
+  assert.equal( lineAt( scenes, 3 ), null );
+  assert.equal( lineAt( scenes, 10 ), null );
+  assert.equal( lineAt( [ { name: "s", quote: "q", lines: [ line( { start: null, end: null } ), line( { start: 1, end: null } ) ] } ], 1 ), null );
+} );
+
+test( "refusalOf reads the server's refusal, its box refusals, and every other kind of failure", () => {
+  const refusal = ( status: number, body: string ): ApiError => new ApiError( status, `${REDRAW_URL}?id=x`, body );
+  const boxes   = [ { scene: "a-tap", box: 2, message: "Too long." } ];
+  assert.deepEqual( refusalOf( refusal( 422, JSON.stringify( { detail: { code: "words_refused", message: "Some words.", refusals: boxes } } ) ) ),
+                    { status: 422, code: "words_refused", message: "Some words.", refusals: boxes } );
+  assert.deepEqual( refusalOf( refusal( 409, JSON.stringify( { detail: { message: "Busy." } } ) ) ), { status: 409, code: null, message: "Busy.", refusals: [] } );
+  assert.deepEqual( refusalOf( refusal( 403, JSON.stringify( { detail: "Insufficient permissions" } ) ) ), { status: 403, code: null, message: "Insufficient permissions", refusals: [] } );
+  assert.equal( refusalOf( refusal( 500, "Internal Server Error" ) ).message, "The server answered 500." );
+  assert.equal( refusalOf( refusal( 422, JSON.stringify( { detail: [ { msg: "x" } ] } ) ) ).message, "The server answered 422." );
+  assert.equal( refusalOf( refusal( 500, "null" ) ).message, "The server answered 500." );
+  assert.equal( refusalOf( new ApiError( 401, "/x", "unauthorized" ) ).message, "Your sign-in has run out. Sign in again, then reload this page." );
+  assert.equal( refusalOf( new Error( "timed out" ) ).message, "The server could not be reached: timed out" );
+  assert.equal( refusalOf( "lost" ).message, "The server could not be reached: lost" );
+} );
+
+test( "the video loader sends the token and gives a blob address, and refuses a failed answer", async () => {
+  const seen: Array<[ string, RequestInit | undefined ]> = [];
+  const blob    = new Blob( [ "mp4" ] );
+  const fetcher = ( async ( url: string, init?: RequestInit ) => {
+    seen.push( [ url, init ] );
+    return url.endsWith( "gone" ) ? { ok: false, status: 404 } : { ok: true, status: 200, blob: async () => blob };
+  } ) as unknown as typeof fetch;
+  const load = videoLoader( async () => ( { accessToken: "t0k" } ), fetcher, { createObjectURL: ( made: Blob ) => ( made === blob ? "blob:1" : "wrong" ) } );
+  assert.equal( await load( "/api/docs/file?path=p.mp4" ), "blob:1" );
+  assert.deepEqual( seen[ 0 ], [ "/api/docs/file?path=p.mp4", { headers: { Authorization: "Bearer t0k" } } ] );
+  await assert.rejects( load( "/gone" ), /The preview video could not be loaded: the server answered 404\./ );
+} );
+
+// ---- the page ----
+
+function buildPage(): void {
+  document.body.innerHTML = `
+    <h1 id="${IDS.title}"></h1><p id="${IDS.stage}"></p>
+    <p id="${IDS.message}" hidden></p><p id="${IDS.checks}" hidden></p>
+    <p id="${IDS.playing}" hidden></p><video id="${IDS.video}" hidden></video><button id="${IDS.switch}" hidden></button><p id="${IDS.length}"></p>
+    <div id="${IDS.scenes}"></div>
+    <div id="${IDS.narrate}" hidden></div>
+    <button id="${IDS.redraw}" disabled>Redraw</button>
+    <button id="${IDS.notesSend}" disabled>Send notes</button><p id="${IDS.notesState}" hidden></p>`;
+}
+beforeEach( buildPage );
+
+const $      = ( id: string ): HTMLElement => document.getElementById( id ) as HTMLElement;
+const all    = ( testid: string ): HTMLElement[] => Array.from( document.querySelectorAll<HTMLElement>( `[data-testid='${testid}']` ) );
+const flush  = async (): Promise<void> => { for ( let i = 0; i < 5; i++ ) await new Promise( ( r ) => setTimeout( r, 0 ) ); };
+const answer = ( status: number, url: string, detail: unknown ): ApiError => new ApiError( status, url, JSON.stringify( { detail } ) );
+
+interface Call { method: string; path: string; body?: unknown }
+
+function fakeApi( ...replies: Array<unknown> ) {
+  const calls: Call[] = [];
+  const next = async ( call: Call ): Promise<never> => {
+    calls.push( call );
+    const reply = replies.shift();
+    if ( reply === undefined ) throw new Error( `unscripted ${call.method} ${call.path}` );
+    if ( reply instanceof Error ) throw reply;
+    return structuredClone( reply ) as never;
+  };
+  const api = {
+    get  : ( path: string ) => next( { method: "GET", path } ),
+    post : ( path: string, body: unknown ) => next( { method: "POST", path, body } ),
+  } as unknown as ApiClient;
+  return { calls, api, replies };
+}
+
+function fakeWindow( search = `?id=${RUN}` ) {
+  const timers: Array<{ callback: () => void; ms: number }> = [];
+  const cleared: unknown[] = [];
+  let unload: ( ( event: BeforeUnloadEvent ) => void ) | null = null;
+  const win: PreviewWindowLike = {
+    location         : { search },
+    setTimeout       : ( callback, ms ) => timers.push( { callback, ms } ),
+    clearTimeout     : ( handle ) => { cleared.push( handle ); },
+    addEventListener : ( _type, listener ) => { unload = listener; },
+  };
+  const leave = (): { prevented: boolean; returnValue: unknown } => {
+    const event = { prevented: false, returnValue: undefined as unknown, preventDefault() { this.prevented = true; } };
+    ( unload as ( event: BeforeUnloadEvent ) => void )( event as unknown as BeforeUnloadEvent );
+    return event;
+  };
+  return { win, timers, cleared, leave };
+}
+
+function open( api: ApiClient, win: PreviewWindowLike, loadVideo = async ( address: string ) => `blob:${address}` ) {
+  const loaded: string[] = [];
+  const revoked: string[] = [];
+  const page = bindExplainerPreview( {
+    win, doc: document, api,
+    loadVideo   : async ( address ) => { loaded.push( address ); return loadVideo( address ); },
+    revokeVideo : ( address ) => { revoked.push( address ); },
+    formatTime  : ( iso ) => `at-${iso}`,
+  } );
+  return { page, loaded, revoked };
+}
+
+for ( const search of [ "", "?id=" ] ) {
+  test( `with no run id (${JSON.stringify( search )}) the page says so and asks the server nothing`, async () => {
+    buildPage();
+    const net = fakeApi();
+    const { win } = fakeWindow( search );
+    open( net.api, win );
+    $( IDS.video ).dispatchEvent( new Event( "timeupdate" ) );   // nothing to light, and nothing breaks
+    await flush();
+    assert.equal( net.calls.length, 0 );
+    assert.equal( $( IDS.message ).hidden, false );
+    assert.match( $( IDS.message ).textContent ?? "", /needs a run id/ );
+    assert.equal( ( $( IDS.redraw ) as HTMLButtonElement ).disabled, true );
+  } );
+}
+
+test( "a run with no check yet shows its words with nothing beside them", async () => {
+  const net = fakeApi( runView( { checks: null, scenes: [ { name: "s", quote: "q", lines: [ line( { result: null, reason: null } ) ] } ] } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.checks ).hidden, true );
+  assert.equal( all( "explainer-verdict" )[ 0 ]!.textContent, "" );
+  assert.equal( all( "explainer-quote-fault" ).length, 0 );
+} );
+
+test( "a ready run shows its words in boxes, the verdicts beside them, the length and the video", async () => {
+  const net = fakeApi( runView() );
+  const { win, timers } = fakeWindow();
+  const { loaded } = open( net.api, win );
+  await flush();
+  assert.deepEqual( net.calls, [ { method: "GET", path: `${VIEW_URL}?id=${RUN}` } ] );
+  assert.equal( $( IDS.title ).textContent, "How a snooze works" );
+  assert.equal( $( IDS.stage ).textContent, "The preview is ready." );
+  assert.equal( $( IDS.length ).textContent, "The preview runs 12 seconds; the target is 20." );
+  assert.equal( $( IDS.checks ).hidden, true );
+  assert.deepEqual( all( "explainer-box" ).map( ( box ) => ( box as HTMLTextAreaElement ).value ),
+                    [ "The phone asks the server to wait.", "The server keeps the reminder.", "A restart loses nothing." ] );
+  assert.deepEqual( all( "explainer-scene-name" ).map( ( h ) => h.textContent ), [ "Scene 1: a-tap", "Scene 2: a-restart" ] );
+  const verdicts = all( "explainer-verdict" );
+  assert.equal( verdicts[ 1 ]!.textContent, "The judge refused this sentence: it says something the explainer does not say. The page says nothing of keeping." );
+  assert.deepEqual( verdicts.map( ( v ) => v.dataset.result ), [ "pass", "refused", "pass" ] );
+  assert.equal( all( "explainer-accept" ).length, 1 );
+  assert.equal( all( "explainer-accept" )[ 0 ]!.closest( "[data-testid='explainer-line']" )!.getAttribute( "data-key" ), "a-tap/2" );
+  assert.equal( all( "explainer-note" ).length, 2 );
+  assert.deepEqual( loaded, [ "/api/docs/file?path=preview.mp4" ] );
+  assert.equal( ( $( IDS.video ) as HTMLVideoElement ).getAttribute( "src" ), "blob:/api/docs/file?path=preview.mp4" );
+  assert.equal( $( IDS.video ).hidden, false );
+  assert.equal( ( $( IDS.redraw ) as HTMLButtonElement ).disabled, false );
+  assert.equal( timers.length, 0, "a run that is not working is not looked at again" );
+} );
+
+test( "the sentence being shown is lit, and only that one", async () => {
+  const net = fakeApi( runView() );
+  open( net.api, fakeWindow().win );
+  await flush();
+  const video = $( IDS.video ) as HTMLVideoElement;
+  video.currentTime = 6.5;
+  video.dispatchEvent( new Event( "timeupdate" ) );
+  const lit = all( "explainer-line" ).filter( ( row ) => row.classList.contains( "is-shown" ) );
+  assert.deepEqual( lit.map( ( row ) => row.dataset.key ), [ "a-tap/2" ] );
+  assert.equal( lit[ 0 ]!.getAttribute( "aria-current" ), "true" );
+  video.currentTime = 11;
+  video.dispatchEvent( new Event( "timeupdate" ) );
+  assert.equal( all( "explainer-line" ).filter( ( row ) => row.classList.contains( "is-shown" ) || row.hasAttribute( "aria-current" ) ).length, 0 );
+} );
+
+test( "a box's play button plays from its sentence, and a refused play is left to the video's own button", async () => {
+  const net = fakeApi( runView( { scenes: [ { name: "s", quote: "q", lines: [ line( { start: 6.25, end: 7 } ), line( { number: 2, start: null, end: null } ) ] } ] } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  const video = $( IDS.video ) as HTMLVideoElement;
+  let plays   = 0;
+  video.play  = () => { plays += 1; return plays === 1 ? Promise.resolve() : Promise.reject( new Error( "not allowed" ) ); };
+  const [ first, second ] = all( "explainer-play" ) as HTMLButtonElement[];
+  first!.click();
+  assert.equal( video.currentTime, 6.25 );
+  first!.click();
+  await flush();
+  assert.equal( plays, 2 );
+  assert.equal( second!.disabled, true, "a sentence not drawn yet has nothing to play from" );
+} );
+
+test( "a working run is read-only and is looked at again every three seconds, until it stops working", async () => {
+  const working = runView( { stage: "checking", busy: true, video: null, seconds: null } );
+  const net = fakeApi( working, { ...working, stage: "drawing" }, runView() );
+  const { win, timers, cleared } = fakeWindow();
+  const { loaded } = open( net.api, win );
+  await flush();
+  assert.equal( $( IDS.stage ).textContent, "Checking the quotes and the narration." );
+  assert.equal( $( IDS.length ).textContent, "No preview has been drawn for these words yet. The target is 20 seconds." );
+  assert.equal( $( IDS.video ).hidden, true );
+  assert.equal( all( "explainer-box" ).every( ( box ) => ( box as HTMLTextAreaElement ).readOnly ), true );
+  assert.equal( ( $( IDS.redraw ) as HTMLButtonElement ).disabled, true );
+  assert.equal( ( all( "explainer-accept" )[ 0 ] as HTMLButtonElement ).disabled, true );
+  assert.deepEqual( timers.map( ( t ) => t.ms ), [ POLL_MS ] );
+  timers[ 0 ]!.callback();
+  await flush();
+  assert.equal( $( IDS.stage ).textContent, "The checks passed. Drawing the preview." );
+  assert.equal( timers.length, 2 );
+  timers[ 1 ]!.callback();
+  await flush();
+  assert.equal( timers.length, 2, "a finished run schedules no further look" );
+  assert.equal( cleared.length, 3 );
+  assert.equal( all( "explainer-box" ).some( ( box ) => ( box as HTMLTextAreaElement ).readOnly ), false );
+  assert.deepEqual( loaded, [ "/api/docs/file?path=preview.mp4" ] );
+} );
+
+test( "the video is fetched again only when the preview changed, and the old address is let go", async () => {
+  const net = fakeApi( runView(), runView(), runView( { seconds: 14 } ), runView( { video: null } ) );
+  const { page, loaded, revoked } = open( net.api, fakeWindow().win );
+  await flush();
+  await page.load();
+  assert.deepEqual( loaded.length, 1 );
+  await page.load();
+  assert.equal( loaded.length, 2 );
+  assert.deepEqual( revoked, [ "blob:/api/docs/file?path=preview.mp4" ] );
+  await page.load();
+  assert.equal( revoked.length, 2 );
+  assert.equal( $( IDS.video ).hidden, true );
+  assert.equal( ( $( IDS.video ) as HTMLVideoElement ).hasAttribute( "src" ), false );
+} );
+
+test( "a video that cannot be fetched is said, and is tried again on the next look", async () => {
+  const net = fakeApi( runView(), runView() );
+  let fail  = true;
+  const { page, loaded } = open( net.api, fakeWindow().win, async ( address ) => {
+    if ( fail ) throw new Error( "The preview video could not be loaded: the server answered 404." );
+    return `blob:${address}`;
+  } );
+  await flush();
+  assert.equal( $( IDS.message ).textContent, "The preview video could not be loaded: the server answered 404." );
+  fail = false;
+  await page.load();
+  assert.equal( loaded.length, 2 );
+} );
+
+test( "a view that cannot be read is said", async () => {
+  const net = fakeApi( answer( 404, `${VIEW_URL}?id=${RUN}`, { code: "not_found", message: "There is no process explainer run with that id." } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.message ).textContent, "There is no process explainer run with that id." );
+  assert.equal( all( "explainer-box" ).length, 0 );
+} );
+
+test( "a check that could not run, and a false quote, are shown, and a false quote has no Accept", async () => {
+  const quotes = [ { scene: "a-restart", quote: "nothing lost", fault: "is not in the explainer", nearest: "When the server restarts." } ];
+  const net = fakeApi( runView( { checks: { result: "could not check", cause: "not signed in", detail: "Sign AGY in.", quotes: [] } } ),
+                       runView( { checks: { result: "could not check", cause: "unavailable", detail: null, quotes: [] } } ),
+                       runView( { checks: { result: "refused", cause: null, detail: null, quotes },
+                                  scenes: runView().scenes.map( ( scene ) => ( { ...scene, lines: scene.lines.map( ( one ) => ( { ...one, result: null, fault: null, reason: null } ) ) } ) ) } ) );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.checks ).textContent, "The judge could not check the narration: not signed in. Sign AGY in." );
+  assert.equal( $( IDS.checks ).hidden, false );
+  await page.load();
+  assert.equal( $( IDS.checks ).textContent, "The judge could not check the narration: unavailable." );
+  await page.load();
+  const faults = all( "explainer-quote-fault" );
+  assert.equal( faults.length, 1 );
+  assert.equal( faults[ 0 ]!.closest( "[data-testid='explainer-scene']" )!.getAttribute( "data-scene" ), "a-restart" );
+  assert.match( faults[ 0 ]!.textContent ?? "", /"nothing lost" is not in the explainer\. The nearest text in the explainer is: When the server restarts\. A quote has to be fixed in the scene file; it cannot be accepted\./ );
+  assert.equal( all( "explainer-accept" ).length, 0 );
+  assert.deepEqual( all( "explainer-verdict" ).map( ( v ) => v.dataset.result ), [ "none", "none", "none" ] );
+} );
+
+test( "an edit makes the page warn on leaving and turns Accept off; the saved words do not", async () => {
+  const net = fakeApi( runView() );
+  const { win, leave } = fakeWindow();
+  const { page } = open( net.api, win );
+  await flush();
+  const left = leave();
+  assert.equal( left.prevented, false );
+  const box = all( "explainer-box" )[ 0 ] as HTMLTextAreaElement;
+  box.value = "The phone asks.";
+  box.dispatchEvent( new Event( "input" ) );
+  assert.equal( page.isDirty(), true );
+  assert.equal( ( all( "explainer-accept" )[ 0 ] as HTMLButtonElement ).disabled, true );
+  const warned = leave();
+  assert.equal( warned.prevented, true );
+  assert.equal( warned.returnValue, "" );
+} );
+
+test( "Redraw sends every box with the hash it read, then follows the new run", async () => {
+  const queued = runView( { stage: "queued", busy: true, seconds: null } );
+  const net    = fakeApi( runView(), { job_id: "px-1", status: "waiting" }, queued );
+  const { win, timers } = fakeWindow();
+  const { page } = open( net.api, win );
+  await flush();
+  const boxes = all( "explainer-box" ) as HTMLTextAreaElement[];
+  boxes[ 1 ]!.value = "The server keeps it. It waits.";
+  boxes[ 2 ]!.value = "";
+  ( $( IDS.redraw ) as HTMLButtonElement ).click();
+  await flush();
+  assert.deepEqual( net.calls[ 1 ], { method: "POST", path: `${REDRAW_URL}?id=${RUN}`, body: {
+    scenes_sha256: SHA,
+    scenes: [ { name: "a-tap", boxes: [ "The phone asks the server to wait.", "The server keeps it. It waits." ] }, { name: "a-restart", boxes: [ "" ] } ] } } );
+  assert.deepEqual( net.calls[ 2 ], { method: "GET", path: `${VIEW_URL}?id=${RUN}` } );
+  assert.match( $( IDS.message ).textContent ?? "", /Your words are saved/ );
+  assert.equal( $( IDS.stage ).textContent, "Your words are saved. The new preview is waiting for its turn." );
+  assert.equal( page.isDirty(), false );
+  assert.equal( timers.length, 1 );
+  await page.redraw();
+  assert.equal( net.calls.length, 3, "a working run takes no Redraw" );
+} );
+
+test( "a refused Redraw shows each reason beside its box, and the others on the page", async () => {
+  const refusals = [ { scene: "a-tap", box: 2, message: "This sentence is 150 characters long, and the most is 140." },
+                     { scene: "a-restart", box: 1, message: "A scene needs at least one sentence." },
+                     { scene: null, box: null, message: "The scene file has a fault." } ];
+  const net = fakeApi( runView(), answer( 422, `${REDRAW_URL}?id=${RUN}`, { code: "words_refused", message: "Some words could not be saved.", refusals } ),
+                       answer( 409, `${REDRAW_URL}?id=${RUN}`, { code: "busy", message: "Job dn-1234 is working on this run now.", holder: "dn-1234" } ) );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  ( all( "explainer-box" )[ 2 ] as HTMLTextAreaElement ).value = "";
+  await page.redraw();
+  const shown = all( "explainer-box-refusal" ).map( ( el ) => [ el.closest( "[data-testid='explainer-line']" )!.getAttribute( "data-key" ), el.hidden, el.textContent ] );
+  assert.deepEqual( shown, [ [ "a-tap/1", true, "" ], [ "a-tap/2", false, refusals[ 0 ]!.message ], [ "a-restart/1", false, refusals[ 1 ]!.message ] ] );
+  assert.equal( $( IDS.message ).textContent, "Some words could not be saved. The scene file has a fault." );
+  assert.equal( ( $( IDS.redraw ) as HTMLButtonElement ).disabled, false );
+  assert.equal( page.isDirty(), true, "the edits stay in their boxes" );
+  await page.redraw();
+  assert.equal( $( IDS.message ).textContent, "Job dn-1234 is working on this run now." );
+  assert.equal( all( "explainer-box-refusal" ).every( ( el ) => el.hidden ), true, "the old reasons are cleared at the next Redraw" );
+} );
+
+test( "Accept sends exactly what the page shows and shows the acceptance after", async () => {
+  const given    = { by: "rick@example.com", at: "2026-12-17T22:00:00+00:00", rests_on: "r2", fault: "adds" };
+  const accepted = runView();
+  accepted.scenes[ 0 ]!.lines[ 1 ] = { ...accepted.scenes[ 0 ]!.lines[ 1 ]!, acceptance: given, accepted: true };
+  const net = fakeApi( runView(), { scene: "a-tap", line: 2, acceptance: given }, accepted );
+  open( net.api, fakeWindow().win );
+  await flush();
+  ( all( "explainer-accept" )[ 0 ] as HTMLButtonElement ).click();
+  await flush();
+  assert.deepEqual( net.calls[ 1 ], { method: "POST", path: `${ACCEPT_URL}?id=${RUN}`,
+                                       body: { scene: "a-tap", line: 2, rests_on: "r2", fault: "adds", reason: "The page says nothing of keeping." } } );
+  assert.equal( all( "explainer-verdict" )[ 1 ]!.textContent, "Accepted by rick@example.com at at-2026-12-17T22:00:00+00:00." );
+  assert.equal( all( "explainer-verdict" )[ 1 ]!.dataset.result, "accepted" );
+  assert.equal( all( "explainer-accept" ).length, 0 );
+} );
+
+test( "a refused Accept says why beside its sentence", async () => {
+  const net = fakeApi( runView(), answer( 409, `${ACCEPT_URL}?id=${RUN}`, { code: "not_accepted", message: "Line 2 of scene 'a-tap' is not as it was shown, so show it again." } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  ( all( "explainer-accept" )[ 0 ] as HTMLButtonElement ).click();
+  await flush();
+  const refusal = all( "explainer-box-refusal" )[ 1 ]!;
+  assert.equal( refusal.hidden, false );
+  assert.equal( refusal.textContent, "Line 2 of scene 'a-tap' is not as it was shown, so show it again." );
+  assert.equal( ( all( "explainer-accept" )[ 0 ] as HTMLButtonElement ).disabled, false );
+} );
+
+// ---- the review's findings
+
+test( "a look that fails while a run works is tried again, so the page does not freeze", async () => {
+  const working = runView( { stage: "checking", busy: true } );
+  const net = fakeApi( working, new Error( "socket hang up" ), runView() );
+  const { win, timers } = fakeWindow();
+  open( net.api, win );
+  await flush();
+  timers[ 0 ]!.callback();
+  await flush();
+  assert.equal( $( IDS.message ).textContent, "The server could not be reached: socket hang up" );
+  assert.deepEqual( timers.map( ( t ) => t.ms ), [ POLL_MS, POLL_MS ], "the failed look schedules the next one" );
+  timers[ 1 ]!.callback();
+  await flush();
+  assert.equal( $( IDS.stage ).textContent, "The preview is ready." );
+  assert.equal( timers.length, 2 );
+} );
+
+test( "a look that fails when no run was working schedules nothing", async () => {
+  const net = fakeApi( runView(), new Error( "down" ) );
+  const { win, timers } = fakeWindow();
+  const { page } = open( net.api, win );
+  await flush();
+  await page.load();
+  assert.equal( timers.length, 0 );
+} );
+
+test( "after a Redraw that saved the words but was not queued, the page reads the run again, so the next Redraw sends the new hash", async () => {
+  const saved = runView( { stage: "failed", stopped_because: "the redraw could not be queued", scenes_sha256: "b".repeat( 64 ) } );
+  saved.scenes[ 0 ]!.lines[ 0 ] = { ...saved.scenes[ 0 ]!.lines[ 0 ]!, text: "The phone asks." };
+  const net = fakeApi( runView(), answer( 502, `${REDRAW_URL}?id=${RUN}`, { code: "queue_failed", message: "Your words were saved, but the redraw could not be queued. Press Redraw again." } ),
+                       saved, { job_id: "px-2", status: "waiting" }, runView( { stage: "queued", busy: true } ) );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  ( all( "explainer-box" )[ 0 ] as HTMLTextAreaElement ).value = "The phone asks.";
+  await page.redraw();
+  assert.deepEqual( net.calls[ 2 ], { method: "GET", path: `${VIEW_URL}?id=${RUN}` } );
+  assert.equal( $( IDS.message ).textContent, "Your words were saved, but the redraw could not be queued. Press Redraw again." );
+  assert.equal( page.isDirty(), false, "the boxes hold the saved words" );
+  await page.redraw();
+  assert.equal( ( net.calls[ 3 ]!.body as { scenes_sha256: string } ).scenes_sha256, "b".repeat( 64 ) );
+} );
+
+test( "every refusal about the whole file is shown, not only the last", async () => {
+  const refusals = [ { scene: null, box: null, message: "First fault." }, { scene: null, box: null, message: "Second fault." } ];
+  const net = fakeApi( runView(), answer( 422, `${REDRAW_URL}?id=${RUN}`, { code: "words_refused", message: "Some words could not be saved.", refusals } ) );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  ( all( "explainer-box" )[ 0 ] as HTMLTextAreaElement ).value = "Changed.";
+  await page.redraw();
+  assert.equal( $( IDS.message ).textContent, "Some words could not be saved. First fault. Second fault." );
+} );
+
+test( "text from the scene file is shown as text, never as markup", async () => {
+  const html = "<img src=x onerror=alert(1)><b>bold</b>";
+  const net  = fakeApi( runView( {
+    title  : html,
+    checks : { result: "refused", cause: null, detail: null, quotes: [ { scene: html, quote: html, fault: html, nearest: html } ] },
+    scenes : [ { name: html, quote: html, lines: [ line( { text: html, result: "refused", fault: html, reason: html } ) ] } ],
+  } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( document.querySelectorAll( "img, b" ).length, 0, "no element was made from the scene file's text" );
+  assert.equal( $( IDS.title ).textContent, html );
+  assert.equal( ( all( "explainer-box" )[ 0 ] as HTMLTextAreaElement ).value, html );
+  assert.match( all( "explainer-verdict" )[ 0 ]!.textContent ?? "", /<b>bold<\/b>/ );
+  assert.match( all( "explainer-quote-fault" )[ 0 ]!.textContent ?? "", /<img/ );
+} );
+
+test( "an id with characters a query needs encoded is sent encoded", async () => {
+  const net = fakeApi( runView() );
+  open( net.api, fakeWindow( "?id=a%20b%26c%3Dd%2F..%23" ).win );
+  await flush();
+  assert.equal( net.calls[ 0 ]!.path, `${VIEW_URL}?id=a%20b%26c%3Dd%2F..%23` );
+} );
+
+test( "a Redraw that never reached the server says so and reads nothing again", async () => {
+  const net = fakeApi( runView(), new Error( "offline" ) );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  ( all( "explainer-box" )[ 0 ] as HTMLTextAreaElement ).value = "Changed.";
+  await page.redraw();
+  assert.equal( $( IDS.message ).textContent, "The server could not be reached: offline" );
+  assert.equal( net.calls.length, 2 );
+  assert.equal( page.isDirty(), true );
+} );
+
+// ---- chart notes (step 5.3)
+
+const sentNotes = ( over: Partial<NonNullable<RunView[ "notes" ]>> = {} ): NonNullable<RunView[ "notes" ]> =>
+  ( { sent_at: "2026-12-21T15:00:00+00:00", texts: { "a-tap": "The arrow points the wrong way.", "a-restart": "" }, answered_by: null, claude_working: false, ...over } );
+const noteBox = ( index: number ): HTMLTextAreaElement => all( "explainer-note" )[ index ] as HTMLTextAreaElement;
+const sendButton = (): HTMLButtonElement => $( IDS.notesSend ) as HTMLButtonElement;
+
+test( "the notes doors are written out", () => {
+  assert.deepEqual( [ NOTES_URL, VIEWER_URL ], [ "/api/explainers/notes", "/app/explainers/preview" ] );
+} );
+
+test( "notesText says nothing before notes are sent, and the right thing after", () => {
+  assert.equal( notesText( runView() ), "" );
+  assert.equal( notesText( runView( { notes: sentNotes( { claude_working: true } ) } ) ), "Your notes are sent. Claude is working on your notes." );
+  assert.equal( notesText( runView( { notes: sentNotes() } ) ), `Your notes are saved. Start the skill again with this run's id, ${RUN}.` );
+  assert.equal( notesText( runView( { notes: sentNotes( { answered_by: "demo-2" } ) } ) ), "Your notes were answered by a new preview:" );
+} );
+
+test( "each scene has an empty notes box, and Send notes is off until a box has words", async () => {
+  const net = fakeApi( runView() );
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.deepEqual( all( "explainer-note" ).map( ( box ) => [ ( box as HTMLTextAreaElement ).value, ( box as HTMLTextAreaElement ).readOnly ] ), [ [ "", false ], [ "", false ] ] );
+  assert.equal( sendButton().disabled, true );
+  assert.equal( $( IDS.notesState ).hidden, true );
+  noteBox( 1 ).value = "   ";
+  noteBox( 1 ).dispatchEvent( new Event( "input" ) );
+  assert.equal( sendButton().disabled, true );
+  noteBox( 1 ).value = "Wrong colours.";
+  noteBox( 1 ).dispatchEvent( new Event( "input" ) );
+  assert.equal( sendButton().disabled, false );
+} );
+
+test( "Send notes sends every scene's note, then reads the run again and shows them kept", async () => {
+  const kept = runView( { notes: sentNotes( { texts: { "a-tap": "The arrow points the wrong way.", "a-restart": "Wrong colours." } } ) } );
+  const net = fakeApi( runView(), { sent_at: "x" }, kept );
+  const { win, timers } = fakeWindow();
+  const { page } = open( net.api, win );
+  await flush();
+  noteBox( 0 ).value = "The arrow points the wrong way.";
+  noteBox( 1 ).value = "Wrong colours.";
+  noteBox( 1 ).dispatchEvent( new Event( "input" ) );
+  sendButton().dispatchEvent( new Event( "click" ) );
+  await flush();
+  assert.deepEqual( net.calls[ 1 ], { method: "POST", path: `${NOTES_URL}?id=${RUN}`, body: { notes: [
+    { scene: "a-tap", text: "The arrow points the wrong way." }, { scene: "a-restart", text: "Wrong colours." } ] } } );
+  assert.equal( net.calls.length, 3 );
+  assert.deepEqual( all( "explainer-note" ).map( ( box ) => [ ( box as HTMLTextAreaElement ).value, ( box as HTMLTextAreaElement ).readOnly ] ),
+                    [ [ "The arrow points the wrong way.", true ], [ "Wrong colours.", true ] ] );
+  assert.equal( sendButton().disabled, true );
+  assert.equal( $( IDS.notesState ).hidden, false );
+  assert.match( $( IDS.notesState ).textContent ?? "", /Start the skill again with this run's id/ );
+  assert.equal( page.isDirty(), false );
+  assert.equal( timers.length, 1, "unanswered notes are looked at again" );
+  assert.equal( timers[ 0 ]!.ms, POLL_MS );
+} );
+
+test( "a page whose notes Claude is working on says so", async () => {
+  const net = fakeApi( runView( { notes: sentNotes( { claude_working: true } ) } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.notesState ).textContent, "Your notes are sent. Claude is working on your notes." );
+  assert.equal( all( "explainer-notes-answer" ).length, 0 );
+} );
+
+test( "answered notes link the new preview, and the old page stops looking again", async () => {
+  const net = fakeApi( runView( { notes: sentNotes( { answered_by: "demo-20261221T180000Z-beef" } ) } ) );
+  const { win, timers } = fakeWindow();
+  open( net.api, win );
+  await flush();
+  const link = all( "explainer-notes-answer" )[ 0 ] as HTMLAnchorElement;
+  assert.equal( link.getAttribute( "href" ), "/app/explainers/preview?id=demo-20261221T180000Z-beef" );
+  assert.equal( $( IDS.notesState ).textContent, "Your notes were answered by a new preview: demo-20261221T180000Z-beef" );
+  assert.equal( timers.length, 0 );
+  assert.equal( sendButton().disabled, true );
+} );
+
+test( "a refused Send notes shows the reason, keeps the words, and lets the person send again", async () => {
+  const refused = answer( 409, NOTES_URL, { code: "notes_refused", message: "A new preview run has already answered the notes on this run, so they cannot be changed." } );
+  const net = fakeApi( runView(), refused );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  noteBox( 0 ).value = "Wrong arrow.";
+  noteBox( 0 ).dispatchEvent( new Event( "input" ) );
+  await page.sendNotes();
+  assert.match( $( IDS.message ).textContent ?? "", /already answered the notes/ );
+  assert.equal( noteBox( 0 ).value, "Wrong arrow." );
+  assert.equal( sendButton().disabled, false );
+  assert.equal( net.calls.length, 2 );
+} );
+
+test( "Send notes with nothing to send, or once notes were sent, asks the server nothing", async () => {
+  const net = fakeApi( runView() );
+  const { page } = open( net.api, fakeWindow().win );
+  await page.sendNotes();   // no view yet: the page is still loading
+  await flush();
+  await page.sendNotes();   // every box is empty
+  assert.equal( net.calls.length, 1 );
+  const sent = fakeApi( runView( { notes: sentNotes() } ) );
+  const second = open( sent.api, fakeWindow().win );
+  await flush();
+  await second.page.sendNotes();
+  assert.equal( sent.calls.length, 1 );
+} );
+
+test( "leaving the page with unsent notes asks the browser to warn, and not after they are sent", async () => {
+  const net = fakeApi( runView(), { sent_at: "x" }, runView( { notes: sentNotes() } ) );
+  const { win, leave } = fakeWindow();
+  const { page } = open( net.api, win );
+  await flush();
+  assert.equal( leave().prevented, false );
+  noteBox( 0 ).value = "Wrong arrow.";
+  noteBox( 0 ).dispatchEvent( new Event( "input" ) );
+  assert.equal( leave().prevented, true );
+  await page.sendNotes();
+  assert.equal( leave().prevented, false );
+} );
+
+
+// ---- Narrate (step 5.4)
+
+const narrateButton = (): HTMLButtonElement => all( "explainer-narrate-start" )[ 0 ] as HTMLButtonElement;
+
+test( "the Narrate door is written out", () => {
+  assert.equal( NARRATE_URL, "/api/explainers/narrate" );
+} );
+
+test( "narrateWords offers Narrate only for a checked run that nobody works on and nothing blocks", () => {
+  assert.equal( narrateWords( runView() ), null );
+  assert.equal( narrateWords( runView( { narrated: true } ) ), "This video is narrated." );
+  assert.equal( narrateWords( runView( { notes: sentNotes() } ) ), "" );
+  assert.equal( narrateWords( runView( { busy: true, stage: "drawing" } ) ), "" );
+  assert.equal( narrateWords( runView( { may_narrate: false, why_not: "This run was a dry run." } ) ), "This run was a dry run." );
+  assert.equal( narrateWords( runView( { may_narrate: false, why_not: null } ) ), "" );
+} );
+
+test( "a checked run offers Narrate; No sends nothing and Yes sends one request, then Narrate is gone", async () => {
+  const net = fakeApi( runView(), { job_id: "dn-1", status: "waiting" } );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.narrate ).hidden, false );
+  assert.equal( narrateButton().disabled, false );
+  narrateButton().dispatchEvent( new Event( "click" ) );
+  assert.match( all( "explainer-narrate-ask" )[ 0 ]!.textContent ?? "", /buys speech and cannot be undone/ );
+  all( "explainer-narrate-no" )[ 0 ]!.dispatchEvent( new Event( "click" ) );
+  await flush();
+  assert.equal( net.calls.length, 1, "No sends nothing" );
+  assert.equal( all( "explainer-narrate-ask" ).length, 0 );
+  await page.narrate();   // nobody asked, so nothing is sent
+  assert.equal( net.calls.length, 1 );
+  narrateButton().dispatchEvent( new Event( "click" ) );
+  all( "explainer-narrate-yes" )[ 0 ]!.dispatchEvent( new Event( "click" ) );
+  await flush();
+  assert.deepEqual( net.calls[ 1 ], { method: "POST", path: `${NARRATE_URL}?id=${RUN}`, body: { } } );
+  assert.equal( net.calls.length, 2 );
+  assert.equal( all( "explainer-narrate-start" ).length, 0 );
+  assert.match( all( "explainer-narrate-queued" )[ 0 ]!.textContent ?? "", /The narration is queued/ );
+  await page.narrate();   // a second request cannot follow
+  assert.equal( net.calls.length, 2 );
+} );
+
+test( "a narrated run, a run with notes and a run that may not be narrated show their sentence and no button", async () => {
+  const net = fakeApi( runView( { narrated: true } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( all( "explainer-narrate-start" ).length, 0 );
+  assert.equal( all( "explainer-narrate-words" )[ 0 ]!.textContent, "This video is narrated." );
+  const refused = fakeApi( runView( { may_narrate: false, why_not: "The narration has not passed its checks as it stands now, so it cannot be narrated." } ) );
+  buildPage();
+  open( refused.api, fakeWindow().win );
+  await flush();
+  assert.match( all( "explainer-narrate-words" )[ 0 ]!.textContent ?? "", /has not passed its checks/ );
+  const noted = fakeApi( runView( { notes: sentNotes() } ) );
+  buildPage();
+  open( noted.api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.narrate ).hidden, true );
+} );
+
+test( "a preview whose narrator was not recorded says so on the page", async () => {
+  const net = fakeApi( runView( { narrator_note: "The narrator of this preview was not recorded." } ) );
+  buildPage();
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.checks ).textContent, "The narrator of this preview was not recorded." );
+  assert.equal( $( IDS.checks ).hidden, false );
+} );
+
+test( "boxes that differ from the checked words switch Narrate and Yes off", async () => {
+  const net = fakeApi( runView() );
+  open( net.api, fakeWindow().win );
+  await flush();
+  narrateButton().dispatchEvent( new Event( "click" ) );
+  const box = all( "explainer-box" )[ 0 ] as HTMLTextAreaElement;
+  box.value = "Changed.";
+  box.dispatchEvent( new Event( "input" ) );
+  assert.equal( ( all( "explainer-narrate-yes" )[ 0 ] as HTMLButtonElement ).disabled, true );
+  all( "explainer-narrate-yes" )[ 0 ]!.dispatchEvent( new Event( "click" ) );
+  await flush();
+  assert.equal( net.calls.length, 1 );
+} );
+
+test( "a refused Narrate reads the run again and shows the reason", async () => {
+  const refused = answer( 409, NARRATE_URL, { code: "not_narratable", message: "The narration has not passed its checks as it stands now, so it cannot be narrated." } );
+  const net = fakeApi( runView(), refused, runView( { may_narrate: false, why_not: "The narration has not passed its checks as it stands now, so it cannot be narrated." } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  narrateButton().dispatchEvent( new Event( "click" ) );
+  all( "explainer-narrate-yes" )[ 0 ]!.dispatchEvent( new Event( "click" ) );
+  await flush();
+  assert.equal( net.calls.length, 3 );
+  assert.match( $( IDS.message ).textContent ?? "", /cannot be narrated/ );
+  assert.equal( all( "explainer-narrate-start" ).length, 0 );
+} );
+
+
+// ---- the two ends of an answered note (rows 5.3 and 5.4)
+
+test( "the run that answers notes offers Narrate, and the old run whose notes were answered does not", async () => {
+  const fresh = fakeApi( runView( { answers: "demo-20261221T150000Z-0ld0" } ) );
+  open( fresh.api, fakeWindow().win );
+  await flush();
+  assert.equal( narrateButton().textContent, "Narrate", "the new run offers Narrate" );
+  const older = fakeApi( runView( { notes: sentNotes( { answered_by: "demo-20261221T180000Z-beef" } ) } ) );
+  buildPage();
+  open( older.api, fakeWindow().win );
+  await flush();
+  assert.equal( all( "explainer-narrate-start" ).length, 0, "the old run, whose notes were answered, offers none" );
+  assert.equal( all( "explainer-notes-answer" ).length, 1 );
+} );
+
+test( "a second Send notes while the first is in flight sends once", async () => {
+  const posts: unknown[] = [];
+  let finish: ( value: unknown ) => void = () => { /* set when the first post starts */ };
+  const api = {
+    get  : async () => structuredClone( runView() ),
+    post : ( path: string, body: unknown ) => { posts.push( [ path, body ] ); return new Promise( ( resolve ) => { finish = resolve; } ); },
+  } as unknown as ApiClient;
+  const { page } = open( api, fakeWindow().win );
+  await flush();
+  noteBox( 0 ).value = "Wrong arrow.";
+  noteBox( 0 ).dispatchEvent( new Event( "input" ) );
+  const first  = page.sendNotes();
+  const second = page.sendNotes();
+  sendButton().dispatchEvent( new Event( "click" ) );
+  assert.equal( posts.length, 1, "one request while the first is in flight" );
+  assert.equal( sendButton().disabled, true );
+  finish( { sent_at: "x" } );
+  await Promise.all( [ first, second ] );
+} );
+
+test( "a second Narrate request while the first is in flight sends nothing", async () => {
+  const posts: unknown[] = [];
+  let finish: ( value: unknown ) => void = () => { /* set when the post starts */ };
+  const api = {
+    get  : async () => structuredClone( runView() ),
+    post : ( path: string, body: unknown ) => { posts.push( [ path, body ] ); return new Promise( ( resolve ) => { finish = resolve; } ); },
+  } as unknown as ApiClient;
+  const { page } = open( api, fakeWindow().win );
+  await flush();
+  narrateButton().dispatchEvent( new Event( "click" ) );
+  const first  = page.narrate();
+  const second = page.narrate();
+  assert.equal( posts.length, 1, "the page is locked while the request is out" );
+  await second;
+  finish( { job_id: "dn-1" } );
+  await first;
+  assert.equal( posts.length, 1 );
+} );
+
+// ---- which video plays ----
+
+const NARRATED = "/api/docs/file?path=narrated.mp4";
+const PREVIEW  = "/api/docs/file?path=preview.mp4";
+
+function voiced( over: Partial<RunView> = {} ): RunView {
+  const view = runView( { narrated: true, narrated_video: NARRATED, ...over } );
+  view.scenes[ 0 ]!.lines[ 0 ]!.narrated_start = 4;   view.scenes[ 0 ]!.lines[ 0 ]!.narrated_end = 7;
+  view.scenes[ 0 ]!.lines[ 1 ]!.narrated_start = 7;   view.scenes[ 0 ]!.lines[ 1 ]!.narrated_end = 9;
+  view.scenes[ 1 ]!.lines[ 0 ]!.narrated_start = 9;   view.scenes[ 1 ]!.lines[ 0 ]!.narrated_end = 11;
+  return view;
+}
+
+test( "a current narrated video is played, the preview on request, and an out-of-date one never", () => {
+  assert.deepEqual( videoChoice( voiced(), false ), { playing: "narrated", address: NARRATED } );
+  assert.deepEqual( videoChoice( voiced(), true ), { playing: "preview", address: PREVIEW } );
+  assert.deepEqual( videoChoice( voiced( { video: null } ), true ), { playing: "narrated", address: NARRATED } );
+  assert.deepEqual( videoChoice( voiced( { narrated: false } ), false ), { playing: "preview", address: PREVIEW } );
+  assert.deepEqual( videoChoice( runView( { narrated: true } ), false ), { playing: "preview", address: PREVIEW } );
+  assert.equal( videoChoice( runView( { video: null } ), false ), null );
+} );
+
+test( "the page says which video is playing, and whether its sentence times are only rough", () => {
+  assert.equal( playingWords( voiced(), "narrated" ), "Playing the narrated video, with sound." );
+  assert.equal( playingWords( runView( { narrated: true, narrated_video: NARRATED } ), "narrated" ),
+                "Playing the narrated video, with sound. Its sentence times were not recorded, so the lit sentence can be about a second out." );
+  assert.equal( playingWords( voiced(), "preview" ), "Playing the silent preview. It has no sound." );
+  assert.equal( playingWords( runView(), "preview" ), "Playing the silent preview. It has no sound." );
+  assert.equal( playingWords( voiced( { narrated: false } ), "preview" ), "Playing the silent preview. The narrated video is out of date, so it is not played." );
+} );
+
+test( "a sentence's times are those of the video playing", () => {
+  const view = voiced();
+  const two  = view.scenes[ 0 ]!.lines[ 1 ]!;
+  assert.deepEqual( spanOf( two, "narrated" ), { start: 7, end: 9 } );
+  assert.deepEqual( spanOf( two, "preview" ), { start: 6, end: 8 } );
+  assert.deepEqual( spanOf( line(), "narrated" ), { start: 4, end: 6 } );   // none recorded: the preview's
+  assert.equal( lineAt( view.scenes, 6.5, "narrated" ), "a-tap/1" );
+  assert.equal( lineAt( view.scenes, 6.5, "preview" ), "a-tap/2" );
+} );
+
+test( "a narrated run plays the narrated video, and the button changes to the preview and back", async () => {
+  const net = fakeApi( voiced() );
+  const { loaded, revoked } = open( net.api, fakeWindow().win );
+  await flush();
+  const video  = $( IDS.video ) as HTMLVideoElement;
+  const button = $( IDS.switch ) as HTMLButtonElement;
+  assert.deepEqual( loaded, [ NARRATED ] );
+  assert.equal( video.getAttribute( "src" ), `blob:${NARRATED}` );
+  assert.equal( $( IDS.playing ).textContent, "Playing the narrated video, with sound." );
+  assert.equal( $( IDS.playing ).hidden, false );
+  assert.equal( button.hidden, false );
+  assert.equal( button.textContent, "Play the silent preview" );
+
+  video.currentTime = 6.5;
+  video.dispatchEvent( new Event( "timeupdate" ) );
+  assert.equal( document.querySelector<HTMLElement>( ".explainer-line.is-shown" )!.dataset.key, "a-tap/1" );
+  video.play = async () => {};
+  all( "explainer-play" )[ 1 ]!.click();
+  assert.equal( video.currentTime, 7 );
+
+  button.click();
+  await flush();
+  assert.deepEqual( loaded, [ NARRATED, PREVIEW ] );
+  assert.deepEqual( revoked, [ `blob:${NARRATED}` ] );
+  assert.equal( $( IDS.playing ).textContent, "Playing the silent preview. It has no sound." );
+  assert.equal( button.textContent, "Play the narrated video" );
+  all( "explainer-play" )[ 1 ]!.click();
+  assert.equal( video.currentTime, 6 );
+
+  button.click();
+  await flush();
+  assert.deepEqual( loaded, [ NARRATED, PREVIEW, NARRATED ] );
+  assert.equal( video.getAttribute( "src" ), `blob:${NARRATED}` );
+} );
+
+test( "a run with only the preview offers no button", async () => {
+  open( fakeApi( runView() ).api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.switch ).hidden, true );
+  assert.equal( $( IDS.playing ).textContent, "Playing the silent preview. It has no sound." );
+} );
+
+test( "a video that arrives after the other was asked for is dropped, and so is its failure", async () => {
+  for ( const fails of [ false, true ] ) {
+    buildPage();
+    let finish: () => void = () => {};
+    const slow = ( address: string ): Promise<string> => address !== NARRATED ? Promise.resolve( `blob:${address}` )
+      : new Promise( ( resolve, reject ) => { finish = () => ( fails ? reject( new Error( "gone" ) ) : resolve( `blob:${address}` ) ); } );
+    const { revoked } = open( fakeApi( voiced() ).api, fakeWindow().win, slow );
+    await flush();
+    ( $( IDS.switch ) as HTMLButtonElement ).click();
+    await flush();
+    finish();
+    await flush();
+    assert.equal( ( $( IDS.video ) as HTMLVideoElement ).getAttribute( "src" ), `blob:${PREVIEW}` );
+    assert.deepEqual( revoked, fails ? [] : [ `blob:${NARRATED}` ] );
+    assert.equal( $( IDS.message ).textContent, "" );
+  }
+} );
+
+/** Run `body` with console.error recorded, and give back what was logged. */
+async function logged( body: () => Promise<void> ): Promise<string[]> {
+  const real = console.error;
+  const said: string[] = [];
+  console.error = ( text: unknown ) => { said.push( String( text ) ); };
+  try { await body(); } finally { console.error = real; }
+  return said;
+}
+
+test( "times are shown in the server's zone, asked for once", async () => {
+  const net  = fakeApi( { app_timezone: "America/New_York" } );
+  const said = await logged( async () => {
+    const format = await loadTimeFormatter( net.api );
+    assert.equal( format( "2001-01-02T15:04:00Z" ), "Jan 2 2001 10:04" );
+    assert.equal( format( "2001-07-02T15:04:00Z" ), "Jul 2 2001 11:04" );
+  } );
+  assert.deepEqual( net.calls, [ { method: "GET", path: "/api/config/client" } ] );
+  assert.deepEqual( said, [] );
+} );
+
+for ( const [ name, reply, says ] of [
+  [ "a config with no zone", {}, /carries no app_timezone/ ],
+  [ "a failed config request", new Error( "down" ), /fetch failed/ ],
+] as const ) {
+  test( `with ${name} times show in labelled UTC and the reason is logged`, async () => {
+    const said = await logged( async () => {
+      const format = await loadTimeFormatter( fakeApi( reply ).api );
+      assert.equal( format( "2001-01-02T15:04:00Z" ), "Jan 2 2001 15:04 UTC" );
+    } );
+    assert.equal( said.length, 1 );
+    assert.match( said[ 0 ]!, says );
+  } );
+}
+
+test( "a stage or fault named like a built-in property is shown as it is", () => {
+  assert.equal( stageText( runView( { stage: "toString", busy: false, claim_lost: null } ) as unknown as RunView ), "toString" );
+  assert.equal( verdictText( line( { result: "refused", fault: "constructor", reason: null } ) as unknown as LineView, ( iso ) => iso ),
+                "The judge refused this sentence: constructor." );
+} );
+
+test( "a scene named like a built-in property gets an empty note box", async () => {
+  const view = runView( { scenes: [ { name: "toString", quote: "q", lines: [ line() ] } ] } );
+  open( fakeApi( view ).api, fakeWindow().win );
+  await flush();
+  assert.equal( ( all( "explainer-note" )[ 0 ] as HTMLTextAreaElement ).value, "" );
+} );

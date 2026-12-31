@@ -21,6 +21,7 @@ import sys
 import time
 
 import cosa.utils.util as cu
+from cosa.config import app_timezone
 from cosa.repo import code_health_settings as chs
 from cosa.repo.doc_lint import model_transport
 from cosa.repo.duplicate_check import cluster, extract, judge, pipeline
@@ -28,6 +29,7 @@ from cosa.repo.duplicate_check import config as cfg_mod
 from cosa.repo.duplicate_check import errors as err
 from cosa.repo.duplicate_check.proof import label_prep, proof_cli
 from cosa.repo.symindex import librarian_tick as lt
+from cosa.repo.symindex import model_server_power as msp
 from cosa.repo.symindex import paths as sx_paths
 from cosa.repo.symindex import spec as symindex_spec
 from cosa.repo.symindex.candidates import vector_build
@@ -107,6 +109,8 @@ STAGE_SERVER      = "server_wait"     # the stage named in a result file when th
 REFUSED_EXIT      = 3                 # distinct from 0 ok, 1 failed and argparse's 2
 UNREACHED         = ( "window", "judged", "left_to_judge", "advanced_to", "clusters", "findings", "unreadable", "backlog_total", "usage", "rate_limited", "backoff_until", "pairs" )     # keys a run that stopped early never measured; filing and audit stay absent without a hook
 CARRIED           = behaviour.CARRIED     # names copied into the cron lines from the installer's environment
+ERRORS_KEPT       = 3                 # distinct judge call errors a run records
+ERROR_CHARS       = 200               # characters kept of each; the error line carries them into the alert
 
 
 class SpendRefused( Exception ):
@@ -114,11 +118,12 @@ class SpendRefused( Exception ):
 
 
 class Counting:
-    """A judge backend that counts the calls made through it."""
+    """A judge backend that counts its calls and keeps what the first failed ones said."""
 
     def __init__( self, backend ):
         self.backend, self.calls, self.limited, self.failed = backend, 0, 0, 0
         self.login_dead                        = False
+        self.errors                            = []
         self.server_label                      = backend.server_label
 
     async def complete( self, model, system_prompt, user_prompt ):
@@ -128,6 +133,7 @@ class Counting:
         Ensures:
             - a call the service refuses for a rate or usage limit is counted in limited and in failed, and raised again
             - any other call that raises a ModelCallError is counted in failed and raised again
+            - errors holds the first ERRORS_KEPT distinct "type: message" texts of the counted failures, each on one line and cut to ERROR_CHARS
             - a call that fails on an expired Claude login is counted in failed, not limited
             - every later call of the run raises at once without reaching the service, whether it was limited or the login was dead
         """
@@ -135,16 +141,12 @@ class Counting:
         if self.login_dead: raise model_transport.ModelLoginExpired( "the Claude login failed an earlier call of this run; no further call is made" )
         self.calls += 1
         try: return await self.backend.complete( model, system_prompt, user_prompt )
-        except model_transport.ModelRateLimited:
-            self.limited += 1
-            self.failed  += 1
-            raise
-        except model_transport.ModelLoginExpired:
-            self.login_dead = True
-            self.failed    += 1
-            raise
-        except model_transport.ModelCallError:
+        except model_transport.ModelCallError as e:
             self.failed += 1
+            if isinstance( e, model_transport.ModelRateLimited ): self.limited += 1
+            if isinstance( e, model_transport.ModelLoginExpired ): self.login_dead = True
+            text = " ".join( f"{type( e ).__name__}: {e}".split() )[ :ERROR_CHARS ]
+            if text not in self.errors and len( self.errors ) < ERRORS_KEPT: self.errors.append( text )
             raise
 
 
@@ -570,15 +572,16 @@ def failed_prerequisite( client, cli_path, verify, version_fn ):
     Check the three prerequisites in order.
 
     Ensures:
-        - returns None when all hold, else { prerequisite, detail } for the first that does not: the embedding endpoint answers, the binary reports a version, the frozen configuration matches the live one; a judge model with no frozen file fails the third
+        - returns None when all hold, else { prerequisite, detail } for the first that does not, with error_type when it failed on an exception: the embedding endpoint answers or its model server is switched off, the binary reports a version, the frozen configuration matches the live one; a judge model with no frozen file fails the third
     """
     try: client.info()
-    except Exception as e: return { "prerequisite": PREREQ_EMBEDDINGS, "detail": f"{type( e ).__name__}: {e}" }
+    except msp.ServerOff: pass                                             # off is normal here: the run switches it on only if it has a text to embed
+    except Exception as e: return { "prerequisite": PREREQ_EMBEDDINGS, "detail": f"{type( e ).__name__}: {e}", "error_type": type( e ).__name__ }
     version = version_fn( cli_path )
     if cli_path is None or version in ( None, UNREADABLE ): return { "prerequisite": PREREQ_BINARY, "detail": f"the binary {cli_path!r} reports no version" }
     try: verify()
-    except err.DuplicateCheckError as e: return { "prerequisite": PREREQ_FROZEN, "detail": f"{e.code}: {e.detail}" }
-    except FileNotFoundError as e: return { "prerequisite": PREREQ_FROZEN, "detail": f"no frozen file for the selected judge model: {e.filename}" }
+    except err.DuplicateCheckError as e: return { "prerequisite": PREREQ_FROZEN, "detail": f"{e.code}: {e.detail}", "error_type": e.code }
+    except FileNotFoundError as e: return { "prerequisite": PREREQ_FROZEN, "detail": f"no frozen file for the selected judge model: {e.filename}", "error_type": type( e ).__name__ }
     return None
 
 
@@ -653,6 +656,7 @@ def carry_progress( root, folder, branch, commit, now, allow_tree_change=False )
         - the same when the target commit is not an ancestor of the branch tip (target_not_on_branch), or the commit last judged, or the baseline's end commit when there is no last judgment, is not in this checkout (unknown_recorded_commit): no flag overrides these three
         - the same when that recorded commit's tree differs from the target commit's tree (tree_differs), unless allow_tree_change; a squash merge leaves the tree as it was, so equal trees mean nothing has gone unjudged
         - the same when both files exist and the baseline's end commit is not an ancestor of, or equal to, the commit last judged (baseline_off_lineage), unless allow_tree_change; the baseline's coverage then does not lie under the daily frontier
+        - that check is skipped when the baseline holds carried_from and the same branch as last-success.json: an earlier carry moved both, and the end stays on the old lineage
         - otherwise last-success.json holds { commit: the target's full sha, at, branch, carried_from }, baseline.json keeps its status, end and left_to_judge and takes the new branch and carried_from, and the result is { carried: True, branch, commit, carried_from, overridden }
         - carried_from is { branch, commit } of the record that was moved, so the move can be read afterwards
         - a refusal changes neither file
@@ -671,7 +675,8 @@ def carry_progress( root, folder, branch, commit, now, allow_tree_change=False )
     if seen != wanted:
         if not allow_tree_change: return carry_refusal( CARRY_TREE, recorded=frontier, target=target )
         overridden.append( CARRY_TREE )
-    if last is not None and held is not None:
+    moved = held is not None and last is not None and "carried_from" in held and held[ "branch" ] == last.get( "branch" )     # an earlier carry moved both files, and end stays on the old lineage
+    if last is not None and held is not None and not moved:
         try: git( root, "merge-base", "--is-ancestor", held[ "end" ], last[ "commit" ] )
         except RuntimeError:
             if not allow_tree_change: return carry_refusal( CARRY_LINEAGE, baseline_end=held[ "end" ], judged=last[ "commit" ] )
@@ -825,9 +830,7 @@ def live_owner_notice( message, abstract, root, repo, priority=None ):
 
 def settings_of( parts ):
     """Ensures: returns parts' config, else the process's own, its banner on stderr."""
-    if parts.get( "config" ) is not None: return parts[ "config" ]
-    from cosa.config.configuration_manager import ConfigurationManager
-    with contextlib.redirect_stdout( sys.stderr ): return ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    return app_timezone.process_config_mgr( parts.get( "config" ) )
 
 
 def history_folders( folder, config ):
@@ -900,6 +903,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
         - a rate limit recorded by any registered repo's history holds this run back, and the result file is written in this repo's folder only
         - the target repo's `duplicate check same language only` key goes to the judging pipeline; a bad word fails the run at stage setup naming the key
         - after the frozen configuration is verified and before any pool, embedding or worktree work, calls_left checks the judge model's daily call budget and the repo's daily cap: a spent budget writes that file with status skipped, a note, judge_calls 0 and judge_model, and nothing else changes; a missing or malformed budget fails the run at stage setup naming the key; otherwise the run's cap is lowered to the calls left
+        - once judging has begun, the file holds judge_errors, Counting's errors; when every new call failed without a rate limit, the error line ends with them
         - an exception while building the pool, embedding or judging writes that file with status failed, stage judging and the error, and last-success does not move
         - an exception while reading the frozen configuration, choosing the window or making the worktree writes that file with status failed, stage setup and the error, removes a worktree it began, and moves nothing
         - the result holds backlog_total, the new definitions the run was given, and left_to_judge, the ids of those it did not reach (a result file before schema 3 called them owed and carried)
@@ -962,7 +966,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
         return record( folder, stem, doc, now )
     except Exception as exc:               # the frozen configuration, the window or the worktree failed: leave a record and change nothing else
         if target is not None: release( root, target )
-        doc = { **doc, "status": "failed", "stage": STAGE_SETUP, "error": f"{type( exc ).__name__}: {exc}", "judge_calls": 0, "elapsed_seconds": round( clock() - started, 3 ) }
+        doc = { **doc, "status": "failed", "stage": STAGE_SETUP, "error": f"{type( exc ).__name__}: {exc}", "error_type": type( exc ).__name__, "judge_calls": 0, "elapsed_seconds": round( clock() - started, 3 ) }
         return record( folder, stem, doc, now )
     count = Counting( parts[ "backend" ] )
     spend = parts.get( "usage", model_transport.claude_usage_summary )
@@ -983,7 +987,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
             wiring = { **proof_cli.base_wiring( folder / VECTORS_DIR, parts[ "structural" ]( tree, cfg ), parallel, parts[ "client" ] ), "backend": count, "ledger": ledger, "redact_tools": True, "same_language_only": same_only }
             out    = pipeline.judge_all( fresh[ "defs" ], [ *fresh[ "defs" ], *pool ], cfg, wiring, 0, max_calls=cap, skip_breaching=True )
     except Exception as exc:               # the pool build, the embeddings or the judge failed: leave a record and change nothing else
-        doc.update( status="failed", stage=STAGE_JUDGING, error=f"{type( exc ).__name__}: {exc}", judge_calls=count.calls, usage=usage_since( used0, spend(), count.calls ), rate_limited=count.limited, elapsed_seconds=round( clock() - started, 3 ) )
+        doc.update( status="failed", stage=STAGE_JUDGING, error=f"{type( exc ).__name__}: {exc}", error_type=type( exc ).__name__, judge_calls=count.calls, judge_errors=count.errors, usage=usage_since( used0, spend(), count.calls ), rate_limited=count.limited, elapsed_seconds=round( clock() - started, 3 ) )
         return record( folder, stem, doc, now )
     finally:
         release( root, tree )
@@ -991,11 +995,11 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     groups = [ g for g in cluster.clusters( ids, cluster.join_pairs( out[ "verdicts" ] ) ) if len( g ) > 1 ]
     moved  = progress( fresh[ "defs" ], fresh[ "commit_of" ], out[ "unjudged" ], window )
     doc.update( usage=usage_since( used0, spend(), count.calls ), rate_limited=count.limited, backoff_until=( now + datetime.timedelta( seconds=BACKOFF_SECONDS ) ).isoformat() if count.limited else None )
-    doc.update( judge_failed=count.failed, status="carried" if moved[ "carried" ] else "ok", judged=len( fresh[ "defs" ] ) - len( moved[ "carried" ] ), judge_calls=count.calls,
+    doc.update( judge_failed=count.failed, judge_errors=count.errors, status="carried" if moved[ "carried" ] else "ok", judged=len( fresh[ "defs" ] ) - len( moved[ "carried" ] ), judge_calls=count.calls,
                 left_to_judge=moved[ "carried" ], advanced_to=moved[ "advanced_to" ], clusters=groups, pairs=pair_counts( out[ "verdicts" ] ), unreadable=[ u for u in out[ "unjudged" ] if u[ "code" ] not in CARRIED_CODES ],
                 elapsed_seconds=round( clock() - started, 3 ) )
     if count.calls and count.failed == count.calls and not count.limited:       # every new call failed without a limit to explain it (a limit already backs off and alerts): a ruling replayed from the ledger is not a judgment of this run, so judged cannot hide it
-        doc.update( status="failed", stage=STAGE_JUDGING, error=f"all {count.calls} new judge calls failed; the {doc[ 'judged' ]} judged were replayed from the ledger or earlier" )
+        doc.update( status="failed", stage=STAGE_JUDGING, error=f"all {count.calls} new judge calls failed; the {doc[ 'judged' ]} judged were replayed from the ledger or earlier: {' | '.join( count.errors )}" )
     unjudged_ids = { u[ "id" ] for u in out[ "unjudged" ] }
     append_manifest( folder, [ d for d in fresh[ "defs" ] if d[ "id" ] not in unjudged_ids ], cfg, f"{stem}.json", now, out.get( "reused" ) )
     try: settled = behaviour.settled_keys( folder )                    # a cluster the triage seat already ruled on, from either side, stays out of the record and the row until its code changes
@@ -1037,6 +1041,8 @@ def announce( parts, folder, docs, now, zero_before ):
         - docs are the result documents the run wrote; zero_before is the projected zero date before the run, or None
     Ensures:
         - a failed run gets one urgent alert naming its failure, unless the branch guard already sent its own
+        - the run's judge_errors are listed in that alert's abstract and left off the end of its spoken line
+        - a run that failed on an exception speaks only the stage or prerequisite and the record's error_type; the whole error goes in the abstract
         - a run that hit the rate limit, or made twenty calls and judged none, gets an urgent alert; a skipped slot's note says it is backing off and until when
         - a projected zero date that moved later by more than a day gets one urgent alert
         - a run that did something, or left a backlog, gets one low-priority note; a quiet run gets none
@@ -1050,7 +1056,13 @@ def announce( parts, folder, docs, now, zero_before ):
     todo = []
     for doc in docs:
         line = history.line_of( doc, "" )
-        if line[ "failure" ] is not None and "refusal" not in doc: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} failed: {line[ 'failure' ]}.", link ) )
+        if line[ "failure" ] is not None and "refusal" not in doc:
+            errors = doc.get( "judge_errors" ) or [ ]
+            said   = line[ "failure" ].removesuffix( f": {' | '.join( errors )}" )       # the notify server drops a long spoken message whole, so the causes go in the abstract
+            causes = "\n\nJudge call errors:\n" + "\n".join( f"- {e}" for e in errors ) if errors else ""
+            if "error_type" in doc:      # an exception's message has no length limit
+                said, causes = f"{doc.get( 'stage' ) or doc[ 'prerequisite' ]}: {doc[ 'error_type' ]}", f"\n\nError:\n{doc.get( 'error' ) or doc[ 'detail' ]}{causes}"
+            todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} failed: {said}.", link + causes ) )
         if line[ "rate_limited" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} hit the rate limit; it is backing off until {datetime.datetime.fromisoformat( line[ 'backoff_until' ] ).strftime( '%H:%M' )}.", link ) )
         elif ( line[ "judge_calls" ] or 0 ) >= ALL_FAILED_CALLS and not line[ "judged" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} made {line[ 'judge_calls' ]} calls and judged none.", link ) )
         note = f"Duplicate check on {repo}: slot skipped: {doc[ 'note' ]}." if line[ "status" ] == SKIPPED else status_mod.note_of( line, snap )
@@ -1087,7 +1099,7 @@ def adaptive_run( root, now, trigger, cli_path, parts, branch, parallel, ceiling
         try: docs.append( run( root, later, trigger, None, cli_path, parts, branch, parallel, clock, ceiling=left, baseline=True ) )
         except Exception as exc:       # a baseline crash must not take the daily part's finished record with it: write its own failed record, then announce and summarise as usual
             doc = { "date": later.date().isoformat(), "trigger": trigger, "cap": None, "ceiling": left, "mode": history.MODE_BASELINE, "branch": branch, "status": "failed", "stage": STAGE_BASELINE,
-                    "error": f"{type( exc ).__name__}: {exc}", "judge_calls": None, "elapsed_seconds": round( clock() - began, 3 ) }
+                    "error": f"{type( exc ).__name__}: {exc}", "error_type": type( exc ).__name__, "judge_calls": None, "elapsed_seconds": round( clock() - began, 3 ) }
             docs.append( record( folder, f"{later.date().isoformat()}-{later.strftime( '%H%M%S' )}-{trigger}", doc, later ) )
     announce( parts, folder, docs, now + datetime.timedelta( seconds=1 ), before )
     return docs
@@ -1216,7 +1228,8 @@ def live_parts( root=None, row=None ):
     if prefix is None:
         if repo != chs.DEFAULT_REPO: raise ValueError( f"the job row {row[ 'job' ]!r} names the repo {repo!r} and has no correlation_key" )
         prefix = filing.KEY_PREFIX
-    base   = proof_cli.base_wiring( ".", lambda defs: [], 1, vector_build.EndpointClient(), root=root )
+    client = msp.wrap( vector_build.EndpointClient() )
+    base   = proof_cli.base_wiring( ".", lambda defs: [], 1, client, root=root )
     mine   = repo == chs.DEFAULT_REPO and prefix == filing.KEY_PREFIX
     parts  = { "client": base[ "client" ], "backend": base[ "backend" ], "data_dir": base[ "data_dir" ], "version_fn": model_transport.cli_version,
                "repo": repo, "job": status_mod.JOB if row is None else row[ "job" ], "key_prefix": prefix,
@@ -1399,6 +1412,7 @@ def main( argv=None, parts=None, now=None, out=print, environ=None, err=None, cr
         except ValueError as error:
             ( err or ( lambda line: print( line, file=sys.stderr ) ) )( f"duplicate-check-daily: {error}" )
             return 1
+        if "client" in parts: msp.repair( parts[ "client" ] )              # live parts do: a setting a dead job left on goes back first
         answered, waited = parts[ "server_wait" ]() if "server_wait" in parts else ( True, 0 )
         if not answered:
             when   = now or datetime.datetime.now().astimezone()

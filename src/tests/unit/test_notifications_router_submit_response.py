@@ -55,9 +55,11 @@ class _Row:
         self.job_id         = "JOB-VALUE"
         self.sender_id      = "SENDER-VALUE"
         self.sender_persona = "PERSONA-VALUE"
+        self.message        = "MESSAGE-VALUE"
         self.response_options = { "questions": [ { "header": "OPTIONS-VALUE" } ] }
         self.response_value   = None
         self.payload          = { "kind": "KIND-VALUE" }
+        self.response_default = None
 
 
 class _Repo:
@@ -144,6 +146,18 @@ class TestTheThreeRefusals:
         assert exc.value.status_code == 500
 
 
+def _seat_row( **kwargs ):
+    """
+    Build a seat's card, which has no job_id and so still takes an answer after its expiry.
+
+    Ensures:
+        - returns a _Row with job_id None
+    """
+    row        = _Row( **kwargs )
+    row.job_id = None
+    return row
+
+
 class TestTheGraceBoundary:
     """
     The comparison is `> grace_period_seconds`, so exactly-at-the-limit is ACCEPTED.
@@ -170,7 +184,7 @@ class TestTheGraceBoundary:
                 return fixed
 
         monkeypatch.setattr( notif, "datetime", _Clock )
-        wire( _Row( state="expired", expires_at=fixed - timedelta( seconds=_GRACE ) ) )
+        wire( _seat_row( state="expired", expires_at=fixed - timedelta( seconds=_GRACE ) ) )
         out = notif._submit_response_sync( _NID, "yes", _BY )
         assert out[ "recipient_id" ] == _RECIPIENT
 
@@ -187,7 +201,7 @@ class TestTheGraceBoundary:
                 return fixed
 
         monkeypatch.setattr( notif, "datetime", _Clock )
-        wire( _Row( state="expired", expires_at=fixed - timedelta( seconds=_GRACE + 1 ) ) )
+        wire( _seat_row( state="expired", expires_at=fixed - timedelta( seconds=_GRACE + 1 ) ) )
         with pytest.raises( HTTPException ) as exc:
             notif._submit_response_sync( _NID, "yes", _BY )
         assert exc.value.status_code == 400
@@ -195,20 +209,20 @@ class TestTheGraceBoundary:
 
     def test_an_expired_row_inside_the_grace_period_is_accepted( self, wire ):
         recent = datetime.now( timezone.utc ) - timedelta( seconds=_GRACE - 60 )
-        wire( _Row( state="expired", expires_at=recent ) )
+        wire( _seat_row( state="expired", expires_at=recent ) )
         out = notif._submit_response_sync( _NID, "yes", _BY )
         assert out[ "recipient_id" ] == _RECIPIENT
 
     def test_an_expired_row_with_no_expires_at_is_accepted( self, wire ):
         # 🔴 the `expires_at and ...` guard. Without this case a helper that dropped
         # the None check raises TypeError on a row the design says to accept.
-        wire( _Row( state="expired", expires_at=None ) )
+        wire( _seat_row( state="expired", expires_at=None ) )
         out = notif._submit_response_sync( _NID, "yes", _BY )
-        assert out[ "job_id" ] == "JOB-VALUE"
+        assert out[ "sender_id" ] == "SENDER-VALUE"
 
     def test_an_expired_row_well_past_the_grace_period_is_refused( self, wire ):
         long_ago = datetime.now( timezone.utc ) - timedelta( seconds=_GRACE + 600 )
-        wire( _Row( state="expired", expires_at=long_ago ) )
+        wire( _seat_row( state="expired", expires_at=long_ago ) )
         with pytest.raises( HTTPException ):
             notif._submit_response_sync( _NID, "yes", _BY )
 
@@ -219,7 +233,7 @@ class TestTheGraceBoundary:
         and an age of 500s — refused under the default, ACCEPTED under the config.
         """
         aged = datetime.now( timezone.utc ) - timedelta( seconds=500 )
-        wire( _Row( state="expired", expires_at=aged ), grace=1000 )
+        wire( _seat_row( state="expired", expires_at=aged ), grace=1000 )
         out = notif._submit_response_sync( _NID, "yes", _BY )
         assert out[ "sender_id" ] == "SENDER-VALUE"
 
@@ -253,8 +267,8 @@ class TestTheResponseWrapping:
 
 class TestTheHandback:
 
-    def test_all_six_fields_come_back_under_their_own_keys( self, wire ):
-        # 🔴 six DIFFERENT values, so a dict built from the wrong attribute is visible.
+    def test_all_seven_fields_come_back_under_their_own_keys( self, wire ):
+        # 🔴 seven DIFFERENT values, so a dict built from the wrong attribute is visible.
         wire( _Row() )
         out = notif._submit_response_sync( _NID, "yes", _BY )
         assert out == {
@@ -264,6 +278,7 @@ class TestTheHandback:
             "sender_persona"   : "PERSONA-VALUE",
             "response_options" : { "questions": [ { "header": "OPTIONS-VALUE" } ] },
             "card_kind"        : "KIND-VALUE",
+            "question"         : "MESSAGE-VALUE",
         }
 
     @pytest.mark.parametrize( "payload", [ None, "not a dict", { } ] )

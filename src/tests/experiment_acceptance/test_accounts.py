@@ -1,4 +1,4 @@
-"""Sign-in pages: register and log in, with their refusals."""
+"""Host tests, which no arm builds: register and log in, with their refusals."""
 import re
 import uuid
 from urllib.parse import urlparse
@@ -57,14 +57,14 @@ def test_register_refusals_show_their_messages( page, server_url, account ):
 
 
 @pytest.mark.feature( "F03" )
-def test_login_goes_to_app_by_default_and_to_redirect_when_given( page, server_url, account ):
+def test_login_goes_to_the_notifications_page_by_default( page, server_url, account ):
     page.goto( f"{server_url}/app/auth/login" )
     expect( page.get_by_role( "heading", name="Welcome to Lupin" ) ).to_be_visible()
     expect( page.get_by_role( "link", name="Register" ) ).to_be_visible()
     page.get_by_label( "Email Address" ).fill( account.email )
     page.get_by_label( "Password", exact=True ).fill( account.password )
     page.get_by_role( "button", name="Login" ).click()
-    expect( page ).to_have_url( f"{server_url}/app", timeout=10000 )
+    expect( page ).to_have_url( f"{server_url}/app/notifications", timeout=10000 )
 
 
 @pytest.mark.feature( "F03" )
@@ -77,12 +77,12 @@ def test_login_follows_a_redirect_that_starts_with_app( page, server_url, accoun
 
 
 @pytest.mark.feature( "F03" )
-def test_login_ignores_a_redirect_outside_app( page, server_url, account ):
+def test_login_ignores_a_redirect_outside_app_and_goes_to_the_notifications_page( page, server_url, account ):
     page.goto( f"{server_url}/app/auth/login?redirect=https://example.org/" )
     page.get_by_label( "Email Address" ).fill( account.email )
     page.get_by_label( "Password", exact=True ).fill( account.password )
     page.get_by_role( "button", name="Login" ).click()
-    expect( page ).to_have_url( f"{server_url}/app", timeout=10000 )
+    expect( page ).to_have_url( f"{server_url}/app/notifications", timeout=10000 )
 
 
 @pytest.mark.feature( "F04" )

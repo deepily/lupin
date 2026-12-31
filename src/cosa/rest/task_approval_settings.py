@@ -69,6 +69,8 @@ STORE_LABEL = "the approval_settings table"
 
 INI_KEY_APPROVERS   = "task approval approver personas"
 INI_KEY_ENFORCEMENT = "task approval enforcement active"
+INI_KEY_VM_PROPAGATOR_CLOSE = "task store vm propagator close enabled"
+INI_KEY_VM_COPY_CLOSE       = "task store vm copy close enabled"
 
 # 🔨 THE BROWSER'S DOOR (Rick, 2026-09-04, row 9d3a975e): "clear the bug that I can't
 # approve a ticket sitting in the holding area."
@@ -493,6 +495,32 @@ def _resolve_bool_setting( override_key, ini_key, fallback ):
     if value is not None: return value
 
     return fallback
+
+
+def get_vm_propagator_close_enabled():
+    """
+    Whether this host's store lets the ticket copier close an original.
+
+    Ensures:
+        - True only when the INI key parses to true; on the test VM's block and nowhere else
+        - there is no stored override: which host this is does not change at run time
+        - absent or unparseable config is False
+    """
+    return _as_bool_or_none( _ini_value( INI_KEY_VM_PROPAGATOR_CLOSE, "string", None ),
+                             f"config key '{INI_KEY_VM_PROPAGATOR_CLOSE}'" ) is True
+
+
+def get_vm_copy_close_enabled():
+    """
+    Whether this host lets the copier close a copy whose test-VM original closed first.
+
+    Ensures:
+        - True only when the INI key parses to true; on dev's block and nowhere else (Rick, 8 Dec 2026)
+        - there is no stored override: which host this is does not change at run time
+        - absent or unparseable config is False
+    """
+    return _as_bool_or_none( _ini_value( INI_KEY_VM_COPY_CLOSE, "string", None ),
+                             f"config key '{INI_KEY_VM_COPY_CLOSE}'" ) is True
 
 
 def get_enforcement_active():
@@ -1057,6 +1085,33 @@ def default_mint_status():
     if on is None:
         on = FALLBACK_DEFAULT_TO_HOLDING
     return NOT_APPROVED_STATUS if on else "queued"
+
+
+INI_KEY_SELF_CLOSING_TITLES = "task approval self-closing titles that mint queued"
+
+# The tool name in the created_by stamp of a row the wiki-librarian tick files.
+SELF_CLOSING_FILER_TOOL = "wiki-librarian tick"
+
+
+def is_self_closing_mint( title, created_by ):
+    """
+    Say whether a create is a self-closing condition row, which mints queued with no approval.
+
+    Rick ruled on 11 Dec 2026 that a condition row a job closes itself goes straight onto the board.
+
+    Requires:
+        - title is the create's title as sent
+        - created_by is the create's declared creator string
+
+    Ensures:
+        - returns True when title equals a listed title exactly and created_by ends with "(wiki-librarian tick)"
+        - returns False otherwise, and when the list is blank or absent
+        - created_by is caller-declared, so the second test keeps honest callers out and proves nothing
+        - never raises
+    """
+    listed = str( _ini_value( INI_KEY_SELF_CLOSING_TITLES, "string", "" ) )
+    titles = { part.strip() for part in listed.split( "," ) if part.strip() }
+    return title in titles and str( created_by ).endswith( f"({SELF_CLOSING_FILER_TOOL})" )
 
 
 # ── THE MANAGER PULL TOGGLE (Rick's P0, row 458e9947, 2026-09-06) ──────────────

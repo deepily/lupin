@@ -90,7 +90,7 @@ const REFERENCE_PATTERN = /window\.notificationsUI\??\.([A-Za-z_][A-Za-z0-9_]*)/
  * this number moves DOWN with it, in the same commit, by a human who decided to. That edit is
  * the control: it forces the deletion to be stated rather than absorbed.
  */
-const CORPUS_FLOOR = 27;
+const CORPUS_FLOOR = 23;   // four names left with the gist button and the rename control
 
 let source    = "";
 let Ctor: { prototype: Record<string, unknown> };
@@ -121,7 +121,7 @@ before( () => {
 
 test( "POSITIVE CONTROL: the corpus has not shrunk — the extractor still sees the whole surface", () => {
   assert.ok( referenced.length >= CORPUS_FLOOR,
-    `the guarded corpus is ${referenced.length} names; the floor measured at HEAD 371fb8fa is ` +
+    `the guarded corpus is ${referenced.length} names; the floor is ` +
     `${CORPUS_FLOOR}. TWO DIFFERENT THINGS LOOK LIKE THIS, and they need opposite responses:\n\n` +
     `  · REFERENCES WERE REMOVED ON PURPOSE — lower CORPUS_FLOOR in the same commit that ` +
     `removes them, so the shrink is stated rather than absorbed.\n` +

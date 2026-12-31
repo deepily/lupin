@@ -49,6 +49,14 @@ SERVICES = {
 # An absence NOT listed here fails. An entry listed here that is actually
 # PRESENT also fails (stale exemption).
 KNOWN_DIVERGENT_MOUNTS = {
+    "/mnt/lupin-data/projects-data/lupin/reuse-harness/requests": {
+        "dev-dev"   : "2026-12-30 — the folder is shared with a watcher that runs on the cloud VM only (row a38f4c8b).",
+        "dev-test"  : "2026-12-30 — same.",
+    },
+    "/mnt/lupin-data/projects-data/lupin/reuse-harness/status": {
+        "dev-dev"   : "2026-12-30 — the folder is shared with a watcher that runs on the cloud VM only (row a38f4c8b).",
+        "dev-test"  : "2026-12-30 — same.",
+    },
     # ── the repo root itself (row 1661ece3, 2026-09-23) ──────────────────
     # dev + test bind the WHOLE checkout at /var/lupin, because a hand list of
     # root files had gone 127 files short and CLAUDE.md was one of them — two
@@ -242,12 +250,26 @@ KNOWN_DIVERGENT_MOUNTS = {
         "cloud-gpu" : "2026-09-28 — same; the VM has no gcloud user login to mount.",
     },
     # ── the reuse-review data folder (row d3f71441, 2026-10-15) ──────────────
-    # The candidate search reads vectors that the build driver writes on the dev host. The cloud leg
-    # has no such folder and no caller that sends a host path to it, so it neither mounts the folder
-    # nor names it. LUPIN_REUSE_REVIEW_DATA_ROOT below is this mount's partner and carries the same scope.
+    # The candidate search reads vectors at the HOST's own path, so each machine mounts its own folder:
+    # the dev services under /mnt/DATA01, the cloud service under /mnt/lupin-data (row da98554a).
     "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/reuse-review": {
-        "cloud-gpu" : "2026-10-15 — the vectors live on the dev host, which the VM cannot see; "
-                      "no caller sends it a host vectors path (row d3f71441).",
+        "cloud-gpu" : "2026-10-15 — the dev host's path; the VM mounts its own below (rows d3f71441, da98554a).",
+    },
+    "/mnt/lupin-data/projects-data/lupin/reuse-review": {
+        "dev-dev"   : "2026-12-07 — the VM's own path; dev mounts its own above (row da98554a).",
+        "dev-test"  : "2026-12-07 — same.",
+    },
+    "/mnt/lupin-data/projects-data/lupin-workbench/reuse-review": {
+        "dev-dev"   : "2026-12-09 — the workbench copy exists on the VM only (row 603954f4).",
+        "dev-test"  : "2026-12-09 — same.",
+    },
+    "/mnt/lupin-data/projects-data/unified-headless-wrapper-builder/reuse-review": {
+        "dev-dev"   : "2026-12-07 — the builder kernel's code health runs on the VM only (row da98554a).",
+        "dev-test"  : "2026-12-07 — same.",
+    },
+    "/mnt/lupin-data/projects-data/unified-headless-wrapper-trust-gate-builder/reuse-review": {
+        "dev-dev"   : "2026-12-14 — the trust-gate builder's code health runs on the VM only (row f61c8ead).",
+        "dev-test"  : "2026-12-14 — same.",
     },
     # ── the code-health data folder (row 6fd6fc0c, b9d881a53, 2026-11-11) ────
     # The duplicate check's run history, job summary, lock and daily log live here, written by the
@@ -265,6 +287,18 @@ KNOWN_DIVERGENT_MOUNTS = {
     },
     "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review": {
         "cloud-gpu" : "2026-11-29 — the mobile app's vectors and librarian files live on the dev host (row 2d8cf252).",
+    },
+    # ── the VM DM relay's state (row 3529bce2) ──
+    # The relay runs on the dev host and only the dev host's servers read its roster of VM seats.
+    "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/vm-dm-relay": {
+        "cloud-gpu" : "2026-12-07 — the relay's state lives on the dev host; the VM gives no hint (row 3529bce2).",
+    },
+    # ── the AGY login (row 9993fe2e) ──
+    # The explainer job's judge calls AGY from :7999 only. No test on :8000 makes a real AGY call, and the VM
+    # runs no explainer job, so neither has a login to keep.
+    "/home/rruiz/.gemini": {
+        "dev-test"  : "2026-12-17 — only :7999 runs the explainer job's AGY judge (row 9993fe2e).",
+        "cloud-gpu" : "2026-12-17 — same; the VM runs no explainer job.",
     },
     # ── the Dart package cache for a Dart repo's reuse gate (row c8b7ce14) ──
     # Only :8000 runs the merge pyramid's reuse gate for a Dart repo, whose extractor resolves the analyzer
@@ -309,12 +343,6 @@ KNOWN_DIVERGENT_ENV = {
     "ANTHROPIC_DEFAULT_HAIKU_MODEL": {
         "dev-dev"   : "2026-10-28 — see CLAUDE_CODE_USE_VERTEX (row 3ed25e12).",
         "dev-test"  : "2026-10-28 — same.",
-    },
-    "LUPIN_REUSE_REVIEW_DATA_ROOT": {
-        "cloud-gpu" : "2026-10-15 — the partner of the reuse-review mount, which the VM does not take (row d3f71441).",
-    },
-    "LUPIN_REUSE_REVIEW_EXTRA_ROOTS": {
-        "cloud-gpu" : "2026-11-29 — the partner of the mobile reuse-review mount, which the VM does not take (row cd346217).",
     },
     "LUPIN_DART": {
         "dev-dev"   : "2026-12-05 — the partner of the /home/rruiz/.pub-cache mount: only the :8000 container runs a Dart repo's reuse gate (row c8b7ce14).",
@@ -456,7 +484,7 @@ KNOWN_DIVERGENT_ENV = {
 # differs from the host owner, so git needs a safe.directory entry per mount. Dev binds the
 # whole projects dir as the same user, so git never objects there and needs none.
 # test_preflight_vm_host_test_fixes.py pins this env to cloud-gpu's own bind table.
-for _n in range( 9 ):
+for _n in range( 6 ):
     KNOWN_DIVERGENT_ENV[ f"GIT_CONFIG_KEY_{_n}" ] = KNOWN_DIVERGENT_ENV[ f"GIT_CONFIG_VALUE_{_n}" ] = {
         "dev-dev"  : "2026-09-30 — dev binds the whole projects dir as the owning user; git never objects.",
         "dev-test" : "2026-09-30 — same.",

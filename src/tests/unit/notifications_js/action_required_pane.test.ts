@@ -19,6 +19,9 @@ import vm from "node:vm";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
+// Publishes window.LUPIN_PANE_TITLE, as the page's module script does.
+import { publishOnWindow as publishPaneTitle } from "../../../lupin_app/static/js/shared/pane-title.js";
+
 const HERE = dirname( fileURLToPath( import.meta.url ) );
 const NOTIFICATIONS_JS = resolve( HERE, "../../../lupin_app/static/js/notifications.js" );
 
@@ -26,6 +29,7 @@ before( () => {
   if ( typeof globalThis.document === "undefined" ) {
     GlobalRegistrator.register();
   }
+  publishPaneTitle( globalThis );
   const fullSource = readFileSync( NOTIFICATIONS_JS, "utf8" );
   const initIdx    = fullSource.indexOf( "// Initialize when DOM is ready" );
   assert.ok( initIdx > 0, "bottom-of-file init marker must be found" );
@@ -212,4 +216,73 @@ test( "real exit with nothing below the card closes the pane through the real _c
   assert.equal( pane.hidden, true, "no empty Action Required pane is left behind" );
   assert.equal( shell.classList.contains( "pane-open" ), false );
   assert.equal( ui._actionRequiredInPane, false );
+} );
+
+// ---- the pane title under the card (row 22318a0c) -------------------------
+
+const paneTitleText = (): string => ( document.getElementById( "content-pane-title" ) as HTMLElement ).textContent as string;
+
+/** A ui whose real _openContentPane, _backContentPane and _closeContentPane run. */
+function uiWithRealPane(): Record<string, unknown> {
+  const ui = newUI();
+  delete ui._closeContentPane;
+  return ui;
+}
+
+test( "title: a card over nothing, then over an abstract opened, backed out of and closed under it", () => {
+  const ui = uiWithRealPane();
+  buildDOM();
+  const call = ( name: string, ...args: unknown[] ): void => { ( ui[ name ] as ( ...a: unknown[] ) => void ).apply( ui, args ); };
+
+  call( "_enterActionRequiredPaneMode" );
+  assert.equal( paneTitleText(), "Action Required" );
+
+  call( "_openContentPane", "abstract", "one", "First" );
+  assert.equal( paneTitleText(), "Action Required · First", "the title still says a card is waiting" );
+
+  call( "_openContentPane", "abstract", "two", "Second" );
+  call( "_backContentPane" );
+  assert.equal( paneTitleText(), "Action Required · First" );
+
+  call( "_closeContentPane" );
+  assert.equal( paneTitleText(), "Action Required" );
+} );
+
+test( "title: a card lifted over an open abstract names it, and leaving drops the card's words", () => {
+  const ui = newUI();
+  ui._contentPaneHistory = [ { type: "abstract", payload: "**hi**", title: "Prior" } ];
+  buildDOM();
+
+  ( ui._enterActionRequiredPaneMode as () => void ).call( ui );
+  assert.equal( paneTitleText(), "Action Required · Prior" );
+
+  ( ui._exitActionRequiredPaneMode as () => void ).call( ui );
+  assert.equal( paneTitleText(), "Prior" );
+} );
+
+test( "title: with the shared module missing, the entry title is written and the defect is logged", () => {
+  const ui = newUI();
+  buildDOM();
+  const win    = globalThis as unknown as Record<string, unknown>;
+  const logged: unknown[] = [];
+  const real   = console.error;
+  delete win.LUPIN_PANE_TITLE;
+  console.error = ( ...a: unknown[] ): void => { logged.push( a[ 0 ] ); };
+  try {
+    ( ui._setContentPaneTitle as ( t: string | null, c: boolean ) => void ).call( ui, "Alone", true );
+    assert.equal( paneTitleText(), "Alone" );
+    ( ui._setContentPaneTitle as ( t: string | null, c: boolean ) => void ).call( ui, null, true );
+    assert.equal( paneTitleText(), "" );
+  } finally {
+    console.error = real;
+    publishPaneTitle( globalThis );
+  }
+  assert.match( String( logged[ 0 ] ), /pane-title\.js did not load/ );
+} );
+
+test( "title: a page with no title element is left alone", () => {
+  const ui = newUI();
+  document.body.replaceChildren();
+  ( ui._setContentPaneTitle as ( t: string ) => void ).call( ui, "x" );
+  assert.ok( document.getElementById( "content-pane-title" ) === null, "nothing was added to the page" );
 } );

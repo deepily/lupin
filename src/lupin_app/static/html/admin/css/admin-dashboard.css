@@ -99,6 +99,13 @@
     transform: translateY(-2px);
 }
 
+/* A card that holds content and is not itself clickable stays still */
+.admin-card.admin-card-static:hover {
+    border-color: #e5e7eb;
+    box-shadow: none;
+    transform: none;
+}
+
 .card-icon {
     width: 64px;
     height: 64px;
@@ -137,6 +144,11 @@
     align-items: center;
     gap: 8px;
     justify-content: center;
+}
+
+/* A wide table scrolls inside itself, so the page never scrolls sideways */
+.table-scroll {
+    overflow-x: auto;
 }
 
 /* Footer */

@@ -20,12 +20,14 @@ def keys( text ):
 
 def test_the_ini_holds_twenty_seven_per_repo_keys_for_lupin_and_one_global_key():
     """The literal counts come from the INI text, not from the table."""
-    second = sorted( f"external repo {repo} {kind}" for repo in ( "lupin-mobile", "unified-headless-wrapper-builder" ) for kind in (          # the mobile app and the kernel builder set every per-repo kind
+    second = sorted( f"external repo {repo} {kind}" for repo in ( "lupin-mobile", "lupin-workbench", "unified-headless-wrapper-builder", "unified-headless-wrapper-trust-gate-builder" ) for kind in (          # the mobile app, the workbench copy, the kernel builder and the trust-gate clone set every per-repo kind
         "index languages", "index source dirs", "index test dirs", "index exclude", "index exclude files", "index module base", "wiki dir", "filed title prefix", "duplicate check ceiling",
         "jev token limit", "triage owner", "accountable manager", "duplicate check daily cap", "duplicate check languages", "duplicate check same language only", "purpose jobs per hour",
         "merge gates", "merge gate command", "markdown scope file", "reuse merge gate since", "reuse shortlist since",
         "reuse shadow audit enabled", "reuse shadow audit max tokens per drain", "reuse shadow audit lifetime token limit", "reuse shadow audit weekly cap",
         "reuse shadow audit budgets enabled", "model transport" ) )
+    design = sorted( f"external repo unified-headless-wrapper index {kind}" for kind in ( "languages", "source dirs", "test dirs", "exclude", "module base" ) )          # the design repo sets only the five index kinds
+    second = sorted( second + design )
     found  = keys( read( "/src/conf/lupin-app.ini" ) )
     assert len( found ) == 28 + len( second )
     assert [ k for k in found[ :-1 ] if not k.startswith( "external repo lupin " ) ] == second

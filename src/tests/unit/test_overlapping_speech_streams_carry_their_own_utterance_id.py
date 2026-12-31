@@ -16,7 +16,7 @@ import json
 import sys
 import threading
 import types
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 
 import cosa.rest.routers.speech as speech
 import cosa.rest.routers.websocket as websocket_router
+from cosa.rest import auth
 from cosa.rest.auth import get_current_user_id
 from cosa.rest.websocket_manager import WebSocketManager
 
@@ -108,9 +109,12 @@ def _run_two_overlapping_streams( second_stream_messages ):
     with patch.dict( sys.modules, { "lupin_app": pkg, "lupin_app.main": main } ), \
          patch.object( speech.websockets, "connect", new=connect ), \
          patch.object( speech.du, "get_api_key", return_value="KEY" ), \
+         patch.object( auth, "verify_token", new=AsyncMock( return_value={ "uid": "u1" } ) ), \
          TestClient( app ) as client:
         with client.websocket_connect( f"/ws/audio/{SESSION_ID}" ) as ws:
             assert ws.receive_json()[ "type" ] == "audio_streaming_status"
+            ws.send_json( { "type": "auth_request", "token": "t", "session_id": SESSION_ID } )
+            assert ws.receive_json()[ "type" ] == "auth_success"
             for utterance_id in ( "utt-A", "utt-B" ):
                 reply = client.post( "/api/get-speech-elevenlabs", json={
                     "session_id"   : SESSION_ID,

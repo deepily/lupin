@@ -16,7 +16,7 @@ UNCLEAR = [ assistant( TextBlock( text="I could not tell" ) ), done() ]
 RULED   = [ assistant( TextBlock( text=GOOD ) ), done() ]
 
 
-def probe( query ): return asyncio.run( ap.run_probe( "n", RESULT, "/t", "claude-opus-5-5", query_fn=query ) )
+def probe( query ): return asyncio.run( ap.run_probe( "n", RESULT, "/t", "stub-opus-a", query_fn=query ) )
 
 
 def new_cap( tmp_path, limit=1000 ): return call_cap.CallCap( str( tmp_path / "calls.jsonl" ), limit=limit )
@@ -26,7 +26,7 @@ def test_each_probe_attempt_is_charged_so_a_retry_counts_as_a_call( tmp_path ):
     cap, query = new_cap( tmp_path ), stream_of( UNCLEAR, RULED )
     with cap.installed(), call_cap.stage( "attribution" ): out = probe( query )
     assert out[ "rulings" ] and len( query.calls ) == 2 and cap.used() == 2 and cap.by_stage() == { "attribution": 2 }
-    assert [ r[ "model" ] for r in cap.rows() ] == [ "claude-opus-5-5" ] * 2
+    assert [ r[ "model" ] for r in cap.rows() ] == [ "stub-opus-a" ] * 2
 
 
 def test_a_probe_that_rules_on_the_first_attempt_is_charged_once( tmp_path ):
@@ -37,7 +37,7 @@ def test_a_probe_that_rules_on_the_first_attempt_is_charged_once( tmp_path ):
 
 def test_the_1001st_probe_attempt_is_refused_by_name_and_the_stream_never_starts( tmp_path ):
     cap, query = new_cap( tmp_path ), stream_of( RULED )
-    for _ in range( 1000 ): cap.charge( "claude-fable-5-1" )
+    for _ in range( 1000 ): cap.charge( "stub-fable-a" )
     with cap.installed(), pytest.raises( er.NeedsetError ) as caught: probe( query )
     assert caught.value.code == er.CALL_CAP_REACHED and query.calls == [] and cap.used() == 1000
 
@@ -63,7 +63,7 @@ def test_the_default_probe_is_counted_when_a_stage_function_calls_it_under_the_r
     from lupin_mcp.reuse_needset import stages
     cap, query = new_cap( tmp_path ), stream_of( UNCLEAR, RULED )
     async def attribution():
-        await ap.run_probe( "n", RESULT, "/t", "claude-opus-5-5", query_fn=query )
+        await ap.run_probe( "n", RESULT, "/t", "stub-opus-a", query_fn=query )
         return {}
     async def nothing(): return {}
     with cap.installed(): out = asyncio.run( stages.run_stages( cap, { "attribution": attribution, "yield": nothing, "control": nothing, "remainder": nothing } ) )

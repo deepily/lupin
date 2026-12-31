@@ -200,4 +200,4 @@ def test_the_card_names_the_kind_of_podcast( script_type, kind ):
     question, abstract = approved_jobs.approved_card_text( payload, { "roles": [ ] } )
     assert f"asks for {kind} of e.md" in question
     if script_type == "explainer":
-        assert "- script_type: explainer" in abstract and "a Script Review card follows" in abstract
+        assert "- script_type: explainer" in abstract and "no Script Review card follows" in abstract   # row ae40d7a0

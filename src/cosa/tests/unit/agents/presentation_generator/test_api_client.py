@@ -98,12 +98,12 @@ class TestTemperatureSteer:
 class TestCostEstimate:
     def test_opus_pricing( self ):
         ce = CostEstimate()
-        ce.add_usage( "claude-opus-4-6", 1_000_000, 1_000_000 )
+        ce.add_usage( "claude-opus-4-6", 1_000_000, 1_000_000 )  # model-literal: price table keyed on one specific id
         assert ce.estimated_cost_usd == pytest.approx( 90.0 )
 
     def test_haiku_pricing( self ):
         ce = CostEstimate()
-        ce.add_usage( "claude-haiku-4-5", 1_000_000, 1_000_000 )
+        ce.add_usage( "claude-haiku-4-5", 1_000_000, 1_000_000 )  # model-literal: price table keyed on one specific id
         assert ce.estimated_cost_usd == pytest.approx( 4.80 )   # 0.80 + 4.0
 
     def test_a_name_holding_opus_and_haiku_is_priced_as_opus( self ):
@@ -113,7 +113,7 @@ class TestCostEstimate:
 
     def test_sonnet_pricing( self ):
         ce = CostEstimate()
-        ce.add_usage( "claude-sonnet-4-6", 1_000_000, 1_000_000 )
+        ce.add_usage( "claude-sonnet-4-6", 1_000_000, 1_000_000 )  # model-literal: price table keyed on one specific id
         assert ce.estimated_cost_usd == pytest.approx( 18.0 )
 
     def test_add_sdk_cost( self ):
@@ -124,7 +124,7 @@ class TestCostEstimate:
 
     def test_summary_disclaimer( self ):
         ce = CostEstimate()
-        ce.add_usage( "claude-opus-4-6", 1000, 500 )
+        ce.add_usage( "claude-opus-4-6", 1000, 500 )  # model-literal: price table keyed on one specific id
         ce.add_sdk_cost( 0.49 )
         s = ce.get_summary()
         assert "API Calls: 1" in s
@@ -216,7 +216,7 @@ class TestCallApi:
                                 total_cost_usd=0.21, stop_reason="end_turn" ),
         ]
         with _patch_sdk_types(), patch.object( ac, "sdk_query", _fake_sdk_query( messages, capture ) ):
-            out = _run( c._call_api( model="claude-opus-4-6", system_prompt="SYS",
+            out = _run( c._call_api( model="stub-opus-a", system_prompt="SYS",
                                      user_message="hi", call_type="elaboration", temperature=0.8 ) )
         assert out.content       == "Hello world"
         assert out.input_tokens  == 100
@@ -234,7 +234,7 @@ class TestCallApi:
         assert c.cost_estimate.total_api_calls == 1
         assert c.cost_estimate.total_sdk_cost_usd == pytest.approx( 0.21 )
         printed = capsys.readouterr().out
-        assert "sdk_query claude-opus-4-6 for elaboration" in printed
+        assert "sdk_query stub-opus-a for elaboration" in printed
         assert "Response: 100 in, 50 out" in printed
 
     def test_mid_temp_keeps_system_prompt( self ):
@@ -285,7 +285,7 @@ class TestCallApi:
 class TestSummaryAndClose:
     def test_get_cost_summary( self ):
         c = _make_client()
-        c.cost_estimate.add_usage( "claude-opus-4-6", 100, 50 )
+        c.cost_estimate.add_usage( "claude-opus-4-6", 100, 50 )  # model-literal: price table keyed on one specific id
         assert "API Calls: 1" in c.get_cost_summary()
 
     def test_close_is_noop( self ):

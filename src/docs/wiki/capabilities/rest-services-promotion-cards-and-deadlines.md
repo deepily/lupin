@@ -3,7 +3,7 @@ capability: rest-services-promotion-cards-and-deadlines
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.task_promotion_gate.promotion_ask_text@889551c42c
-  - cosa.rest.task_promotion_gate.promotion_ask_sender_id@363bce682e
+  - cosa.rest.task_promotion_gate.promotion_ask_sender_id@4801b2b763
   - cosa.rest.task_promotion_gate.promotion_ask_kwargs@1394a6018a
   - cosa.rest.task_promotion_gate.unpark_ask_text@dcbe458307
   - cosa.rest.task_promotion_gate.unpark_ask_payload@31b9a50542
@@ -22,7 +22,7 @@ The text and arguments of the owner's yes/no card, the un-park card check, and t
 
 ## What it does
 - `promotion_ask_text( actor, task_id, title, move )` returns `( question, abstract )`. The question names the row by title and never carries the id, which a voice would spell out. The abstract has the id and ends with the silence rule.
-- `promotion_ask_sender_id( session_id )` names the requesting session, or a `promotion-gate` sender when there is none.
+- `promotion_ask_sender_id( session_id )` returns the sender id the requesting seat's session bridge records. So the ask shows on that seat's own panel, even for a seat in another repo. The bridge is read without a liveness check, because inside the server's container every host seat reads as dead. With no recorded id it names the requesting session under this process's project, and with no session it returns a `promotion-gate` sender.
 - `promotion_ask_kwargs` is every argument the ask fires with. Its answer default is no, and `human_only=True` keeps the auto-answer proxy from answering for the owner.
 - `unpark_ask_text` and `unpark_ask_payload` build the un-park card and its `{ kind, task_id, move }` binding.
 - `approval_card_id( receipt_refs )` returns the cited `approval_card` as a UUID, or `None`.

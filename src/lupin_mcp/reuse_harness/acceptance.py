@@ -1,11 +1,14 @@
 """
 The test port of the run harness: run the frozen acceptance tests against a run's server.
 
-Each test gets a verdict.
+Each test gets a verdict. This class runs pytest only on a tree the harness cut itself, with no seat code in it, and never builds.
+A tree a seat wrote is tested by SeatAcceptance, which has the seat account build and test it.
 
 The tests run from the run's worktree, so a run that edits them or the server would be graded by its own changes.
-Before every test run the whole tree is compared with the frozen commit.
-Any change outside the client folder refuses the run, so no file pytest reads can be edited.
+Before every test run the whole tree is compared with the run's start commit.
+The worktree port made that commit on top of the frozen commit.
+Any change outside the client folder and the notes folder refuses the run, so no file pytest reads can be edited.
+The start commit is checked too. It must be a child of the frozen commit, and delete only client files and the arm's removals.
 The verdict of a test is read from the junit file pytest writes, one entry per test id, and a skip is not a pass.
 """
 import os
@@ -15,19 +18,19 @@ from cosa.repo.doc_lint import pool_builder
 from lupin_mcp.reuse_harness import commands
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness.freeze import TEST_DIR
-from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT
+from lupin_mcp.reuse_harness.start_tree import NOTES_DIR, matches
+from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT, START_REF
 
-# A run may change the client folder and nothing else (plan 3, section 7.2, ground rule 2). The rule is the whole tree, not a list of files.
-BUILD_COMMAND = ( "npm", "--prefix", CLIENT_ROOT, "run", "build" )
+# A run may change the client folder and nothing else (plan 3, section 7.2, ground rule 2), and write notes in one folder (section 13.3).
+# The rule is the whole tree, not a list of files.
 TEST_TIMEOUT  = 3600
-BUILD_TIMEOUT = 600
 TAIL          = 20
 
 
 class Acceptance:
     """Runs the acceptance tests of one run."""
 
-    def __init__( self, commit, notify_api_key, report_dir, runner=commands.run_command, build_command=BUILD_COMMAND, python=None, environ=None, removed=() ):
+    def __init__( self, commit, notify_api_key, report_dir, runner=commands.run_command, python=None, environ=None, removed=() ):
         """
         Remember what a test run needs.
 
@@ -35,7 +38,7 @@ class Acceptance:
             - commit is the full frozen sha the run's worktree was cut from
             - notify_api_key is the key the run's server accepts from the sender side of the tests
             - report_dir exists and is outside the worktree
-            - removed are the paths the arm's worktree was cut without; deleting them is not tampering
+            - removed are the arm's remove entries, as the worktree port took them; the start commit may delete what they cover
             - runner( argv, env=, cwd=, timeout= ) returns ( exit code, output )
 
         Ensures:
@@ -45,7 +48,6 @@ class Acceptance:
         self.notify_api_key = notify_api_key
         self.report_dir     = report_dir
         self.runner         = runner
-        self.build_command  = list( build_command )
         self.removed        = tuple( removed )
         self.python         = python
         self.environ        = os.environ if environ is None else environ
@@ -53,50 +55,77 @@ class Acceptance:
 
     def run( self, handle, path, test_ids ):
         """
-        Run the acceptance tests against the run's server, then try the client's build.
+        Run the acceptance tests against the run's server.
 
         Requires:
             - handle is the server handle of the run and path its worktree
             - test_ids are the frozen test ids, "<file>::<function>"
 
         Ensures:
-            - returns { results : { test id : bool }, client_builds : bool }, results keyed by test_ids alone
+            - returns { results : { test id : bool } }, results keyed by test_ids alone
             - a test passes only when every one of its cases passed; a skip, an error, a missing case or an unreadable file is a fail
             - the junit file of each call is kept in report_dir
 
         Raises:
-            - HarnessError TESTS_TAMPERED naming the frozen paths that differ from the frozen commit
+            - HarnessError TESTS_TAMPERED naming the paths that differ from the start commit outside the client and notes folders,
+              or when the start commit is missing, is not a child of the frozen commit, or deletes a path the arm did not remove
             - HarnessError TESTS_NOT_RUN if pytest did not finish or wrote no readable report
         """
-        self._check_untouched( path )
+        self._check_untouched( path, self._start_commit( path ) )
         self.calls += 1
         report      = os.path.join( self.report_dir, f"junit-{self.calls}.xml" )
         env         = dict( self.environ )
         env.update( { "EXPERIMENT_SERVER_URL" : handle[ "url" ], "EXPERIMENT_NOTIFY_API_KEY" : self.notify_api_key } )
+        # The harness runs from another tree; inherited values would point pytest back at it.
+        env.update( { "LUPIN_ROOT" : path, "PYTHONPATH" : os.path.join( path, "src" ) } )
         python      = self.python or os.path.join( path, ".venv", "bin", "python" )
         code, output = self.runner( [ python, "-m", "pytest", TEST_DIR, f"--junitxml={report}", "-q", "-p", "no:cacheprovider" ], env=env, cwd=path, timeout=TEST_TIMEOUT )
         if code not in ( 0, 1 ) or not os.path.exists( report ): raise err.HarnessError( err.TESTS_NOT_RUN, f"pytest answered {code}: {self._tail( output )}" )
-        results      = self._read( report, test_ids )
-        built, _     = self.runner( self.build_command, env=env, cwd=path, timeout=BUILD_TIMEOUT )
-        return { "results" : results, "client_builds" : built == 0 }
+        return { "results" : self._read( report, test_ids ) }
 
-    def _check_untouched( self, path ):
-        """Refuse a tree that differs from the frozen commit outside the client folder."""
+    def _check_untouched( self, path, start ):
+        """
+        Refuse a tree that changed a path outside the client and notes folders since its start.
+
+        Requires:
+            - start is the full sha of the tree's start commit, which _start_commit has shown to be the harness's
+
+        Raises:
+            - HarnessError TESTS_TAMPERED for such a change, for a hidden file, or for a start commit that is not the harness's
+        """
         hidden  = [ line[ 2: ] for line in pool_builder.run_git( path, [ "ls-files", "-v" ] ).decode( "utf-8" ).splitlines() if line[ 0 ] != "H" ]
-        changes = [ line.split( "\t", 1 ) for line in pool_builder.run_git( path, [ "diff", "--name-status", "--no-renames", self.commit ] ).decode( "utf-8" ).splitlines() ]
+        changes = [ line.split( "\t", 1 )[ 1 ] for line in pool_builder.run_git( path, [ "diff", "--name-status", "--no-renames", start ] ).decode( "utf-8" ).splitlines() ]
         added   = pool_builder.run_git( path, [ "ls-files", "--others", "--exclude-standard" ] ).decode( "utf-8" ).splitlines()
-        changed = [ name for status, name in changes if not self._allowed( status, name ) ]
-        added   = [ name for name in added if not self._in_client( name ) ]
+        outside = [ name for name in changes + added if not self._writable( name ) ]
         if hidden: raise err.HarnessError( err.TESTS_TAMPERED, f"files hidden from git by an assume-unchanged or skip-worktree flag: {sorted( hidden )[ :TAIL ]}" )
-        if changed or added: raise err.HarnessError( err.TESTS_TAMPERED, f"paths outside {CLIENT_ROOT} differ from {self.commit}: {sorted( changed + added )[ :TAIL ]}" )
+        if outside: raise err.HarnessError( err.TESTS_TAMPERED, f"paths outside {CLIENT_ROOT} and {NOTES_DIR} differ from the start commit {start}: {sorted( outside )[ :TAIL ]}" )
+
+    def _start_commit( self, path ):
+        """
+        Return the tree's start commit, once it is shown to be the harness's.
+
+        Raises:
+            - HarnessError TESTS_TAMPERED when START_REF names no commit, when the commit's parent is not the frozen commit,
+              or when it deletes a path outside the client folder that no remove entry covers
+        """
+        try:
+            start  = pool_builder.run_git( path, [ "rev-parse", "--verify", START_REF + "^{commit}" ] ).decode( "ascii" ).strip()
+            parent = pool_builder.run_git( path, [ "rev-parse", "--verify", start + "^1" ] ).decode( "ascii" ).strip()
+        except RuntimeError as error:
+            raise err.HarnessError( err.TESTS_TAMPERED, f"the tree has no start commit: {error}" ) from error
+        if parent != self.commit: raise err.HarnessError( err.TESTS_TAMPERED, f"the start commit {start} is a child of {parent}, not of {self.commit}" )
+        deleted = pool_builder.run_git( path, [ "diff", "--name-only", "--no-renames", "--diff-filter=D", self.commit, start ] ).decode( "utf-8" ).splitlines()
+        stray   = [ name for name in deleted if not self._in_client( name ) and not any( matches( name, entry ) for entry in self.removed ) ]
+        if stray: raise err.HarnessError( err.TESTS_TAMPERED, f"the start commit {start} deletes paths the arm did not remove: {sorted( stray )[ :TAIL ]}" )
+        return start
 
     def _in_client( self, name ):
         """Say whether a path is in the client folder."""
         return name.startswith( CLIENT_ROOT + "/" )
 
-    def _allowed( self, status, name ):
-        """Say whether a change is the client folder's, or the deletion of a path the arm removed."""
-        return self._in_client( name ) or ( status == "D" and any( name == gone or name.startswith( gone + "/" ) for gone in self.removed ) )
+    def _writable( self, name ):
+        """Say whether a run may change a path: one in the client folder or in the notes folder."""
+        return self._in_client( name ) or name.startswith( NOTES_DIR + "/" )
 
     def _read( self, report, test_ids ):
         """Read a junit report into one verdict per test id."""

@@ -242,3 +242,97 @@ def test_a_node_id_with_no_path_half_is_refused( project_root ):
     root and sneak through confinement as a directory that obviously is inside it."""
     with pytest.raises( PytestArgsRejected ):
         parse_and_validate( "::TestThing::test_x", project_root )
+
+
+# ---- Recording flags: --video and --output (row 08a8aa8e) -------------------
+
+def _both_spellings( flag, value ):
+    return ( [ flag, value ], [ f"{flag}={value}" ] )
+
+
+@pytest.mark.parametrize( "value", [ "on", "retain-on-failure" ] )
+def test_video_recording_values_are_allowed( value, project_root ):
+    for tokens in _both_spellings( "--video", value ):
+        assert validate_pytest_args( tokens, project_root ) is None
+
+
+@pytest.mark.parametrize( "value", [ "off", "ON", "always", "on ", "/tmp/evil.py" ] )
+def test_other_video_values_are_refused( value, project_root ):
+    for tokens in _both_spellings( "--video", value ):
+        with pytest.raises( PytestArgsRejected ) as caught:
+            validate_pytest_args( tokens, project_root )
+        assert "--video must be on or retain-on-failure" in str( caught.value )
+
+
+@pytest.mark.parametrize( "tokens, reason", [
+    ( [ "--video" ],  "missing its value" ),
+    ( [ "--output" ], "missing its value" ),
+    ( [ "--video=" ],  "empty value" ),
+    ( [ "--output=" ], "empty value" ),
+] )
+def test_recording_flags_need_a_value( tokens, reason, project_root ):
+    with pytest.raises( PytestArgsRejected, match=reason ):
+        validate_pytest_args( tokens, project_root )
+
+
+@pytest.mark.parametrize( "tokens", [
+    [ "--tracing", "on" ], [ "--tracing=retain-on-failure" ],
+    [ "--screenshot", "on" ], [ "--screenshot=only-on-failure" ], [ "--out=io/playwright-output" ],
+] )
+def test_tracing_screenshot_and_abbreviations_stay_refused( tokens, project_root ):
+    with pytest.raises( PytestArgsRejected, match="unrecognised" ):
+        validate_pytest_args( tokens, project_root )
+
+
+@pytest.mark.parametrize( "value", [
+    "io/playwright-output",
+    "io/playwright-output/demo-1",
+    "./io/playwright-output/a/b",
+    "{root}/io/playwright-output/demo",
+] )
+def test_output_under_the_recording_folder_is_allowed( value, project_root ):
+    for tokens in _both_spellings( "--output", value.format( root=project_root ) ):
+        assert validate_pytest_args( tokens, project_root ) is None
+
+
+@pytest.mark.parametrize( "value", [
+    "io",                                          # rmtree would take every runtime artifact
+    "io/test-suite",                               # tracked visual baselines
+    "io/write-ups/demo",
+    "io/playwright-output/..",
+    "io/playwright-output/../test-suite",
+    "io/playwright-output-evil",
+    "src/tests",
+    "test-results",
+    ".",
+    "../io/playwright-output",
+    "/tmp/out",
+    "{root}",
+    "{root}/io",
+    "io/playwright-output::/../../..",
+] )
+def test_output_outside_the_recording_folder_is_refused( value, project_root ):
+    for tokens in _both_spellings( "--output", value.format( root=project_root ) ):
+        with pytest.raises( PytestArgsRejected, match="--output must resolve inside io/playwright-output" ):
+            validate_pytest_args( tokens, project_root )
+
+
+@pytest.mark.parametrize( "link", [ "io/playwright-output", "io/playwright-output/escape" ] )
+def test_output_through_a_symlink_that_leaves_the_folder_is_refused( link, project_root ):
+    target = os.path.join( project_root, "src" )
+    os.makedirs( os.path.dirname( os.path.join( project_root, link ) ), exist_ok=True )
+    os.symlink( target, os.path.join( project_root, link ) )
+    with pytest.raises( PytestArgsRejected, match="--output" ):
+        validate_pytest_args( [ "--output", link ], project_root )
+
+
+def test_output_works_when_io_itself_is_a_symlink( project_root, tmp_path ):
+    """A host may keep io/ on another disk; the folder is still the same folder."""
+    ( tmp_path / "elsewhere" ).mkdir()
+    os.symlink( str( tmp_path / "elsewhere" ), os.path.join( project_root, "io" ) )
+    assert validate_pytest_args( [ "--output=io/playwright-output/demo" ], project_root ) is None
+
+
+def test_the_recording_submit_string_parses( project_root ):
+    raw = "-k doc_viewer --video on --output io/playwright-output/demo"
+    assert parse_and_validate( raw, project_root ) == raw.split()

@@ -8,7 +8,7 @@ pins:
   - cosa.rest.postgres_models.ServerLifecycle@dc6a76b380
   - cosa.rest.postgres_models.ApprovalSetting@ab38c60138
   - cosa.rest.postgres_models.PodcastProxySpentCard@92ce8d11ce
-  - cosa.rest.postgres_models.TaskItem@65a21ee90e
+  - cosa.rest.postgres_models.TaskItem@34fa364e6d
   - cosa.rest.postgres_models.TaskEvent@db2b5a9cc5
   - cosa.rest.postgres_models.TaskPromotionTicket@cb0bf5b83e
   - cosa.rest.postgres_models.SeatReport@e3296cf304
@@ -25,7 +25,7 @@ The models in `cosa.rest.postgres_models` behind notifications, CJ Flow persiste
 - `ServerLifecycle` is one row, key `singleton`. The heartbeat stamps `last_available_at`; startup reads it to catch up scheduled jobs inside the downtime.
 - `ApprovalSetting` is one row per approval-policy key, plus a migration marker row, with who wrote it and when.
 - `PodcastProxySpentCard` marks a podcast proxy card as having started its one job. The primary key makes two simultaneous starts impossible.
-- `TaskItem` is one row per obligation; status defaults to `queued`, and a `CHECK` requires `next_chase_ts` when status is `blocked` and `blocked_by` names a persona. `TaskEvent` is its append-only audit trail, written in the same transaction as each change.
+- `TaskItem` is one row per obligation. Its `origin_ref` names the row it was copied from, unique where set. Status defaults to `queued`, and a `CHECK` requires `next_chase_ts` when status is `blocked` and `blocked_by` names a persona. `TaskEvent` is its append-only audit trail, written in the same transaction as each change.
 - `TaskPromotionTicket` records one promotion out of the holding area and how it resolved: `pending`, `approved`, `refused`, `superseded` or `stalled`.
 
 ## Don't

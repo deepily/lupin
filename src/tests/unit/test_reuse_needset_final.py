@@ -19,7 +19,7 @@ FROZEN  = { "index_manifest": "a" * 64, "symbols_sha": "b" * 40, "vector_build_i
 def checked( need, result="agree" ):
     """Return a copy of a drafted need, checked with the given result."""
     out = copy.deepcopy( need )
-    out[ "check" ], out[ "status" ] = { "model": "claude-opus-5-5", "result": result, "note": "n", "mechanical": [] }, "checked"
+    out[ "check" ], out[ "status" ] = { "model": "stub-opus-a", "result": result, "note": "n", "mechanical": [] }, "checked"
     schema.validate_need( out )
     return out
 

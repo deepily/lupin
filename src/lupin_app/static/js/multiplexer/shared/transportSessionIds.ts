@@ -85,3 +85,35 @@ export function resolveTransportSessionIds(
     `in ${MAX_AUDIO_ID_ATTEMPTS} attempts`,
   );
 }
+
+/**
+ * Replace one of the two ids because the server says another user holds it.
+ *
+ * Requires:
+ *   - ids is the object the rest of the page reads its session ids from
+ *   - generate returns a server-valid session id
+ *
+ * Ensures:
+ *   - an id another tab of this browser has stored meanwhile is taken; otherwise a new one is drawn and stored
+ *   - the new id differs from both ids the page had, and is written into `ids` and returned
+ *   - never throws: a generator that repeats itself keeps the old id, which is refused again after the backoff
+ */
+/* c8 ignore next */ // tsx phantom-branch artifact on function declaration line.
+export function replaceTransportSessionId(
+  storage  : TransportSessionIdStorage,
+  generate : () => string,
+  ids      : TransportSessionIds,
+  which    : keyof TransportSessionIds,
+): string {
+  const taken = [ids.queueSessionId, ids.audioSessionId];
+  const queue = which === "queueSessionId";
+  let   next  = queue ? storage.getSessionId() : storage.getAudioSessionId();
+  for (let attempt = 0; attempt < MAX_AUDIO_ID_ATTEMPTS && (next === null || taken.includes(next)); attempt++) {
+    next = generate();
+  }
+  if (next === null || taken.includes(next)) return ids[which];
+  if (queue) storage.setSessionId(next);
+  else       storage.setAudioSessionId(next);
+  ids[which] = next;
+  return next;
+}

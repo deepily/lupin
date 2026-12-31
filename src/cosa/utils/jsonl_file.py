@@ -1,5 +1,5 @@
 """
-Read a JSON Lines file whole, one record per non-blank line.
+Read a JSON Lines file whole, and append one record to it.
 
 The doc-lint tools, the reuse need-set and the duplicate-check filer each read a spool or
 ledger file this way. The reader lives here once, so they agree on blank lines, on a missing
@@ -7,6 +7,25 @@ file and on a line that is not JSON.
 """
 
 import json
+import os
+
+
+def append_jsonl( path, record ):
+    """
+    Append one record as a JSON line, creating the file and its folder when absent.
+
+    Requires:
+        - path is a writable file path
+        - record is JSON-serialisable
+
+    Ensures:
+        - the file gains exactly one line, ending in a newline, written in one call
+        - lines already in the file are left as they were
+    """
+    os.makedirs( os.path.dirname( path ) or ".", exist_ok=True )
+    line = json.dumps( record, ensure_ascii=False ) + "\n"
+    with open( path, "a", encoding="utf-8" ) as handle:
+        handle.write( line )
 
 
 def read_jsonl( path, missing_ok=False ):

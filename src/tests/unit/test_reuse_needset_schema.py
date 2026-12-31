@@ -8,7 +8,7 @@ import pytest
 from lupin_mcp.reuse_needset import errors as er
 from lupin_mcp.reuse_needset import schema
 
-DRAFTER = { "model": "claude-fable-5-1", "prompt_version": "needset-draft-0123456789", "server": "max-plan" }
+DRAFTER = { "model": "stub-fable-a", "prompt_version": "needset-draft-0123456789", "server": "max-plan" }
 
 
 def matched( **over ):
@@ -125,7 +125,7 @@ def checked():
     """Build a valid checked need."""
     rec = matched()
     rec[ "status" ] = "checked"
-    rec[ "check" ]  = { "model": "claude-opus-5-5", "result": "agree", "note": "does the job", "mechanical": [] }
+    rec[ "check" ]  = { "model": "stub-opus-a", "result": "agree", "note": "does the job", "mechanical": [] }
     schema.validate_need( rec )
     return rec
 

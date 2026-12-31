@@ -20,10 +20,12 @@ import cosa.rest.job_health as jh
 import cosa.rest.job_registry as jr
 from cosa.rest.task_store_rules import TERMINAL_STATUSES
 from lupin_mcp import host_snapshot as hs
+from lupin_mcp.fleet_cap_ini_io import BLOCK_ENV as CONFIG_ENV
 from lupin_mcp import job_summary as js
 from lupin_mcp.reuse_needset.stage_c_score import lowest
 
 SCHEMA          = "jobs-summary/1"
+HOST_BLOCK_ENV  = "LUPIN_HOST_CONFIG_BLOCK"        # the settings block this host runs its jobs under
 MARK_PREFIX     = "prefix:"
 RUN_NOW_LOG     = "io/jobs/run-now.log"
 NOT_RUNNABLE    = "not_runnable"
@@ -226,21 +228,22 @@ def target_folders( ent, root, data, target=None ):
     return target, data_dir( target )
 
 
-def expand( value, root, data, home, pip, deepily_data, target=None ):
+def expand( value, root, data, home, pip, deepily_data, target=None, python=None ):
     """
     Fill the placeholders of a run command.
 
     Ensures:
         - returns value with {root}, {data}, {home}, {pip}, {deepily_data}, {code_health} and {python} replaced, inside lists and dicts too
-        - {code_health} is the target checkout's folder when target is given, else root's; {root} and {python} are always root's
+        - {code_health} is the target checkout's folder when target is given, else root's; {root} is always root's
+        - {python} is python when given, else root's .venv
     """
     if isinstance( value, str ):
         if "{code_health}" in value: value = value.replace( "{code_health}", str( chs.data_dir( root if target is None else target ) ) )
-        for name, real in ( ( "root", root ), ( "data", data ), ( "home", home ), ( "pip", pip ), ( "deepily_data", deepily_data ), ( "python", f"{root}/.venv/bin/python" ) ):
+        for name, real in ( ( "root", root ), ( "data", data ), ( "home", home ), ( "pip", pip ), ( "deepily_data", deepily_data ), ( "python", python or f"{root}/.venv/bin/python" ) ):
             value = value.replace( "{" + name + "}", str( real ) )
         return value
-    if isinstance( value, list ): return [ expand( v, root, data, home, pip, deepily_data, target ) for v in value ]
-    if isinstance( value, dict ): return { k: expand( v, root, data, home, pip, deepily_data, target ) for k, v in value.items() }
+    if isinstance( value, list ): return [ expand( v, root, data, home, pip, deepily_data, target, python ) for v in value ]
+    if isinstance( value, dict ): return { k: expand( v, root, data, home, pip, deepily_data, target, python ) for k, v in value.items() }
     return value
 
 
@@ -347,14 +350,15 @@ def assess_job( ent, defaults, ctx ):
     return base
 
 
-def build_response( root, data, now, deps ):
+def build_response( root, data, now, deps, run_off=None ):
     """
     Build the GET /api/jobs/summary response.
 
     Requires:
         - root holds src/conf/job-registry.json; now is aware; deps offers boot_time, crontab_text, host_zone, unit_state, lock_held and store_counts
     Ensures:
-        - returns { schema, generated_at, jobs, reporting_off, reporting_off_line }, one entry per registry job whose reporting is on, worst state first and then by title
+        - run_now_off carries run_off: the sentence saying why this host has no Run now, or None where it has one
+        - returns { schema, generated_at, jobs, reporting_off, reporting_off_line, run_now_off }, one entry per registry job whose reporting is on, worst state first and then by title
         - a job with "reporting": "off" is left out of jobs; reporting_off counts those jobs and reporting_off_line says so in one sentence (None when none are off)
         - cron times are read in the zone of the crontab, so a UTC container agrees with the host
         - a job with a cron_tag takes the schedule of its installed crontab lines, else the registry's
@@ -373,10 +377,30 @@ def build_response( root, data, now, deps ):
     jobs      = [ assess_job( jr.with_installed_schedule( jr.effective( j, registry[ "defaults" ], overrides ), cron ), registry[ "defaults" ], ctx ) for j in shown ]
     jobs.sort( key=lambda e: ( jh.STATE_ORDER.index( e[ "state" ] ), e[ "title" ] ) )
     line      = None if off == 0 else f"{off} {'job has' if off == 1 else 'jobs have'} reporting switched off"
-    return { "schema": SCHEMA, "generated_at": now.isoformat(), "jobs": jobs, "reporting_off": off, "reporting_off_line": line }
+    return { "schema": SCHEMA, "generated_at": now.isoformat(), "jobs": jobs, "reporting_off": off, "reporting_off_line": line, "run_now_off": run_off }
 
 
-def run_command( registry, ent, root, data, trigger, base_env=None, target=None ):
+def on_host_block( values, environ ):
+    """
+    Put the host's settings block into the configuration arguments of a job's environment.
+
+    The registry names the Development block. A host that runs its jobs under another block says so in
+    LUPIN_HOST_CONFIG_BLOCK, in its cron.env.
+
+    Requires:
+        - values and environ are mappings of environment names to strings
+    Ensures:
+        - with LUPIN_HOST_CONFIG_BLOCK set in environ and configuration arguments in values, returns a
+          copy of values whose arguments name that block as config_block_id, the rest unchanged
+        - otherwise returns values itself
+    """
+    block = environ.get( HOST_BLOCK_ENV, "" ).strip()
+    if not block or CONFIG_ENV not in values: return values
+    kept = [ part for part in values[ CONFIG_ENV ].split() if not part.startswith( "config_block_id=" ) ]
+    return { **values, CONFIG_ENV: " ".join( [ *kept, f"config_block_id={block}" ] ) }
+
+
+def run_command( registry, ent, root, data, trigger, base_env=None, target=None, python=None ):
     """
     Build the argv and the environment of one run of a registry job.
 
@@ -385,21 +409,24 @@ def run_command( registry, ent, root, data, trigger, base_env=None, target=None 
         - target is None, or a checkout named on the command line, which wins over the row
     Ensures:
         - returns ( argv, env ): argv is run.argv expanded; env is base_env (default os.environ), then the registry's run_env, then the job's run.env, then LUPIN_JOB_TRIGGER set to trigger and LUPIN_JOB_NAME to the row's job
-        - {data} and {code_health} are the target repo's folders (target_folders); {root}, {python} and {home} stay Lupin's
+        - a LUPIN_HOST_CONFIG_BLOCK in that environment decides the settings block, over the registry's
+        - {data} and {code_health} are the target repo's folders (target_folders); {root} and {home} stay Lupin's
+        - {python} is python when given, else Lupin's .venv: job_run gives the interpreter cron-job.sh chose for it
         - argv ends with --root and the checkout for a named target, else for a row that has a repo_root; a Lupin row has none, so its argv is unchanged
         - this is the one place Run now and the cron entry script both read a job's command from
     """
     checkout, target_data = target_folders( ent, root, data, target )
     _root, _data, home, pip, deepily = paths_of( root, data )
-    values = ( root, target_data, home, pip, deepily, checkout )
+    values = ( root, target_data, home, pip, deepily, checkout, python )
     env    = { **( os.environ if base_env is None else base_env ), **expand( registry[ "defaults" ][ "run_env" ], *values ), **expand( ent[ "run" ].get( "env", {} ), *values ),
                js.TRIGGER_ENV: trigger, js.JOB_NAME_ENV: ent[ "job" ] }
+    env  = on_host_block( env, env )
     flag = target if target is not None else ent.get( "repo_root" )
     argv = expand( ent[ "run" ][ "argv" ], *values )
     return argv if flag is None else [ *argv, "--root", flag ], env
 
 
-def bootstrap_env( registry, root ):
+def bootstrap_env( registry, root, environ=None ):
     """
     Pick the registry settings a process needs before it can find the data folder.
 
@@ -408,9 +435,11 @@ def bootstrap_env( registry, root ):
     Ensures:
         - returns the defaults.run_env entries whose value names neither {data} nor {deepily_data}, expanded with the root, home and planning-is-prompting paths
         - these are the settings (for example LUPIN_CONFIG_MGR_CLI_ARGS) the configuration manager reads when data_dir runs, so cron needs no copy of them in the shell
+        - a LUPIN_HOST_CONFIG_BLOCK in environ (default os.environ) decides the settings block
     """
     home, pip = home_and_pip( root )
-    return { name: expand( value, root, "", home, pip, "" ) for name, value in registry[ "defaults" ][ "run_env" ].items() if "{data}" not in value and "{deepily_data}" not in value }
+    values    = { name: expand( value, root, "", home, pip, "" ) for name, value in registry[ "defaults" ][ "run_env" ].items() if "{data}" not in value and "{deepily_data}" not in value }
+    return on_host_block( values, os.environ if environ is None else environ )
 
 
 def send_to_host( root, job, target, deps, now ):
@@ -440,7 +469,7 @@ def send_to_host( root, job, target, deps, now ):
     return 200, { "job": job, "target": target, "status": SENT_TO_HOST, "trigger": "hand", "started_at": now.isoformat() }
 
 
-def run_now( root, data, job, target, deps, now, spawn=subprocess.Popen ):
+def run_now( root, data, job, target, deps, now, spawn=subprocess.Popen, run_off=None ):
     """
     Start one run of a job outside its schedule.
 
@@ -451,6 +480,7 @@ def run_now( root, data, job, target, deps, now, spawn=subprocess.Popen ):
         - returns ( http status, body )
         - 404 { reason: unknown_job } when the registry has no such job
         - 422 { reason: not_runnable } when the job has no run command
+        - 422 { reason: not_runnable, detail: run_off } when run_off says this host has no Run now; nothing is started or sent
         - 409 { status: refused, reason: lock_held } when its run lock is held: Run now never queues behind or jumps a live run
         - 422 { status: refused, reason: launch_failed, detail } when the command cannot be started (for example its script is not on this machine); detail names the path the operating system could not open, and nothing is left running
         - inside a container, returns what send_to_host answers and starts nothing here
@@ -461,6 +491,7 @@ def run_now( root, data, job, target, deps, now, spawn=subprocess.Popen ):
     ent = next( ( j for j in registry[ "jobs" ] if j[ "job" ] == job ), None )
     if ent is None: return 404, { "status": "refused", "reason": UNKNOWN_JOB }
     if not ent.get( "run" ): return 422, { "status": "refused", "reason": NOT_RUNNABLE }
+    if run_off: return 422, { "status": "refused", "reason": NOT_RUNNABLE, "detail": run_off }
     checkout, target_data = target_folders( ent, root, data )
     if ent.get( "lock_path" ) and deps.lock_held( jr.resolve_path( ent[ "lock_path" ], root, target_data, checkout ) ): return 409, { "status": "refused", "reason": LOCK_HELD }
     if deps.in_container(): return send_to_host( root, job, target, deps, now )

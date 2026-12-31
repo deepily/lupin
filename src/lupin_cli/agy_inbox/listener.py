@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 from cosa.agents.utils.proxy_agents.base_config import DEFAULT_SERVER_HOST, DEFAULT_SERVER_PORT
 from cosa.agents.utils.proxy_agents.base_listener import BaseWebSocketListener
+from cosa.utils.jsonl_file import append_jsonl
 from lupin_cli.agy_inbox import DEFAULT_INBOX_PATH, INBOX_TAG
 
 SUBSCRIBED_EVENTS = [ "notification_queue_update" ]
@@ -56,10 +57,7 @@ def append_entry( path, entry ):
         - the file gains exactly one line, ending in a newline, written in one call
           so a reader never sees half a line from this writer
     """
-    os.makedirs( os.path.dirname( path ) or ".", exist_ok=True )
-    line = json.dumps( entry, ensure_ascii=False ) + "\n"
-    with open( path, "a", encoding="utf-8" ) as handle:
-        handle.write( line )
+    append_jsonl( path, entry )
 
 
 class AgyInboxListener( BaseWebSocketListener ):
@@ -75,9 +73,11 @@ class AgyInboxListener( BaseWebSocketListener ):
           after a reconnect (deduplicated on the notification id)
         - received_at strictly increases from line to line, so a reader's
           "newer than my mark" test never skips or repeats a line
+        - neither an unavailable server nor refused logins stop it
     """
 
-    LOG_PREFIX = "[AGY-Inbox]"
+    LOG_PREFIX     = "[AGY-Inbox]"
+    KEEPS_RETRYING = True     # nothing restarts this listener after a long server restart
 
     def __init__( self, email, password, inbox_path=DEFAULT_INBOX_PATH, tag=INBOX_TAG,
                   host=DEFAULT_SERVER_HOST, port=DEFAULT_SERVER_PORT, debug=False, verbose=False ):

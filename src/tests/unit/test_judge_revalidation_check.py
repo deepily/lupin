@@ -283,12 +283,6 @@ def test_a_first_day_summary_gives_no_weekly_rate( session, root ):
     assert "neither 1 (no weekly rate yet)" in evidence and evidence.endswith( "rows filed: none" )
 
 
-def test_the_registry_names_the_summary_the_check_writes():
-    from cosa.rest import job_registry
-    ( entry, ) = [ job for job in job_registry.load_registry( cu.get_project_root() )[ "jobs" ] if job[ "job" ] == jrc.JOB ]
-    assert entry[ "summary_path" ] == "{root}" + os.path.dirname( jrc.STATE_PATH ) + "/" + jrc.jsa.FILE_NAME and entry[ "own_summary" ] is True
-
-
 def test_a_second_run_files_nothing_while_the_first_holds_the_lock( session, root ):
     client = Client()
     folder = ( root / jrc.STATE_PATH.lstrip( "/" ) ).parent

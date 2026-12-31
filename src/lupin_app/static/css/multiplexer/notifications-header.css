@@ -155,6 +155,12 @@
   white-space   : nowrap;
 }
 
+.notifications-history-default {
+  flex        : 0 0 auto;
+  white-space : nowrap;
+  color       : #9aa0a6;
+}
+
 /* Header region. V6 used to lay the header mount and a SIBLING slider mount out
    on one row; Rick's 2026-09-10 ruling 3 (P0 5ebd2aff) put the slider INSIDE the
    bar, so the region now holds only the header mount. */

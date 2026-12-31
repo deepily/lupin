@@ -1,0 +1,1017 @@
+{
+  "title": "The Lupin kernel, from the model to the browser",
+  "explainer": "planning-is-prompting/docs/explainer/2026.12.14-how-a-cascaded-plan-review-works.md",
+  "target_seconds": 87,
+  "speaker": "Maria",
+  "grid": {
+    "columns": 10,
+    "rows": 9,
+    "canvas": {
+      "width": 3200,
+      "height": 1800,
+      "captions": false
+    }
+  },
+  "misreadings": [
+    "the kernel runs the programs",
+    "the trust gate decides today"
+  ],
+  "states": [
+    "now"
+  ],
+  "elements": {
+    "lupin": {
+      "now": {
+        "column": 1,
+        "row": 2,
+        "label": "Lupin server",
+        "kind": "group",
+        "width": 3,
+        "height": 8
+      }
+    },
+    "kernel": {
+      "now": {
+        "column": 4,
+        "row": 2,
+        "label": "Kernel",
+        "kind": "group",
+        "width": 3,
+        "height": 8
+      }
+    },
+    "engine-frame": {
+      "now": {
+        "column": 7,
+        "row": 2,
+        "label": "Engine",
+        "kind": "group",
+        "width": 3,
+        "height": 8
+      }
+    },
+    "browser": {
+      "now": {
+        "column": 1,
+        "row": 1,
+        "label": "Browser",
+        "kind": "person",
+        "source": {
+          "quote": "You send a message."
+        }
+      }
+    },
+    "model": {
+      "now": {
+        "column": 10,
+        "row": 3,
+        "label": "Model",
+        "kind": "outside",
+        "detail": [
+          "vendor's cloud"
+        ],
+        "source": {
+          "quote": "The engine sends the conversation to the model."
+        }
+      }
+    },
+    "api": {
+      "now": {
+        "column": 2,
+        "row": 3,
+        "label": "Notifications API",
+        "kind": "service",
+        "detail": [
+          "saves and pushes"
+        ],
+        "source": {
+          "quote": "Lupin's server saves it in PostgreSQL, then hands it on."
+        }
+      }
+    },
+    "postgres": {
+      "now": {
+        "column": 2,
+        "row": 9,
+        "label": "PostgreSQL",
+        "kind": "store",
+        "detail": [
+          "every message"
+        ],
+        "source": {
+          "quote": "Lupin's server saves it in PostgreSQL."
+        }
+      }
+    },
+    "sockets": {
+      "now": {
+        "column": 3,
+        "row": 5,
+        "label": "WebSockets",
+        "kind": "service",
+        "detail": [
+          "one per persona"
+        ],
+        "source": {
+          "quote": "Lupin pushes it down the persona's own socket."
+        }
+      }
+    },
+    "inbox": {
+      "now": {
+        "column": 4,
+        "row": 3,
+        "label": "Persona inbox",
+        "kind": "store",
+        "detail": [
+          "waits for a turn"
+        ],
+        "source": {
+          "quote": "Into that persona's inbox in the kernel."
+        }
+      }
+    },
+    "sessions": {
+      "now": {
+        "column": 5,
+        "row": 5,
+        "label": "Sessions",
+        "kind": "service",
+        "detail": [
+          "starts each turn"
+        ],
+        "source": {
+          "quote": "The kernel starts its next turn and hands the message to the engine."
+        }
+      }
+    },
+    "gate": {
+      "now": {
+        "column": 4,
+        "row": 7,
+        "label": "Tool gate",
+        "kind": "service",
+        "detail": [
+          "decides each call"
+        ],
+        "source": {
+          "code": "unified-headless-wrapper:uhw_kernel.gate.decide"
+        }
+      }
+    },
+    "trust-gate": {
+      "now": {
+        "column": 6,
+        "row": 7,
+        "label": "Trust gate",
+        "kind": "process",
+        "detail": [
+          "matches rules"
+        ],
+        "status": "built, switched off",
+        "source": {
+          "code": "unified-headless-wrapper:uhw_trust_gate.act_rules.match_acts",
+          "setting": {
+            "kernel gate reader": "strings"
+          }
+        }
+      }
+    },
+    "box": {
+      "now": {
+        "column": 6,
+        "row": 9,
+        "label": "Box",
+        "kind": "process",
+        "detail": [
+          "runs apart"
+        ],
+        "status": "built, switched off",
+        "source": {
+          "quote": "The trust gate and the box are built, but switched off.",
+          "setting": {
+            "kernel gate reader": "strings"
+          }
+        }
+      }
+    },
+    "engine": {
+      "now": {
+        "column": 8,
+        "row": 3,
+        "label": "Engine",
+        "kind": "process",
+        "detail": [
+          "runs the turn"
+        ],
+        "source": {
+          "quote": "The engine runs the program itself."
+        }
+      }
+    },
+    "hook": {
+      "now": {
+        "column": 8,
+        "row": 6,
+        "label": "Hook",
+        "kind": "process",
+        "detail": [
+          "asks the kernel"
+        ],
+        "source": {
+          "code": "unified-headless-wrapper:uhw_kernel.shim.jetski_family_hook.run"
+        }
+      }
+    },
+    "programs": {
+      "now": {
+        "column": 7,
+        "row": 9,
+        "label": "Programs",
+        "kind": "process",
+        "detail": [
+          "run by engine"
+        ],
+        "source": {
+          "quote": "With a yes, the engine runs the program itself."
+        }
+      }
+    },
+    "disk": {
+      "now": {
+        "column": 9,
+        "row": 9,
+        "label": "Disk",
+        "kind": "store",
+        "source": {
+          "quote": "The engine runs the program itself."
+        }
+      }
+    }
+  },
+  "arrows": {
+    "now": [
+      {
+        "name": "browser-to-api",
+        "from": "browser",
+        "to": "api",
+        "label": "1",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
+      },
+      {
+        "name": "api-to-postgres",
+        "from": "api",
+        "to": "postgres",
+        "label": "1",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
+      },
+      {
+        "name": "api-to-sockets",
+        "from": "api",
+        "to": "sockets",
+        "label": "2",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
+      },
+      {
+        "name": "sockets-to-inbox",
+        "from": "sockets",
+        "to": "inbox",
+        "label": "2",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
+      },
+      {
+        "name": "inbox-to-sessions",
+        "from": "inbox",
+        "to": "sessions",
+        "label": "3",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
+      },
+      {
+        "name": "sessions-to-engine",
+        "from": "sessions",
+        "to": "engine",
+        "label": "3",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
+      },
+      {
+        "name": "engine-to-model",
+        "from": "engine",
+        "to": "model",
+        "label": "4",
+        "two_way": true,
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
+      },
+      {
+        "name": "engine-to-hook",
+        "from": "engine",
+        "to": "hook",
+        "label": "5",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
+      },
+      {
+        "name": "hook-to-gate",
+        "from": "hook",
+        "to": "gate",
+        "label": "may this run?",
+        "two_way": true,
+        "source": {
+          "code": "unified-headless-wrapper:uhw_kernel.shim.jetski_family_hook.send_over_socket"
+        }
+      },
+      {
+        "name": "gate-to-trust-gate",
+        "from": "gate",
+        "to": "trust-gate",
+        "status": "built, switched off",
+        "source": {
+          "quote": "The trust gate and the box are built, but switched off.",
+          "setting": {
+            "kernel gate reader": "strings"
+          }
+        }
+      },
+      {
+        "name": "trust-gate-to-box",
+        "from": "trust-gate",
+        "to": "box",
+        "status": "built, switched off",
+        "source": {
+          "quote": "The trust gate and the box are built, but switched off.",
+          "setting": {
+            "kernel gate reader": "strings"
+          }
+        }
+      },
+      {
+        "name": "engine-to-programs",
+        "from": "engine",
+        "to": "programs",
+        "label": "6",
+        "two_way": true,
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
+      },
+      {
+        "name": "programs-to-disk",
+        "from": "programs",
+        "to": "disk",
+        "label": "6",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
+      },
+      {
+        "name": "engine-to-sessions",
+        "from": "engine",
+        "to": "sessions",
+        "label": "7",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
+      },
+      {
+        "name": "sessions-to-api",
+        "from": "sessions",
+        "to": "api",
+        "label": "7",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
+      },
+      {
+        "name": "sockets-to-browser",
+        "from": "sockets",
+        "to": "browser",
+        "label": "8",
+        "source": {
+          "quote": "One message, from your browser to the model and back."
+        }
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "name": "opening",
+      "motion": "still",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "One message, from your browser to the model and back.",
+          "on": []
+        }
+      ]
+    },
+    {
+      "name": "you-send",
+      "motion": "trace",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "You send a message.",
+          "on": [
+            "browser",
+            "api"
+          ]
+        },
+        {
+          "text": "Lupin's server saves it in PostgreSQL, then hands it on.",
+          "on": [
+            "api",
+            "postgres"
+          ]
+        }
+      ],
+      "route": [
+        "browser",
+        "api",
+        "postgres"
+      ],
+      "dot": true
+    },
+    {
+      "name": "push-to-the-inbox",
+      "motion": "trace",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "Lupin pushes it down the persona's own socket.",
+          "on": [
+            "sockets"
+          ]
+        },
+        {
+          "text": "It lands in that persona's inbox in the kernel.",
+          "on": [
+            "inbox"
+          ]
+        }
+      ],
+      "route": [
+        "api",
+        "sockets",
+        "inbox"
+      ],
+      "dot": true,
+      "view": [
+        "api",
+        "sockets",
+        "inbox"
+      ]
+    },
+    {
+      "name": "the-next-turn",
+      "motion": "trace",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "When the persona is free, the kernel starts its next turn.",
+          "on": [
+            "sessions"
+          ]
+        },
+        {
+          "text": "It hands the message to the engine.",
+          "on": [
+            "engine"
+          ]
+        }
+      ],
+      "route": [
+        "inbox",
+        "sessions",
+        "engine"
+      ],
+      "dot": true,
+      "view": [
+        "inbox",
+        "sessions",
+        "engine"
+      ]
+    },
+    {
+      "name": "ask-the-model",
+      "motion": "trace",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "The engine sends the conversation to the model.",
+          "on": [
+            "engine",
+            "model"
+          ]
+        },
+        {
+          "text": "The model asks for a tool: run a program.",
+          "on": [
+            "model",
+            "engine"
+          ]
+        }
+      ],
+      "route": [
+        "engine",
+        "model",
+        "engine"
+      ],
+      "dot": true,
+      "view": [
+        "engine",
+        "model"
+      ]
+    },
+    {
+      "name": "ask-the-gate",
+      "motion": "trace",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "Before anything runs, the engine's hook asks the kernel's gate.",
+          "on": [
+            "hook",
+            "gate"
+          ]
+        },
+        {
+          "text": "The gate answers yes.",
+          "on": [
+            "hook"
+          ]
+        }
+      ],
+      "route": [
+        "engine",
+        "hook",
+        "gate",
+        "hook"
+      ],
+      "dot": true,
+      "view": [
+        "engine",
+        "hook",
+        "gate"
+      ]
+    },
+    {
+      "name": "the-gate-status",
+      "motion": "still",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "Today the kernel's own simpler rules decide.",
+          "on": [
+            "gate"
+          ]
+        },
+        {
+          "text": "The trust gate and the box are built, but switched off.",
+          "on": [
+            "trust-gate",
+            "box"
+          ]
+        }
+      ],
+      "dim": true,
+      "view": [
+        "gate",
+        "trust-gate",
+        "box"
+      ]
+    },
+    {
+      "name": "run-the-program",
+      "motion": "trace",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "With a yes, the engine runs the program itself.",
+          "on": [
+            "engine",
+            "programs"
+          ]
+        },
+        {
+          "text": "The kernel never runs it.",
+          "on": [
+            "kernel"
+          ]
+        }
+      ],
+      "route": [
+        "engine",
+        "programs",
+        "disk"
+      ],
+      "dot": true
+    },
+    {
+      "name": "loop-back",
+      "motion": "trace",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "The result goes back to the model.",
+          "on": [
+            "programs",
+            "engine",
+            "model"
+          ]
+        },
+        {
+          "text": "This loop repeats until the model has an answer.",
+          "on": [
+            "engine"
+          ]
+        }
+      ],
+      "route": [
+        "programs",
+        "engine",
+        "model",
+        "engine"
+      ],
+      "dot": true
+    },
+    {
+      "name": "the-reply",
+      "motion": "trace",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "The turn ends, and the reply returns to the kernel.",
+          "on": [
+            "engine",
+            "sessions"
+          ]
+        },
+        {
+          "text": "Only the kernel holds the key to Lupin.",
+          "on": [
+            "sessions"
+          ]
+        }
+      ],
+      "route": [
+        "engine",
+        "sessions"
+      ],
+      "dot": true,
+      "view": [
+        "engine",
+        "sessions"
+      ]
+    },
+    {
+      "name": "the-reply-is-saved",
+      "motion": "trace",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "The kernel posts the reply to Lupin's server.",
+          "on": [
+            "sessions",
+            "api"
+          ]
+        },
+        {
+          "text": "Which saves it too.",
+          "on": [
+            "postgres"
+          ]
+        }
+      ],
+      "route": [
+        "sessions",
+        "api",
+        "postgres"
+      ],
+      "dot": true
+    },
+    {
+      "name": "show-it",
+      "motion": "trace",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "Lupin pushes it to your browser.",
+          "on": [
+            "sockets"
+          ]
+        },
+        {
+          "text": "Your browser shows the reply and reads it aloud.",
+          "on": [
+            "browser"
+          ]
+        }
+      ],
+      "route": [
+        "api",
+        "sockets",
+        "browser"
+      ],
+      "dot": true
+    },
+    {
+      "name": "closing",
+      "motion": "still",
+      "state": "now",
+      "shows": [
+        "lupin",
+        "kernel",
+        "engine-frame",
+        "browser",
+        "model",
+        "api",
+        "postgres",
+        "sockets",
+        "inbox",
+        "sessions",
+        "gate",
+        "trust-gate",
+        "box",
+        "engine",
+        "hook",
+        "programs",
+        "disk"
+      ],
+      "quote": "the gate is asked before every tool call",
+      "lines": [
+        {
+          "text": "The engine runs programs.",
+          "on": [
+            "engine-frame"
+          ]
+        },
+        {
+          "text": "The kernel decides and delivers.",
+          "on": [
+            "kernel"
+          ]
+        },
+        {
+          "text": "Lupin stores and connects.",
+          "on": [
+            "lupin"
+          ]
+        }
+      ]
+    }
+  ]
+}

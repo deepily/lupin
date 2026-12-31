@@ -40,8 +40,8 @@ EMPTY_TASKS = { "tasks": [ ], "count": 0 }
 
 # ROW_SCHEMA, copied as literals. The TypeScript unit tier pins the schema itself; these
 # pin that the page the browser is served follows it.
-ROW_LINE1_COLUMNS = [ "task-col-id", "task-col-title", "task-col-class", "task-col-status", "task-col-priority" ]
-DISCLOSED_FIELDS  = [ "task-col-blocked", "task-col-chase", "task-col-accountable", "task-col-filer",
+ROW_LINE1_COLUMNS = [ "task-col-id", "task-col-title", "task-col-created", "task-col-status", "task-col-priority" ]
+DISCLOSED_FIELDS  = [ "task-col-class", "task-col-blocked", "task-col-chase", "task-col-accountable", "task-col-filer",
                       "task-col-project", "task-col-detail", "task-col-actions" ]
 
 

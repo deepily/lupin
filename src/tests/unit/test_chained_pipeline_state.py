@@ -158,7 +158,7 @@ async def test_the_research_leg_takes_both_model_ids_from_the_ini():
     with ExitStack() as stack:
         for patched in _research_leg_patches( seen, cost, gister ): stack.enter_context( patched )
         await DeepResearchToPodcastAgent( query="q", user_email="u@x.com", no_confirm=True )._run_deep_research()
-    assert ( seen[ 0 ].lead_model, seen[ 0 ].subagent_model ) == ( "claude-opus-5", "claude-sonnet-4-6" )
+    assert ( seen[ 0 ].lead_model, seen[ 0 ].subagent_model ) == ( "claude-opus-5-6", "claude-sonnet-5-6" )  # model-literal: pins the id the INI tier resolves to today
 
 
 @pytest.mark.asyncio
@@ -184,6 +184,30 @@ async def test_the_research_leg_refuses_a_missing_subagent_model_key():
         with pytest.raises( MissingConfigKeyError, match="deep research subagent model" ):
             await DeepResearchToPodcastAgent( query="q", user_email="u@x.com", no_confirm=True )._run_deep_research()
     assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_the_research_leg_sees_a_non_default_deep_research_key_and_its_own_arguments_still_win():
+    from contextlib import ExitStack
+    from unittest.mock import patch
+    from cosa.config.configuration_manager import ConfigurationManager
+    real      = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+    overrides = { "deep research max research iterations": 7, "deep research citation style": "numbered", "deep research audience": "expert" }
+
+    class _Edited:
+        """The real manager, except that three `deep research` keys hold other values."""
+        def __getattr__( self, name ): return getattr( real, name )
+        def get( self, key, *args, **kw ): return overrides[ key ] if key in overrides else real.get( key, *args, **kw )
+
+    seen = []
+    cost, gister = _research_leg_doubles()
+    with ExitStack() as stack:
+        for patched in _research_leg_patches( seen, cost, gister ): stack.enter_context( patched )
+        stack.enter_context( patch( "cosa.config.configuration_manager.ConfigurationManager", lambda **kw: _Edited() ) )
+        await DeepResearchToPodcastAgent( query="q", user_email="u@x.com", no_confirm=True )._run_deep_research()
+        await DeepResearchToPodcastAgent( query="q", user_email="u@x.com", no_confirm=True, audience="beginner" )._run_deep_research()
+    assert ( seen[ 0 ].max_research_iterations, seen[ 0 ].citation_style, seen[ 0 ].audience ) == ( 7, "numbered", "expert" )
+    assert ( seen[ 1 ].max_research_iterations, seen[ 1 ].audience ) == ( 7, "beginner" )
 
 
 def test_skipped_topic_names_reads_each_topic_and_is_empty_without_the_key():

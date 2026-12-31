@@ -208,8 +208,8 @@ class TestBuildArtifact:
 
         art = harness._build_changes_artifact(
             run_id            = "phase3-test",
-            model_requested   = "claude-opus-4-7",
-            model_reported    = "claude-opus-4-7",
+            model_requested   = "claude-opus-4-7",  # model-literal: test depends on this exact id
+            model_reported    = "claude-opus-4-7",  # model-literal: test depends on this exact id
             effort            = "high",
             max_budget_usd    = 5.0,
             worktree          = "/tmp/wt",
@@ -231,7 +231,7 @@ class TestBuildArtifact:
                    "worktree_commits", "git_diffstat", "possibly_leaked_to_submodules" ):
             assert k in art, f"Missing top-level key: {k}"
 
-        assert art[ "model" ]          == "claude-opus-4-7"
+        assert art[ "model" ]          == "claude-opus-4-7"  # model-literal: test depends on this exact id
         assert art[ "effort" ]         == "high"
         assert art[ "max_budget_usd" ] == 5.0
         assert art[ "duration_s" ]     == 600.0
@@ -256,7 +256,7 @@ class TestRenderMarkdown:
 
     def test_md_contains_tables_and_headers( self, harness ):
         changes = {
-            "run_id": "r1", "model": "claude-opus-4-7", "model_reported": "claude-opus-4-7",
+            "run_id": "r1", "model": "claude-opus-4-7", "model_reported": "claude-opus-4-7",  # model-literal: test depends on this exact id
             "effort": "high", "max_budget_usd": None, "worktree": "/tmp/w",
             "started_at": "2026-04-20T10:00:00", "ended_at": "2026-04-20T10:10:00",
             "duration_s": 600.0, "exit_code": 0, "validation_ok": True, "validation_issues": [],
@@ -275,7 +275,7 @@ class TestRenderMarkdown:
         assert "## Overall" in md
         assert "## Clusters" in md
         assert "**C1**" in md
-        assert "`claude-opus-4-7`" in md
+        assert "`claude-opus-4-7`" in md  # model-literal: test depends on this exact id
         assert "⚠️ Possibly leaked" not in md    # no leaks in this fixture
 
     def test_md_surfaces_submodule_leaks_section( self, harness ):
@@ -305,7 +305,7 @@ class TestWriteArtifacts:
 
     def test_writes_both_files_with_matching_timestamp( self, harness, tmp_path ):
         changes = {
-            "run_id": "phase3-test", "model": "claude-opus-4-7", "model_reported": "claude-opus-4-7",
+            "run_id": "phase3-test", "model": "claude-opus-4-7", "model_reported": "claude-opus-4-7",  # model-literal: test depends on this exact id
             "effort": "high", "max_budget_usd": None, "worktree": "/tmp/w",
             "started_at": "2026-04-20T10:00:00", "ended_at": "2026-04-20T10:10:00",
             "duration_s": 600.0, "exit_code": 0, "validation_ok": True, "validation_issues": [],
@@ -345,7 +345,7 @@ class TestHarnessCLI:
         parser.add_argument( "--max-budget-usd", type=float, default=None )
         args = parser.parse_args( [] )
         # Default model flipped Opus 4.7 → Sonnet 4.6 on 2026-04-22 per matrix 23-* (Session b486e9dc)
-        assert args.model          == "claude-sonnet-4-6"
+        assert args.model          == "claude-sonnet-4-6"  # model-literal: test depends on this exact id
         assert args.effort         == "high"
         assert args.max_budget_usd is None
 
@@ -358,5 +358,5 @@ class TestHarnessCLI:
 
     def test_production_default_is_sonnet( self, harness ):
         """Contract: harness ships with Sonnet 4.6 as the production default (Session b486e9dc, 2026-04-22)."""
-        assert harness.DEFAULT_MODEL  == "claude-sonnet-4-6"
+        assert harness.DEFAULT_MODEL  == "claude-sonnet-4-6"  # model-literal: test depends on this exact id
         assert harness.DEFAULT_EFFORT == "high"

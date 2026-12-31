@@ -16,7 +16,11 @@ import os
 from dataclasses import dataclass
 from typing import List, Optional
 
-from pydub import AudioSegment
+from cosa.utils.warning_filters import ignore_pydub_invalid_escape
+
+ignore_pydub_invalid_escape()  # pydub 0.25.1 (latest) has unescaped regex strings; see the helper
+
+from pydub import AudioSegment  # noqa: E402
 
 from .tts_client import TTSSegmentResult
 

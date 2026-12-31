@@ -465,11 +465,17 @@ class TestRunJson( unittest.TestCase ):
     def test_stdout_is_parsed( self ):
         self.assertEqual( probe_module.run_json( [ sys.executable, "-c", "print( '[1, 2]' )" ] ), [ 1, 2 ] )
 
-    def test_a_non_zero_exit_raises_with_the_command_and_stderr( self ):
+    def test_a_non_zero_exit_names_the_step_and_code_and_never_the_stderr( self ):
         with self.assertRaises( RuntimeError ) as caught:
             probe_module.run_json( [ sys.executable, "-c", "import sys; sys.stderr.write( 'no such container' ); sys.exit( 1 )" ] )
         self.assertIn( "exited 1", str( caught.exception ) )
-        self.assertIn( "no such container", str( caught.exception ) )
+        self.assertNotIn( "no such container", str( caught.exception ).split( "exited 1" )[ 1 ] )
+        self.assertNotIn( "permission denied", str( caught.exception ) )
+
+    def test_a_refused_file_is_tagged_with_fixed_words( self ):
+        with self.assertRaises( RuntimeError ) as caught:
+            probe_module.run_json( [ sys.executable, "-c", "import sys; sys.stderr.write( 'open /x: Permission Denied' ); sys.exit( 1 )" ] )
+        self.assertTrue( str( caught.exception ).endswith( "exited 1 (permission denied)" ), str( caught.exception ) )
 
     def test_non_json_stdout_raises_value_error( self ):
         with self.assertRaises( ValueError ):

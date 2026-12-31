@@ -15,7 +15,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.render.NotificationsListRenderer.sameCardInputs@2522f954c9
   - src.lupin_app.static.js.multiplexer.render.NotificationsListRenderer.createNotificationsListRenderer@d8eeb73627
   - src.lupin_app.static.js.multiplexer.render.NotificationsHeaderRenderer.clearConfirmMessage@92a9c1b77f
-  - src.lupin_app.static.js.multiplexer.render.NotificationsHeaderRenderer.NotificationsHeaderRendererImpl@303a1aaf8e
+  - src.lupin_app.static.js.multiplexer.render.NotificationsHeaderRenderer.NotificationsHeaderRendererImpl@b5f665306e
   - src.lupin_app.static.js.multiplexer.render.NotificationsHeaderRenderer.createNotificationsHeaderRenderer@34bdd8065e
 ---
 # Notifications list and header renderers
@@ -32,7 +32,7 @@ These two renderers draw the sender cards and the section header controls of the
 - `mergeInFreshOrder` inserts missing children by `data-id-hash`, anchored on kept nodes. It never moves or removes a live child.
 - `captureCardFocus` records which element holds focus inside the cards. `restoreCardFocus` refocuses it, or its replacement, without scrolling.
 - Selector ids use the shared `cssEscape` of [[web-client-render-dom-and-doc-links]]. `clearConfirmMessage` builds "Clear all N notification(s) (window)? This cannot be undone." with the plural only when N is not 1.
-- `NotificationsHeaderRendererImpl` builds the count, history panel, window picker, Clear All and bounce button. The Mine, Not Mine and All Users switch is hidden unless `isAdmin` is true when the header mounts. `createNotificationsHeaderRenderer` throws without a store.
+- `NotificationsHeaderRendererImpl` builds the count, history panel, window picker, Clear All and bounce button. A history row for an ask that expired shows an expired badge and the default that applied. The Mine, Not Mine and All Users switch is hidden unless `isAdmin` is true when the header mounts. `createNotificationsHeaderRenderer` throws without a store.
 
 ## How the parts work together
 For a card already on screen, each store change compares card inputs, then the signature, then tries an append-only patch, then replaces the card. A patch keeps the card node and swaps its header, and focus is captured and restored around the update. The header renderer is separate. It shows the total count. Clear All deletes visible entries one by one and removes only the successes from the store.

@@ -28,7 +28,7 @@ class ModelTier( Enum ):
 
 # Pricing per 1M tokens — verified 2026-04-05 against https://platform.claude.com/docs/en/about-claude/pricing
 # Note: Opus 4.5 and 4.6 share the same pricing ($5/$25) per Anthropic's published table,
-# hence the claude-opus-4-6 → OPUS_4_5 tier mapping is deliberate (see MODEL_NAME_TO_TIER).
+# hence the claude-opus-4-6 → OPUS_4_5 tier mapping is deliberate (see MODEL_NAME_TO_TIER).  # model-literal: price table or fixture keyed on one specific id
 MODEL_PRICING = {
     ModelTier.OPUS_4_5: {
         "input"  : 5.00,   # $5.00 per 1M input tokens
@@ -46,19 +46,19 @@ MODEL_PRICING = {
 
 # Model name to tier mapping
 MODEL_NAME_TO_TIER = {
-    "claude-opus-4-5-20250514"   : ModelTier.OPUS_4_5,
-    "claude-opus-4-20250514"     : ModelTier.OPUS_4_5,
-    "claude-sonnet-4-5-20250514" : ModelTier.SONNET_4_5,
-    "claude-sonnet-4-20250514"   : ModelTier.SONNET_4_5,
-    "claude-haiku-4-5-20250514"  : ModelTier.HAIKU_4_5,
+    "claude-opus-4-5-20250514"   : ModelTier.OPUS_4_5,  # model-literal: price table or fixture keyed on one specific id
+    "claude-opus-4-20250514"     : ModelTier.OPUS_4_5,  # model-literal: price table or fixture keyed on one specific id
+    "claude-sonnet-4-5-20250514" : ModelTier.SONNET_4_5,  # model-literal: price table or fixture keyed on one specific id
+    "claude-sonnet-4-20250514"   : ModelTier.SONNET_4_5,  # model-literal: price table or fixture keyed on one specific id
+    "claude-haiku-4-5-20250514"  : ModelTier.HAIKU_4_5,  # model-literal: price table or fixture keyed on one specific id
     # Aliases (short names)
-    "claude-opus-4-5"   : ModelTier.OPUS_4_5,
-    "claude-sonnet-4-5" : ModelTier.SONNET_4_5,
-    "claude-haiku-4-5"  : ModelTier.HAIKU_4_5,
+    "claude-opus-4-5"   : ModelTier.OPUS_4_5,  # model-literal: price table or fixture keyed on one specific id
+    "claude-sonnet-4-5" : ModelTier.SONNET_4_5,  # model-literal: price table or fixture keyed on one specific id
+    "claude-haiku-4-5"  : ModelTier.HAIKU_4_5,  # model-literal: price table or fixture keyed on one specific id
     # Claude 4.6 family (same pricing tiers)
-    "claude-opus-4-6"           : ModelTier.OPUS_4_5,
-    "claude-sonnet-4-6"         : ModelTier.SONNET_4_5,
-    "claude-haiku-4-5-20251001" : ModelTier.HAIKU_4_5,
+    "claude-opus-4-6"           : ModelTier.OPUS_4_5,  # model-literal: price table or fixture keyed on one specific id
+    "claude-sonnet-4-6"         : ModelTier.SONNET_4_5,  # model-literal: price table or fixture keyed on one specific id
+    "claude-haiku-4-5-20251001" : ModelTier.HAIKU_4_5,  # model-literal: price table or fixture keyed on one specific id
 }
 
 
@@ -402,7 +402,7 @@ def quick_smoke_test():
         # Test 2: Record usage
         print( "Testing record_usage..." )
         record = tracker.record_usage(
-            model="claude-sonnet-4-5",
+            model="claude-sonnet-4-5",  # model-literal: price table or fixture keyed on one specific id
             input_tokens=1000,
             output_tokens=500,
             call_type="planning"
@@ -421,7 +421,7 @@ def quick_smoke_test():
             "cache_read_input_tokens": 100,
         }
         record2 = tracker.record_from_response(
-            model="claude-opus-4-5",
+            model="claude-opus-4-5",  # model-literal: price table or fixture keyed on one specific id
             response_usage=mock_usage,
             call_type="synthesis"
         )
@@ -455,7 +455,7 @@ def quick_smoke_test():
         )
         # First call should succeed
         limited_tracker.record_usage(
-            model="claude-haiku-4-5",
+            model="claude-haiku-4-5",  # model-literal: price table or fixture keyed on one specific id
             input_tokens=100,
             output_tokens=50,
             call_type="test"
@@ -464,7 +464,7 @@ def quick_smoke_test():
         # Second call should exceed budget
         try:
             limited_tracker.record_usage(
-                model="claude-opus-4-5",
+                model="claude-opus-4-5",  # model-literal: price table or fixture keyed on one specific id
                 input_tokens=100000,
                 output_tokens=50000,
                 call_type="expensive"

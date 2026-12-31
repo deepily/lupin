@@ -40,12 +40,13 @@ from typing import Optional
 
 from cosa.agents.utils.proxy_agents.base_listener import BaseWebSocketListener
 from cosa.agents.utils.proxy_agents.base_config import (
+    REFUSED_PAUSE_SECONDS,
     DEFAULT_SERVER_HOST,
     DEFAULT_SERVER_PORT,
 )
 from lupin_cli.claude_code.hooks.lib.session_bridge import build_sender_id_for_cc
 from lupin_cli.claude_code.hooks.lib.listener_processes import tmux_injection_lock
-from lupin_cli.claude_code.hooks.lib.answer_catchup import surface_owed_answers, append_surfaced_id
+from lupin_cli.claude_code.hooks.lib.answer_catchup import surface_owed_answers, append_surfaced_id, _format_answer_block
 from lupin_cli.claude_code.hooks.lib.sessions_dir import sessions_dir
 
 
@@ -503,11 +504,8 @@ class CCNotificationListener( BaseWebSocketListener ):
             # Cross-process ledger write: the hook folds this side-log into its dedup
             # (K-D1). O_APPEND makes it lock-free across the listener/hook boundary.
             append_surfaced_id( self.session_id_hash, nid )
-            answer = data.get( "response_value" )
-            if isinstance( answer, dict ):
-                answer = answer.get( "value", answer )
             self._buffer_message( {
-                "message"   : f"[Answer to a question you asked earlier — context only] {answer}",
+                "message"   : _format_answer_block( { **data, "id": nid } ),
                 "id"        : nid,
                 "job_id"    : self.session_id_hash,
                 "direction" : "human_to_ai",
@@ -556,7 +554,7 @@ class CCNotificationListener( BaseWebSocketListener ):
                 f"job_id={job_id}, target={self.session_id_hash}"
             )
 
-        # Action notifications: title-based routing (e.g., "action:set_session_topic")
+        # Action notifications: title-based routing (e.g., "action:disable_speakerphone")
         title = notification.get( "title", "" )
         if title.startswith( "action:" ) and job_id in self.accepted_ids:
             action = title[ len( "action:" ): ]
@@ -748,11 +746,7 @@ class CCNotificationListener( BaseWebSocketListener ):
             - Routes to appropriate handler based on action name
             - Logs unknown actions without raising
         """
-        if action == "set_session_topic":
-            topic = notification.get( "message", "" ).strip()
-            if topic:
-                self._update_session_topic( topic )
-        elif action == "disable_speakerphone":
+        if action == "disable_speakerphone":
             self._inject_exit_conversation_reminder()
         elif action == "broadcast_received":
             self._handle_broadcast_received( notification )
@@ -843,37 +837,6 @@ class CCNotificationListener( BaseWebSocketListener ):
             self._log( f"{self.LOG_PREFIX} speakerphone_exit_reminder import/build failed: {e}" )
             return
         self._inject_via_tmux( reminder, wrap=False )
-
-    def _update_session_topic( self, topic ):
-        """
-        Write session_topic to session bridge file.
-
-        Requires:
-            - topic is a non-empty string
-
-        Ensures:
-            - Bridge file is updated with session_topic key
-            - Logs success or failure without raising
-        """
-        try:
-            from lupin_cli.claude_code.hooks.lib.session_bridge import get_session_metadata, atomic_write_json
-            import json
-
-            meta        = get_session_metadata()
-            bridge_path = meta.get( "_bridge_path" )
-            if not bridge_path:
-                self._log( f"{self.LOG_PREFIX} No bridge path found, cannot set session topic" )
-                return
-
-            with open( bridge_path ) as f:
-                data = json.load( f )
-            data[ "session_topic" ] = topic
-            if not atomic_write_json( bridge_path, data ):
-                self._log( f"{self.LOG_PREFIX} Failed to set session topic: bridge write failed for {bridge_path}" )
-                return
-            self._log( f"{self.LOG_PREFIX} Session topic set: {topic}" )
-        except Exception as e:
-            self._log( f"{self.LOG_PREFIX} Failed to set session topic: {e}" )
 
     def _resolve_tmux_session( self ):
         """
@@ -1141,7 +1104,7 @@ class CCNotificationListener( BaseWebSocketListener ):
 
         This lets the inter-session-commons broadcast surface same-user-scope active sessions correctly.
         It posts the credentials to /auth/login and reads `user.id` from the response. Then it calls `session_bridge.set_user_id`, which accepts the 8-char prefix.
-        Any failure is logged and swallowed; the graceful-degradation filter `filter_and_project_sessions` in `routers/commons.py` covers the gap. It fires once at run() startup, not on each reconnect.
+        Any failure is logged and swallowed; the graceful-degradation filter `filter_and_project_sessions` in `routers/commons.py` covers the gap. It fires at run() startup and before each restart cycle, not on each reconnect.
 
         Requires:
             - label prefixes every log line; email, password and setter default to the service account's
@@ -1354,7 +1317,7 @@ class CCNotificationListener( BaseWebSocketListener ):
         # Phase 3 Option 2 — stamp user_id on the bridge so inter-session-commons
         # active-sessions endpoint can same-user-scope correctly. Best-effort;
         # silent fallback on failure since Option 1's graceful filter covers
-        # the gap. Fires once at startup, not on every reconnect cycle.
+        # the gap. Fires at startup and before each restart cycle, not on every reconnect.
         self._stamp_user_id_on_bridge()
 
         # Writer-side follow-up — stamp the HUMAN OWNER's user_id on the
@@ -1365,7 +1328,7 @@ class CCNotificationListener( BaseWebSocketListener ):
         self._stamp_owner_user_id_on_bridge()
 
         restart_cycle    = 0
-        restart_cooldown = 60  # seconds
+        restart_cooldown = REFUSED_PAUSE_SECONDS
         self._running    = True
 
         # Arm the owner watchdog alongside the restart loop. It runs for the whole
@@ -1383,6 +1346,8 @@ class CCNotificationListener( BaseWebSocketListener ):
                         f"{self.LOG_PREFIX} Restarting after reconnect exhaustion "
                         f"(cycle {restart_cycle})"
                     )
+                    # The server refuses this listener while the bridge names another account
+                    self._stamp_user_id_on_bridge()
 
                 # Reset the attempt counter so base listener gets a fresh set
                 self._attempt  = 0

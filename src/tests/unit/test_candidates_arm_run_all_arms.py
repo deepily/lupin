@@ -16,7 +16,6 @@ from cosa.utils.file_hash import file_sha256
 from cosa.repo.symindex.candidates import arm_report
 from cosa.repo.symindex.candidates import arm_run
 from cosa.repo.symindex.candidates import arms
-from cosa.repo.symindex.candidates import vector_store as vs
 from cosa.repo.symindex.candidates.errors import CandidateError
 
 from test_candidates_arm_run import ENTRIES, TestTwins, cache_for, fake_env, write_needs
@@ -84,29 +83,6 @@ class TestSelectFusion:
         assert chosen in GRID and sorted( recall ) == sorted( GRID )
         assert all( 0.0 <= v <= 1.0 for v in recall.values() )
         assert recall[ chosen ] == max( recall.values() )
-
-
-class TestCachedQueryVectors:
-    def write( self, tmp_path, text, hash_="mh", vectors=None ):
-        ( tmp_path / f"{vs.query_key( text )}.json" ).write_text( json.dumps( { "manifest_hash": hash_, "vectors": vectors or query( text ) } ) )
-
-    def test_reads_a_cached_vector_made_under_the_set( self, tmp_path ):
-        self.write( tmp_path, "need one" )
-        assert arm_run.cached_query_vectors( tmp_path, "mh" )( "need one" ) == query( "x" )
-
-    @pytest.mark.parametrize( "setup", [ "absent", "unreadable", "no_hash" ] )
-    def test_a_missing_or_unreadable_file_is_a_named_error( self, tmp_path, setup ):
-        if setup == "unreadable": ( tmp_path / f"{vs.query_key( 't' )}.json" ).write_text( "{not json" )
-        if setup == "no_hash": ( tmp_path / f"{vs.query_key( 't' )}.json" ).write_text( json.dumps( { "vectors": {} } ) )
-        with pytest.raises( CandidateError ) as caught:
-            arm_run.cached_query_vectors( tmp_path, "mh" )( "t" )
-        assert caught.value.code == arm_run.QUERY_VECTOR_MISSING
-
-    def test_a_vector_made_under_another_set_is_refused_and_never_recomputed( self, tmp_path ):
-        self.write( tmp_path, "t", hash_="other" )
-        with pytest.raises( CandidateError ) as caught:
-            arm_run.cached_query_vectors( tmp_path, "mh" )( "t" )
-        assert caught.value.code == arm_run.QUERY_VECTOR_MISSING and "another set" in caught.value.detail
 
 
 class TestRunAllArms:

@@ -138,7 +138,7 @@ def test_the_drafter_call_sends_the_prompt_to_the_named_model_and_returns_the_te
         return "reply"
 
     monkeypatch.setattr( draft.model_transport, "complete", fake_complete )
-    assert draft.drafter_call()( "sys", "usr" ) == "reply" and seen == { "model": "claude-sonnet-5-5", "system": "sys", "user": "usr", "query_fn": None }
+    assert draft.drafter_call()( "sys", "usr" ) == "reply" and seen == { "model": "claude-sonnet-5-5", "system": "sys", "user": "usr", "query_fn": None }  # model-literal: test depends on this exact id
     assert draft.drafter_call( "other-model", query_fn="q" )( "s", "u" ) == "reply" and seen[ "model" ] == "other-model" and seen[ "query_fn" ] == "q"
 
 
@@ -220,7 +220,7 @@ def test_a_nothing_need_gives_up_after_three_tries_or_an_unreadable_pair( tmp_pa
     assert got[ "ok" ] is False and got[ "reason" ] == er.UNREADABLE_REPLY and got[ "history" ][ 0 ][ "failures" ] == [ er.UNREADABLE_REPLY ]
 
 
-def none_drafter( tmp_path, second_reply_marker="NEVER", second_model="claude-opus-5-5", embeds=None ):
+def none_drafter( tmp_path, second_reply_marker="NEVER", second_model="claude-opus-5-5", embeds=None ):  # model-literal: test depends on this exact id
     """Return ( draft_fn, second asker ) for the nothing cell, on the keys tests' small index."""
     stage, vectors, entries = absence_world()
     second = SecondAsker( second_reply_marker, field="any_does_it" )
@@ -257,7 +257,7 @@ def test_the_second_model_must_not_be_the_drafter( tmp_path ):
 def test_the_second_model_must_not_be_the_model_drafting_now_and_nothing_is_asked_first( tmp_path ):
     fn, second = none_drafter( tmp_path )
     asker = Asker( [ NONE_GOOD ] )
-    with pytest.raises( er.NeedsetError ) as e: fn( none_job(), asker, ledger( tmp_path ), model_id="claude-opus-5-5" )
+    with pytest.raises( er.NeedsetError ) as e: fn( none_job(), asker, ledger( tmp_path ), model_id="claude-opus-5-5" )  # model-literal: test depends on this exact id
     assert e.value.code == er.CHECKER_EQUALS_DRAFTER and asker.prompts == [] and second.calls == 0
 
 

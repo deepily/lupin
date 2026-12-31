@@ -493,6 +493,52 @@ def build_store_blocked_item_index( owed_by_persona ):
     return { edge: frozenset( ids ) for edge, ids in index.items() }
 
 
+def build_store_active_blocker_index( owed_by_persona ):
+    """
+    Map each wait edge an answering blocker may quieten to the ids that identify it.
+
+    Those are items the blocker is working, and rows that wait on the blocker by name. An edge made by an
+    item nobody has started is left out, so the arbiter keeps nudging it.
+
+    Requires:
+        - owed_by_persona is the arbiter's per-poll non-terminal owed read
+          { persona: [ { id, status, blocked_by }, ... ] }, or None
+
+    Ensures:
+        - returns { ( canonical_holder, canonical_awaited ): frozenset( ids ) }: the in_progress blocking
+          item's id for an item ref, the waiting row's own id for a persona ref
+        - self-edges, user refs, unresolvable item refs, persona refs on a row with no id, and non-dict rows
+          are ignored
+        - None / malformed input → {}; never raises
+    """
+    if not isinstance( owed_by_persona, dict ):
+        return { }
+    rows = [ ( canonical_persona_key( persona ) or persona, it )
+             for persona, items in owed_by_persona.items() if isinstance( items, list )
+             for it in items if isinstance( it, dict ) ]
+    items_by_id = { str( it[ "id" ] ): ( owner, it.get( "status" ) ) for owner, it in rows if it.get( "id" ) is not None }
+    blockers = { }
+    disqualified = set()
+    for holder, it in rows:
+        for ref in ( it.get( "blocked_by" ) or [ ] ):
+            if not isinstance( ref, dict ):
+                continue
+            kind, rid = ref.get( "kind" ), ref.get( "id" )
+            if kind == "persona" and isinstance( rid, str ):
+                awaited = canonical_persona_key( rid ) or rid
+                if awaited != holder and it.get( "id" ) is not None:
+                    blockers.setdefault( ( holder, awaited ), set() ).add( str( it[ "id" ] ) )
+            elif kind == "item" and str( rid ) in items_by_id:
+                owner, status = items_by_id[ str( rid ) ]
+                if owner == holder:
+                    continue
+                if status == "in_progress":
+                    blockers.setdefault( ( holder, owner ), set() ).add( str( rid ) )
+                else:
+                    disqualified.add( ( holder, owner ) )
+    return { edge: frozenset( ids ) for edge, ids in blockers.items() if edge not in disqualified }
+
+
 def cycle_is_store_backed( cycle, store_edges ):
     """
     Return True iff every ring edge of a derived persona cycle is backed by the store.

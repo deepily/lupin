@@ -4,7 +4,7 @@ The approved-job door's registry and card helpers.
 A session proposes a job of a document, and the card's recipient answers it. Only a yes on the
 recipient's own login, or a timed-out yes to a person's account, may start it. The registry names
 each job kind's v2 command, the options it allows with their validators, and its card wording.
-Podcast is the only kind.
+The kinds are podcast and process_explainer.
 
 These helpers sit beside the older podcast-proxy ones in `cosa.rest.podcast_proxy`, which keep
 serving the session-started podcast door until it is removed. The card kind `approved_job` keeps
@@ -21,7 +21,7 @@ from typing import Callable, Mapping
 from fastapi import HTTPException
 from sqlalchemy import not_, or_
 
-from cosa.agents.podcast_generator.script_types import DEFAULT_TYPE, REVIEW_ONE_SHOT, get_profile
+from cosa.agents.podcast_generator.script_types import DEFAULT_TYPE, get_profile
 from cosa.agents.prediction_engine.history_derive import attribution_tier
 from cosa.rest import podcast_proxy as proxy
 from cosa.rest import user_service
@@ -53,16 +53,27 @@ class JobKind:
         - command is a registered agentic command whose contract binds exactly one file argument
         - options maps each allowed option name to a validator that returns the stored value or raises ValueError
         - describe( options ) returns ( noun, notes ): the words naming the job on the card, and extra abstract lines
+        - source_argument is None, or the argument that is given the original file's `<scope>/<path>` beside its copy
+        - silence_starts is False for a kind that only a person's own yes may start
+        - answer_seconds is how long the card stays open
 
     Ensures:
         - frozen: an entry is table data
     """
 
-    name     : str
-    command  : str
-    options  : Mapping[ str, Callable ]
-    title    : str
-    describe : Callable
+    name            : str
+    command         : str
+    options         : Mapping[ str, Callable ]
+    title           : str
+    describe        : Callable
+    source_argument : str | None = None
+    silence_starts  : bool       = True
+    answer_seconds  : int        = proxy.ASK_TIMEOUT_SECONDS
+
+    @property
+    def card_default( self ):
+        """The answer a card of this kind takes when nobody answers it."""
+        return proxy.RESPONSE_DEFAULT if self.silence_starts else "no"
 
     def bound_argument( self ):
         """
@@ -89,6 +100,11 @@ def _known_script_type( value ):
     return value
 
 
+# What a podcast started from an approved card does. Such a job runs with interactive False
+#, so it never stops for a Script Review card, whatever review mode was asked for.
+NON_INTERACTIVE_FLOW = "the script is written and goes straight to audio; no Script Review card follows, and audio is bought now"
+
+
 def _describe_podcast( options ):
     """
     The podcast card's words for the chosen options.
@@ -98,14 +114,52 @@ def _describe_podcast( options ):
 
     Ensures:
         - returns ( noun, notes ): noun names a status report or explainer podcast as such, else "a podcast"
-        - notes holds one line saying whether a Script Review card follows, from the chosen or the type's own review mode
+        - notes holds one line saying the script goes straight to audio with no Script Review card: a job started
+          from an approved card runs with interactive False, which overrides any review mode
     """
     script_type = options.get( "script_type" )
     noun        = { "status_report": "a status report podcast", "explainer": "an explainer podcast" }.get( script_type, "a podcast" )
-    one_shot    = ( options.get( "review" ) or get_profile( script_type ).review_default ) == REVIEW_ONE_SHOT
-    flow        = ( "the script is written and goes straight to audio; no Script Review card follows, and audio is bought now" if one_shot
-                    else "the script is written first and a Script Review card follows; audio is bought after that" )
-    return noun, [ flow ]
+    return noun, [ NON_INTERACTIVE_FLOW ]
+
+
+def _known_explainer_run( value ):
+    """Return value when it names a process explainer run; raise ValueError otherwise."""
+    from cosa.agents.process_explainer import run_folder
+    run_folder.find_run_folder( value, run_folder.served_repos() )
+    return value
+
+
+# What a process explainer preview started from an approved card does.
+EXPLAINER_FLOW = "the narration is checked and judged, then a silent preview is drawn; no speech is bought"
+
+
+def _describe_explainer( options ):
+    """
+    The process explainer card's words for the chosen options.
+
+    Ensures:
+        - returns ( noun, notes ): noun is "a process explainer preview"; notes says what the run does and buys
+        - with answers, a second note names the run whose notes this one answers
+    """
+    notes = [ EXPLAINER_FLOW ]
+    if options.get( "answers" ): notes.append( f"it answers the notes on run {options[ 'answers' ]}" )
+    return "a process explainer preview", notes
+
+
+# What a run started from an approved card does.
+HOST_RUN_FLOW = "the host starts one run, which spends hours of the Max plan; the queue card follows it and can cancel it"
+# A run card starts only on a click, so it stays open longer than a card that silence answers.
+HOST_RUN_ANSWER_SECONDS = 600
+
+
+def _describe_host_run( options ):
+    """
+    The run card's words.
+
+    Ensures:
+        - returns ( noun, notes ): noun is "a run on the VM host"; notes says what the run spends and how to stop it
+    """
+    return "a run on the VM host", [ HOST_RUN_FLOW ]
 
 
 REGISTRY = {
@@ -120,6 +174,23 @@ REGISTRY = {
         },
         title    = "Make a podcast",
         describe = _describe_podcast,
+    ),
+    "process_explainer" : JobKind(
+        name            = "process_explainer",
+        command         = "agent router go to process explainer",
+        options         = { "answers": _known_explainer_run },
+        title           = "Preview a process explainer",
+        describe        = _describe_explainer,
+        source_argument = "source",
+    ),
+    "host_run" : JobKind(
+        name           = "host_run",
+        command        = "agent router go to host run follower",
+        options        = { },
+        title          = "Start a run on the VM host",
+        describe       = _describe_host_run,
+        silence_starts = False,
+        answer_seconds = HOST_RUN_ANSWER_SECONDS,
     ),
 }
 
@@ -230,12 +301,13 @@ def approved_card_text( payload, recipient ):
         - the abstract says the job starts as the reader when they say yes
         - for a person's account it adds that 60 seconds of silence starts it as them too, and ends with that rule
         - for a service account both are left out, because a timeout starts nothing for it
+        - for a kind that silence does not start, both are left out and the abstract says only a yes starts it
     """
     kind          = REGISTRY[ payload[ "job_kind" ] ]
     options       = { name: payload[ name ] for name in kind.options if name in payload }
     noun, notes   = kind.describe( options )
     size          = proxy.human_size( payload[ "size" ] )
-    person        = not has_role( recipient, SERVICE_ACCOUNT_ROLE )
+    person        = kind.silence_starts and not has_role( recipient, SERVICE_ACCOUNT_ROLE )
     question      = f"{payload[ 'asked_by' ]} asks for {noun} of {payload[ 'name' ]}, {size}. Start it?"
     chosen        = ""
     for name, value in options.items():
@@ -251,6 +323,7 @@ def approved_card_text( payload, recipient ):
         + "".join( f"- {note}\n" for note in notes )
     )
     if person: abstract += "\nIf you do not answer within a minute, the job starts as you: silence is a yes here."
+    if not kind.silence_starts: abstract += "\nOnly your yes starts it. If you do not answer, nothing starts."
     return question, abstract
 
 
@@ -306,6 +379,7 @@ def approved_start_refusal( card, now, max_age, lookup=None ):
           recipient_inactive for an account whose is_active is not True, which also fails closed
         - otherwise not_answered for no answer or a timed-out default that is not yes, declined for a no or a neither,
           api_key_yes for a yes on an API key, and not_recipient for a yes not on the recipient's own login
+        - a kind that silence does not start is carded with a default of no, so no timeout can start it
         - a yes on the recipient's own login starts as that login, a voice yes the same as a click
         - too_old last, so a more specific code always wins over the card's age
         - the card's message and abstract are never read
@@ -330,7 +404,8 @@ def _answer_verdict( card, now, max_age, lookup ):
     """
     lookup       = lookup or user_service.get_user_by_id
     recipient_id = str( card.recipient_id )
-    if proxy.default_yes_due( card, now ):
+    # The kind is asked as well as the stored default, so a card carrying a default of yes still needs a click.
+    if REGISTRY[ card.payload[ "job_kind" ] ].silence_starts and proxy.default_yes_due( card, now ):
         recipient = lookup( recipient_id )
         if recipient is None:
             return proxy.StartRefusal( 404, "no_recipient", "The card's recipient could not be read, so the timed-out yes starts nothing yet." ), None
@@ -400,7 +475,7 @@ def copy_directory():
     return os.path.join( cu.get_project_root(), "io", "podcast-proxy" )
 
 
-def queue_claimed_job( flow, facts, claim_id, copy_id, recipient_id, user_email, kind, options, directory, open_db=None ):
+def queue_claimed_job( flow, facts, claim_id, copy_id, recipient_id, user_email, kind, options, directory, open_db=None, interactive=True ):
     """
     Queue the job for a claim the caller already won, and record its job id.
 
@@ -408,9 +483,13 @@ def queue_claimed_job( flow, facts, claim_id, copy_id, recipient_id, user_email,
         - the spent row for claim_id is held by the caller and committed
         - facts is the dict check_source returned with keep_content=True; kind is a JobKind; options holds no None value
         - directory is the folder of copies; open_db is a session context manager, None for get_db
+        - interactive is False for a job a seat starts from an approved card, True (the default) for Rick's own click
 
     Ensures:
         - returns ( outcome, None ) with outcome { job_id, status, name, queue_position } once the job id is recorded
+        - a kind with a source_argument also passes the original's `<scope>/<rel>` under that name
+        - with interactive False the submit carries `interactive: False`, so the job asks Rick nothing more;
+          with interactive True the args carry no such key and the job keeps its default, which is to ask
         - with INI `podcast proxy dry run` on, nothing is copied or queued and the spent row takes a "dry-run-" job id
         - returns ( None, failure ) when the copy or the queue fails, after removing only this attempt's copy
         - never raises, never prints, and never touches the claim on failure: each caller decides release or record
@@ -425,7 +504,8 @@ def queue_claimed_job( flow, facts, claim_id, copy_id, recipient_id, user_email,
         path   = proxy.write_copy( directory, copy_id, facts[ "name" ], facts[ "content" ] )
         result = flow.submit(
             command      = kind.command,
-            args         = { kind.bound_argument(): path, **options },
+            args         = { kind.bound_argument(): path, **options, **( { } if interactive else { "interactive": False } ),
+                             **( { kind.source_argument: f"{facts[ 'scope' ]}/{facts[ 'rel' ]}" } if kind.source_argument else { } ) },
             user_id      = recipient_id,
             user_email   = user_email,
             session_id   = f"podcast-proxy-{str( copy_id )[ :8 ]}",
@@ -507,7 +587,8 @@ def start_approved_card( card_id, now=None, lookup=None, flow_getter=None ):
         flow = ( flow_getter or get_ask_flow )()
     except HTTPException as off:
         return _record_refusal( card_id, "queue_failed", off.detail )
-    outcome, failure = queue_claimed_job( flow, facts, card_id, card_id, start_as.user_id, start_as.email, kind, options, copy_directory() )
+    outcome, failure = queue_claimed_job( flow, facts, card_id, card_id, start_as.user_id, start_as.email, kind, options, copy_directory(),
+                                          interactive=False )
     if failure is not None: return _record_refusal( card_id, "queue_failed", repr( failure ) )
     return _start_outcome( card_id, True, None, outcome[ "job_id" ] )
 
@@ -551,7 +632,7 @@ def answer_door_refusal( card_kind, response_value, answered_by ):
     if answered_by.get( "method" ) != API_KEY_METHOD_NAME: return None
     word = proxy.answer_word( response_value.get( "value" ) if isinstance( response_value, dict ) else response_value )
     if word != "yes": return None
-    return proxy.refusal_detail( API_KEY_YES_REFUSED, "A yes posted with an API key does not count on an approved-job card. The recipient decides, and silence starts the job at the timeout." )
+    return proxy.refusal_detail( API_KEY_YES_REFUSED, "A yes posted with an API key does not count on an approved-job card. The recipient decides on their own login." )
 
 
 def start_after_answer( card_id, card_kind, start=None ):

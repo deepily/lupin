@@ -156,7 +156,7 @@ class TestDropdownRendering:
         _clear_prefs( logged_in_page )
         _inject_sandbox( logged_in_page )
         value = logged_in_page.locator( "#e2e-sandbox .resume-model-select" ).input_value()
-        assert value == "claude-sonnet-4-6"
+        assert value == "claude-sonnet-4-6"  # model-literal: live or integration test names the real model id
 
     def test_default_effort_is_high( self, logged_in_page ):
         _nav_notifications( logged_in_page )
@@ -168,10 +168,10 @@ class TestDropdownRendering:
     def test_localStorage_preselects_model( self, logged_in_page ):
         _nav_notifications( logged_in_page )
         logged_in_page.evaluate(
-            "() => localStorage.setItem( 'notifications_resume_model', 'claude-sonnet-4-6' )"
+            "() => localStorage.setItem( 'notifications_resume_model', 'claude-sonnet-4-6' )"  # model-literal: live or integration test names the real model id
         )
         _inject_sandbox( logged_in_page )
-        assert logged_in_page.locator( "#e2e-sandbox .resume-model-select" ).input_value() == "claude-sonnet-4-6"
+        assert logged_in_page.locator( "#e2e-sandbox .resume-model-select" ).input_value() == "claude-sonnet-4-6"  # model-literal: live or integration test names the real model id
 
     def test_localStorage_preselects_effort( self, logged_in_page ):
         _nav_notifications( logged_in_page )
@@ -192,12 +192,12 @@ class TestSaveHandlers:
         _nav_notifications( logged_in_page )
         _clear_prefs( logged_in_page )
         logged_in_page.evaluate(
-            "() => window.notificationsUI.saveResumeModelPref( 'claude-haiku-4-5-20251001' )"
+            "() => window.notificationsUI.saveResumeModelPref( 'claude-haiku-4-5-20251001' )"  # model-literal: live or integration test names the real model id
         )
         stored = logged_in_page.evaluate(
             "() => localStorage.getItem( 'notifications_resume_model' )"
         )
-        assert stored == "claude-haiku-4-5-20251001"
+        assert stored == "claude-haiku-4-5-20251001"  # model-literal: live or integration test names the real model id
 
     def test_saveResumeEffortPref_writes_to_localStorage( self, logged_in_page ):
         _nav_notifications( logged_in_page )
@@ -215,11 +215,11 @@ class TestSaveHandlers:
         _nav_notifications( logged_in_page )
         _clear_prefs( logged_in_page )
         _inject_sandbox( logged_in_page )
-        logged_in_page.locator( "#e2e-sandbox .resume-model-select" ).select_option( "claude-sonnet-4-6" )
+        logged_in_page.locator( "#e2e-sandbox .resume-model-select" ).select_option( "claude-sonnet-4-6" )  # model-literal: live or integration test names the real model id
         logged_in_page.locator( "#e2e-sandbox .resume-effort-select" ).select_option( "xhigh" )
         assert logged_in_page.evaluate(
             "() => localStorage.getItem( 'notifications_resume_model' )"
-        ) == "claude-sonnet-4-6"
+        ) == "claude-sonnet-4-6"  # model-literal: live or integration test names the real model id
         assert logged_in_page.evaluate(
             "() => localStorage.getItem( 'notifications_resume_effort' )"
         ) == "xhigh"
@@ -287,27 +287,27 @@ class TestResumePOSTBody:
 
     def test_explicit_model_and_effort_land_in_body( self, logged_in_page ):
         body = self._run_and_capture(
-            logged_in_page, "claude-haiku-4-5-20251001", "max"
+            logged_in_page, "claude-haiku-4-5-20251001", "max"  # model-literal: live or integration test names the real model id
         )
         assert body.get( "resume_from" )           == "tfe-intercept", "the job id moved from the URL into the body"
-        assert body.get( "lead_model_override" )   == "claude-haiku-4-5-20251001"
-        assert body.get( "worker_model_override" ) == "claude-haiku-4-5-20251001"
+        assert body.get( "lead_model_override" )   == "claude-haiku-4-5-20251001"  # model-literal: live or integration test names the real model id
+        assert body.get( "worker_model_override" ) == "claude-haiku-4-5-20251001"  # model-literal: live or integration test names the real model id
         assert body.get( "thinking_effort" )       == "max"
 
     def test_default_effort_omitted_from_body( self, logged_in_page ):
         """Selecting '(default)' effort → the thinking_effort key is NOT sent."""
         body = self._run_and_capture(
-            logged_in_page, "claude-opus-4-7", ""
+            logged_in_page, "claude-opus-4-7", ""  # model-literal: live or integration test names the real model id
         )
         # Model still sent (user picked a value)
-        assert body.get( "lead_model_override" ) == "claude-opus-4-7"
+        assert body.get( "lead_model_override" ) == "claude-opus-4-7"  # model-literal: live or integration test names the real model id
         # Effort omitted (empty value falls through to no key)
         assert "thinking_effort" not in body
 
     def test_sonnet_and_high_flow_through( self, logged_in_page ):
         body = self._run_and_capture(
-            logged_in_page, "claude-sonnet-4-6", "high"
+            logged_in_page, "claude-sonnet-4-6", "high"  # model-literal: live or integration test names the real model id
         )
-        assert body.get( "lead_model_override" )   == "claude-sonnet-4-6"
-        assert body.get( "worker_model_override" ) == "claude-sonnet-4-6"
+        assert body.get( "lead_model_override" )   == "claude-sonnet-4-6"  # model-literal: live or integration test names the real model id
+        assert body.get( "worker_model_override" ) == "claude-sonnet-4-6"  # model-literal: live or integration test names the real model id
         assert body.get( "thinking_effort" )       == "high"

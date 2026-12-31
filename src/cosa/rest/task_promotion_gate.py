@@ -32,6 +32,7 @@ from lupin_cli.claude_code.hooks.lib.manager_figure import (
     DENIAL_STALE_BRIDGE,
     DENIAL_DENIED,
 )
+from lupin_cli.claude_code.hooks.lib.session_bridge import find_session_by_id
 
 
 # How the approval arrived. Rick's third requirement: a keypress and a timed-out
@@ -496,15 +497,16 @@ def promotion_ask_sender_id( session_id=None ):
     """
     The sender id a promotion ask is stamped with, so the source of an ask can be traced.
 
-    Server-side `resolve_sender_id` tries the explicit sender, then a `[PREFIX]` pattern at the
-    start of the message, then the literal `claude.code@unknown.deepily.ai`. The promotion ask
-    supplies neither of the first two, so this path must fill the `sender_id` column itself.
+    Without one the server files the ask as `claude.code@unknown.deepily.ai`. The UI keys a panel on
+    the whole id, and an id built in the web server names the server's project. So read the id the
+    seat's session bridge records, or a seat in another repo shows twice.
 
     Requires:
         - session_id is a session identifier string, or None
 
     Ensures:
-        - returns a fully-qualified sender_id naming the requesting session when there is one
+        - returns the sender_id the session's bridge records, when it records a non-blank one
+        - otherwise returns a sender_id naming the requesting session, under this process's project
         - returns a sender suffixed `promotion-gate` when there is not, which names the path
           rather than degrading to `unknown`
         - a blank or whitespace-only session_id is treated as absent, so a falsy-but-present
@@ -517,6 +519,11 @@ def promotion_ask_sender_id( session_id=None ):
     from cosa.agents.utils.sender_id import build_sender_id
 
     suffix = session_id.strip() if isinstance( session_id, str ) and session_id.strip() else NO_SESSION_SUFFIX
+    if suffix != NO_SESSION_SUFFIX:
+        # No liveness check: inside the server's container every host seat reads dead.
+        seat = find_session_by_id( suffix, check_pid=False )
+        own  = seat.get( "sender_id" ) if seat is not None else None
+        if isinstance( own, str ) and own.strip(): return own
     return build_sender_id( SENDER_AGENT_TYPE, suffix=suffix )
 
 

@@ -5,7 +5,6 @@ pins:
   - cosa.repo.symindex.candidates.arm_run.vector_source@e9b7c2f6db
   - cosa.repo.symindex.candidates.arm_run.select_fusion_constants@1cc3121e46
   - cosa.repo.symindex.candidates.arm_run.run_all_arms@d875d5f8e9
-  - cosa.repo.symindex.candidates.arm_run.cached_query_vectors@9d00971402
   - cosa.repo.symindex.candidates.arm_run.render_all_arms_page@5b642ed69a
 ---
 # Candidate arms: the all-arms run
@@ -14,7 +13,6 @@ Measures all five arms on one index, one needs file and one vector set. The sing
 
 ## Inputs
 - `vector_source( entry_ids, vset, query_for )` returns a callable from query text to the `vector_concat`, `vector_prose` and `vector_code` ranked lists. It ranks only entries the vector set holds, and cuts the matrices to those rows once.
-- `cached_query_vectors( cache_dir, manifest_hash )` returns a read-only source of query vectors from files another process wrote. It never embeds or writes.
 - A text with no file, an unreadable file, or a file made under another set raises `QUERY_VECTOR_MISSING`.
 
 ## Running

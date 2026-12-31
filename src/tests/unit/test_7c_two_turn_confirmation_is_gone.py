@@ -86,8 +86,8 @@ def test_push_job_no_longer_runs_a_confirmation_dialogue():
     second assertion reads. (Pocholo, on 290f6831.)
     """
     assert not hasattr( tfq, "ConfirmationDialogue" ), (
-        "todo_fifo_queue imports ConfirmationDialogue again — the class still exists and is "
-        "still tested, but the queue is not where it belongs any more"
+        "todo_fifo_queue has a ConfirmationDialogue again — the class was deleted (row 466254fd) "
+        "and confirmation lives in AskFlow's near-match ask"
     )
 
     body = _code_lines( inspect.getsource( tfq.TodoFifoQueue.push_job ) )

@@ -430,7 +430,7 @@ def test_the_entry_count_of_the_run_tree_is_written_into_the_file( env ):
 
 
 def test_a_ledger_whose_total_passes_the_limit_mid_arm_stops_the_arm_with_the_ledger_as_the_reason( env ):
-    env.standin = { "hook": lambda n: env.ledger.set_limit( 10, "peer", "another run spent the account" ) if n == 3 else None }
+    env.standin = { "hook": stop_ledger( env ) }
     st.run_arm( env, 1, "single1", NEED, ENTRIES, 5_000_000, attempt_limit=50 )
     out = read( env, 1, "single1" )
     assert out[ "state" ] == "incomplete" and out[ "stop_reason" ] == "ledger" and out[ "not_reached" ]
@@ -748,7 +748,25 @@ def test_two_separate_drivers_on_one_ledger_file_cannot_both_be_admitted_against
 SOME = "some"          # at least one; the stand-in's timing decides how many
 
 
-def stop_ledger( env ): return lambda n: env.ledger.set_limit( 10, "peer", "another run spent the account" ) if n == 3 else None
+def stop_ledger( env ):
+    """
+    A hook that has another run spend the account while the third request is in flight.
+
+    Ensures:
+        - every later request is held until the limit is written, so the pool cannot drain the arm first
+        - a later request held for five seconds goes on, so a failing write cannot hang the test
+    """
+    written = threading.Event()
+
+    def hook( n ):
+        if n < 3: return
+        if n > 3:
+            written.wait( 5 )
+            return
+        env.ledger.set_limit( 10, "peer", "another run spent the account" )
+        written.set()
+
+    return hook
 
 
 @pytest.mark.parametrize( "ending,arm,count,ceiling,limit,standin,want", [

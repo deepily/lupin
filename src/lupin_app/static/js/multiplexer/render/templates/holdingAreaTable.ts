@@ -278,7 +278,7 @@ export function renderHoldingPlanGroup(
  *
  * Requires:
  *   - group is one entry from groupHeldRowsByFiler
- *   - ianaZone is the IANA zone for next-chase cells, or null/undefined
+ *   - ianaZone is the IANA zone for the created and next-chase times, or null/undefined
  *   - expanded says whether this filer's rows are shown; false by default
  * Ensures:
  *   - returns a `.holding-area-group` <div> carrying data-filer, and carrying

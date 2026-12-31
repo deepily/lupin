@@ -245,3 +245,33 @@ email = ricardo.felipe.ruiz@gmail.com
         with patch( 'lupin_cli.claude_code.hooks.lib.hook_credentials.CREDENTIALS_FILE', config_file ):
             with pytest.raises( ValueError, match="Missing 'password'" ):
                 get_owner_credentials()
+
+
+class TestCredentialsFileOfARun:
+    """A seat of a run names its own credentials file; every other seat reads the home file."""
+
+    def test_without_the_variable_or_with_an_empty_one_the_home_file_is_read( self, monkeypatch ):
+        from lupin_cli.claude_code.hooks.lib import hook_credentials as hc
+        monkeypatch.delenv( "LUPIN_CONFIG_FILE", raising=False )
+        assert hc.credentials_file() == hc.CREDENTIALS_FILE
+        monkeypatch.setenv( "LUPIN_CONFIG_FILE", "" )
+        assert hc.credentials_file() == hc.CREDENTIALS_FILE
+
+    def test_with_the_variable_the_project_and_the_owner_come_from_that_file( self, tmp_path, monkeypatch ):
+        from lupin_cli.claude_code.hooks.lib import hook_credentials as hc
+        file = tmp_path / "config"
+        file.write_text( "[lupin]\nemail = run@x\npassword = pw1\n\n[owner]\nemail = run@x\npassword = pw1\n" )
+        monkeypatch.setenv( "LUPIN_CONFIG_FILE", str( file ) )
+        monkeypatch.setattr( hc, "CREDENTIALS_FILE", tmp_path / "absent" )
+        assert hc.get_hook_credentials( "lupin" ) == ( "run@x", "pw1" ) and hc.get_owner_credentials() == ( "run@x", "pw1" )
+
+    def test_a_named_file_that_is_missing_is_an_error_naming_it_and_no_fallback_to_the_home_file( self, tmp_path, monkeypatch ):
+        from lupin_cli.claude_code.hooks.lib import hook_credentials as hc
+        home = tmp_path / "home-config"
+        home.write_text( "[lupin]\nemail = home@x\npassword = h\n[owner]\nemail = home@x\npassword = h\n" )
+        monkeypatch.setattr( hc, "CREDENTIALS_FILE", home )
+        monkeypatch.setenv( "LUPIN_CONFIG_FILE", str( tmp_path / "none" ) )
+        with pytest.raises( FileNotFoundError ): hc.get_hook_credentials( "lupin" )
+        with pytest.raises( FileNotFoundError ): hc.get_owner_credentials()
+        monkeypatch.delenv( "LUPIN_CONFIG_FILE" )
+        assert hc.get_hook_credentials( "lupin" ) == ( "home@x", "h" )

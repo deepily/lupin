@@ -101,7 +101,7 @@ def _synthesize( text: str, url_template: str ) -> bytes:
     original = PodcastTTSClient.WS_URL_TEMPLATE
     PodcastTTSClient.WS_URL_TEMPLATE = url_template
     try:
-        return asyncio.run( client._generate_via_websocket( text, vc ) )
+        return asyncio.run( client._generate_via_websocket( text, vc ) )[ 0 ]
     finally:
         PodcastTTSClient.WS_URL_TEMPLATE = original
 

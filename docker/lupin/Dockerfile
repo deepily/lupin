@@ -104,6 +104,9 @@ COPY src/scripts/build-console.sh ./src/scripts/build-console.sh
 # ...and build-doc-podcast.sh, the doc viewer's "Make a podcast" button (row e23b9ed6). Its sources
 # live under js/multiplexer/docPodcast/, which the COPY below already carries.
 COPY src/scripts/build-doc-podcast.sh ./src/scripts/build-doc-podcast.sh
+# ...and build-explainer-preview.sh, the process explainer's preview viewer (row 9993fe2e). Its sources live
+# under js/multiplexer/explainerPreview/, which the COPY below already carries.
+COPY src/scripts/build-explainer-preview.sh ./src/scripts/build-explainer-preview.sh
 COPY src/lupin_app/static/js/multiplexer ./src/lupin_app/static/js/multiplexer
 RUN npm run build
 
@@ -449,6 +452,10 @@ COPY --chown=rruiz:rruiz --from=multiplexer-builder \
 COPY --chown=rruiz:rruiz --from=multiplexer-builder \
      /build/src/lupin_app/static/dist/doc-podcast \
      /var/lupin/src/lupin_app/static/dist/doc-podcast
+# The process explainer's preview viewer bundle (/app/explainers/preview), built by the same stage.
+COPY --chown=rruiz:rruiz --from=multiplexer-builder \
+     /build/src/lupin_app/static/dist/explainer-preview \
+     /var/lupin/src/lupin_app/static/dist/explainer-preview
 COPY --chown=rruiz:rruiz src/lib          /var/lupin/src/lib
 COPY --chown=rruiz:rruiz src/lupin_cli    /var/lupin/src/lupin_cli
 COPY --chown=rruiz:rruiz src/lupin_mcp    /var/lupin/src/lupin_mcp
@@ -491,18 +498,37 @@ COPY --chown=rruiz:rruiz docker/lupin/claude-config/settings.json /home/rruiz/.c
 COPY --chown=rruiz:rruiz docker/lupin/claude-config/mcp.json      /home/rruiz/.claude/.mcp.json
 
 # ----------------------------------------------------------------------------
-# agy — Google Antigravity CLI (v1.1.1), baked as one of the LAST layers so it
+# agy — Google Antigravity CLI (v1.6.1), baked as one of the LAST layers so it
 # stays cache-cheap. Claude Code running inside this container shells out to
 # `agy` as a subprocess to hand off grunt / token-burning work to Gemini.
-# Installed at /usr/local/bin so it is callable from any WORKDIR. The 173MB
+# Installed at /usr/local/bin so it is callable from any WORKDIR. The 367MB
 # binary is staged OUTSIDE git at docker/lupin/bin/agy (.gitignore'd; NOT
 # .dockerignore'd, so it rides the build context). Writing to /usr/local/bin
 # needs root — the tail runs as USER rruiz — so briefly switch to root for the
 # COPY, then back to rruiz.
+#
+# git cannot see the staged file, so a checkout can hold an older one than this
+# text names. The checksum stops such a build. Change the version, the checksum
+# and KNOWN_AGY_VERSIONS together (src/docs/agy-accept-a-new-version.md).
+#
+# agy updates itself in the background: it renames its own file and writes the
+# new release in its place. Two things stop that here. The program and its folder
+# belong to root, and agy skips the update when it cannot write to the folder.
+# AGY_CLI_DISABLE_AUTO_UPDATE is agy's own switch; its documented value is `true`.
+#
+# ~/.gemini holds agy's login. docker-compose.yml mounts a named volume there on
+# the dev server. The empty folder must exist here, owned by rruiz: Docker gives a
+# new volume the owner of the folder it covers, and root when there is none.
 # ----------------------------------------------------------------------------
+ARG AGY_VERSION=1.6.1
+ARG AGY_SHA256=93a2c733b736b700109b4efe9455e553fd97727d69f3dd3974cda0229b899a57
 USER root
 COPY --chmod=0755 docker/lupin/bin/agy /usr/local/bin/agy
+RUN echo "${AGY_SHA256}  /usr/local/bin/agy" | sha256sum -c - || \
+    { echo "docker/lupin/bin/agy is not the agy ${AGY_VERSION} this Dockerfile names. To put the right file there, see src/docs/agy-accept-a-new-version.md" >&2; exit 1; }
 USER rruiz
+ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
+RUN mkdir -m 0700 /home/rruiz/.gemini
 
 # Creates /var/lupin/src when BAKE_CODE=off — the EMPTY mountpoint the ./src
 # bind mount lands on. (Deliberately not added to the root-block mkdir: that

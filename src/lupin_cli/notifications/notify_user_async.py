@@ -11,7 +11,7 @@ Usage:
 
 Exit Codes:
     0: Success (notification queued or delivered)
-    1: Error (validation, network, user not found)
+    1: Error (validation, network, user not found, or the seat will not receive it)
 
 Environment Variables:
     LUPIN_APP_SERVER_URL: Server URL (default: http://localhost:7999)
@@ -30,6 +30,7 @@ from pydantic import ValidationError
 from lupin_cli.notifications.notification_models import (
     AsyncNotificationRequest,
     AsyncNotificationResponse,
+    MISSED_SEAT_STATUSES,
     NotificationType,
     NotificationPriority
 )
@@ -417,7 +418,7 @@ Examples:
 
 Exit Codes:
   0  Success (notification queued or delivered)
-  1  Error (validation, network, user not found)
+  1  Error (validation, network, user not found, or the seat will not receive it)
 
 Environment Variables:
   LUPIN_APP_SERVER_URL            Server URL (default: http://localhost:7999)
@@ -560,6 +561,9 @@ Environment Variables:
     )
 
     # Output based on response
+    if response.status in MISSED_SEAT_STATUSES:
+        print( f"✗ Not received: {response.status}: {response.message}", file=sys.stderr )
+        sys.exit( 1 )
     if response.success:
         print( f"✓ Notification sent: {response.status}" )
         if response.connection_count > 0:

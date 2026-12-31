@@ -11,7 +11,9 @@ import sys
 import threading
 
 import pytest
+import yaml
 
+import cosa.utils.util as cu
 from lupin_mcp.reuse_harness import commands
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import run as harness
@@ -47,7 +49,7 @@ class Databases:
         """Say whether the database holds no rows."""
         return self.dbs[ name ] == []
 
-    def provision_sender_key( self, name, key ):
+    def provision_sender_key( self, name, key, password=None ):
         """Record that the key was given to the database, and add its owner as a row."""
         self.history.append( ( "provision", name, key ) )
         self.dbs[ name ].append( "owner" )
@@ -72,6 +74,7 @@ class Docker:
             if self.run_code == 0: self.containers.add( argv[ argv.index( "--name" ) + 1 ] )
             return self.run_code, "container-id" if self.run_code == 0 else "port is already allocated"
         if verb == "inspect": return 0, self.running
+        if verb == "exec": return 0, "max 0\noom_kill 0"
         if verb == "stats":
             if self.stats_needs_container and argv[ -1 ] not in self.containers: return 1, f"Error: No such container: {argv[ -1 ]}"
             return self.stats_code, self.stats_text
@@ -145,6 +148,17 @@ def test_start_binds_loopback_mounts_the_run_tree_over_an_empty_env_and_points_t
     assert f"127.0.0.1:{handle[ 'port' ]}:7999" in argv and "/wt/r1:/var/lupin" in argv and "/dev/null:/var/lupin/.env:ro" in argv
     assert f"DB_NAME={harness.db_name( 'r1' )}" in argv and "LUPIN_ENV=testing" in argv and argv[ argv.index( "--name" ) + 1 ] == harness.container_name( "r1" )
     assert argv[ -4: ] == [ "lupin:test-image", "bash", "-c", server.COMMAND ]
+
+
+def test_start_joins_the_compose_network_and_names_the_database_host_the_test_service_uses():
+    servers, _, docker = make()
+    servers.start( "r1", "/wt/r1" )
+    argv = docker.calls[ 0 ][ 0 ]
+    with open( cu.get_project_root() + "/docker-compose.yml", encoding="utf-8" ) as f: compose = yaml.safe_load( f )
+    test_service = compose[ "services" ][ "lupin-rest-test" ]
+    assert argv[ argv.index( "--network" ) + 1 ] in test_service[ "networks" ]
+    assert f"DB_HOST={test_service[ 'environment' ][ 'DB_HOST' ]}" in argv
+    assert compose[ "services" ][ "postgres" ][ "container_name" ] == server.DB_HOST and server.NETWORK in compose[ "services" ][ "postgres" ][ "networks" ]
 
 
 def test_start_passes_secrets_by_name_in_the_arguments_and_by_value_only_in_the_environment():
@@ -364,3 +378,124 @@ def test_answers_health_takes_a_whole_address_a_timeout_and_an_opener():
 
     assert server.answers_health( "http://h/up", path="", timeout=3, opener=opener ) is True and seen == [ ( "http://h/up", 3 ) ]
     assert server.answers_health( "http://h", opener=opener ) is True and seen[ -1 ] == ( "http://h/health", 5 )
+
+
+@pytest.mark.parametrize( "extra, network, db_host", [
+    ( {}, "lupin-dev-network", "lupin-postgres" ),
+    ( { server.NETWORK_VARIABLE : "", server.DB_HOST_VARIABLE : "" }, "lupin-dev-network", "lupin-postgres" ),
+    ( { server.NETWORK_VARIABLE : "other-network", server.DB_HOST_VARIABLE : "other-db" }, "other-network", "other-db" ),
+] )
+def test_the_network_and_database_host_are_the_dev_ones_unless_the_environment_names_others( extra, network, db_host ):
+    servers, _, docker = make( environ={ **ENVIRON, **extra } )
+    servers.start( "run-1", "/trees/run-1" )
+    argv = next( argv for argv, _ in docker.calls if argv[ 1 ] == "run" )
+    assert argv[ argv.index( "--network" ) + 1 ] == network
+    assert [ part for part in argv if part.startswith( "DB_HOST=" ) ] == [ f"DB_HOST={db_host}" ]
+
+
+def started( extra ):
+    """Return the docker run command of one start under the given further variables."""
+    servers, _, docker = make( environ={ **ENVIRON, **extra } )
+    servers.start( "run-1", "/trees/run-1" )
+    return next( argv for argv, _ in docker.calls if argv[ 1 ] == "run" )
+
+
+def values_of( argv, flag ):
+    """Return what each use of a docker flag was given."""
+    return [ argv[ index + 1 ] for index, part in enumerate( argv ) if part == flag ]
+
+
+@pytest.mark.parametrize( "extra", [ {}, { name : "" for name in ( server.IMAGE_VARIABLE, server.USER_VARIABLE, server.MEMORY_VARIABLE,
+                                                                     server.BLOCK_VARIABLE, server.MOUNTS_VARIABLE ) } ] )
+def test_the_image_user_memory_settings_block_and_mounts_keep_todays_values_when_unset_or_empty( extra ):
+    argv = started( extra )
+    assert argv[ -4 ] == "lupin:test-image" and values_of( argv, "--user" ) == [ "1001:1001" ] and "--memory" not in argv
+    assert not [ value for value in values_of( argv, "-e" ) if value.startswith( "LUPIN_CONFIG_MGR_CLI_ARGS" ) ]
+    assert values_of( argv, "-v" ) == [ "/trees/run-1:/var/lupin", "/dev/null:/var/lupin/.env:ro" ]
+
+
+def test_the_image_is_a_setting():
+    assert started( { server.IMAGE_VARIABLE : "registry/other:2" } )[ -4 ] == "registry/other:2"
+
+
+def test_the_container_user_is_a_setting():
+    assert values_of( started( { server.USER_VARIABLE : "1721:1722" } ), "--user" ) == [ "1721:1722" ]
+
+
+def test_a_memory_limit_is_a_setting():
+    assert values_of( started( { server.MEMORY_VARIABLE : "12g" } ), "--memory" ) == [ "12g" ]
+
+
+def test_the_settings_block_is_a_setting_and_is_the_one_the_test_service_names():
+    argv    = started( { server.BLOCK_VARIABLE : "Lupin:+Testing" } )
+    compose = yaml.safe_load( open( cu.get_project_root() + "/docker-compose.yml" ) )
+    wanted  = compose[ "services" ][ "lupin-rest-test" ][ "environment" ][ "LUPIN_CONFIG_MGR_CLI_ARGS" ]
+    assert f"LUPIN_CONFIG_MGR_CLI_ARGS={wanted}" in values_of( argv, "-e" )
+
+
+def test_further_mounts_are_a_setting_and_the_folder_above_one_in_the_tree_is_made( tmp_path ):
+    mounts = "/keys/one:/var/lupin/src/conf/keys/one:ro;;/data:/data"
+    servers, _, docker = make( environ={ **ENVIRON, server.MOUNTS_VARIABLE : mounts } )
+    servers.start( "run-1", str( tmp_path ) )
+    argv = next( argv for argv, _ in docker.calls if argv[ 1 ] == "run" )
+    assert values_of( argv, "-v" )[ 2: ] == [ "/keys/one:/var/lupin/src/conf/keys/one:ro", "/data:/data" ]
+    assert ( tmp_path / "src/conf/keys" ).is_dir() and not ( tmp_path / "src/conf/keys/one" ).exists()
+
+
+def answering( **answers ):
+    """Return a server port whose docker answers exec and inspect as given."""
+    servers, _, _ = make()
+    servers.runner = lambda argv, env: answers[ argv[ 1 ] ]
+    return servers
+
+
+def events( reached=0, killed=0 ):
+    """Return the text of a memory.events file."""
+    return f"low 0\nhigh 0\nmax {reached}\noom {killed}\noom_kill {killed}"
+
+
+@pytest.mark.parametrize( "answers, expected", [
+    ( { "exec" : ( 0, events() ) }, False ),
+    ( { "exec" : ( 0, events( reached=7 ) ) }, True ),
+    ( { "exec" : ( 0, events( killed=1 ) ) }, True ),
+    ( { "exec" : ( 1, "no such container" ), "inspect" : ( 0, "true" ) }, True ),
+    ( { "exec" : ( 1, "no such file" ), "inspect" : ( 0, "false" ) }, None ),
+    ( { "exec" : ( 0, "unreadable" ), "inspect" : ( 1, "" ) }, None ),
+] )
+def test_the_memory_limit_is_read_from_the_containers_counters_and_never_guessed( answers, expected ):
+    assert answering( **answers ).hit_memory_limit( { "container" : "c" } ) is expected
+
+
+def test_a_prefixed_variable_reaches_the_container_under_its_own_name_and_never_in_the_arguments():
+    servers, _, docker = make( environ={ **ENVIRON, server.ENV_PREFIX + "CLOUD_ML_REGION" : "somewhere-else" } )
+    servers.start( "run-1", "/trees/run-1" )
+    argv, env = next( call for call in docker.calls if call[ 0 ][ 1 ] == "run" )
+    assert "CLOUD_ML_REGION" in values_of( argv, "-e" ) and env[ "CLOUD_ML_REGION" ] == "somewhere-else"
+    assert "somewhere-else" not in " ".join( argv )
+
+
+def test_with_no_prefixed_variable_nothing_further_reaches_the_container():
+    assert values_of( started( { "CLOUD_ML_REGION" : "of-this-host" } ), "-e" )[ -3: ] == [ "JWT_SECRET_KEY", "DB_USER", "DB_PASSWORD" ]
+
+
+@pytest.mark.parametrize( "route, given", [ ( None, False ), ( "max", False ), ( "vertex", True ) ] )
+def test_the_vertex_variables_reach_the_container_only_on_the_vertex_route( route, given ):
+    servers, _, docker = make( environ={ **ENVIRON, server.VERTEX_PREFIX + "CLAUDE_CODE_USE_VERTEX" : "1" } )
+    routed = server.Servers( servers.databases, servers.image, "k", runner=docker, environ=servers.environ, login=servers.login,
+                             port_free=servers.port_free, health=servers.health, model_route=route )
+    routed.start( "run-1", "/trees/run-1" )
+    argv, env = next( call for call in docker.calls if call[ 0 ][ 1 ] == "run" )
+    assert ( "CLAUDE_CODE_USE_VERTEX" in values_of( argv, "-e" ), env.get( "CLAUDE_CODE_USE_VERTEX" ) == "1" ) == ( given, given )
+
+
+@pytest.mark.parametrize( "answer, expected", [
+    ( ( 0, "reachable" ), True ), ( ( 0, "a pull line\nunreachable" ), False ), ( ( 0, "" ), None ), ( ( 125, "no such image" ), None ) ] )
+def test_the_metadata_probe_runs_a_throwaway_container_on_the_runs_network( answer, expected ):
+    servers, _, _ = make( environ={ **ENVIRON, server.NETWORK_VARIABLE : "other-network" } )
+    seen = []
+    servers.runner = lambda argv, env: seen.append( argv ) or answer
+    assert servers.reaches_metadata( "run-1" ) is expected
+    argv = seen[ 0 ]
+    assert argv[ :3 ] == [ "docker", "run", "--rm" ] and values_of( argv, "--network" ) == [ "other-network" ]
+    assert server.METADATA_ADDRESS in argv[ -1 ]
+    compile( argv[ -1 ], "probe", "exec" )

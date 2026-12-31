@@ -34,6 +34,7 @@ import uuid
 import zlib
 
 from cosa.repo.doc_lint import jev_transport
+from cosa.utils.canonical_json import canonical_json
 from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex import dups
 from cosa.repo.symindex import verdict as vd
@@ -75,6 +76,7 @@ EXCLUDED_SENSITIVE_CONTENT = "EXCLUDED_SENSITIVE_CONTENT"   # sendable() dropped
 EXCLUDED_PREFIX            = "EXCLUDED_PREFIX"              # sendable() dropped the entry: its id is under an excluded prefix
 INDEX_REFRESH_SLOW         = "INDEX_REFRESH_SLOW"           # note: from the call's start to the end of its lookup took longer than INDEX_REFRESH_BOUND_SECONDS
 INDEX_REFRESH_BOUND_SECONDS = 30                            # 30 s proposed by the plan; measured 25 Oct 2026 on dual-rtx-4090s: the index rebuild after one edited file takes 13.2 s (symbol layer only)
+CANDIDATE_STAGE_FAILED     = "CANDIDATE_STAGE_FAILED"       # note: the shortlist could not be made; the detail holds the stage's own error code
 JEV_PAYMENT_REQUIRED       = "JEV_PAYMENT_REQUIRED"         # note: Jev answered 402, so the account needs paying; the cause stays CALL_FAILED
 PAYMENT_NOTE               = { "note": JEV_PAYMENT_REQUIRED, "detail": "Jev answered 402 Payment Required during this call: the TypeSafe account needs paying, and every lookup fails until it is" }
 PURPOSE_LINE_TORN          = "PURPOSE_LINE_TORN"         # note: the purpose file ends in a line that is still being written, so it was skipped
@@ -106,7 +108,7 @@ class ReuseError( Exception ):
 
 def canonical( obj ):
     """Ensures: returns the canonical JSON text of obj: sorted keys, no spaces, UTF-8 characters kept."""
-    return json.dumps( obj, sort_keys=True, separators=( ",", ":" ), ensure_ascii=False )
+    return canonical_json( obj )
 
 
 def sha( text, n=None ):
@@ -290,6 +292,7 @@ class ReuseContext:
         self.dropped          = {}                            # set by prepare(): the ids sendable_report dropped, by reason
         self.clock            = clock
         self.started          = None                          # set by prepare(): the clock reading when the call began
+        self.unledgered       = False                         # set by prepare(): a key is set but there is no pack size, so nothing may be sent
         self.data_source      = "argument"                    # set by context_from_environment: what chose self.data
         self.out_source       = "argument"                    # and what chose self.out_dir
         self.notes            = []                            # set by prepare(): what the call tells the caller besides its verdict, as { note, detail }
@@ -906,6 +909,7 @@ def sweep( ctx, need, entries, frozen=False, template=None, model=None, gaps=Non
           counts toward it nor clears it
     Raises:
         - ReuseError CACHE_MISSING or CACHE_CORRUPT when frozen and an entry is absent or damaged
+        - ReuseError UNLEDGERED_RUN when an uncached entry would be asked on a context prepare marked unledgered
     """
     template, model = template or ctx.template, model or ctx.model
     cache, stats    = JevCache( ctx.data ), { "calls": 0, "hits": 0 }
@@ -921,6 +925,8 @@ def sweep( ctx, need, entries, frozen=False, template=None, model=None, gaps=Non
         hit  = cache.get( key )
         if hit is not None: return rec[ "id" ], hit, "hit", 0, []
         if frozen: raise ReuseError( "CACHE_MISSING", f"{rec[ 'id' ]} ({key})" )
+        if ctx.transport is None and ctx.unledgered:
+            raise ReuseError( "UNLEDGERED_RUN", f"a lookup with no pack size has no spend ledger, so nothing is sent; set {PACK_SIZE_VARIABLE} and {CEILING_VARIABLE} as the registered server does" )
         needs_probe = lambda: not breaker.has_answered or breaker.streak > 0
         row = None
         if needs_probe():
@@ -1159,6 +1165,8 @@ def _candidate_of( stage ):
     """Ensures: returns the part of a candidate_stage block that a receipt id holds."""
     out = { "manifest_hash": stage[ "manifest_hash" ], "K": stage[ "K" ], "ids": sha( canonical( stage[ "ids" ] ), 16 ) }
     if "widened_ids" in stage and stage[ "widened_ids" ]: out[ "widened_ids" ] = sha( canonical( stage[ "widened_ids" ] ), 16 )       # only a widened run has the key, so no other id moves
+    for key in ( "widened_manifest_hash", "widened_freshness" ):
+        if key in stage: out[ key ] = stage[ key ]                                                                                    # only a wide search that met another set or another freshness has them
     return out
 
 
@@ -1196,17 +1204,16 @@ def _live_budget( ctx, attempts=None ):
     Build the budget of a live transport.
 
     Requires:
+        - ctx is packed; a context with no sweeper gets no live transport (prepare)
         - attempts is None for the context's own call budget, or the attempt limit a call computed for itself
 
     Ensures:
-        - the old path gets the attempt cap alone
-        - the packed path gets a TokenBudget on the run's ceiling, and the run is admitted by the ledger first
+        - returns a TokenBudget on the run's ceiling, and the run is admitted by the ledger first
     Raises:
         - ReuseError BAD_SPEND_LIMIT when a packed context has no ceiling, run name or ledger
         - ReuseError SPEND_LEDGER when the ledger is unreadable, refuses the run, or already holds the run name
     """
     attempts = ctx.call_budget if attempts is None else attempts
-    if ctx.sweeper is None: return jev_transport.CallBudget( attempts )
     from lupin_mcp import reuse_ceiling, reuse_ledger                          # imported here: both import this module
     if ctx.token_ceiling is None or not ctx.run_name or ctx.ledger is None:
         raise ReuseError( "BAD_SPEND_LIMIT", "a packed live run needs a token ceiling, a run name and a ledger" )
@@ -1300,6 +1307,8 @@ def prepare( ctx, include_tests=False ):
           gains an EXTRACTOR_LOGIC_STALE note whose detail says to restart the tool server
         - a tool missing from the index header gives DEPENDENCY_MISSING; the sweep still runs on what was indexed
         - no transport and no JEV_API_TOASTER in the environment gives KEY_UNREADABLE; the entries are still returned
+        - no transport, a key and no sweeper builds no transport and sets ctx.unledgered: that path has no spend ledger, so a
+          later sweep that needs a live answer is refused; the entries are still returned
 
     Raises:
         - ReuseError TESTS_NOT_OFFERED when include_tests is asked of a repo whose index reads Dart; nothing is built or sent
@@ -1330,8 +1339,9 @@ def prepare( ctx, include_tests=False ):
         attempts  = max( attempts, call_budget_cap_for( header[ "counts" ][ "searchable" ] + theader[ "counts" ][ "searchable" ] ) )
     if header[ "missing_dependencies" ]: flags.add( "DEPENDENCY_MISSING" )
     if ctx.transport is None:
-        if jev_transport.has_key(): ctx.transport = LiveJevTransport( budget=_live_budget( ctx, attempts ), transient=ctx.sweeper is not None )
-        else: flags.add( "KEY_UNREADABLE" )
+        if not jev_transport.has_key(): flags.add( "KEY_UNREADABLE" )
+        elif ctx.sweeper is None: ctx.unledgered = True
+        else: ctx.transport = LiveJevTransport( budget=_live_budget( ctx, attempts ), transient=True )
     torn       = []
     purposes   = read_purposes( ctx.purposes_path, torn ) if ctx.purposes_path is not None and ctx.purposes_path.is_file() else {}
     if torn: ctx.notes.append( { "note": PURPOSE_LINE_TORN, "detail": f"the last line of {ctx.purposes_path.name} is cut short and was skipped: {torn[ 0 ][ :60 ]!r}" } )
@@ -1523,7 +1533,7 @@ def _expansion_of( block ):
     return { name: block[ name ] for name in ( "expansion", "protected_head" ) if name in block }
 
 
-def _widen( ctx, client, stage, routed, need, entries, every, whole, flags, policy, ranking_text, index_sha, exclude_id, language ):
+def _widen( ctx, client, stage, routed, need, entries, every, whole, flags, policy, ranking_text, index_sha, exclude_id, language, index_manifest=None ):
     """
     Widen a lookup whose first sweep sat near a cut-off.
 
@@ -1531,20 +1541,27 @@ def _widen( ctx, client, stage, routed, need, entries, every, whole, flags, poli
         - returns ( routed, stage, error )
         - asks the stage for WIDE_K with the first call's wiki list and expansion, so the first set is the head of the wider one and the expander is not asked twice
         - gives the stage the whole list of every language, as the first call did, so one index has one stage whatever the language asked
+        - asks with the first call's index manifest and no second refresh, so a set replaced by another tree's since is answered from as stale
         - drops the wider set's ids of another language, as the first set's were dropped
         - a stage that fails answers the first sweep's decision with CALL_FAILED added, and error names the failure
         - no extra entries leaves routed and stage as they were
         - otherwise the stage dict gains K, widened and widened_ids, and routed holds both sweeps
+        - a wide search answered from another vector set than the first adds widened_manifest_hash, and one whose freshness differs from the first's adds widened_freshness, a refreshed state counting as fresh; neither key is added otherwise
     """
     try:
-        wide = client.shortlist( ranking_text, whole, index_sha, ctx.pages, exclude_id=exclude_id, K=WIDE_K, wiki_ids=stage[ "wiki_ids" ], **_expansion_of( stage ) )
+        wide = client.shortlist( ranking_text, whole, index_sha, ctx.pages, exclude_id=exclude_id, K=WIDE_K, wiki_ids=stage[ "wiki_ids" ], index_manifest=index_manifest, refresh=False, **_expansion_of( stage ) )
     except CandidateError as x:
         d = vd.decide( routed[ "sw" ][ "answers" ], [ e[ "id" ] for e in routed[ "deciding" ] ], routed[ "sw" ][ "failed" ], flags | { "CALL_FAILED" }, policy )
         return { **routed, "d": d }, stage, { "code": x.code, "detail": x.detail }
     first = set( stage[ "ids" ] )
     extra = [ i for i in _stage_in_language( wide, every, language )[ "ids" ] if i not in first ]
     if not extra: return routed, stage, None
-    return _widened_route( ctx, routed, need, entries, flags, extra, policy=policy ), { **stage, "K": wide[ "K" ], "widened": True, "widened_ids": extra }, None
+    widened = { **stage, "K": wide[ "K" ], "widened": True, "widened_ids": extra }
+    if wide[ "manifest_hash" ] != stage[ "manifest_hash" ]: widened[ "widened_manifest_hash" ] = wide[ "manifest_hash" ]
+    marks = [ s[ "freshness" ] if "freshness" in s else None for s in ( stage, wide ) ]
+    marks = [ { **m, "state": "fresh" } if m is not None and m[ "state" ] == "refreshed" else m for m in marks ]                      # a set the first call refreshed is the set the wide call finds fresh
+    if "freshness" in wide and marks[ 1 ] != marks[ 0 ]: widened[ "widened_freshness" ] = wide[ "freshness" ]
+    return _widened_route( ctx, routed, need, entries, flags, extra, policy=policy ), widened, None
 
 
 def _candidate_receipt( stage, error, client, ranking_text, redactions, total, routed, widen_error=None ):
@@ -1560,6 +1577,7 @@ def _candidate_receipt( stage, error, client, ranking_text, redactions, total, r
         - an error block names it and holds no manifest hash, so a failed stage never claims a vector set
         - ranking_text and wiki_ids are the two inputs a replay cannot rebuild from the snapshot
         - a widened run records K as the wide size, the extra ids as widened_ids, and a failed widening as widen_error
+        - a widened run whose wide search met another vector set records that set's hash as widened_manifest_hash, and one whose freshness differs from the first search's records it as widened_freshness; a run on one set adds neither key
         - a lookup that was expanded records the expansion and the protected head, the other inputs a replay cannot rebuild; a lookup without one adds no key
         - a lookup that refreshed the vector set, or answered from a stale one, records freshness: the state, and for a stale set the
           error, the count of lost ids and the note "answered from a stale set, N ids lost"; a fresh set adds no key
@@ -1572,6 +1590,8 @@ def _candidate_receipt( stage, error, client, ranking_text, redactions, total, r
             "ids": stage[ "ids" ], "widened_ids": stage[ "widened_ids" ] if "widened_ids" in stage else [], "ranking_hash": stage[ "ranking_hash" ],
             "stage_key": stage[ "stage_key" ], "wiki": stage[ "wiki" ], "wiki_ids": stage[ "wiki_ids" ] }
     if widen_error is not None: out[ "widen_error" ] = widen_error
+    for key in ( "widened_manifest_hash", "widened_freshness" ):
+        if key in stage: out[ key ] = stage[ key ]
     if "expansion" in stage: out[ "expansion" ] = stage[ "expansion" ]
     if "protected_head" in stage: out[ "protected_head" ] = stage[ "protected_head" ]
     if "freshness" in stage and stage[ "freshness" ][ "state" ] in ( "refreshed", "stale" ): out[ "freshness" ] = stage[ "freshness" ]
@@ -1596,7 +1616,8 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
         - with write=False nothing is stored (used by replay at HEAD)
         - a check_exists or fetch_similar question on a context with a candidate stage asks the shortlist's entries only (route "candidates"), and the
           receipt's candidate_stage says how many entries were asked, how many were not and why
-        - a failed candidate stage answers UNCERTAIN_READ_SOURCE with cause CALL_FAILED and no sweep; the receipt's candidate_stage.error names it
+        - a failed candidate stage answers UNCERTAIN_READ_SOURCE with cause CALL_FAILED and no sweep; the receipt's candidate_stage.error names it,
+          and the returned notes end with a CANDIDATE_STAGE_FAILED note holding this call's error, which is never stored
         - question "provides" asks the Noul and Score pair on the packed path: one sweep of every entry, no candidate stage,
           the receipt names the question and carries its policy, template and shape
         - only entries of `language` are asked (`all` asks every language), and the receipt names the language and holds it in its id
@@ -1631,7 +1652,8 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
     stage, stage_error, widen_error = None, None, None
     if staged is not None and entries and not hard:
         try:
-            stage = _stage_in_language( staged.shortlist( _ranking, whole, sha_, ctx.pages, exclude_id=exclude_id, index_manifest=fr.index_manifest( sx_build.read_header( gen ) ) ), every, language )
+            built_for = fr.index_manifest( sx_build.read_header( gen ) )
+            stage     = _stage_in_language( staged.shortlist( _ranking, whole, sha_, ctx.pages, exclude_id=exclude_id, index_manifest=built_for ), every, language )
         except CandidateError as e:
             stage_error = { "code": e.code, "detail": e.detail }
             flags       = flags | { "CALL_FAILED" }
@@ -1641,7 +1663,7 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
         else:
             routed = _route( ctx, need, entries, flags, policy=base_policy, candidate_ids=stage[ "ids" ] if stage is not None else None )
             if stage is not None and ctx.sweeper is not None and _should_widen( routed[ "d" ] ):
-                routed, stage, widen_error = _widen( ctx, staged, stage, routed, need, entries, every, whole, flags, base_policy, _ranking, sha_, exclude_id, language )
+                routed, stage, widen_error = _widen( ctx, staged, stage, routed, need, entries, every, whole, flags, base_policy, _ranking, sha_, exclude_id, language, index_manifest=built_for )
     else:
         none   = { "answers": [], "failed": [], "not_reached": [ e[ "id" ] for e in entries ], "calls": 0, "cache_hits": 0,
                    "attempts_answered": 0, "attempts_failed": 0, "failed_attempts": [] }
@@ -1699,6 +1721,10 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
     # The payment note describes this call, not the receipt: it is never written, because a stored receipt is reused by a later
     # call with the same id, which may have been answered or have failed for another reason
     if unpaid: stored = dict( stored, notes=( stored[ "notes" ] if "notes" in stored else [] ) + [ PAYMENT_NOTE ] )
+    # A second failure of the same question reads the first one's receipt, so this call's own error is added to the answer and never written
+    if stage_error is not None:
+        failed_note = { "note": CANDIDATE_STAGE_FAILED, "detail": f"{stage_error[ 'code' ]}: {stage_error[ 'detail' ]}" }
+        stored      = dict( stored, notes=( stored[ "notes" ] if "notes" in stored else [] ) + [ failed_note ] )
     return stored
 
 
@@ -1952,6 +1978,7 @@ def _frozen_candidate_ids( ctx, stored, entries, left_out, language ):
 
     Raises:
         - ReuseError CANDIDATE_STAGE_UNAVAILABLE when the context has no candidate stage
+        - ReuseError WIDENED_FROM_ANOTHER_SET when the receipt records a wide search answered from another vector set, because its extra ids cannot be rebuilt from the first set
         - ReuseError VECTOR_SET_REPLACED when the vector set on disk has another manifest hash
         - ReuseError CANDIDATES_CHANGED when the rebuilt ids differ from the recorded ones, the widened ones included
         - ReuseError PACKS_CHANGED when a recorded pack is not a cut of the sorted ids
@@ -1962,6 +1989,8 @@ def _frozen_candidate_ids( ctx, stored, entries, left_out, language ):
     client       = copy.copy( ctx.candidate_stage )
     client.arm   = cs[ "arm" ]
     client.K     = cs[ "K" ]
+    if "widened_manifest_hash" in cs:
+        raise ReuseError( "WIDENED_FROM_ANOTHER_SET", f"the wide search was answered from vector set {cs[ 'widened_manifest_hash' ][ :12 ]}, the first from {cs[ 'manifest_hash' ][ :12 ]}, so the widened ids cannot be rebuilt from one set" )
     try:
         if client.manifest()[ "manifest_hash" ] != cs[ "manifest_hash" ]:
             raise ReuseError( "VECTOR_SET_REPLACED", f"the vector set on disk is not {cs[ 'manifest_hash' ][ :12 ]}" )
@@ -2023,14 +2052,15 @@ def replay_impl( rid, ctx, repeat=0 ):
         entries, _ = sendable( entries, ctx.exclude_prefixes )
         need       = stored[ "query" ]
         language   = stored[ "language" ] if "language" in stored else "all"                  # a receipt from before the language argument searched every language
+        snapshot   = entries                                                                  # the candidate stage was uploaded with every entry of every language, exclude_id included
+        left_out   = stored[ "exclude_id" ] if "exclude_id" in stored else None                # a sweep-only receipt and a check_exists candidate receipt name it
         if stored[ "tool" ] == "fetch_similar":
-            need    = stored[ "need_text" ] if "need_text" in stored else next( ( entry_text( e ) for e in entries if e[ "id" ] == stored[ "query" ] ), stored[ "query" ] )
-            entries = [ e for e in entries if e[ "id" ] != stored[ "query" ] ]
-        snapshot = entries                                                                      # the candidate stage was uploaded with every entry of every language, exclude_id included
+            # the live run built this need from the symbol record, which carries no purpose line; the snapshot record does
+            need    = stored[ "need_text" ] if "need_text" in stored else next( ( entry_text( { k: v for k, v in e.items() if k != "purpose" } ) for e in entries if e[ "id" ] == stored[ "query" ] ), stored[ "query" ] )
+            left_out = stored[ "query" ]                                                        # a fetch_similar run leaves its own entry out, and its receipt names it only as the query
         entries  = in_language( entries, language )                                             # after the lookup above, which reads every language
         if "need_sent" in stored: need = stored[ "need_sent" ]                      # the redacted text Jev saw; a receipt from before redaction has none
         sweep_only = "sweep_only" in stored
-        left_out   = stored[ "exclude_id" ] if "exclude_id" in stored else None                  # a sweep-only receipt and a candidate receipt both name it
         if left_out is not None: entries = [ e for e in entries if e[ "id" ] != left_out ]
         hard    = set( stored[ "flags" ] ) & { "NOT_LUPIN_TREE", "INDEX_STALE", "KEY_UNREADABLE" }
         stage_failed = "candidate_stage" in stored and "error" in stored[ "candidate_stage" ]          # a failed stage swept nothing, so its verdict is the stored one
@@ -2056,14 +2086,13 @@ def replay_impl( rid, ctx, repeat=0 ):
                                              model=stored[ "model" ], policy=stored[ "policy" ], gaps=gaps )
                 d = routed[ "d" ]
             fz    = { "verdict": d[ "verdict" ], "cause": d[ "cause" ], "shortlist": d[ "shortlist" ] }
-        exclude = stored[ "query" ] if stored[ "tool" ] == "fetch_similar" else left_out
         head_ctx = ctx
         if repeat:
             from lupin_mcp import reuse_flip                                                      # imported here: it imports this module
             head_ctx        = copy.copy( ctx )
             head_ctx.sweeper = reuse_flip.replay_sweeper( ctx.pack_size, reuse_flip.rp.WORKERS_DEFAULT, repeat )
             if question == "provides": head_ctx.pair_sweeper = reuse_flip.replay_pair_sweeper( ctx.pack_size, reuse_flip.rp.WORKERS_DEFAULT, repeat )
-        head    = run_question( head_ctx, stored[ "tool" ], stored[ "query" ], need, exclude_id=exclude, write=False, sweep_only=sweep_only, question=question, language=language,
+        head    = run_question( head_ctx, stored[ "tool" ], stored[ "query" ], need, exclude_id=left_out, write=False, sweep_only=sweep_only, question=question, language=language,
                                 include_tests="include_tests" in stored )
     except ReuseError as e:
         return { "status": "error", "error": e.name, "detail": e.detail, "receipt_id": rid }

@@ -33,6 +33,8 @@
 //     leaves at once. `failed` stays for retry.
 //   - The server's `notification_expired` expires a card whatever its countdown shows: the
 //     server's clock runs from arrival, so a queued card can expire before it is ever seen.
+//     If that event is missed or late, the card is retired as expired when it reaches the slot
+//     with its deadline passed, and never activates (legacy dropQueuedActionRequired).
 //
 // Parity A-2 #2d — a card arriving while TTS plays WAITS for the current item (legacy
 // addActionRequiredNotification, notifications.js:21772-21785): it takes position 1 unstarted,
@@ -295,6 +297,25 @@ export interface ActionRequiredStore {
    * re-enable the widget for retry.
    */
   respondAndAwait(idHash: string, response: ActionRequiredResponse, route?: ActionRequiredRoute): Promise<void>;
+  /**
+   * Keep the text an open-ended card holds, sent or not.
+   *
+   * Requires:
+   *   - text is what the card's answer field holds now
+   * Ensures:
+   *   - ignored for an unknown id or a card that is not open-ended
+   */
+  recordTypedText(idHash: string, text: string): void;
+  /**
+   * The text an expiry submits for this card, or null when there is none.
+   *
+   * Ensures:
+   *   - returns the recorded text trimmed, or null when nothing but spaces was recorded
+   *   - the text is forgotten once the card is answered or dismissed, and kept after it expires
+   */
+  typedDefault(idHash: string): string | null;
+  /** True once an expiry here has posted this card's unsent text as its answer. */
+  submittedAtExpiry(idHash: string): boolean;
   // The ✕: dismiss without answering. Throws as `respondAndAwait` does, and leaves the entry "failed".
   dismissAndAwait(idHash: string): Promise<void>;
   /**
@@ -416,6 +437,9 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   private audioPausedByPrompt = false;
 
   private readonly entries = new Map<string, ActorEntry>();
+  // Row 431fa814 — the open-ended text per card. It outlives the card: the sender card reads it after expiry.
+  private readonly typedText = new Map<string, string>();
+  private readonly expirySubmitted = new Set<string>();   // asks whose unsent text an expiry posted
   // Server clock offset (serverTime - localTime); reconciled by sys_time_update.
   private clockOffset = 0;
 
@@ -469,6 +493,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     }));
     if (entry === null) return;
 
+    this.typedText.delete(idHash);
     entry.data = { ...entry.data, state: "responded", response };
     entry.actor.send({ type: "RESPOND" });
     this.emitWithDetails("responded", idHash, { response });
@@ -478,6 +503,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   async dismissAndAwait(idHash: string): Promise<void> {
     const entry = await this.submitAndAwait("dismissAndAwait", idHash, {}, () => ({ notification_id : idHash, dismissed : true }));
     if (entry === null) return;
+    this.typedText.delete(idHash);
     this.expireEntry(entry, false);
   }
 
@@ -513,7 +539,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
 
     // 360de81b: the server may expire the card while the POST is in flight, and its own
     // `notification_expired` may arrive first. Once the card is no longer this submission's, the
-    // late result changes nothing — a failure still re-throws, but no event is emitted.
+    // late result changes nothing on this card. A failure still re-throws; after an expiry it also reports refused text.
     const stillOurs = (): boolean => this.entries.get(idHash) === entry && entry.data.state === "submitting";
     try {
       await this.api.post<unknown>("/api/notify/response", buildBody());
@@ -521,6 +547,10 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
       if (stillOurs()) {
         entry.data = { ...entry.data, state: "failed" };
         this.emitWithDetails("failed", idHash, { ...details, error: err });
+      } else if (entry.data.state === "expired") {
+        // The sender card was filed with the text this submission carried, and the server applied its default.
+        const typed = this.typedDefault(idHash);
+        if (typed !== null) this.reportRefusedText(idHash, typed);
       }
       throw err;
     }
@@ -616,6 +646,8 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     if (this.entries.has(idHash)) return;       // dedup — server may re-emit on reconnect
 
     // 360de81b: `timestamp` no longer sets the expiry — the countdown starts at activation.
+    // It still ends at the server's deadline: timeout_seconds from arrival here. A page-load
+    // card's timeout_seconds already holds the seconds left.
     const timeout = n.timeout_seconds ?? 30;
 
     const item: ActionRequiredItem = {
@@ -625,6 +657,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
       questions       : parseResponseQuestions(n.response_options),
       expires_at      : null,
       timeout_seconds : timeout,
+      server_deadline : this.nowFn() + this.clockOffset + timeout * 1000,
       state           : "pending",
     };
     // 🔴 `!= null` FOR EVERY OPTIONAL FIELD BELOW, NOT `!== undefined` (row 759250e4). The server builds
@@ -666,7 +699,8 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     // it — one arrival stays one emission (stores_integration.test.ts pins the fanout).
     // A-2 #2d — unless TTS is playing, in which case the first card waits for the release.
     if (!this.ttsHoldsHead()) this.activateHead(false);
-    this.emit("added", idHash);
+    // A card with no time left has already left again, so there is nothing to announce.
+    if (this.entries.has(idHash)) this.emit("added", idHash);
   }
 
   // -------------------------------------------------------------------------
@@ -677,11 +711,20 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
    * Start the countdown of the first card, if it is waiting. Legacy activateNextNotification :21428.
    * `announce` emits "activated" — true when a card is PROMOTED after another leaves; false on
    * arrival, where the caller's "added" already describes the activated card.
+   * The countdown ends at the card's `server_deadline`. A card that waited in the queue shows only
+   * the time the server still gives it. A card saved without a deadline gets a full timeout.
+   * A card whose deadline is at or before now never activates.
+   * It is retired as expired, and the removal calls this again for the next card.
    */
   private activateHead(announce: boolean): void {
     const head = this.entries.values().next().value;
     if (head === undefined || head.data.expires_at !== null) return;
-    const expiresAt = this.nowFn() + this.clockOffset + head.data.timeout_seconds * 1000;
+    const now = this.nowFn() + this.clockOffset;
+    const expiresAt = head.data.server_deadline ?? now + head.data.timeout_seconds * 1000;
+    if (head.data.server_deadline !== undefined && expiresAt <= now) {
+      this.expireEntry(head);
+      return;
+    }
     head.data = { ...head.data, expires_at: expiresAt };
     if (announce) this.emit("activated", head.data.id_hash);
     this.startInterval(head);
@@ -717,12 +760,44 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   /** Local countdown or server event: mark expired with the default read-back, then retire. */
   private expireEntry(entry: ActorEntry, applyDefault = true): void {
     this.stopInterval(entry);
+    const id    = entry.data.id_hash;
+    const typed = applyDefault ? this.typedDefault(id) : null;
+    // Legacy handleLocalTimeout: unsent text is sent as the answer. An answer in flight is already on its way.
+    if (typed !== null && entry.data.state !== "submitting") this.submitTyped(id, typed);
     const next: ActionRequiredItem = { ...entry.data, state: "expired" };
-    if (applyDefault && entry.data.default !== undefined) next.response = entry.data.default;
+    const applied = typed ?? entry.data.default;
+    if (applyDefault && applied !== undefined) next.response = applied;
     entry.data = next;
     entry.actor.send({ type: "EXPIRE" });
     this.emit("expired", entry.data.id_hash);
     this.retire(entry, EXPIRED_GRACE_MS);
+  }
+
+  /** Post the unsent text of an expired card; the server takes it within its grace period. */
+  private submitTyped(idHash: string, text: string): void {
+    this.expirySubmitted.add(idHash);
+    this.api.post<unknown>("/api/notify/response", { notification_id: idHash, response_value: text })
+      .catch((err: unknown) => {
+        console.warn(`ActionRequiredStore: the typed default for ${idHash} was not accepted`, err);
+        this.reportRefusedText(idHash, text);
+      });
+  }
+
+  submittedAtExpiry(idHash: string): boolean {
+    return this.expirySubmitted.has(idHash);
+  }
+
+  private reportRefusedText(idHash: string, text: string): void {
+    this.typedText.delete(idHash);   // a sender card filed later shows the ask's own default
+    this.bus.emit({ type: "store_typed_default_refused", payload: { id_hash: idHash, text }, source: "ActionRequiredStore", ts: this.nowFn() });
+  }
+
+  recordTypedText(idHash: string, text: string): void {
+    if (this.entries.get(idHash)?.data.response_type === "open_ended") this.typedText.set(idHash, text);
+  }
+
+  typedDefault(idHash: string): string | null {
+    return this.typedText.get(idHash)?.trim() || null;
   }
 
   // Server timeout — legacy handleNotificationExpired :24591. Expires the card whatever its local
@@ -815,6 +890,8 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
         state      : "pending",
         expires_at : expiresAt === null ? null : expiresAt - this.clockOffset,
       };
+      const deadline = entry.data.server_deadline;
+      if (deadline !== undefined) saved.server_deadline = deadline - this.clockOffset;
       const pausedAt = entry.data.paused_at ?? null;
       if (pausedAt !== null) saved.paused_at = pausedAt - this.clockOffset;
       prompts.push(saved);
@@ -828,14 +905,20 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
   }
 
   /**
-   * Rebuild the queue from the last save. Runs once, in the constructor, before anything listens,
-   * so it emits nothing.
+   * Rebuild the queue from the last save.
+   *
+   * Runs once, in the constructor, before any renderer listens.
+   * It emits only when the first card waited in the queue past its deadline.
    *
    * Ensures:
    *   - cards return in saved order as `pending`; one whose local expiry passed more than
-   *     AR_RESTORE_GRACE_MS ago is dropped; a queued card (null expiry) is never dropped
+   *     AR_RESTORE_GRACE_MS ago is dropped; a queued card (null expiry) is judged the same way by
+   *     its server deadline, and one saved without a deadline is never dropped
    *   - the head counts down from its saved expiry unless it is paused; if the head was dropped
-   *     the next card activates with a fresh countdown
+   *     the next card activates, counting down to its saved server deadline (a full timeout when
+   *     it was saved without one)
+   *   - a waiting card that reaches the slot with its deadline passed, even within the grace, is
+   *     retired as expired
    *   - the save is rewritten without the dropped cards
    */
   private restore(): void {
@@ -844,7 +927,8 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     if (saved === null || !Array.isArray(saved.prompts)) return;
     const now = this.nowFn();
     for (const item of saved.prompts) {
-      if (item.expires_at !== null && item.expires_at <= now - AR_RESTORE_GRACE_MS) continue;
+      const endsAt = item.expires_at ?? item.server_deadline ?? null;
+      if (endsAt !== null && endsAt <= now - AR_RESTORE_GRACE_MS) continue;
       const actor = createActor(promptMachine);
       actor.start();
       const pausedAt = item.paused_at ?? null;
@@ -929,6 +1013,7 @@ class ActionRequiredStoreImpl implements ActionRequiredStore {
     // 360de81b: a failed answer answered elsewhere leaves too, or it would sit in the slot forever.
     if (entry.data.state !== "pending" && entry.data.state !== "failed") return;
     this.stopInterval(entry);
+    this.typedText.delete(idHash);
     entry.data = { ...entry.data, state: "cancelled" };
     entry.actor.send({ type: "CANCEL" });
     this.emit("cancelled", idHash);

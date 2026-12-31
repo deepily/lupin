@@ -19,8 +19,11 @@ from lupin_mcp.job_summary import FAILURES
 from lupin_mcp.reap_memento import _parse_iso_aware as parse_time
 
 STATE_ORDER = ( "unknown", "silent", "failing", "behind", "healthy" )
-FINISHED    = ( "clean", "carried" )
+FINISHED    = ( "clean", "warned", "carried" )
 STRIP_MAX   = 14
+# The kernel works the boot time out again from the wall clock, so when the clock is corrected after start-up it moves by
+# a few seconds. A run started at boot can then seem to begin before the boot itself.
+BOOT_DRIFT  = datetime.timedelta( seconds=60 )
 
 
 def grace_of( entry ):
@@ -74,6 +77,7 @@ def silence( entry, summary, now, boot_time, lock_age, tune ):
     Ensures:
         - returns { silent, machine_off, running, last_due, next_due }
         - silent needs a schedule, a due time at least one grace ago, and no attempt since it
+        - an attempt up to BOOT_DRIFT before an after_boot due time covers it, because the boot time itself moves by seconds
         - a live lock younger than lock_stale_seconds makes the job running, never silent
         - if the machine booted after the due time and the job has an after_boot entry, the job is not silent: the boot catch-up covers it
         - if it booted after the due time and the job has no after_boot entry, silent carries machine_off
@@ -86,10 +90,16 @@ def silence( entry, summary, now, boot_time, lock_age, tune ):
     if nexts: out[ "next_due" ] = min( nexts )
     dues = [ ( d, e ) for e in schedule for d in [ jc.entry_last_due( e, now, boot_time, last ) ] if d is not None ]
     if not dues: return out
-    due, chosen = max( dues, key=lambda pair: pair[ 0 ] )
-    out[ "last_due" ] = due
-    if running or now <= due + grace_of( entry ): return out
-    if "every_seconds" not in chosen and covered( recents( summary ), due, chosen.get( "mode" ) ): return out
+    out[ "last_due" ] = max( d for d, _ in dues )
+    # Judge the newest due time that is a whole grace old. The newest one of all is always inside the grace when the
+    # job's period is shorter than it, so a stopped ten-minute job would never read as silent.
+    grace   = grace_of( entry )
+    overdue = [ ( d, e ) for e in schedule for d in [ jc.entry_last_due( e, now - grace, boot_time, last ) ] if d is not None ]
+    if running or not overdue: return out
+    due, chosen = max( overdue, key=lambda pair: pair[ 0 ] )
+    if now <= due + grace: return out                                  # exactly one grace old is not yet late
+    slack = BOOT_DRIFT if "after_boot_seconds" in chosen else datetime.timedelta( 0 )
+    if "every_seconds" not in chosen and covered( recents( summary ), due - slack, chosen.get( "mode" ) ): return out
     offline = boot_time > due
     if offline and any( "after_boot_seconds" in e for e in schedule ): return out
     out[ "silent" ], out[ "machine_off" ] = True, offline

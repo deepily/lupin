@@ -42,7 +42,7 @@ def _card( response_default="yes" ):
         - returns an unanswered Notification that expires one minute after the fixed test clock
     """
     return Notification( id=uuid.uuid4(), recipient_id=RECIPIENT, state="delivered", responded_at=None, created_at=NOW - timedelta( seconds=10 ),
-                         response_value=None, response_default=response_default, timeout_seconds=60,
+                         response_value=None, response_default=response_default, timeout_seconds=60, payload={ "job_kind": "podcast" },
                          expires_at=NOW + timedelta( seconds=60 ) )
 
 

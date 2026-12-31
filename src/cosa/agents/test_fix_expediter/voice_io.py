@@ -3,8 +3,7 @@ Voice I/O wrapper for the TestFixExpediter agent.
 
 Thin facade over BFE's voice_io module — both agents use the same core
 voice I/O mechanism (cosa-voice MCP), differentiated only by SENDER_ID.
-This wrapper exists per the agentic-voice-workflow skill's mandated
-agent-package layout.
+The agent's own modules import voice functions from here.
 """
 
 import cosa.utils.util as cu

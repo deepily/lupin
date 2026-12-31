@@ -34,12 +34,14 @@ from fastapi.testclient import TestClient
 from cosa.rest import task_approval_settings as approval
 from tests.helpers.approval_settings_fixtures import SettingsHandle
 from cosa.rest import task_priority_firewall as firewall
+from cosa.rest import task_promotion_gate as promotion_gate
 from cosa.rest import task_promotion_resolver as promotion_resolver
 from cosa.rest import flow_ratio_settings as frs
 from cosa.rest import task_store_rules as rules
 from cosa.rest.postgres_models import TaskItem
 from cosa.rest.routers import tasks
 from cosa.rest.middleware.api_key_auth import require_api_key_or_jwt, authenticated_account_email
+from lupin_cli.claude_code.hooks.lib import session_bridge
 
 
 NOW            = datetime( 2026, 9, 9, 0, 0, tzinfo=timezone.utc )
@@ -491,3 +493,37 @@ def test_CONTROL_a_minted_petition_logs_that_it_opened_against_the_real_row(
     out = capsys.readouterr().out
     assert "P0 PETITION opened" in out
     assert str( created_items[ 0 ].id ) in out, "the log line must name the row it opened"
+
+
+def test_a_petition_from_a_seat_in_another_repo_is_asked_under_that_seats_sender(
+    settings, repo, manager_bridge, resolver_calls, added, tmp_path, monkeypatch
+):
+    """
+    A `plan` seat petitions for a `lupin` row, and Rick's ask keys to the seat.
+
+    The server's own project is lupin. The ask must carry the sender the seat's bridge records,
+    or the notifications UI opens a second panel for the same seat. The row stays in lupin.
+    """
+    seat_sender = "claude.code@plan.deepily.ai#95d4b305"
+    ( tmp_path / "cc-1.json" ).write_text( json.dumps( {
+        "session_id" : "95d4b305-0000-4000-8000-000000000000",
+        "sender_id"  : seat_sender,
+    } ) )
+    monkeypatch.setattr( session_bridge, "SESSION_DIR", tmp_path )
+    monkeypatch.setenv( "LUPIN_PROJECT_NAME", "lupin" )
+
+    assert _create( _client(), created_by="maria 95d4b305" ).status_code == 201
+    ticket = _ticket( added )
+
+    fired = [ ]
+
+    def _ask( **kwargs ):
+        fired.append( kwargs )
+        return promotion_gate.AskOutcome( answer="no", default_used=True )
+
+    promotion_gate.approval_from_the_ask(
+        ticket.payload[ "session_id" ], ticket.requested_by, str( ticket.item_id ), ticket.payload[ "title" ], ask_fn=_ask
+    )
+
+    assert [ k[ "sender_id" ] for k in fired ] == [ seat_sender ]
+    assert repo.create_item.call_args.kwargs[ "project" ] == "lupin"

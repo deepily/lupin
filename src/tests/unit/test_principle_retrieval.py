@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 import cosa.agents.prediction_engine.principle_retrieval as pr
 import cosa.config.configuration_manager as pr_config
 from cosa.agents.prediction_engine.principle_retrieval import ( PrincipleBoundExceeded, embedding_text, encoder_version_of, load_owner_ledger, principle_block,
-                                                                 reembed_principles, retrieve_principles, select_principles, session_lookup )
+                                                                 reembed_principles, retrieve_principles, select_principles, session_lookup, UNKNOWN_CONDITION )
 from cosa.research.preference_replay import scratch_db  # noqa: F401  registers the one shared SQLite hooks for JSONB and Vector
 from cosa.rest.postgres_models import Notification, PreferenceEvidence, PreferencePrinciple
 
@@ -715,3 +715,29 @@ def test_applicability_rules_read_each_evidence_row_a_fixed_number_of_times():
     rules      = pr.applicability_rules( principles, rows, ASK, EXT, "a card", None )
     assert rules == { n: pr.RULE_ANTECEDENT for n in range( 50 ) }
     assert CountedEvidence.reads <= 150
+
+
+# ---- row 9b732983: a condition that is only the unknown label is not shown to the forecaster ----
+
+def test_with_the_switch_off_an_unknown_condition_still_prints_byte_for_byte():
+    """Switch off: the line is the pinned text it was before the switch existed."""
+    entry = entry_with( None )
+    entry[ "conditions" ] = [ "unknown" ]
+    assert principle_block( [ entry ], suffix="beef0001" )[ "text" ].splitlines()[ 1 ] == f"- id={uid( 1 )} [hypothesis; global; d] a statement | applies when: unknown"
+    assert principle_block( [ entry ], suffix="beef0001", hide_unknown=False ) == principle_block( [ entry ], suffix="beef0001" )
+
+
+def test_with_the_switch_on_an_unknown_only_principle_has_no_clause_and_a_real_condition_still_prints():
+    """Switch on: the unknown label goes, a real condition stays, a mix keeps the real one."""
+    only, real, mixed = entry_with( None, n=1 ), entry_with( None, n=2 ), entry_with( None, n=3 )
+    only[ "conditions" ], real[ "conditions" ], mixed[ "conditions" ] = [ "unknown" ], [ "card asks for approval" ], [ "unknown", "the plan is long" ]
+    lines = principle_block( [ only, real, mixed ], suffix="beef0001", hide_unknown=True )[ "text" ].splitlines()
+    assert lines[ 1 ] == f"- id={uid( 1 )} [hypothesis; global; d] a statement"
+    assert lines[ 2 ].endswith( "a statement | applies when: card asks for approval" )
+    assert lines[ 3 ].endswith( "a statement | applies when: the plan is long" )
+
+
+def test_the_unknown_label_is_the_one_the_extractor_stores():
+    """The label the block hides is the one ground_condition writes for an ungrounded condition."""
+    from cosa.agents.principle_learner import extractor_rules
+    assert UNKNOWN_CONDITION == extractor_rules.UNKNOWN == extractor_rules.ground_condition( "not in the text at all", "something else entirely" )

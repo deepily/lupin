@@ -2,7 +2,6 @@
 // per-date delete, and active-sender marking, in NotificationsListRenderer.
 //
 // Legacy behaviours ported (notifications.js): copySenderSessionId (S2a),
-// generateSessionGist (S2b), editSessionName → showSessionNameEditModal (S2c),
 // deleteSenderConversation (S2d), softDeleteByDate (S3), group.isActive (S4).
 // Companion to notifications_list_renderer.test.ts and
 // notifications_list_accordion_collapse.test.ts.
@@ -18,7 +17,6 @@ import {
   createNotificationsListRenderer,
   type NotificationsListRenderer,
 } from "../../../../lupin_app/static/js/multiplexer/render";
-import { openSessionNameEditModal } from "../../../../lupin_app/static/js/multiplexer/render/sessionNameEditModal";
 import type { Notification, SenderRecord } from "../../../../lupin_app/static/js/multiplexer/shared/types";
 
 // Row 11793820 — NotificationsListRenderer renders once per turn, in a microtask
@@ -77,7 +75,6 @@ interface Harness {
   cards    : HTMLElement;
   calls    : ApiCall[];
   removed  : string[][];
-  named    : Array<[string, string]>;
   confirms : string[];
   failures : string[];
   copied   : string[];
@@ -89,7 +86,6 @@ function setup(o: HarnessOptions = {}): Harness {
   const senders  : SenderRecord[] = [];
   const calls    : ApiCall[] = [];
   const removed  : string[][] = [];
-  const named    : Array<[string, string]> = [];
   const confirms : string[] = [];
   const failures : string[] = [];
   const copied   : string[] = [];
@@ -110,21 +106,13 @@ function setup(o: HarnessOptions = {}): Harness {
           changed("store_notifications_changed");
         },
       },
-      senders : {
-        list           : () => senders,
-        setSessionName : (id, name) => {
-          named.push([ id, name ]);
-          const rec = senders.find(s => s.sender_id === id);
-          if (rec !== undefined) rec.session_name = name;
-          changed("store_senders_changed");
-        },
-      },
+      senders : { list : () => senders },
     },
     appTimezone    : "UTC",
     api            : o.withApi === false ? undefined : {
       post<T>(path: string, body: unknown): Promise<T> {
         calls.push({ method: "POST", path, body });
-        return (o.postReply ? o.postReply(path, body) : Promise.resolve({ gist: "Parity sweep" })) as Promise<T>;
+        return (o.postReply ? o.postReply(path, body) : Promise.resolve({ ok: true })) as Promise<T>;
       },
       delete<T>(path: string): Promise<T> {
         calls.push({ method: "DELETE", path });
@@ -142,7 +130,7 @@ function setup(o: HarnessOptions = {}): Harness {
   const cards = document.createElement("div");
   cards.id    = "sender-cards-container";
   root.appendChild(cards);
-  return { bus, notifs, senders, renderer, root, cards, calls, removed, named, confirms, failures, copied };
+  return { bus, notifs, senders, renderer, root, cards, calls, removed, confirms, failures, copied };
 }
 
 const flush = (): Promise<void> => new Promise<void>(r => setTimeout(r, 0));
@@ -151,17 +139,11 @@ function click(el: Element | null): void {
   assert.ok(el !== null, "click target exists");
   el.dispatchEvent(new Event("click", { bubbles: true }));
 }
-function key(el: Element, k: string): void {
-  el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
-}
 function cardFor(h: Harness, senderId: string): HTMLElement | null {
   return h.cards.querySelector<HTMLElement>(`.sender-card[data-sender-id="${senderId}"]`);
 }
 function inCard(h: Harness, senderId: string, sel: string): HTMLElement | null {
   return cardFor(h, senderId)?.querySelector<HTMLElement>(sel) ?? null;
-}
-function renameModal(): HTMLElement | null {
-  return document.getElementById("session-name-edit-modal");
 }
 
 // ===========================================================================
@@ -188,6 +170,27 @@ test("S4: only the most recently active sender's card is active, and the mark mo
   h.renderer.unmount();
 });
 
+test("history bar: there is no gist button, and the session name is plain text that renames nothing", async () => {
+  const h = setup();
+  h.notifs.push(note());
+  h.senders.push(senderRec({ session_name: "Announced topic" }));
+  h.renderer.mount(h.root);
+
+  const name = inCard(h, CC_ID, ".sender-session-name")!;
+  assert.equal(name.textContent, "Announced topic");
+  assert.equal(name.getAttribute("title"), null);
+  assert.equal(name.getAttribute("role"), null);
+  assert.equal(name.getAttribute("tabindex"), null);
+  assert.ok(inCard(h, CC_ID, ".sender-gist-btn") === null, "no gist button");
+  assert.doesNotMatch(cardFor(h, CC_ID)!.querySelector(".sender-card-header")!.textContent!, /✨/);
+
+  click(name);
+  await flush();
+  assert.ok(document.getElementById("session-name-edit-modal") === null, "no rename modal");
+  assert.deepEqual(h.calls, []);
+  h.renderer.unmount();
+});
+
 test("S2 header: a click on the persona badge fires no card control and does not collapse the card", async () => {
   const h = setup();
   h.notifs.push(note());
@@ -200,7 +203,6 @@ test("S2 header: a click on the persona badge fires no card control and does not
   assert.notEqual(cardFor(h, CC_ID)!.getAttribute("data-collapsed"), "true", "the badge click did not collapse the card");
   assert.deepEqual(h.confirms, []);
   assert.deepEqual(h.calls, []);
-  assert.ok(renameModal() === null);
   h.renderer.unmount();
 });
 
@@ -299,22 +301,19 @@ test("S3: with no signed-in email the day delete sends nothing and reports why",
   h.renderer.unmount();
 });
 
-test("S2b/S2d/S3: without an api client the ✨, × and date × controls ask nothing and send nothing", async () => {
+test("S2d/S3: without an api client the × and date × controls ask nothing and send nothing", async () => {
   const h = setup({ withApi: false });
   h.notifs.push(note());
   h.senders.push(senderRec());
   h.renderer.mount(h.root);
 
-  click(h.cards.querySelector(".sender-gist-btn"));
   click(h.cards.querySelector(".sender-delete-btn"));
   click(h.cards.querySelector(".date-delete-btn"));
   await flush();
 
   assert.deepEqual(h.confirms, []);
   assert.deepEqual(h.removed, []);
-  assert.deepEqual(h.named, []);
   assert.deepEqual(h.failures, []);
-  assert.equal(h.cards.querySelector(".sender-gist-btn")!.textContent, "✨");
   h.renderer.unmount();
 });
 
@@ -357,264 +356,6 @@ test("S2a: a clipboard failure is reported and the button keeps its 📋", async
   assert.equal(h.cards.querySelector(".sender-session-copy")!.textContent, "📋");
   h.renderer.unmount();
 });
-
-// ===========================================================================
-// S2b — ✨ gist
-// ===========================================================================
-
-test("S2b: ✨ POSTs this sender's messages and abstracts, shows ⏳ while pending, then names the session", async () => {
-  const reply = deferred<unknown>();
-  const h = setup({ postReply: () => reply.promise });
-  h.notifs.push(
-    note({ id_hash: "g1", message: "first", abstract: "detail one" }),
-    note({ id_hash: "g2", message: "second" }),
-    note({ id_hash: "g3", message: "", abstract: "detail three" }),
-    note({ id_hash: "o1", message: "not mine", abstract: "nope", sender_id: OTHER_ID }),
-  );
-  h.senders.push(senderRec());
-  h.renderer.mount(h.root);
-
-  click(inCard(h, CC_ID, ".sender-gist-btn"));
-  const pending = inCard(h, CC_ID, ".sender-gist-btn") as HTMLButtonElement;
-  assert.equal(pending.disabled, true);
-  assert.ok(pending.classList.contains("working"));
-  assert.equal(pending.textContent, "⏳");
-  assert.deepEqual(h.calls, [ {
-    method : "POST",
-    path   : "/api/notifications/generate-gist",
-    body   : { messages: [ "first", "second" ], abstracts: [ "detail one", "detail three" ] },
-  } ]);
-
-  reply.resolve({ gist: "Parity sweep" });
-  await flush();
-
-  assert.deepEqual(h.named, [ [ CC_ID, "Parity sweep" ] ]);
-  const done = inCard(h, CC_ID, ".sender-gist-btn") as HTMLButtonElement;
-  assert.equal(done.disabled, false);
-  assert.ok(!done.classList.contains("working"));
-  assert.equal(done.textContent, "✨");
-  assert.equal(inCard(h, CC_ID, ".sender-session-name")!.textContent, "Parity sweep");
-  assert.deepEqual(h.failures, []);
-  h.renderer.unmount();
-});
-
-test("S2b: a pending ✨ keeps its ⏳ across a re-render, and a second click sends nothing", async () => {
-  const reply = deferred<unknown>();
-  const h = setup({ postReply: () => reply.promise });
-  h.notifs.push(note());
-  h.senders.push(senderRec());
-  h.renderer.mount(h.root);
-
-  const original = h.cards.querySelector(".sender-gist-btn") as HTMLButtonElement;
-  click(original);
-  // P0 8cb5c22e — an UNCHANGED card now keeps its node, so the re-render must
-  // carry a real change (a new message) for the card to be rebuilt at all.
-  h.notifs.push(note({ id_hash: "n2", message: "a new message" }));
-  h.bus.emit({ type: "store_notifications_changed", payload: { changeKind: "updated" }, source: "test", ts: 0 });
-  await renderTurn();
-
-  const fresh = h.cards.querySelector(".sender-gist-btn") as HTMLButtonElement;
-  assert.ok(fresh !== original, "the re-render replaced the card");
-  assert.equal(fresh.textContent, "⏳");
-  assert.equal(fresh.disabled, true);
-  click(fresh);
-  assert.equal(h.calls.length, 1, "no second request while one is out");
-
-  reply.resolve({ gist: "Done" });
-  await flush();
-  assert.equal(h.cards.querySelector(".sender-gist-btn")!.textContent, "✨");
-  h.renderer.unmount();
-});
-
-test("S2b: a failed or empty gist restores ✨, reports the failure, and leaves the name alone", async () => {
-  const replies: Array<() => Promise<unknown>> = [
-    () => Promise.reject(new Error("HTTP 502")),
-    () => Promise.resolve(null),
-    () => Promise.resolve({}),
-    () => Promise.resolve({ gist: "   " }),
-  ];
-  for (const reply of replies) {
-    const h = setup({ postReply: reply });
-    h.notifs.push(note());
-    h.senders.push(senderRec());
-    h.renderer.mount(h.root);
-
-    click(h.cards.querySelector(".sender-gist-btn"));
-    await flush();
-
-    assert.deepEqual(h.named, []);
-    assert.equal(h.failures.length, 1);
-    assert.match(h.failures[0]!, /Could not generate a session gist/);
-    const btn = h.cards.querySelector(".sender-gist-btn") as HTMLButtonElement;
-    assert.equal(btn.textContent, "✨");
-    assert.equal(btn.disabled, false);
-    assert.ok(!btn.classList.contains("working"));
-    h.renderer.unmount();
-  }
-});
-
-test("S2b: a sender with no message or abstract text sends no gist request", async () => {
-  const h = setup();
-  h.notifs.push(note({ message: "" }));
-  h.senders.push(senderRec());
-  h.renderer.mount(h.root);
-
-  click(h.cards.querySelector(".sender-gist-btn"));
-  await flush();
-
-  assert.deepEqual(h.calls, []);
-  assert.equal(h.cards.querySelector(".sender-gist-btn")!.textContent, "✨");
-  h.renderer.unmount();
-});
-
-test("S2b: a gist that settles after unmount, or after its card is gone, finishes without error", async () => {
-  const rejections: unknown[] = [];
-  const onRejection = (e: unknown): void => { rejections.push(e); };
-  process.on("unhandledRejection", onRejection);
-  try {
-    // (a) the renderer is unmounted while the request is out.
-    const r1 = deferred<unknown>();
-    const a  = setup({ postReply: () => r1.promise });
-    a.notifs.push(note());
-    a.senders.push(senderRec());
-    a.renderer.mount(a.root);
-    click(a.cards.querySelector(".sender-gist-btn"));
-    a.renderer.unmount();
-    r1.resolve({ gist: "late" });
-    await flush();
-
-    // (b) the card is deleted while the request is out.
-    const r2 = deferred<unknown>();
-    const b  = setup({ postReply: () => r2.promise });
-    b.notifs.push(note());
-    b.senders.push(senderRec());
-    b.renderer.mount(b.root);
-    click(b.cards.querySelector(".sender-gist-btn"));
-    click(b.cards.querySelector(".sender-delete-btn"));
-    await flush();
-    assert.ok(cardFor(b, CC_ID) === null, "the card is gone before the gist settles");
-    r2.resolve({ gist: "late" });
-    await flush();
-    assert.deepEqual(b.failures, []);
-    b.renderer.unmount();
-  } finally {
-    process.off("unhandledRejection", onRejection);
-  }
-  assert.deepEqual(rejections, []);
-});
-
-// ===========================================================================
-// S2c — click-to-rename modal
-// ===========================================================================
-
-test("S2c: clicking the session name opens the Rename Session modal prefilled with the current name, with no mic", () => {
-  const h = setup();
-  h.notifs.push(note());
-  h.senders.push(senderRec({ session_name: "Old name" }));
-  h.renderer.mount(h.root);
-
-  click(h.cards.querySelector(".sender-session-name"));
-
-  assert.equal(document.querySelectorAll("#session-name-edit-modal.session-name-edit-modal").length, 1);
-  const modal = renameModal()!;
-  assert.equal(modal.querySelector(".session-name-edit-header span")!.textContent, "Rename Session");
-  assert.equal(modal.querySelector(".session-name-edit-close")!.textContent, "×");
-  const input = modal.querySelector<HTMLInputElement>("#session-name-input.session-name-input")!;
-  assert.equal(input.value, "Old name");
-  assert.ok(document.activeElement === input, "the input has focus");
-  assert.ok(modal.querySelector(".session-name-edit-hint") !== null);
-  assert.equal(modal.querySelector(".session-name-cancel-btn")!.textContent, "Cancel");
-  assert.equal(modal.querySelector(".session-name-save-btn")!.textContent, "Save");
-  assert.ok(modal.querySelector("#session-name-mic-btn, .stt-button") === null, "no mic button");
-  assert.notEqual(cardFor(h, CC_ID)!.getAttribute("data-collapsed"), "true", "the name click did not collapse the card");
-  h.renderer.unmount();
-});
-
-test("S2c: Enter saves the trimmed name through SenderStore, closes the modal, and the card shows it", async () => {
-  const h = setup();
-  h.notifs.push(note());
-  h.senders.push(senderRec());
-  h.renderer.mount(h.root);
-
-  click(h.cards.querySelector(".sender-session-name"));
-  const input = document.querySelector<HTMLInputElement>("#session-name-input")!;
-  assert.equal(input.value, "", "no name yet → empty prefill");
-  input.value = "  Parity sweep  ";
-  key(input, "Enter");
-  await renderTurn();   // the store's change event renders at the end of the turn (row 11793820)
-
-  assert.deepEqual(h.named, [ [ CC_ID, "Parity sweep" ] ]);
-  assert.ok(renameModal() === null);
-  assert.equal(h.cards.querySelector(".sender-session-name")!.textContent, "Parity sweep");
-  h.renderer.unmount();
-});
-
-test("S2c: Escape, Cancel and × close without saving, and Save with a blank name changes nothing", () => {
-  const h = setup();
-  h.notifs.push(note());   // no SenderRecord: the card renders from a stub sender
-  h.renderer.mount(h.root);
-
-  const open = (): HTMLInputElement => {
-    click(h.cards.querySelector(".sender-session-name"));
-    return document.querySelector<HTMLInputElement>("#session-name-input")!;
-  };
-
-  let input = open();
-  input.value = "typed";
-  key(input, "Escape");
-  assert.ok(renameModal() === null, "Escape closes");
-
-  input = open();
-  input.value = "typed";
-  click(document.querySelector(".session-name-cancel-btn"));
-  assert.ok(renameModal() === null, "Cancel closes");
-
-  input = open();
-  input.value = "typed";
-  click(document.querySelector(".session-name-edit-close"));
-  assert.ok(renameModal() === null, "× closes");
-
-  input = open();
-  input.value = "   ";
-  click(document.querySelector(".session-name-save-btn"));
-  assert.ok(renameModal() === null, "Save closes");
-
-  assert.deepEqual(h.named, []);
-  h.renderer.unmount();
-});
-
-test("S2c: unmounting the renderer closes an open rename modal", () => {
-  const h = setup();
-  h.notifs.push(note());
-  h.senders.push(senderRec());
-  h.renderer.mount(h.root);
-
-  click(h.cards.querySelector(".sender-session-name"));
-  assert.ok(renameModal() !== null);
-  h.renderer.unmount();
-  assert.ok(renameModal() === null);
-});
-
-test("S2c modal: opening a second modal replaces the first, and keys other than Enter and Escape do nothing", () => {
-  const saved: string[] = [];
-  openSessionNameEditModal({ doc: document, currentName: "one", onSave: (n) => saved.push(n) });
-  const close = openSessionNameEditModal({ doc: document, currentName: "two", onSave: (n) => saved.push(n) });
-
-  assert.equal(document.querySelectorAll("#session-name-edit-modal").length, 1);
-  const input = document.querySelector<HTMLInputElement>("#session-name-input")!;
-  assert.equal(input.value, "two");
-  key(input, "a");
-  assert.ok(renameModal() !== null);
-
-  close();
-  close();   // idempotent
-  assert.ok(renameModal() === null);
-  assert.deepEqual(saved, []);
-});
-
-// ===========================================================================
-// S2d — × delete the whole conversation
-// ===========================================================================
 
 test("S2d: × confirms with the count and project, DELETEs the conversation for this user, and removes the sender's rows", async () => {
   const h = setup();

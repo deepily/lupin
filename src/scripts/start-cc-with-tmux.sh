@@ -284,6 +284,10 @@ fi
 if [[ -n "${LUPIN_CONFIG_MGR_CLI_ARGS:-}" ]]; then
     INNER+="export LUPIN_CONFIG_MGR_CLI_ARGS=$(printf '%q' "$LUPIN_CONFIG_MGR_CLI_ARGS"); "
 fi
+# A host that keeps Playwright's browsers off its root disk names the folder here; a seat must look there too.
+if [[ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" ]]; then
+    INNER+="export PLAYWRIGHT_BROWSERS_PATH=$(printf '%q' "$PLAYWRIGHT_BROWSERS_PATH"); "
+fi
 if [[ -f "$VENV_ACTIVATE" ]]; then
     INNER+="source $(printf '%q' "$VENV_ACTIVATE"); "
 fi
@@ -445,6 +449,17 @@ done
 # The memento file a re-spun seat was seeded with. Passed even when empty: a tmux server born by
 # a seeded spawn holds that value globally, and a seat given no seed would otherwise inherit it.
 PERSONA_ENV_FLAGS+=( -e "COSA_VOICE_SEED_MEMENTO=${COSA_VOICE_SEED_MEMENTO:-}" )
+
+# The run profile of an experiment run (lupin_mcp/run_profile.py, reuse remediation plan 13.3).
+# The seat's voice server inherits it, so the seat's own spawns are bound by the same file.
+# Passed even when empty, for the reason above: a tmux server born during a run must not hand
+# the run's profile to a later seat that is not in it. Blank means no profile.
+PERSONA_ENV_FLAGS+=( -e "LUPIN_RUN_PROFILE=${LUPIN_RUN_PROFILE:-}" )
+
+# The credentials file of a seat of an experiment run (reuse remediation row 98bc8f2e). The seat's hooks sign in with the run's own
+# throwaway account, whose file start writes in the run's folder. Passed even when empty, for the reason above: an empty value is no file,
+# so every other seat reads ~/.lupin/config as it always did.
+PERSONA_ENV_FLAGS+=( -e "LUPIN_CONFIG_FILE=${LUPIN_CONFIG_FILE:-}" )
 
 # Forward the declared-manager roster (sourced from fleet-roster.env above)
 # across the same tmux boundary. Generic glob so a future

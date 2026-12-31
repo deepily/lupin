@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional, Dict, List, Tuple
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from cosa.rest.db.database import get_db
 from cosa.rest.db.repositories import UserRepository
@@ -170,7 +170,7 @@ def authenticate_user( email: str, password: str ) -> Tuple[bool, str, Optional[
         return False, f"Authentication error: {e}", None
 
 
-def get_user_by_id( user_id: str ) -> Optional[Dict]:
+def get_user_by_id( user_id: str, raise_on_db_error: bool = False ) -> Optional[Dict]:
     """
     Retrieve user by ID.
 
@@ -182,9 +182,10 @@ def get_user_by_id( user_id: str ) -> Optional[Dict]:
         - Returns user data dictionary or None
         - Password hash is not included in result
         - Returns: id, email, roles, email_verified, is_active, created_at
+        - Returns None on any error, unless raise_on_db_error is True
 
     Raises:
-        - None (returns None on error)
+        - SQLAlchemyError if the database failed and raise_on_db_error is True
 
     Returns:
         Optional[Dict]: User data or None if not found
@@ -215,7 +216,8 @@ def get_user_by_id( user_id: str ) -> Optional[Dict]:
 
             return user_data
 
-    except (ValueError, Exception):
+    except Exception as e:
+        if raise_on_db_error and isinstance( e, SQLAlchemyError ): raise
         return None
 
 

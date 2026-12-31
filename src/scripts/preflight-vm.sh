@@ -253,6 +253,17 @@ if [ -e "$CC_VENV" ]; then
             && report pass BLOCK "CC venv host closure importable (fastmcp requests pydantic regex pytz)" \
             || report fail BLOCK "CC venv missing:$missing" \
                           "$py -m pip install fastmcp==2.14.2 requests pydantic regex pytz"
+        # The reuse lookups import the SDK inside the voice server, so a venv without it fails each lookup.
+        # A warning before a deploy, which may be bringing the first installer that provides it.
+        sdk_tier="BLOCK"; [ "$PHASE" = "pre" ] && sdk_tier="WARN"
+        if sdk_want="$( pfv_pinned_version "$REPO_ROOT/pyproject.toml" claude-agent-sdk )"; then
+            sdk_got="$( "$py" -c 'import claude_agent_sdk, importlib.metadata as m; print( m.version( "claude-agent-sdk" ) )' 2>/dev/null )"
+            [ "$sdk_got" = "$sdk_want" ] \
+                && report pass "$sdk_tier" "CC venv claude-agent-sdk is $sdk_want" \
+                || report fail "$sdk_tier" "CC venv claude-agent-sdk is '${sdk_got:-not importable}', pyproject.toml pins $sdk_want" "$VOICE_INSTALL"
+        else
+            report unknown "$sdk_tier" "no single claude-agent-sdk pin in $REPO_ROOT/pyproject.toml" "restore the pin line, then $VOICE_INSTALL"
+        fi
     else
         report unknown BLOCK "no python at $py" "provision it: uv venv --python 3.13 $CC_VENV"
     fi
@@ -320,6 +331,18 @@ voice_registration_check() {
 }
 voice_registration_check "$CLAUDE_JSON" warn user
 voice_registration_check "$PROJECT_MCP_JSON" silent project
+
+# The reuse lookups are packed only when the registration sets a pack size; install-voice writes one.
+# A missing or unreadable file is already reported above, so only a registration that exists is judged here.
+pack_tier="BLOCK"; [ "$PHASE" = "pre" ] && pack_tier="WARN"
+pack_out="$( pfv_mcp_registration_env "$CLAUDE_JSON" cosa-voice LUPIN_REUSE_JEV_PACK_SIZE user )"; pack_rc=$?
+case $pack_rc in
+    0) pack_bad="$( printf '%s\n' "$pack_out" | awk -F'\t' '$2 !~ /^[1-9][0-9]*$/ { printf "[%s: %s] ", $1, $2 }' )"
+       [ -z "$pack_bad" ] \
+           && report pass "$pack_tier" "cosa-voice registration sets the reuse pack size" \
+           || report fail "$pack_tier" "cosa-voice registration has a reuse pack size that is not a positive whole number: $pack_bad" "$VOICE_REMEDY" ;;
+    1) report fail "$pack_tier" "cosa-voice is registered without LUPIN_REUSE_JEV_PACK_SIZE (scope: $( printf '%s' "$pack_out" | tr '\n' ';' ))" "$VOICE_REMEDY" ;;
+esac
 
 # A4/A5 — the CC session-bridge surface (persona-404's two halves).
 SESSIONS_DIR="${LUPIN_HOST_SESSIONS_DIR:-$HOME/.claude/lupin-sessions}"
@@ -600,6 +623,8 @@ for pair in "$REPO_ROOT" "${PLANNING_IS_PROMPTING_ROOT:-}"; do
     dirty="$(   sudo -n git -c "safe.directory=$pair" -C "$pair" status --porcelain 2>/dev/null | grep -v '^??' | head -5 )"
     if [ -z "$head_sha" ]; then
         report unknown BLOCK "cannot read HEAD of $pair" "sudo git -C $pair rev-parse HEAD"
+    elif [ -n "$dirty" ] && [ "$pair" = "$REPO_ROOT" ] && pfv_drift_is_switch_flips "$pair" "$dirty" "$CONTAINER"; then
+        report pass BLOCK "$pair at $head_sha differs only by this server's recorded switch flips"
     elif [ -n "$dirty" ]; then
         report fail BLOCK "$pair has TRACKED drift at $head_sha: $( printf '%s' "$dirty" | tr '\n' ' ' )" \
                       "lupin-vm.sh deploy   # reset --hard to the branch (untracked payloads survive)"
@@ -698,7 +723,7 @@ esac
 # carries never shows (measured 2026-10-20: the VM held multiplexer only, so the doc viewer lost its podcast button).
 # PHASE-AWARE TIER, like the schema check: BLOCK once the deploy has run (post, full), WARN in pre, because the
 # deploy that is about to run is what ships them.
-DIST_REQUIRED="multiplexer console doc-podcast"
+DIST_REQUIRED="multiplexer console doc-podcast explainer-preview"
 dist_tier="BLOCK"; [ "$PHASE" = "pre" ] && dist_tier="WARN"
 dist_present="$( pfv_dist_present "$REPO_ROOT/src/lupin_app/static/dist" "$DIST_REQUIRED" )"
 dist_stamp="$( head -n 1 "$REPO_ROOT/src/lupin_app/static/dist/.dist-stamp" 2>/dev/null || printf '' )"
@@ -743,6 +768,20 @@ case "$cron_py" in
     *)     report unknown "$cron_py_tier" "cannot ask $REPO_ROOT/src/scripts/cron-job.sh which interpreter it uses (unreadable, or older than --which-python)" \
                   "from the dev box: src/scripts/lupin-vm.sh deploy" ;;
 esac
+
+# B15 — the context tick is running and its last run was clean (row f2ba07b9). It stopped for hours on 5 Dec when a
+# reboot removed its log folder, and nothing said so. WARN: a stopped tick stops no deploy. Read-only, so no session
+# or person is notified. Skipped when B14 found no interpreter, which already blocks.
+if [[ "$cron_py" == OK:* ]]; then
+    tick="$( pfv_job_health "${cron_py#OK:}" "$REPO_ROOT" context-tick )"
+    case $? in
+        0) report pass WARN "context tick is running: ${tick#healthy: }" ;;
+        1) report fail WARN "context tick is NOT healthy, so an over-budget session may warn nobody: $tick" \
+                      "on the VM read ~/.lupin/logs/context-pressure-tick-fleet.log and 'crontab -l'; just after a boot or resume, re-run after its next slot (every 10 minutes)" ;;
+        *) report unknown WARN "cannot tell whether the context tick is running: ${tick#unknown: }" \
+                      "check that 'crontab -l' on the VM has the context-tick line, then re-run after its next slot" ;;
+    esac
+fi
 
 # B11 — the overlay test server (lupin-rest-test on :8000), only when its container exists (row c22e5ec1).
 # Absent is a legal state (a VM without the overlay), so it prints a skip line and counts nothing.
@@ -819,6 +858,79 @@ else
     printf "[SKIP]  overlay test server %s is not on this host; its checks did not run\n" "$OVERLAY_APP"
 fi
 
+# B16 — the host has Node and the checkout's packages (row 65cf5aec, item 8). WARN: it stops one daily job, not the app.
+node_state="$( pfv_node_status "$REPO_ROOT" )"
+case "$node_state" in
+    OK:*)       report pass WARN "Node ${node_state#OK:} is on the host and node_modules holds jscpd" ;;
+    UNFILLED:*) report fail WARN "node_modules holds no jscpd, so the duplicate check cannot run" "from the dev box: src/scripts/lupin-vm.sh deploy   # it runs npm ci" ;;
+    OLD:*)      report fail WARN "Node ${node_state#OLD:} is too old (20 or newer is needed)" "on this host: $( pfv_node_install_command )" ;;
+    *)          report fail WARN "Node is not installed on this host, so the duplicate check cannot run" "on this host: $( pfv_node_install_command )" ;;
+esac
+
+# B17 — neither app server has drifted from its compose files (row 65cf5aec, item 5). C1 above sees only a missing
+# mount on :7999; this compares source, target, read-only, tmpfs and environment, on :8000 too. WARN: a deploy
+# recreates both, and a post-deploy BLOCK would roll a good deploy back on a shell export.
+drift_lib="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-compose-drift-probe.sh"
+if [ -r "$drift_lib" ]; then
+# shellcheck source=lib/preflight-compose-drift-probe.sh
+source "$drift_lib"
+drift_names="$( docker ps -a --format '{{.Names}}' 2>/dev/null || printf '' )"
+for drift_app in "$CONTAINER" "${PREFLIGHT_VM_OVERLAY_APP:-lupin-rest-test}"; do
+    grep -Fxq "$drift_app" <<< "$drift_names" || continue
+    compose_drift_reading "$drift_app"
+    case "$DRIFT_STATE" in
+        SAME)   report pass WARN "$drift_app matches its compose files" ;;
+        MOUNTS) report fail WARN "$drift_app differs from its compose files: $DRIFT_DETAIL" "$DRIFT_RECREATE   # a RESTART will NOT do it" ;;
+        ENV)    report fail WARN "$drift_app differs from its compose files in its environment (this shell's exports can cause it): $DRIFT_DETAIL" "$DRIFT_RECREATE" ;;
+        *)      report unknown WARN "could not compare $drift_app with its compose files: $DRIFT_DETAIL" ;;
+    esac
+done
+else
+    report unknown WARN "the compose drift helper is missing: $drift_lib"
+fi
+
+# B18 — every switched-on job of another repo on this host has a crontab line (row 65cf5aec, item 4). Lupin's own
+# lines here are checked one by one above, because the registry does not say which of them this host runs. A person
+# installs; this only reads. Skipped when B14 found no interpreter, which already blocks.
+if [[ "$cron_py" == OK:* ]]; then
+    cron_missing="$( pfv_missing_cron_lines "${cron_py#OK:}" "$REPO_ROOT" --other-repos )"
+    case $? in
+        0) report pass WARN "every switched-on job of another repo here has a crontab line" ;;
+        1) cron_names="${cron_missing#missing: }"
+           report fail WARN "switched-on jobs with no crontab line: $cron_names" \
+                  "a person runs: cd $REPO_ROOT && for job in $cron_names; do PYTHONPATH=src ${cron_py#OK:} -m lupin_mcp.cron_generate --only \$job --install; done" ;;
+        *) report unknown WARN "cannot tell which cron lines are missing: ${cron_missing#unknown: }" ;;
+    esac
+fi
+
+# B19 — the test server holds what Claude Code needs to reach Vertex (row 65cf5aec, item 9). It has no browser login to
+# expire. No model is called, so a pass proves configuration, not a working call. WARN: it stops jobs, not the app.
+vertex_app="${PREFLIGHT_VM_OVERLAY_APP:-lupin-rest-test}"
+if grep -Fxq "$vertex_app" <<< "$( docker ps -a --format '{{.Names}}' 2>/dev/null )"; then
+    vertex_state="$( pfv_vertex_status "$vertex_app" )"
+    vertex_fix="set it in docker-compose.vm-test-overlay.yml or the host env file, then from the dev box: src/scripts/lupin-vm.sh deploy"
+    case "$vertex_state" in
+        OK:*)       report pass WARN "$vertex_app has the Vertex settings, credentials from ${vertex_state#OK:} (configuration only: no model call made)" ;;
+        MISSING:*)  report fail WARN "$vertex_app lacks ${vertex_state#MISSING:}, so Claude Code jobs there fail" "$vertex_fix" ;;
+        UNREADABLE) report fail WARN "in $vertex_app the file GOOGLE_APPLICATION_CREDENTIALS names cannot be read" "$vertex_fix" ;;
+        NOCRED)     report fail WARN "$vertex_app has no Google credentials: no GOOGLE_APPLICATION_CREDENTIALS and no metadata service account" \
+                           "attach a service account with roles/aiplatform.user to this VM, or mount a key file and set GOOGLE_APPLICATION_CREDENTIALS" ;;
+        *)          report unknown WARN "could not read $vertex_app's Vertex settings" "docker ps -a --filter name=$vertex_app" ;;
+    esac
+fi
+
+# B20 — every crontab line names a job the registry lists (row 935b652a). Two lines kept a job's old name after its
+# rename and only logged "no job" for weeks. A person installs; this only reads. Skipped when B14 already blocks.
+if [[ "$cron_py" == OK:* ]]; then
+    cron_unlisted="$( pfv_unlisted_cron_lines "${cron_py#OK:}" "$REPO_ROOT" )"
+    case $? in
+        0) report pass WARN "every crontab line names a job in the job list" ;;
+        1) report fail WARN "crontab lines name jobs that are not in the job list, so they do nothing: ${cron_unlisted#unlisted: }" \
+                  "a person runs: cd $REPO_ROOT && PYTHONPATH=src ${cron_py#OK:} -m lupin_mcp.cron_generate --only <the job's current name> --install; or removes the line with crontab -e" ;;
+        *) report unknown WARN "cannot tell whether crontab lines name listed jobs: ${cron_unlisted#unknown: }" ;;
+    esac
+fi
+
 # B12. Row a863ee87. The deployed tree carries every setting the Lupin kernel requires; the kernel's own checker, from
 # its checkout beside this one, decides. Post and full only: in pre the tree is about to change, and `deploy` has
 # already sent the incoming commit to the same checker. A checker that is missing or cannot run is a warning.
@@ -829,6 +941,9 @@ if [ -f "$KERNEL_CHECKOUT/$KERNEL_CHECKER" ]; then
     # A crash exits 1 too, so the verdict reads the checker's own count line as well as its code (Sam's review).
     case "$( pfv_kernel_check_verdict "$kc_rc" "$kc_out" )" in
         CLEAN) report pass BLOCK "the deployed settings carry every key the Lupin kernel requires (its checker: $( printf '%s\n' "$kc_out" | tail -n 1 ))" ;;
+        SUSPENDED) printf '%s\n' "$kc_out" | grep '^suspended:' | sed 's/^/        /'
+           report fail WARN "the Lupin kernel's settings check is suspended, and $( grep -c '^suspended:' <<< "$kc_out" ) finding(s) above would be faults without that" \
+                            "nothing is refused now; add the settings before the kernel turns its check back on" ;;
         FAULT) printf '%s\n' "$kc_out" | grep '^fault' | sed 's/^/        /'
            report fail BLOCK "the deployed settings lack a key the Lupin kernel requires (faults above); the kernel will refuse to start" \
                              "add the key to src/conf/lupin-app.ini and the splainer, commit, and deploy; lupin-vm.sh kernel-settings-check checks a commit first" ;;

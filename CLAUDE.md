@@ -8,7 +8,7 @@
 - Run FastAPI server: `src/scripts/run-fastapi-lupin.sh` (port 7999)
 - Regenerate API docs: `src/scripts/generate-api-docs.sh` (server on port 7999; `--offline` for saved JSON)
 - Install cosa-voice MCP (global): `src/scripts/install-cosa-voice.sh` (user scope, all repos)
-- New agentic service with voice I/O: `/lupin-new-claude-agent-sdk-voice-workflow`; canonical doc `src/workflow/agentic-voice-workflow.md`; reference agents `src/cosa/agents/deep_research/`, `podcast_generator/`
+- New agentic service with voice I/O: `/lupin-new-claude-agent-sdk-voice-workflow`; the skill `.claude/skills/agentic-voice-workflow/SKILL.md`; reference agents `src/cosa/agents/demo_narration/`, `demo_builder/`
 - Baseline and remediation: `/smoke-test-baseline`, `/smoke-test-remediation`; each command file holds its arguments
 
 ### CJ Flow
@@ -426,6 +426,15 @@ whole-second mtime plus size, so a same-size edit inside one second runs the pre
   disarms the reader who would have caught it.
 - A row body is the plan as of its writing, not a status. Re-measure before you act on a figure in one.
 
+#### Demo videos of UI fixes
+
+A P0 or P1 UI fix ships with a silent video of the E2E test that proves it. You write its narration before the merge.
+
+- Record it on `:8000`, narrowed to that one test. Use `e2e_b` if the file is in half B: `src/scripts/submit-test-suite.py --test-types e2e_a --pytest-args "-k <test name>" --demo-video-row <row id>`.
+- The video and `timeline.json` land in `io/demo-videos/<release>/<row8>/` of the main checkout.
+- Write `narration.txt` there: one speaker, plain sentences, a blank line ends a sentence, fitted to the times in `timeline.json`. Start a paragraph with `[at <part of an action's target>]` to begin it at that action. Aim to finish speaking by `last_action_seconds` plus `tail_seconds`; longer speech holds the last frame.
+- Cite that folder on the row. Details: `src/docs/wiki/capabilities/demo-video-recording.md`.
+
 #### Owning the work
 
 - A red you accept is a row you owe. A finding filed as a state, with no owner, reads as closed —
@@ -477,7 +486,7 @@ One row per topic; every path below exists (checked by `src/tests/unit/test_clau
 | Notification API | `src/docs/notification-api.md` | emitting or routing a notification |
 | Interactive proxy testing (auto-answer) | `src/docs/automated-interactive-testing.md` | running the interactive proxy suite |
 | Voice and MCP onboarding | `src/docs/cosa-voice-onboarding.md` | a seat has no voice or MCP tools |
-| Agentic voice workflow | `src/workflow/agentic-voice-workflow.md` | building a new voice-I/O job |
+| Agentic voice workflow | `.claude/skills/agentic-voice-workflow/SKILL.md` | building a new voice-I/O job |
 | Session spawn, reap and re-spin | `src/docs/wiki/capabilities/mcp-session-spawn-and-reap.md` | spawning, dismissing or re-spinning a seat |
 | Heartbeat, holds and the arbiter | `src/docs/fleet-liveness-and-task-store-architecture.md`, `src/docs/wiki/capabilities/cc-hooks-heartbeat.md` | before touching the liveness path or declaring a hold |
 | Worktrees | `src/docs/wiki/capabilities/worktree-lifecycle.md`, `src/docs/doctrine/worktree-tiers.md` | creating, linking or reaping a worktree |

@@ -22,12 +22,12 @@ pins:
 - `singleton` wraps the class, so the name is a function. The first construction wins and later arguments are ignored. `_reset_singleton=True` rebuilds it, and there is no lock.
 - Callers pass `env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS"`. Its value is space-separated `name=value` tokens and must carry `config_path`, `splainer_path` and `config_block_id`. Text after a second `=` in a token is dropped.
 - Both paths get the project root in front: `LUPIN_ROOT`, else a warning and `/var/lupin`. In `config_block_id`, `+` becomes a space, so `Lupin:+Development` is `Lupin: Development`.
-- At construction only that token picks the block, and `LUPIN_ENV` does not. `/api/init` later switches it. The INI holds Production, Development, Testing, Testing-GCS and Baseline, plus a `default` block with one key. Passing no arguments, or both an env name and paths, raises `ValueError`. A missing INI file or block raises `AssertionError`.
+- At construction only that token picks the block, and `LUPIN_ENV` does not. `/api/init` later switches it. The INI holds Production, Development, Testing, Testing-GCS and Baseline, plus a `default` block with a few keys. Passing no arguments, or both an env name and paths, raises `ValueError`. A missing INI file or block raises `AssertionError`.
 
 ## Overrides and defaults
 - Extra tokens set keys through `set_config`, which writes memory only. Tokens split on spaces, so a key containing a space cannot be overridden. Most INI keys contain spaces.
 - Values may hold `${VAR}`. `get` and `get_required` expand it on every read, and an unset variable stays literal.
-- A block may `inherits` another block or an INI file. The `default` block is copied over every other block, replacing its values, though the docstring says it does not. Today `default` holds one key, so nothing shows. `init()` re-reads the file in place. It drops the token overrides and any `set_config` values.
+- A block may `inherits` another block or an INI file. A key in the `default` block applies only when a block neither sets it nor inherits it. An immutable key, one that starts with `@_`, is the exception: its `default` value always wins. `init()` re-reads the file in place. It drops the token overrides and any `set_config` values.
 
 ## Reading
 - `get( key, default, silent, return_type )` with a missing key and a default prints a banner unless `silent` or `mute_splainer`, then returns the converted default. With no default it prints a banner and returns `None`, whatever `silent` or `mute_splainer` say. A missing key never raises. A bad `return_type` raises `ValueError`, except for a missing key with no default, which returns `None` first.

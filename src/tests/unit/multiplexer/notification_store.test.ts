@@ -60,7 +60,8 @@ function setupStore(opts: {
   const backend = new InMemoryStorage();
   const storage = createStorageServiceForTesting(bus, backend);
   if (opts.initialUnread !== undefined) {
-    storage.setJSON("notifications:unread-count", { count: opts.initialUnread, lastSeenTs: 1000 }, 1);
+    const ids = Array.from({ length: opts.initialUnread }, (_, i) => `saved-${i}`);
+    storage.setJSON("notifications:unread-count", { ids, lastSeenTs: 1000 }, 2);
   }
   const timers = makeFakeTimers();
   let now      = opts.now ?? 1_700_000_000_000;
@@ -141,8 +142,8 @@ test("hydrate: pre-existing unread-count envelope restores unread", () => {
 test("hydrate: corrupt envelope (schemaVersion mismatch) leaves unread at 0", () => {
   const bus     = createEventBusForTesting();
   const storage = createStorageServiceForTesting(bus);
-  // Write a v999 envelope — current schema is v1.
-  storage.setJSON("notifications:unread-count", { count: 42, lastSeenTs: 1 }, 999);
+  // Write a v999 envelope — current schema is v2.
+  storage.setJSON("notifications:unread-count", { ids: [ "a" ], lastSeenTs: 1 }, 999);
   const store = createNotificationStore({ bus, storage, isAdmin: () => true });
   assert.equal(store.unreadCount(), 0);
 });
@@ -345,7 +346,8 @@ test("sys_time_update local sweep: items past expires_at move to history with so
   ctx.setNow(1_001_500);     // advance past expiry
   const beforeLen = ctx.events.length;
   ctx.bus.emit({ type: "sys_time_update", payload: { ts: ctx.getNow() }, source: "test", ts: 0 });
-  assert.equal(ctx.store.list().length, 0);
+  // Row 431fa814 — the prompt and the applied default stay on the sender card.
+  assert.deepEqual(ctx.store.list().map(n => n.id_hash), [ "ar1", "ar1-response" ]);
   assert.equal(ctx.store.history().length, 1);
   const sweepEvent = ctx.events.slice(beforeLen).find(e =>
     (e.payload as StoreNotificationsChangedPayload).changeKind === "expired" &&
@@ -378,7 +380,77 @@ test("double-expire race: local sweep + server notification_expired produces sin
   // …then server tells us the same.
   ctx.bus.emit({ type: "notification_expired", payload: { id_hash: "ar1" }, source: "test", ts: 0 });
   assert.equal(ctx.store.history().length, 1);
-  assert.equal(ctx.store.list().length, 0);
+  // Row 431fa814 — the prompt and the applied default stay on the sender card.
+  assert.deepEqual(ctx.store.list().map(n => n.id_hash), [ "ar1", "ar1-response" ]);
+});
+
+// An expired action-required entry says so and names the default that applied (row 7e02303e).
+function emitAsk(ctx: ReturnType<typeof setupStore>, over: { response_default?: string; response_requested?: boolean } = {}): void {
+  emitNotification(ctx.bus, {
+    id_hash            : "ask",
+    message            : "proceed?",
+    response_requested : true,
+    timestamp          : new Date(1_000_000).toISOString(),
+    timeout_seconds    : 1,
+    ...over,
+  });
+}
+
+function expireByServer(ctx: ReturnType<typeof setupStore>, extra: { dismissed?: boolean } = {}): void {
+  ctx.bus.emit({ type: "notification_expired", payload: { id_hash: "ask", ...extra }, source: "test", ts: 0 });
+}
+
+test("expired ask: the server's notification_expired files it as expired with its default", () => {
+  const ctx = setupStore({ now: 1_000_000 });
+  emitAsk(ctx, { response_default: "no" });
+  expireByServer(ctx);
+  const [row] = ctx.store.history();
+  assert.equal(row!.was_expired, true);
+  assert.equal(row!.expired_default, "no");
+});
+
+test("expired ask: the local sweep records the default too", () => {
+  const ctx = setupStore({ now: 1_000_000 });
+  emitAsk(ctx, { response_default: "yes" });
+  ctx.setNow(1_002_000);
+  ctx.bus.emit({ type: "sys_time_update", payload: {}, source: "test", ts: 0 });
+  assert.equal(ctx.store.history()[0]!.was_expired, true);
+  assert.equal(ctx.store.history()[0]!.expired_default, "yes");
+});
+
+for (const [label, over] of [["no default", {}], ["an empty default", { response_default: "" }]] as const) {
+  test(`expired ask with ${label} records "none", as legacy does`, () => {
+    const ctx = setupStore({ now: 1_000_000 });
+    emitAsk(ctx, over);
+    expireByServer(ctx);
+    assert.equal(ctx.store.history()[0]!.expired_default, "none");
+  });
+}
+
+test("a dismissed ask took no default, so it is not marked expired", () => {
+  const ctx = setupStore({ now: 1_000_000 });
+  emitAsk(ctx, { response_default: "no" });
+  expireByServer(ctx, { dismissed: true });
+  assert.equal(ctx.store.history().length, 1);
+  assert.equal(ctx.store.history()[0]!.was_expired, undefined);
+  assert.equal(ctx.store.history()[0]!.expired_default, undefined);
+});
+
+test("an answered ask that passes its deadline is not marked expired", () => {
+  const ctx = setupStore({ now: 1_000_000 });
+  emitAsk(ctx, { response_default: "no" });
+  ctx.bus.emit({ type: "notification_responded", payload: { id_hash: "ask" }, source: "test", ts: 0 });
+  ctx.setNow(1_002_000);
+  ctx.bus.emit({ type: "sys_time_update", payload: {}, source: "test", ts: 0 });
+  assert.equal(ctx.store.history().length, 1);
+  assert.equal(ctx.store.history()[0]!.expired_default, undefined);
+});
+
+test("a notification that asked nothing is archived without an expiry mark", () => {
+  const ctx = setupStore({ now: 1_000_000 });
+  emitAsk(ctx, { response_requested: false });
+  expireByServer(ctx);
+  assert.equal(ctx.store.history()[0]!.was_expired, undefined);
 });
 
 // ===========================================================================
@@ -446,7 +518,7 @@ test("persistence: setJSON not called immediately; only on debounce flush", () =
   assert.ok(rawAfter !== null, "envelope should be persisted post-flush");
 });
 
-test("persistence: envelope carries schemaVersion=1 + count + lastSeenTs", () => {
+test("persistence: envelope carries schemaVersion=2 + ids + lastSeenTs", () => {
   const { bus, store, backend } = setupStore();
   emitNotification(bus, { id_hash: "n1", message: "x" });
   emitNotification(bus, { id_hash: "n2", message: "y" });
@@ -454,8 +526,8 @@ test("persistence: envelope carries schemaVersion=1 + count + lastSeenTs", () =>
   const raw = backend.getItem("lupin:notifications:unread-count");
   assert.ok(raw);
   const env = JSON.parse(raw!);
-  assert.equal(env.schemaVersion, 1);
-  assert.equal(env.payload.count, 2);
+  assert.equal(env.schemaVersion, 2);
+  assert.deepEqual(env.payload.ids, [ "n1", "n2" ]);
   assert.equal(typeof env.payload.lastSeenTs, "number");
 });
 
@@ -470,7 +542,7 @@ test("persistence: rapid bursts coalesce — multiple changes → single timer f
   timers.flushAll();
   const raw = backend.getItem("lupin:notifications:unread-count");
   const env = JSON.parse(raw!);
-  assert.equal(env.payload.count, 3);
+  assert.equal(env.payload.ids.length, 3);
   // No lingering timers.
   assert.equal(timers.pending(), 0);
 });

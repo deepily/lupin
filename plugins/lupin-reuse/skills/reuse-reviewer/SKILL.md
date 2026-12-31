@@ -131,7 +131,9 @@ Plan: `src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-review/2026.09.30-r
    10e15367f, 0b09b8ce6, 8b7482cce, 90b1cb4f1, 80444badd, 481f88f23, 78aa1ca9c and ea8e9e183.
 
    For a file outside the index write `<file>#<name>` as the id and `unindexed` as the receipt
-   token. The gate only checks ids that are `added`, so it neither accepts nor rejects such a line.
+   token. The same form serves a nested helper (`<file>#<outer>.<locals>.<name>`) that the index
+   does not hold. Such a ruling needs no `SEARCHED` line, because no search can name it.
+   The gate only checks ids that are `added`, so it neither accepts nor rejects the ruling itself.
    The reader has to challenge it. Never put free text in the receipt position.
 
    - `DUPLICATE`: an existing symbol already does this. The diff should call it.

@@ -1,0 +1,13 @@
+flowchart LR
+    %% scene what-this-does-not-claim
+    %% e29 = decision (group, column 1, row 2, 9 x 3)
+    subgraph e29["A snoozed reminder can be lost. Which do you want?"]
+        %% e30 = store (card, column 1, row 3, 9 x 1)
+        e30["Store snoozes durably (recommended)"]
+        %% e31 = accept (card, column 1, row 4, 9 x 1)
+        e31["Accept the rare loss"]
+    end
+    %% e28 = human (person, column 12, row 3, 2 x 1)
+    e28["Human"]
+    %% arrow human-to-store
+    e28 -->|"chooses"| e30

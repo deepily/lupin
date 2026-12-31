@@ -13,7 +13,7 @@ The notification endpoints are in the `notifications` tag group — **24 routed 
 - `GET /api/notifications/conversation/*` — Conversation threading
 - `GET /api/notifications/senders*`. Sender activity queries
 - `GET /api/notifications/broadcast-acks/{broadcast_id}` — one broadcast's saved ack tally
-- `POST /api/notifications/generate-gist` — LLM session naming
+- `POST /api/notifications/generate-gist` — LLM summary of a conversation (the mobile app's Summarize action)
 
 ### 4.1 GET /api/notifications/broadcast-acks/{broadcast_id}
 

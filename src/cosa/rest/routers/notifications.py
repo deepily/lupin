@@ -226,6 +226,9 @@ def _read_notification_state_sync( notification_id ):
 # so the writer and every reader agree on it.
 ANSWERED_BY_KEY = "answered_by"
 
+# A job_id that names a listener rather than a job: a seat's 8-hex session hash, or an agy inbox tag.
+LISTENER_ADDRESS_RE = re.compile( r"(?:[0-9a-f]{8}|agy-[0-9]{8})\Z" )
+
 
 def _answered_by( authenticated_user_id, account_email, x_api_key ):
     """
@@ -590,6 +593,36 @@ def _session_account_id( card_sender_id ):
     return uuid.UUID( str( user_data[ "id" ] ) ) if user_data else None
 
 
+def _why_not_received( sender_id, job_id, type, title, listener_connected ):
+    """
+    Say why the seat or inbox a notification is addressed to will not receive it.
+
+    An open browser makes the target user "connected", so that check alone says nothing about the seat.
+
+    Requires:
+        - sender_id is the resolved sender of the notification
+        - job_id, type and title are the notification's own values; job_id may be None, title may be ""
+        - listener_connected says whether the listener of job_id is connected under its own account
+
+    Ensures:
+        - returns None when job_id is not a seat hash or an agy inbox tag, or when the listener will act on it
+        - returns None when the text after "#" in sender_id is job_id, matched exactly: the sender named its
+          own card, so nothing is addressed to a seat. A sender_id with no "#", or whose suffix differs
+          even in case, does not count
+        - otherwise returns { status, message, delivered, delivery_path } to lay over the reply, with status
+          "no_listener", or "ignored_by_seat" for a type that cc_notification_listener skips
+    """
+    if not job_id or not LISTENER_ADDRESS_RE.match( job_id ): return None
+    if sender_id.endswith( f"#{job_id}" ): return None
+    if not listener_connected:
+        status, why = "no_listener", f"No listener is connected for {job_id}, so it did not receive this. Send it again later."
+    elif job_id.startswith( "agy-" ) or type == "user_initiated_message" or title.startswith( "action:" ):
+        return None
+    else:
+        status, why = "ignored_by_seat", f"Seat {job_id} ignores type '{type}'. Use type user_initiated_message, with direction ai_to_ai for a peer message."
+    return { "status": status, "message": why, "delivered": False, "delivery_path": None }
+
+
 def _persist_notification_sync(
     resolved_sender_id, target_system_id, message, type, priority, title,
     abstract, parsed_response_options, job_id, progress_group_id, is_connected,
@@ -712,6 +745,7 @@ def _persist_response_required_sync(
     Ensures:
         - creates the response-required Notification row with expiration
         - sets the row state to `state`
+        - an 'expired' row also stores its default as a "timeout_default" response_value
         - returns the new notification id (str)
 
     Raises:
@@ -751,7 +785,12 @@ def _persist_response_required_sync(
             sender_persona     = sender_persona,
             sender_icon        = sender_icon
         )
-        repo.update_state( db_notification.id, state )
+        # An offline ask is answered by its default at once, so the row records that default.
+        # Without it a reload cannot tell this from an ask that expired with no default.
+        if state == "expired":
+            repo.mark_expired( db_notification.id )
+        else:
+            repo.update_state( db_notification.id, state )
         return str( db_notification.id )
 
 
@@ -864,6 +903,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
     Ensures:
         - validates notification exists, is unanswered, and is within the grace
           period when expired
+        - stores nothing and refuses an answer to a job's card (it has a job_id) past expiry with no stream waiting
         - persists the response (wrapping plain strings as {value, source}), with the
           server's `answered_by` stamped into it when one is passed
         - with dismissed True, response_value is ignored: the card is expired with no default, its response_value is
@@ -882,7 +922,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         - HTTPException 403 if the caller is not the notification's addressee
           (`recipient_id`); nothing is written. This runs after the 404 and before the
           state checks, so a stranger learns nothing about the card's state
-        - HTTPException 400 if already responded / grace period exceeded, or the card kept moving under the answer
+        - HTTPException 400 if already responded / grace exceeded / a job's card decided by default / the card kept moving
         - HTTPException 500 if the response update fails. A genuine server failure
           must keep saying so, or "stop returning 500" is satisfied by never returning 500.
 
@@ -974,6 +1014,20 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
                     detail      = f"Notification expired more than {grace_period_seconds}s ago (grace period exceeded)"
                 )
 
+        # A job's ask took its default at the timeout and moved on, and nothing hands it a later answer: the handback
+        # is for seats, whose cards carry no job_id. So once no stream waits, accepting one would tell the human it counted.
+        if (
+            not dismissed
+            and notification.job_id is not None
+            and notification_id not in pending_responses
+            and ( notification.state == "expired" or ( notification.expires_at is not None and notification.expires_at <= datetime.now( timezone.utc ) ) )
+        ):
+            raise HTTPException(
+                status_code = 400,
+                detail      = f"Notification expired and was already decided by its default ({notification.response_default or 'no default'}); nothing is waiting for a late answer"
+            )
+
+        if notification.state == "expired":
             print(f"[NOTIFY] Accepting late response within grace period ({grace_period_seconds}s)")
 
         # Capture recipient_id and job_id before session closes (for WebSocket broadcast).
@@ -986,6 +1040,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
         notification_job_id = notification.job_id
         sender_id           = notification.sender_id
         sender_persona      = notification.sender_persona
+        question            = notification.message
         response_options    = notification.response_options
         card_kind           = notification.payload.get( "kind" ) if isinstance( notification.payload, dict ) else None
 
@@ -1021,6 +1076,7 @@ def _submit_response_sync( notification_id, response_value, answered_by=None, in
                 "sender_persona"   : sender_persona,
                 "response_options" : response_options,
                 "card_kind"        : card_kind,
+                "question"         : question,
             }
 
         # The held object is stale; only a refresh shows whether another writer moved the card.
@@ -1372,12 +1428,14 @@ async def notify_user(
             #    (push_notification falls back to a generated uuid4; the offline/online
             #    responses are id-agnostic).
             db_notification_id = replay_db_notification_id
+            # Decided before the row is stored, so the saved state and the reply agree about the seat.
+            missed = _why_not_received( resolved_sender_id, job_id, type, title, ws_manager.reachable_listener( job_id ) is not None )
             if persist:
                 try:
                     db_notification_id = await asyncio.to_thread(
                         _persist_notification_sync,
                         resolved_sender_id, target_system_id, message, type, priority,
-                        title, abstract, parsed_response_options, job_id, progress_group_id, is_connected,
+                        title, abstract, parsed_response_options, job_id, progress_group_id, is_connected and missed is None,
                         direction
                     )
                     print( f"[NOTIFY] ✓ Persisted notification {db_notification_id} to PostgreSQL" )
@@ -1411,7 +1469,8 @@ async def notify_user(
             #    target is offline (is_connected=False above), so re-checking
             #    inside the helper is redundant. The helper just tries the
             #    listener path.
-            if not is_connected and job_id:
+            # A sender's own card is not a way to the human, so its listener is left out.
+            if not is_connected and job_id and not resolved_sender_id.endswith( f"#{job_id}" ):
                 # Lever B (surgical pass 2): the persona lookup reads bridge files
                 # (directory scan + JSON load) — blocking file I/O off the loop.
                 listener_voice_persona = await asyncio.to_thread(
@@ -1442,7 +1501,7 @@ async def notify_user(
                 if dispatch_result[ "listener_delivered" ]:
                     # Best-effort state update — non-fatal if it fails. Lever B
                     # (surgical pass 2): blocking DB write off the event loop.
-                    if db_notification_id:
+                    if db_notification_id and missed is None:
                         try:
                             await asyncio.to_thread(
                                 _update_notification_state_sync, db_notification_id, "delivered"
@@ -1463,6 +1522,7 @@ async def notify_user(
                         "notification_id"    : db_notification_id,
                         "listener_session"   : listener_sid,
                     }
+                    response_dict.update( missed or {} )  # ignored_by_seat
                     # Cache for idempotency
                     if idempotency_key:
                         with _idempotency_lock:
@@ -1551,7 +1611,7 @@ async def notify_user(
             # Mr Radio 🦉 in review before merge.
             # Gated on the reused id, NOT on `persist`: a caller-supplied persist=false
             # (arbiter re-announce, bug e1bbe011) carries no id and is untouched here.
-            if replay_db_notification_id is not None:
+            if replay_db_notification_id is not None and missed is None:
                 try:
                     await asyncio.to_thread(
                         _update_notification_state_sync, replay_db_notification_id, "delivered"
@@ -1572,6 +1632,7 @@ async def notify_user(
                 "delivery_path"      : "queue",
                 "notification_id"    : db_notification_id,
             }
+            response_dict.update( missed or {} )
             # Cache for idempotency
             if idempotency_key:
                 with _idempotency_lock:
@@ -2262,7 +2323,8 @@ async def submit_notification_response(
             print( f"[APPROVED-JOBS] ⚠️ Start hook error for card {notification_id} (non-fatal): {start_error}" )
 
         # Task 2: Signal waiting SSE stream (if it exists)
-        if notification_id in pending_responses:
+        live_waiter = notification_id in pending_responses
+        if live_waiter:
             pending_responses[notification_id]["response_data"] = response_value
             pending_responses[notification_id][ANSWERED_BY_KEY] = answered_by   # before the wake, so the frame carries it
             pending_responses[notification_id]["event"].set()  # Wake up SSE stream!
@@ -2328,10 +2390,15 @@ async def submit_notification_response(
         # recipient_id, missing the listener registered under a shared
         # service-account user_id).
         try:
-            # §4.3 step 3 — the one-line live fix (fact 1): fall back to the asking
-            # session's #hash8 when the ask carried no job_id (every MCP ask has
-            # job_id None), so the notification_responded event reaches the asking
-            # session's cc-listener socket byte-for-byte and its :481 arm delivers it.
+            # The asking session's #hash8 routes the event to its listener socket when the ask
+            # carried no job_id. The listener also reads job_id from the frame itself, so an
+            # answer nobody waits for must carry it. A waiting ask has its own stream, so its
+            # frame carries none and the listener stays quiet.
+            late = { } if live_waiter else {
+                "job_id"       : notification_job_id or asker_hash8,
+                "question"     : submit_result.get( "question" ),
+                "responded_at" : datetime.now( timezone.utc ).isoformat(),
+            }
             ws_manager.emit_to_user_or_listener_sync(
                 user_id = recipient_id,
                 job_id  = notification_job_id or asker_hash8,
@@ -2341,7 +2408,8 @@ async def submit_notification_response(
                     "response_value"   : response_value,
                     "timestamp"        : datetime.now( timezone.utc ).isoformat(),
                     "time_display"     : get_formatted_time_display(),
-                    "date_display"     : get_formatted_date_display()
+                    "date_display"     : get_formatted_date_display(),
+                    **late
                 }
             )
             print(f"[NOTIFY] ✓ Broadcast notification_responded event for {notification_id}")
@@ -3361,40 +3429,64 @@ async def mark_notification_played(
 @router.delete(
     "/notifications/{notification_id}",
     summary      = "Delete notification",
-    description  = "Permanently remove a single notification from the FIFO queue and io_tbl database.",
+    description  = "Permanently remove a single notification from the in-memory queue and from the notifications table. Each copy is removed only when the caller is its recipient.",
     dependencies = [ Depends( require_api_key_or_jwt ) ]
 )
 async def delete_notification(
     notification_id: str,
+    authenticated_user_id: Annotated[ str, Depends( require_api_key_or_jwt ) ],
     notification_queue: NotificationFifoQueue = Depends(get_notification_queue)
 ):
     """
-    Delete a notification.
-    
+    Delete a notification from the in-memory queue and the database.
+
     Requires:
-        - notification_id is a non-empty valid notification ID
+        - notification_id is a non-empty notification ID
+        - authenticated_user_id is the caller's user id, from the API key or login token
         - notification_queue is initialized and accessible
-        - notification with given ID exists in the queue
-        
+
     Ensures:
-        - Removes notification from queue and io_tbl database
-        - Returns success confirmation with deletion details
-        - Raises 404 if notification not found
-        
+        - Removes the notification from the in-memory queue when the queue holds it and it is
+          addressed to the caller; an item addressed to another user, or to nobody, is left alone
+        - Deletes the stored row when the caller is its recipient; an approval card is hidden instead
+        - The database is not asked when notification_id or the caller's id is not a UUID,
+          since no stored row can match
+        - Returns success when either store held the notification for the caller
+        - Raises 404 when neither store held it for the caller, so a stranger learns nothing
+
     Raises:
-        - HTTPException with 404 if notification not found
+        - HTTPException with 404 if notification not found in the queue or the database
         - HTTPException with 500 for deletion failures
-        
+
     Args:
         notification_id: The unique notification ID
-        
+
     Returns:
         dict: Success status and deletion info
     """
     try:
-        success = notification_queue.delete_by_id_hash(notification_id)
-        
-        if success:
+        # Owner only, as for the stored row below. The test is the queue's own, the equality
+        # get_user_notifications lists by, so what a user can delete is what that user is shown.
+        try:
+            held = notification_queue.get_by_id_hash( notification_id )
+        except KeyError:
+            held = None
+
+        in_queue = False
+        if held is not None and held.user_id == authenticated_user_id:
+            in_queue = notification_queue.delete_by_id_hash( notification_id )
+
+        try:
+            stored_id, caller_id = uuid.UUID( notification_id ), uuid.UUID( authenticated_user_id )
+        except ( ValueError, AttributeError, TypeError ):
+            stored_id = None
+
+        in_database = 0
+        if stored_id is not None:
+            with get_db() as session:
+                in_database = NotificationRepository( session ).delete_one_for_recipient( stored_id, caller_id )
+
+        if in_queue or in_database:
             return {
                 "status": "success",
                 "message": f"Notification {notification_id} deleted",
@@ -3753,10 +3845,14 @@ async def get_sender_conversation(
 @router.delete(
     "/notifications/conversation/{sender_id}/{user_email}",
     summary      = "Delete sender conversation",
-    description  = "Permanently delete all notifications from a specific sender to a recipient.",
+    description  = "Permanently delete all notifications from a specific sender to a recipient, from the notifications table and from the in-memory queue.",
     dependencies = [ Depends( require_api_key_or_jwt ), Depends( require_path_identity_owner ) ]
 )
-async def delete_sender_conversation( sender_id: str, user_email: str ):
+async def delete_sender_conversation(
+    sender_id: str,
+    user_email: str,
+    notification_queue: NotificationFifoQueue = Depends( get_notification_queue )
+):
     """
     Delete all notifications in a conversation between sender and recipient.
 
@@ -3769,8 +3865,10 @@ async def delete_sender_conversation( sender_id: str, user_email: str ):
         - User exists in auth database
 
     Ensures:
-        - All notifications matching sender_id and recipient deleted
-        - Returns count of deleted notifications
+        - All notifications matching sender_id and recipient deleted from the database
+        - That sender's notifications to that user are removed from the in-memory queue too,
+          once the database delete has succeeded
+        - Returns count of deleted notifications, as the database counted them
         - Returns 404 if user not found (not if conversation empty)
 
     Raises:
@@ -3809,12 +3907,16 @@ async def delete_sender_conversation( sender_id: str, user_email: str ):
 
             print( f"[NOTIFY] Deleted {deleted_count} notifications for {sender_id} → {user_email}" )
 
-            return {
-                "status"        : "success",
-                "sender_id"     : sender_id,
-                "user_email"    : user_email,
-                "deleted_count" : deleted_count
-            }
+        # The list endpoint reads the queue, so the conversation has to leave it as well.
+        for item in notification_queue.get_user_notifications( str( user_id ) ):
+            if item.sender_id == sender_id: notification_queue.delete_by_id_hash( item.id_hash )
+
+        return {
+            "status"        : "success",
+            "sender_id"     : sender_id,
+            "user_email"    : user_email,
+            "deleted_count" : deleted_count
+        }
 
     except HTTPException:
         raise

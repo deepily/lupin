@@ -280,8 +280,8 @@ def test_a_sample_and_a_seed_go_together( world, flags ):
 
 
 def test_the_model_flag_names_the_model_the_run_calls_in_place_of_the_ini_setting( world ):
-    lines = run( world, "--model", "claude-sonnet-5-5" )
-    assert any( one.startswith( "model claude-sonnet-5-5," ) for one in lines )
+    lines = run( world, "--model", "stub-sonnet-a" )
+    assert any( one.startswith( "model stub-sonnet-a," ) for one in lines )
 
 
 def test_the_sample_file_is_on_disk_before_the_first_model_call_arrives( world ):

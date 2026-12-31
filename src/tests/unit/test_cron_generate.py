@@ -251,7 +251,7 @@ def test_from_registry_runs_the_registry_command_with_the_registry_environment_a
 
     monkeypatch.setattr( jrun.hs, "refresh_best_effort", lambda environ=None: None )
     code = jrun.main( [ "--job", "alpha", "--from-registry", "--trigger", "boot" ], { "LUPIN_ROOT": str( tree ) }, fake, config=ON )
-    assert code == 0 and seen[ "command" ] == [ str( tree / ".venv" / "bin" / "python" ), "-m", "x", "--trigger", "reboot" ]
+    assert code == 0 and seen[ "command" ] == [ sys.executable, "-m", "x", "--trigger", "reboot" ]
     assert seen[ "env" ][ "JOB_VAR" ] == f"{tree}/j" and seen[ "env" ][ "LUPIN_JOB_TRIGGER" ] == "boot"
     record = json.loads( ( tree / "io" / "jobs" / "alpha" / "job-summary.json" ).read_text() )
     assert record[ "last_attempt" ][ "trigger" ] == "boot" and record[ "last_attempt" ][ "outcome" ] == "clean"
@@ -333,7 +333,7 @@ def test_cron_job_sh_under_env_i_gets_past_environment_loading_and_runs_the_job(
         if child.name != "conf": ( tree / "src" / child.name ).symlink_to( child )
     ( tree / "src" / "conf" / "lupin-app-splainer.ini" ).symlink_to( real / "src" / "conf" / "lupin-app-splainer.ini" )
     ini, hits = re.subn( r"(?m)^(cron job wiki-librarian-lupin enabled\s*=).*$", r"\1 true", ( real / "src" / "conf" / "lupin-app.ini" ).read_text() )
-    assert hits == 1, "the probe's switch is on in the scratch copy, whatever the operator's is"
+    assert hits >= 1, "every copy of the probe's switch is on in the scratch copy, whatever the operator's is"
     ( tree / "src" / "conf" / "lupin-app.ini" ).write_text( ini )
     ( tree / ".venv" ).symlink_to( sys.prefix )
     shipped = jr.load_registry( REAL_ROOT )
@@ -390,11 +390,13 @@ def test_main_passes_own_summary_through_as_no_record_written( tree, monkeypatch
     assert code == 0 and not ( tree / "io" / "jobs" / "alpha" / "job-summary.json" ).exists()
 
 
-def test_the_twelve_jobs_that_write_their_own_record_are_marked_so_in_the_shipped_registry():
+def test_the_eighteen_jobs_that_write_their_own_record_are_marked_so_in_the_shipped_registry():
     own = { j[ "job" ] for j in jr.load_registry( REAL_ROOT )[ "jobs" ] if j.get( "own_summary" ) }
-    assert own == { "duplicate-check-lupin", "wiki-librarian-lupin", "vector-refresh-lupin", "reuse-behaviour", "test-promotion", "judge-revalidation",
+    assert own == { "duplicate-check-lupin", "wiki-librarian-lupin", "vector-refresh-lupin", "reuse-behaviour", "test-promotion",
                     "duplicate-check-lupin-mobile", "wiki-librarian-lupin-mobile", "vector-refresh-lupin-mobile",
-                    "duplicate-check-unified-headless-wrapper-builder", "wiki-librarian-unified-headless-wrapper-builder", "vector-refresh-unified-headless-wrapper-builder" }
+                    "duplicate-check-lupin-workbench", "wiki-librarian-lupin-workbench", "vector-refresh-lupin-workbench", "workbench-sync",
+                    "duplicate-check-unified-headless-wrapper-builder", "wiki-librarian-unified-headless-wrapper-builder", "vector-refresh-unified-headless-wrapper-builder",
+                    "duplicate-check-unified-headless-wrapper-trust-gate-builder", "wiki-librarian-unified-headless-wrapper-trust-gate-builder", "vector-refresh-unified-headless-wrapper-trust-gate-builder" }
 
 
 def test_exit_codes_a_job_lists_as_clean_are_recorded_clean_and_the_rest_failed( tmp_path, monkeypatch ):
@@ -424,7 +426,7 @@ def test_every_registry_job_that_runs_or_has_a_cron_tag_is_managed_or_says_why_n
     managed  = [ j for j in runnable if j.get( "cron_managed" ) ]
     excluded = [ j for j in runnable if not j.get( "cron_managed" ) ]
     assert len( managed ) >= 9 and len( excluded ) >= 2, "the loop below sees both populations"
-    assert { j[ "job" ] for j in excluded } == { "yearly-reminders", "context-tick" }, "doc-parity-tick is managed since row 94033d80; context-tick stays with its own installer"
+    assert { j[ "job" ] for j in excluded } == { "yearly-reminders", "context-tick", "workbench-sync" }, "context-tick stays with its own installer; workbench-sync is Run now only, row 603954f4"
     assert "worktree-census" in { j[ "job" ] for j in managed }
     census = next( j for j in managed if j[ "job" ] == "worktree-census" )
     assert census[ "clean_exit_codes" ] == [ 0, 1 ], "it exits 1 whenever it has findings, which is its report, not a failure"

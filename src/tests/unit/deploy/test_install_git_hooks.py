@@ -427,3 +427,68 @@ def test_a_bad_option_exits_2_and_says_which( tmp_path, args, words ):
     r    = _run( repo, *args )
     assert r.returncode == 2 and words in r.stderr
     assert not ( _hooks_dir( repo ) / "pre-commit" ).exists()
+
+
+# ── --remove ─────────────────────────────────────────────────────────────────
+
+def test_remove_takes_out_the_links_this_chain_made_and_a_second_run_has_nothing_to_do( tmp_path ):
+    repo = _scratch( tmp_path )
+    assert _run( repo ).returncode == 0
+    r = _run( repo, "--remove" )
+    assert r.returncode == 0 and r.stdout.count( "removed" ) == 2, r.stdout + r.stderr
+    assert not any( os.path.lexists( _hooks_dir( repo ) / hook ) for hook, _ in HOOKS )
+    again = _run( repo, "--remove" )
+    assert again.returncode == 0 and again.stdout.count( "nothing to remove" ) == 2
+
+
+def test_remove_works_when_the_chain_scripts_are_gone( tmp_path ):
+    repo = _scratch( tmp_path )
+    assert _run( repo ).returncode == 0
+    for _, script in HOOKS: ( repo / "src" / "scripts" / script ).unlink()
+    assert _run( repo, "--remove" ).returncode == 0
+    assert not any( os.path.lexists( _hooks_dir( repo ) / hook ) for hook, _ in HOOKS )
+
+
+def test_remove_takes_out_a_dangling_code_health_link_from_another_checkout( tmp_path ):
+    repo = _scratch( tmp_path )
+    for hook, script in HOOKS: os.symlink( f"/gone/lupin/src/code_health/hooks/{script}", _hooks_dir( repo ) / hook )
+    r = _run( repo, "--remove" )
+    assert r.returncode == 0 and r.stdout.count( "removed" ) == 2, r.stdout + r.stderr
+
+
+def test_remove_leaves_a_file_and_a_foreign_link_and_exits_1( tmp_path ):
+    repo = _scratch( tmp_path )
+    ( _hooks_dir( repo ) / "pre-commit" ).write_text( "mine\n" )
+    os.symlink( "/somewhere/else/pre-push", _hooks_dir( repo ) / "pre-push" )
+    r = _run( repo, "--remove" )
+    assert r.returncode == 1 and r.stdout.count( "LEFT ALONE" ) == 2
+    assert ( _hooks_dir( repo ) / "pre-commit" ).read_text() == "mine\n" and os.path.islink( _hooks_dir( repo ) / "pre-push" )
+
+
+def test_remove_leaves_a_tracked_hooks_folder_alone( tmp_path ):
+    repo = _scratch( tmp_path )
+    ( repo / ".githooks" ).mkdir()
+    ( repo / ".githooks" / "pre-commit" ).write_text( "theirs\n" )
+    _git( repo, "add", ".githooks" )
+    _git( repo, "config", "core.hooksPath", ".githooks" )
+    r = _run( repo, "--remove" )
+    assert r.returncode == 1 and "LEFT ALONE" in r.stdout and "by hand" in r.stdout
+    assert ( repo / ".githooks" / "pre-commit" ).read_text() == "theirs\n"
+
+
+def test_remove_creates_no_hooks_folder( tmp_path ):
+    repo = _scratch( tmp_path )
+    shutil.rmtree( _hooks_dir( repo ) )
+    assert _run( repo, "--remove" ).returncode == 0 and not _hooks_dir( repo ).exists()
+
+
+def test_remove_that_cannot_delete_exits_2( tmp_path ):
+    if os.geteuid() == 0: pytest.skip( "root deletes from a read-only folder" )
+    repo = _scratch( tmp_path )
+    assert _run( repo ).returncode == 0
+    _hooks_dir( repo ).chmod( 0o555 )
+    try:
+        r = _run( repo, "--remove" )
+    finally:
+        _hooks_dir( repo ).chmod( 0o755 )
+    assert r.returncode == 2 and "could not remove" in r.stderr

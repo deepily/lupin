@@ -38,6 +38,8 @@ import { countLiveActionRequired } from "../stores/ActionRequiredStore";
 import { normalizeDocLinkHref, isDocLinkHref, isPaneResidentAnchor, DOC_LINK_PREFIX } from "./docLink";
 import { handleApproveLinkClick, handleApprovePriorityLinkClick, handleBatchApproveLinkClick, handleBatchViewLinkClick, handleViewLinkClick, observeApproveLinks, type ApproveSender, type TaskReader } from "./approveLink";
 import { isNewTabAnchor } from "../../shared/doc-new-tab-link.js";
+import { paneTitle } from "../../shared/pane-title.js";
+import { initCardSplitter } from "../../shared/card-splitter.js";
 import { buildConsolePageHref } from "../console/consolePageUrl";
 import { bindPodcastLinks } from "./podcastLinks";
 import { scrollByDelta } from "./keepPlace";
@@ -187,6 +189,7 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
   private closeBtn  !: HTMLButtonElement;
   private bustBtn   !: HTMLButtonElement;
   private splitter  !: HTMLElement;
+  private unbindCardSplitter: (() => void) | null = null;
   private toggleBtn !: HTMLButtonElement;
   private rootsBtn  !: HTMLButtonElement;
   // Row 27760534 — the console's host, shown INSTEAD of the body while the pane's content
@@ -278,6 +281,7 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
     this.backBtn.addEventListener("click", this.onBackClick);
     this.bustBtn.addEventListener("click", this.onBustClick);
     this.splitter.addEventListener("mousedown", this.onSplitterDown);
+    this.unbindCardSplitter = initCardSplitter(this.pane);
     document.addEventListener("click", this.onDocClick);
     this.unbindPodcast = bindPodcastLinks();
     if (this.taskReader !== null) this.stopApproveWatch = observeApproveLinks(document.body, this.taskReader);
@@ -322,6 +326,8 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
     this.stopApproveWatch?.();
     this.stopApproveWatch = null;
     this.detachDragListeners();
+    this.unbindCardSplitter?.();
+    this.unbindCardSplitter = null;
 
     // Surrender any lifted AR widget back home so unmount leaves the DOM clean.
     this.moveArHome();
@@ -373,11 +379,10 @@ class ReadingPaneRendererImpl implements ReadingPaneRenderer {
 
     this.pane.hidden = !willOpen;
     this.shell.classList.toggle("pane-open", willOpen);
-    this.titleEl.textContent = arInPane
-      ? (entry === null ? "Action Required" : "Action Required · " + entry.title)
-      : showConsole
-        ? (this.store.consoleTitle() as string)
-        : (this.store.currentEntry()?.title ?? "");
+    // showConsole is false while the card is in the pane, so the card's title always wins.
+    this.titleEl.textContent = showConsole
+      ? (this.store.consoleTitle() as string)
+      : paneTitle(arInPane, entry?.title);
     this.backBtn.disabled = !this.store.canGoBack();
     // Bust-out POPS the console out to its own page (Rick's ruling 2026-09-28) — which needs a
     // seat to name, so a pane built without the seat reader keeps it disabled. The seat is read

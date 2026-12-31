@@ -107,4 +107,4 @@ See [`src/tests/AUTH-TESTING-GUIDE.md`](../AUTH-TESTING-GUIDE.md) for credential
 - **Comprehensive guide**: [`src/docs/automated-interactive-testing.md`](../../docs/automated-interactive-testing.md) — Full reference for the proxy testing system
 - **Testing strategy**: [`src/tests/README.md`](../README.md) — 5-tier testing overview
 - **Notification API**: [`src/docs/notification-api.md`](../../docs/notification-api.md) — Notification system reference
-- **Agentic voice workflow**: [`src/workflow/agentic-voice-workflow.md`](../../workflow/agentic-voice-workflow.md) — Building new agents that need testing
+- **Agentic voice workflow**: `.claude/skills/agentic-voice-workflow/SKILL.md` — Building new agents that need testing

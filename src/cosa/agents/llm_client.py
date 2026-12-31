@@ -50,7 +50,7 @@ class LlmClient:
     GROQ_LLAMA_3_3_70B                = "groq:llama-3.3-70b-versatile"
     OPENAI_GPT_01_MINI                = "openai:o1-mini-2024-09-12"
     GOOGLE_GEMINI_1_5_FLASH           = "google-gla:gemini-1.5-flash"
-    ANTHROPIC_CLAUDE_SONNET_3_5       = "anthropic:claude-3-5-sonnet-latest"
+    ANTHROPIC_CLAUDE_SONNET_3_5       = "anthropic:claude-3-5-sonnet-latest"  # model-literal: provider model-id enum
     
     @staticmethod
     def get_model( mnt_point: str, prefix: str=DEEPILY_PREFIX ) -> str:

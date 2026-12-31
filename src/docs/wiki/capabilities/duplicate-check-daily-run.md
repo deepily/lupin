@@ -2,10 +2,10 @@
 capability: duplicate-check-daily-run
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.duplicate_check_daily.Counting@2862e10027
+  - lupin_mcp.duplicate_check_daily.Counting@60e74f216b
   - lupin_mcp.duplicate_check_daily.findings_of@4804dc46a8
-  - lupin_mcp.duplicate_check_daily.failed_prerequisite@63584b8a94
-  - lupin_mcp.duplicate_check_daily.run@17c68a6eef
+  - lupin_mcp.duplicate_check_daily.failed_prerequisite@7fb5fd9005
+  - lupin_mcp.duplicate_check_daily.run@4cfd491471
   - lupin_mcp.duplicate_check_daily.finding_judges@f452cbad1e
   - lupin_mcp.duplicate_check_daily.cron_lines@5d30783eec
   - lupin_mcp.duplicate_check_daily.install_mode@8a07fed64c
@@ -23,8 +23,8 @@ pins:
 The second half of `lupin_mcp.duplicate_check_daily`. The window is in [[duplicate-check-daily-window]]; rows are in [[duplicate-check-filing]]; the hourly slots, back-off and lock are in [[duplicate-check-daily-slots]].
 
 ## What it does
-- `failed_prerequisite` checks, in order, that the embedding endpoint answers, the Claude binary reports a version and the frozen configuration matches the live one. A judge model with no frozen file fails the third. It returns None or `{ prerequisite, detail }` for the first that fails.
-- `Counting` wraps the judge backend and counts the calls. After a rate or usage limit refusal it counts that in `limited` and refuses every later call of the run at once. A call that fails on an expired Claude login sets `login_dead`, counts in `failed` but not `limited`, and also refuses every later call at once. Any failed call, a limited one included, is counted in `failed`.
+- `failed_prerequisite` checks, in order, that the embedding endpoint answers, the Claude binary reports a version and the frozen configuration matches the live one. A judge model with no frozen file fails the third. It returns None or `{ prerequisite, detail }` for the first that fails, with `error_type` when it failed on an exception.
+- `Counting` wraps the judge backend and counts the calls. After a rate or usage limit refusal it counts that in `limited` and refuses every later call of the run at once. A call that fails on an expired Claude login sets `login_dead`, counts in `failed` but not `limited`, and also refuses every later call at once. Any failed call, a limited one included, is counted in `failed`. `errors` keeps the first few distinct error texts, and the result file holds them as `judge_errors`.
 - `findings_of` makes one finding per cluster that holds a new definition: the new definition with the lowest id, with `others` the rest. A cluster is left out when any of its new definitions already has a verdict line, so a verdict on either side settles the pair. Without `session_of` the session is None. The correlation keys carry the key prefix of `parts`, which is the job row's, or Lupin's when `parts` has none. `finding_judges` names the models behind a finding from its verdict rows, and marks a reused ruling with `reused_from_model`.
 - `run( root, now, trigger, cap, cli_path, parts, ... )` first runs the guards of [[duplicate-check-branch-guard]]. It then writes `<date>-<time>-<trigger>.json` under `duplicate-check-daily`, in this repo's folder only. A rate limit recorded by any registered repo's history holds the run back, since the repos share one account. The target repo's `duplicate check same language only` key goes to the judging pipeline. A bad word fails the run at stage `setup`, naming the key. A trigger other than `cron`, `reboot` or `hand` raises `ValueError`.
 - A run whose every new call failed, with no limit to explain it, is recorded `failed`. Rulings replayed from the ledger do not hide it. A limited run stays `carried`. A complete baseline judges nothing. A run inside a rate-limit back-off is recorded `skipped` and judges nothing. A failed prerequisite writes status `failed` and changes nothing else.

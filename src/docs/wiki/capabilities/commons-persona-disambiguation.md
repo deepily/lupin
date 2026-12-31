@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.commons_xml_models.PersonaInfo@046381c0cd
   - lupin_mcp.commons_xml_models.PersonaDisambiguationRequest@481d1de3ef
   - lupin_mcp.commons_xml_models.PersonaDisambiguationResponse@a5599879bc
-  - lupin_mcp.commons_llm_disambiguator.CommonsLlmDisambiguator@cfec7d542f
+  - lupin_mcp.commons_llm_disambiguator.CommonsLlmDisambiguator@9d3fb0270d
   - lupin_mcp.commons_persona_matcher.configure_llm_disambiguator@a875952935
   - lupin_mcp.commons_persona_matcher.disambiguate_via_llm@c7fc1ae5d3
 ---
@@ -21,6 +21,6 @@ When a typed or spoken persona name matches no one mechanically, the commons ask
 
 ## The disambiguator
 - `CommonsLlmDisambiguator.disambiguate` asks the model named by `llm spec key for commons persona disambiguator`, with a timeout and a confidence floor read from the INI keys. The default floor is 0.7.
-- It returns a persona name only if it is in the active list and confident enough. A request validation error returns None. A timeout, parse error or response validation error goes to the stubbed fallback, which returns None. Any other transport error still raises.
+- It returns a persona name only if it is in the active list and confident enough. A request validation error returns None. Any error from building or calling the model, or from reading its answer, goes to the stubbed fallback, which returns None. That includes a refused connection and an HTTP error. One line naming the error is printed, with `debug` off too.
 - `commons llm disambiguator log decisions` switches on a printed record of each decision, for tuning the floor.
 - `configure_llm_disambiguator` installs the single disambiguator at startup, or clears it with None. `disambiguate_via_llm` calls it, and returns None with no call when none is installed.

@@ -38,6 +38,9 @@ class FakeLibrarian:
         self.error  = error
         self.rows   = []
 
+    def close_resolved( self, title, reason ):
+        return "absent"
+
     def hold_or_create( self, title, body ):
         if self.error: raise self.error
         self.rows.append( ( title, body ) )

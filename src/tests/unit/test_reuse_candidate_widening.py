@@ -36,9 +36,9 @@ class RankedStage:
 
     def manifest( self ): return { "manifest_hash": MANIFEST }
 
-    def shortlist( self, ranking_text, entries, index_sha, pages, exclude_id=None, cache_only=False, wiki_ids=None, K=None, index_manifest=None ):
+    def shortlist( self, ranking_text, entries, index_sha, pages, exclude_id=None, cache_only=False, wiki_ids=None, K=None, index_manifest=None, refresh=True ):
         K = self.K if K is None else K
-        self.calls.append( { "K": K, "cache_only": cache_only, "wiki_ids": wiki_ids, "exclude_id": exclude_id } )
+        self.calls.append( { "K": K, "cache_only": cache_only, "wiki_ids": wiki_ids, "exclude_id": exclude_id, "index_manifest": index_manifest, "refresh": refresh } )
         if self.fail_wide and K > self.K: raise CandidateError( "CANDIDATE_SEARCH_FAILED", "stand-in failure" )
         ids = [ i for i in self.ranking if i != exclude_id ][ :K ]
         return { "ids": sorted( ids ), "ranking": ids, "lists": { "code": { "size": len( ids ), "head": ids } }, "manifest_hash": MANIFEST,
@@ -71,6 +71,7 @@ def test_a_first_sweep_near_the_cutoff_asks_the_extra_entries_in_packs_of_their_
     r     = rt.check_exists_impl( need, ctx_with( env, fake, stage ), language="all" )
     rec   = receipt_of( env, r )
     assert [ c[ "K" ] for c in stage.calls ] == [ 1, 3 ] and stage.calls[ 1 ][ "wiki_ids" ] == [ "w1" ]       # the wide call holds the first call's wiki list
+    assert [ c[ "refresh" ] for c in stage.calls ] == [ True, False ] and stage.calls[ 0 ][ "index_manifest" ] == stage.calls[ 1 ][ "index_manifest" ] is not None
     assert ids_by_stage( rec ) == { "candidates": [ FEEDS_ID ], "widened": sorted( [ MATH_ID, SERVE_ID ] ) }
     cs = rec[ "candidate_stage" ]
     assert cs[ "widened" ] is True and cs[ "K" ] == 3 and cs[ "ids" ] == [ FEEDS_ID ] and cs[ "widened_ids" ] == sorted( [ MATH_ID, SERVE_ID ] )
@@ -238,3 +239,72 @@ def test_merged_rows_are_numbered_in_one_run_over_both_sweeps():
     b = { "rows": [ { "index": 0 }, { "index": 1 }, { "index": 2 } ], "calls": 3, "stopped_by": "budget" }
     out = rt._merge_sweeps( a, b )
     assert [ r[ "index" ] for r in out[ "rows" ] ] == [ 0, 1, 2, 3, 4 ] and out[ "calls" ] == 5 and out[ "stopped_by" ] == "budget"
+
+
+OTHER_MANIFEST = "b" * 64
+FRESH          = { "state": "fresh" }
+STALE          = { "state": "stale", "error": "set built from another index", "ids_lost": 1, "note": "answered from a stale set, 1 ids lost" }
+
+
+class SwappedStage( RankedStage ):
+    """A stage whose vector set another tree replaces between the first call and the wide one."""
+
+    def __init__( self, wide_manifest=OTHER_MANIFEST, first_freshness=None, wide_freshness=None, **kw ):
+        super().__init__( **kw )
+        self.wide_manifest = wide_manifest
+        self.first_freshness = FRESH if first_freshness is None else first_freshness
+        self.wide_freshness = STALE if wide_freshness is None else wide_freshness
+
+    def shortlist( self, *args, **kw ):
+        answer = super().shortlist( *args, **kw )
+        wide   = kw.get( "K" ) is not None and kw[ "K" ] > self.K and not kw.get( "cache_only" )
+        return { **answer, "manifest_hash": self.wide_manifest if wide else MANIFEST, "freshness": self.wide_freshness if wide else self.first_freshness }
+
+
+def swapped_receipt( env, tag, **stage_kw ):
+    need  = f"read an RSS feed [{tag}]"
+    stage = SwappedStage( **stage_kw )
+    ctx   = ctx_with( env, PackedFake( need, { FEEDS_TEXT: NEAR } ), stage )
+    r     = rt.check_exists_impl( need, ctx, language="all" )
+    return r, receipt_of( env, r )[ "candidate_stage" ], ctx
+
+
+def test_a_widened_search_that_met_another_vector_set_records_that_sets_hash_and_freshness( env ):
+    r, cs, _ = swapped_receipt( env, "wide-swapped" )
+    assert cs[ "widened" ] is True and cs[ "manifest_hash" ] == MANIFEST
+    assert cs[ "widened_manifest_hash" ] == OTHER_MANIFEST and cs[ "widened_freshness" ] == STALE
+
+
+def test_a_widened_search_on_the_same_set_adds_neither_key( env ):
+    need = "read an RSS feed [wide-same-set]"
+    r    = rt.check_exists_impl( need, ctx_with( env, PackedFake( need, { FEEDS_TEXT: NEAR } ), RankedStage() ), language="all" )
+    cs   = receipt_of( env, r )[ "candidate_stage" ]
+    assert cs[ "widened" ] is True and "widened_manifest_hash" not in cs and "widened_freshness" not in cs
+    r, cs, _ = swapped_receipt( env, "wide-same-fresh", wide_manifest=MANIFEST, wide_freshness=FRESH )
+    assert cs[ "widened" ] is True and "widened_manifest_hash" not in cs and "widened_freshness" not in cs
+
+
+def test_a_wide_search_that_went_stale_on_the_same_set_records_only_its_freshness( env ):
+    r, cs, _ = swapped_receipt( env, "wide-stale-only", wide_manifest=MANIFEST )
+    assert "widened_manifest_hash" not in cs and cs[ "widened_freshness" ] == STALE
+
+
+def test_the_receipt_id_moves_with_the_wide_searchs_own_set_and_freshness( env ):
+    _, same, _    = swapped_receipt( env, "wide-id-a", wide_manifest=MANIFEST, wide_freshness=FRESH )
+    _, swapped, _ = swapped_receipt( env, "wide-id-a", wide_manifest=OTHER_MANIFEST, wide_freshness=FRESH )
+    _, stale, _   = swapped_receipt( env, "wide-id-a", wide_manifest=MANIFEST, wide_freshness=STALE )
+    assert len( { str( rt._candidate_of( c ) ) for c in ( same, swapped, stale ) } ) == 3
+
+
+def test_a_replay_of_a_receipt_whose_wide_search_met_another_set_refuses_and_names_both_sets( env ):
+    r, _, ctx = swapped_receipt( env, "wide-swapped-replay" )
+    out = rt.replay_impl( r[ "receipt_id" ], ctx )
+    assert out[ "error" ] == "WIDENED_FROM_ANOTHER_SET" and MANIFEST[ :12 ] in out[ "detail" ] and OTHER_MANIFEST[ :12 ] in out[ "detail" ]
+
+
+def test_a_first_search_that_refreshed_the_set_and_a_wide_one_that_found_it_fresh_agree( env ):
+    refreshed = { "state" : "refreshed" }
+    r, cs, _  = swapped_receipt( env, "wide-refreshed-then-fresh", wide_manifest=MANIFEST, first_freshness=refreshed, wide_freshness=FRESH )
+    assert cs[ "freshness" ] == refreshed and "widened_freshness" not in cs and "widened_manifest_hash" not in cs
+    r, cs, _  = swapped_receipt( env, "wide-refreshed-then-stale", wide_manifest=MANIFEST, first_freshness=refreshed, wide_freshness=STALE )
+    assert cs[ "widened_freshness" ] == STALE

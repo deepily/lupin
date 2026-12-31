@@ -424,7 +424,7 @@ def test_a_line_captured_from_a_real_duplicate_check_run_counts( tmp_path ):
     real = ( '{"already_filed": 0, "backfilled": false, "backlog_total": 9, "backoff_until": null, "branch": "wip-v0.2.4-2026.11.17-context-aware-online-preference-learning", '
              '"cache_creation_tokens": 80522, "cache_read_tokens": 0, "calls_per_hour": 358, "cap": 9, "ceiling": 753, "commits": 3, "cost_usd": 0.8153, "elapsed_seconds": 90.616, '
              '"failure": null, "filed": 1, "findings": 2, "findings_by_commit": {"07742be5cf8497a565b3a5493eea76a4eeb9d81e": 1, "1c41407c4b7e64a908304c5581d33676f98cf005": 1}, '
-             '"group_sizes": [2, 4], "groups": 2, "input_tokens": 18, "judge_calls": 9, "judge_model": "claude-opus-5-5", "judged": 9, "left_to_judge": 0, "mode": "daily", '
+             '"group_sizes": [2, 4], "groups": 2, "input_tokens": 18, "judge_calls": 9, "judge_model": "claude-opus-5-5", "judged": 9, "left_to_judge": 0, "mode": "daily", '  # model-literal: a captured real run record
              '"output_tokens": 8066, "queued_for_retry": 0, "rate_limited": 0, "refused": 0, "run_file": "2026-11-29-130002-cron.json", "schema_version": 3, '
              '"started_at": "2026-11-29T13:00:02.856243-05:00", "status": "ok", "trigger": "cron", "unreadable": 0, "usage_calls": 9, '
              '"window_end": "05fc6aebbb66b82996fe35892a18b28286e485de", "window_start": "8032268136ee91e226bc4b18d2dd80def2d8ce36"}' )

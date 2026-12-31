@@ -14,8 +14,8 @@ from claude_agent_sdk import AssistantMessage, TextBlock
 from cosa.repo.doc_lint import model_transport as mt
 from lupin_mcp.reuse_needset import call_cap, errors as er
 
-FABLE = "claude-fable-5-1"
-OPUS  = "claude-opus-5-5"
+FABLE = "stub-fable-a"
+OPUS  = "stub-opus-a"
 
 
 @pytest.fixture( autouse=True )

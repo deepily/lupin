@@ -214,7 +214,7 @@ class Librarian:
     Keep the store's wiki-librarian rows in step with the lint findings.
 
     Requires:
-        - store is an object with query( correlation_key ), create( payload ) and amend( item_id, note )
+        - store is an object with query( correlation_key ), create( payload ), amend( item_id, note ) and drop( item_id, reason )
         - query returns the open and held rows; each call returns ( ok, status, body ) and never raises
         - log is a callable taking one line
         - pending_path is where refused creates are kept
@@ -365,6 +365,37 @@ class Librarian:
     def _tell( self, text ):
         """Send one notice to the manager and log it when it was not delivered."""
         if self.notify is not None and self.notify( text ) is False: self.log( f"manager notice failed: {text}" )
+
+    def close_resolved( self, title, reason ):
+        """
+        Drop the open row for a condition that no longer holds.
+
+        A job cannot mint a done receipt, so the row is dropped with the reason (Cheech, 11 Dec 2026).
+
+        Requires:
+            - title is the row's exact title; reason is a non-blank string
+
+        Ensures:
+            - a pending create with that title is removed, so a resolved condition is never filed late
+            - returns "absent" when no open row has that title
+            - returns "held" and leaves the row when it is not_approved or parked, which a person decides
+            - returns "closed" when the store took the drop, and "refused" (logged) when it did not
+
+        Raises:
+            - RuntimeError when the store could not be read
+        """
+        pending = read_pending( self.pending_path )
+        kept    = [ entry for entry in pending if entry[ "title" ] != title ]
+        if len( kept ) != len( pending ): write_pending( self.pending_path, kept )
+        row = self._existing().get( title )
+        if row is None: return "absent"
+        if row[ "status" ] in ( "not_approved", "parked" ):
+            self.log( f"resolved row left as it is, its status is {row[ 'status' ]}: {title}" )
+            return "held"
+        ok, status, reply = self.store.drop( row[ "id" ], reason )
+        if ok: return "closed"
+        self.log( f"close failed: {title}: status {status}: {reply}" )
+        return "refused"
 
     def hold_or_create( self, title, body ):
         """

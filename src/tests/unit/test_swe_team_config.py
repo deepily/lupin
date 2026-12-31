@@ -11,6 +11,7 @@ import re
 import pytest
 
 from cosa.agents.swe_team.config import SweTeamConfig
+from cosa.utils.model_spec import tier_model_id
 from cosa.agents.swe_team.safety_limits import (
     SAFETY_LIMITS,
     DANGEROUS_COMMANDS,
@@ -67,8 +68,8 @@ class TestSweTeamConfig:
 
     def test_default_models( self ):
         config = SweTeamConfig()
-        assert config.lead_model == "claude-opus-5"
-        assert config.worker_model == "claude-sonnet-4-6"
+        assert config.lead_model == tier_model_id( "opus" )      # the INI key names the opus tier
+        assert config.worker_model == tier_model_id( "sonnet" )  # the INI key names the sonnet tier
 
     def test_default_safety_limits( self ):
         config = SweTeamConfig()

@@ -22,14 +22,18 @@ Usage:
         is_agentic_job_type
     )
 """
+import contextvars
+import os
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
+from sqlalchemy import text
 from sqlalchemy import update, select, func, and_
 
 from cosa.rest.db.database import get_db
 from cosa.rest.postgres_models import JobHistory, ServerLifecycle
 from cosa.rest.job_state import JobState
+from cosa.rest.v2.refusal import SubmitRefused
 from cosa.config.configuration_manager import ConfigurationManager
 
 
@@ -72,7 +76,14 @@ from cosa.config.configuration_manager import ConfigurationManager
 # Agentic job type filter
 # ---------------------------------------------------------------------------
 
-AGENTIC_JOB_TYPES = frozenset( {
+# Jobs that only follow work running outside this server, so a restart ends the job and not the work.
+# This one list decides four things: the row goes back in the queue at startup, and in RunningFifoQueue the job gets
+# the follow lane, is told to detach at shutdown, and does not hold up a monopolize job.
+REATTACHABLE_JOB_TYPES = frozenset( {
+    "host_run_follower",  # follows a systemd unit on the VM host (row a38f4c8b)
+} )
+
+AGENTIC_JOB_TYPES = REATTACHABLE_JOB_TYPES | frozenset( {
     "deep_research",
     "podcast",
     "presentation",
@@ -84,6 +95,9 @@ AGENTIC_JOB_TYPES = frozenset( {
     "test_suite",  # Added 2026-04-05 Session 389: scheduled test-suite jobs need DB persistence
                    # to survive server reloads. Discovered when Phase D scheduled job was lost
                    # repeatedly on uvicorn hot-reload.
+    "process_explainer",  # a waiting preview survives a restart and is queued again; it buys nothing
+    "demo_builder",       # a waiting one is queued again; a running one is marked interrupted
+    "demo_narration",     # a waiting click is queued again; a running one is never restarted, because it buys speech
     "test_fix_expediter",  # Added 2026-04-11 Session 1b8c1cc0 (TFE forensics fix). Without this
                            # every TFE failure landed in the UI as "Unknown error" because the
                            # entire persistence layer was gated behind this allowlist. See plan:
@@ -105,6 +119,19 @@ def is_agentic_job_type( job_type ):
     if not job_type:
         return False
     return job_type in AGENTIC_JOB_TYPES
+
+
+def is_reattachable_job_type( job_type ):
+    """
+    Check if a job type only follows work that a server restart does not end.
+
+    Requires:
+        - job_type is a string or None
+
+    Ensures:
+        - returns True only for a type in REATTACHABLE_JOB_TYPES, each of which is persisted too
+    """
+    return job_type in REATTACHABLE_JOB_TYPES
 
 
 # ---------------------------------------------------------------------------
@@ -305,6 +332,25 @@ def _build_metadata_json( metadata ):
 # Persistence functions (fire-and-forget)
 # ---------------------------------------------------------------------------
 
+# The todo queue writes the new row while it holds its lock, so PostgreSQL gives that write this long.
+WRITE_TIMEOUT_MS = 2000
+
+
+def _limit_write( session ):
+    """
+    Cap the statements of this transaction on PostgreSQL, so a blocked write gives up.
+
+    Requires:
+        - session has not yet run a statement in its transaction
+
+    Ensures:
+        - on PostgreSQL each later statement is cancelled after WRITE_TIMEOUT_MS
+        - the limit ends with the transaction; other databases get none
+    """
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute( text( f"SET LOCAL statement_timeout = {WRITE_TIMEOUT_MS}" ) )
+
+
 def persist_job_created_from_metadata( job_id, user_id, metadata ):
     """
     Insert a new job_history row with status='pending'.
@@ -318,13 +364,15 @@ def persist_job_created_from_metadata( job_id, user_id, metadata ):
 
     Ensures:
         - Row inserted into job_history with status='pending'
-        - Never raises — logs warning on failure
+        - on PostgreSQL, a statement waiting past WRITE_TIMEOUT_MS is abandoned and warned about
+        - Never raises; a failed write prints an error naming the job and saying a restart would lose it
     """
     if not _is_persistence_enabled():
         return
 
     try:
         with get_db() as session:
+            _limit_write( session )
             # Idempotent create (row 2817b0f5): on restart the durable-queue restore
             # re-pushes preserved jobs under their ORIGINAL id_hash, which re-fires the
             # PENDING->QUEUED transition and reaches here again. id_hash is the PK, so a
@@ -348,7 +396,7 @@ def persist_job_created_from_metadata( job_id, user_id, metadata ):
             )
             session.add( job )
     except Exception as e:
-        print( f"[WARN] persist_job_created_from_metadata failed for {job_id}: {e}" )
+        print( f"[ERROR] {job_id} is queued and will run, but its row was not saved, so a restart would lose it: {e}" )
 
 
 def persist_job_paused_state( job_id, paused ):
@@ -422,21 +470,24 @@ def persist_job_cancelled( job_id ):
           only of the process, because a restart can no longer bring the job back
         - no-op when the row does not exist — a non-agentic job is absent from
           job_history and cancelling it is still legitimate
-        - never raises: a ledger write must not turn a successful cancellation into
-          an error the caller reports as a failed cancel
+        - never raises; returns False when the write failed, so the caller can name the job
+        - returns True when the row is cancelled, or there is no row to cancel
     """
     if not _is_persistence_enabled():
-        return
+        return True
 
     try:
         with get_db() as session:
+            _limit_write( session )
             row = session.get( JobHistory, job_id )
             if row is None:
-                return
+                return True
             row.status     = JobState.CANCELLED.value
             row.updated_at = datetime.now( timezone.utc )
+        return True
     except Exception as e:
         print( f"[WARN] persist_job_cancelled failed for {job_id}: {e}" )
+        return False
 
 
 def persist_job_started_from_metadata( job_id, metadata ):
@@ -627,7 +678,8 @@ def mark_interrupted_jobs():
     (record_server_available) to compute the exact downtime window.
 
     Ensures:
-        - `RUNNING` jobs always marked `INTERRUPTED` (legitimately interrupted mid-execution)
+        - `RUNNING` jobs are marked `INTERRUPTED`, except the types in REATTACHABLE_JOB_TYPES, which
+          reattach_running_jobs() puts back in the queue
         - `PENDING` jobs with future scheduled_at are preserved for re-enqueue
         - `PENDING` jobs missed during downtime are preserved for catch-up, meaning an
           immediate run when scheduled_at fell within [last_available, now]
@@ -636,6 +688,7 @@ def mark_interrupted_jobs():
         - `PENDING` jobs scheduled before the downtime window (an anomalous scheduler
           miss) are marked `INTERRUPTED`
         - Returns dict with counts: { "running", "pending_interrupted", "pending_preserved", "pending_catchup" }
+        - frees the demo folder claim of every interrupted narration, so the person can click Narrate again
         - Never raises — returns zeroed dict on failure
     """
     try:
@@ -645,10 +698,10 @@ def mark_interrupted_jobs():
 
         with get_db() as session:
 
-            # 1. Always mark RUNNING as interrupted (was mid-execution)
+            # 1. Mark each running row as interrupted (was mid-execution). A job that only follows outside work is not.
             result = session.execute(
                 update( JobHistory )
-                .where( JobHistory.status == JobState.RUNNING.value )
+                .where( JobHistory.status == JobState.RUNNING.value, JobHistory.job_type.not_in( REATTACHABLE_JOB_TYPES ) )
                 .values(
                     status       = JobState.INTERRUPTED.value,
                     completed_at = now,
@@ -709,11 +762,95 @@ def mark_interrupted_jobs():
         if counts[ "pending_catchup" ] > 0:
             print( f"[INFO] Preserved {counts[ 'pending_catchup' ]} downtime-missed job(s) for catch-up re-run" )
 
+        reattach_running_jobs()
+        release_interrupted_narrations()
+
         return counts
 
     except Exception as e:
         print( f"[WARN] mark_interrupted_jobs failed: {e}" )
         return { "running": 0, "pending_interrupted": 0, "pending_preserved": 0, "pending_catchup": 0 }
+
+
+def reattach_running_jobs():
+    """
+    Put the running rows of re-attachable jobs back to `PENDING` for the restore.
+
+    The work such a job follows went on while the server was down. Its next turn finds that work and follows it.
+
+    Ensures:
+        - each `RUNNING` row of a type in REATTACHABLE_JOB_TYPES is `PENDING`
+        - its metadata says reattached, which restore_pending_jobs() passes to the job, so the job knows
+          that it may have asked for its work to start already
+        - its scheduled_at and paused are removed, because a job that was running is due now
+        - returns the number of rows; prints a line for each
+        - never raises: a failure prints a warning, returns 0 and leaves the rows `RUNNING` for the next boot
+    """
+    try:
+        with get_db() as session:
+            rows = session.execute(
+                select( JobHistory )
+                .where( JobHistory.status == JobState.RUNNING.value, JobHistory.job_type.in_( REATTACHABLE_JOB_TYPES ) )
+            ).scalars().all()
+            for row in rows:
+                kept = { key: value for key, value in ( row.metadata_json or {} ).items() if key not in ( "scheduled_at", "paused" ) }
+                row.metadata_json = { **kept, "reattached": True }
+                row.status        = JobState.PENDING.value
+                row.updated_at    = datetime.now( timezone.utc )
+                print( f"[CJ-PERSIST] {row.id_hash} was following work outside this server; queued again to re-attach" )
+            return len( rows )
+    except Exception as e:
+        print( f"[WARN] reattach_running_jobs failed: {e}" )
+        return 0
+
+
+def release_interrupted_narrations():
+    """
+    Free the demo video folders that interrupted narration jobs still claim.
+
+    A restart kills a running narration before it can remove its marker. The marker then reads
+    as live for another MARKER_STALE_SECONDS, and Narrate is refused until it ages out.
+
+    Ensures:
+        - for each `demo_narration` row with status `interrupted`, removes the folder's marker when
+          it holds that row's id; a marker that holds another id is left alone
+        - a folder that cannot be read is logged and skipped
+        - never raises
+    """
+    try:
+        with get_db() as session:
+            rows = session.execute(
+                select( JobHistory )
+                .where( JobHistory.status == JobState.INTERRUPTED.value, JobHistory.job_type == "demo_narration" )
+            ).scalars().all()
+            claims = [ ( row.id_hash, ( row.metadata_json or {} ).get( "original_args" ) or {} ) for row in rows ]
+    except Exception as e:
+        print( f"[WARN] release_interrupted_narrations failed: {e}" )
+        return
+
+    for id_hash, original_args in claims:
+        _release_cut_off_narration( id_hash, original_args.get( "folder" ) )
+
+
+def _release_cut_off_narration( id_hash, folder ):
+    """
+    Remove one dead narration's claim on its folder.
+
+    Requires:
+        - id_hash is the job's id; folder is relative to io/demo-videos
+
+    Ensures:
+        - writes nothing in a folder that has no marker
+        - never raises: a folder that is gone or cannot be read is logged
+    """
+    from cosa.agents.demo_narration import video_folder as folders
+
+    try:
+        directory = folders.resolve_folder( folder )
+        if not os.path.lexists( directory / folders.MARKER_NAME ): return
+        folders.release_narration( directory, id_hash )
+    except ( ValueError, OSError ) as e:
+        print( f"[WARN] could not free the narration claim of {id_hash}: {e}" )
 
 
 def _is_future_scheduled( scheduled_at_str, now=None ):
@@ -806,6 +943,23 @@ def get_restorable_jobs():
         return []
 
 
+# True only while restore_pending_jobs() builds a job that an earlier server had running.
+_BUILDING_REATTACHED = contextvars.ContextVar( "building_reattached_job", default=False )
+
+
+def is_building_reattached_job():
+    """
+    Whether the job now being built was running when the last server stopped.
+
+    A builder reads it to skip a check the job already passed, since refusing it would leave its work unfollowed.
+
+    Ensures:
+        - True only inside restore_pending_jobs(), while it builds a row whose metadata says reattached
+        - a caller of the submit doors cannot set it
+    """
+    return _BUILDING_REATTACHED.get()
+
+
 def restore_pending_jobs( restorable, job_factory, ask_flow, register_scoped_job=None, debug=False ):
     """
     Rebuild and re-enqueue the jobs get_restorable_jobs() returned.
@@ -838,17 +992,19 @@ def restore_pending_jobs( restorable, job_factory, ask_flow, register_scoped_job
           durable row (pending -> running -> terminal) and cannot resurrect on a
           later boot (one row, one identity, one restore)
         - scheduled_at rides through verbatim (None => immediate)
-        - a job that was paused before the bounce is re-held (state = `PAUSED`) before
-          push, so it is never eligible and comes back paused, not silently running
-        - a row missing routing_command, or whose factory returns None, is skipped
-          with a logged reason — never a hard failure that strands the rest
+        - a job paused before the bounce is re-held (state = `PAUSED`) before push, so it is never eligible
+        - re-attached jobs are pushed before all others, with reattached = True; the rest keep their order
+        - a row missing routing_command, whose factory returns None, or whose builder raises SubmitRefused,
+          is skipped with a logged reason — never a hard failure that strands the rest
+        - a row whose builder refuses is also marked failed with the reason, so the next boot does not retry it
         - returns the count actually pushed
 
     Raises:
         - nothing from a single job; the caller wraps the whole restore in a guard
     """
     restored = 0
-    for job_data in restorable:
+    # A re-attached job goes first. Its lane holds one job, so a waiting one ahead of it would take the lane from live work.
+    for job_data in sorted( restorable, key=lambda one: not ( one.get( "metadata_json" ) or {} ).get( "reattached" ) ):
         routing_cmd = job_data[ "routing_command" ]
         if not routing_cmd:
             print( f"[CJ-PERSIST] Cannot restore {job_data[ 'id_hash' ]}: no routing_command" )
@@ -860,15 +1016,25 @@ def restore_pending_jobs( restorable, job_factory, ask_flow, register_scoped_job
         # args_dict loses them and the job rebuilds with factory DEFAULTS — proven
         # live (row 2817b0f5 E2E): a restored dry_run "unit" job came back as a
         # REAL "integration, e2e" run.
-        original_args = ( job_data.get( "metadata_json" ) or {} ).get( "original_args" ) or {}
-        job = job_factory(
-            command    = routing_cmd,
-            args_dict  = original_args,
-            user_id    = job_data[ "user_id" ],
-            user_email = job_data[ "user_email" ],
-            session_id = job_data[ "session_id" ],
-            debug      = debug,
-        )
+        metadata      = job_data.get( "metadata_json" ) or {}
+        original_args = metadata.get( "original_args" ) or {}
+        building      = _BUILDING_REATTACHED.set( bool( metadata.get( "reattached" ) ) )
+        try:
+            job = job_factory(
+                command    = routing_cmd,
+                args_dict  = original_args,
+                user_id    = job_data[ "user_id" ],
+                user_email = job_data[ "user_email" ],
+                session_id = job_data[ "session_id" ],
+                debug      = debug,
+            )
+        except SubmitRefused as refusal:
+            # A builder that refuses now, such as for an input deleted while the server was down, skips this job only.
+            print( f"[CJ-PERSIST] Cannot restore {job_data[ 'id_hash' ]}: the builder refused it: {refusal}" )
+            persist_job_failed_from_metadata( job_data[ "id_hash" ], { "error": f"Not restored after a restart: the builder refused it: {refusal}" } )
+            continue
+        finally:
+            _BUILDING_REATTACHED.reset( building )
         if job is None:
             print( f"[CJ-PERSIST] Cannot restore {job_data[ 'id_hash' ]}: factory returned None" )
             continue
@@ -889,6 +1055,8 @@ def restore_pending_jobs( restorable, job_factory, ask_flow, register_scoped_job
         job.scheduled_at = job_data[ "scheduled_at" ]   # None => immediate
         if job_data.get( "monopolize" ):
             job.monopolize = True
+        if metadata.get( "reattached" ):
+            job.reattached = True
 
         # Re-hold a paused job BEFORE push, not after. push() notifies the consumer,
         # so a state set AFTER push races it — the consumer can start the job before

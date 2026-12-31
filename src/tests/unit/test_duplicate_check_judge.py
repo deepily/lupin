@@ -16,7 +16,7 @@ from cosa.repo.duplicate_check import extract as ex
 from cosa.repo.duplicate_check import judge as jd
 
 SCRUB = bl.scrub_tokens( [ "ARM-WITH" ] )
-CFG   = { "model_id": "claude-fable-5-1", "prompt_version": "semdup-test0001" }
+CFG   = { "model_id": "claude-fable-5-1", "prompt_version": "semdup-test0001" }  # model-literal: judge ledger records exact model ids
 
 
 def definition( name, text, file=None, lang="py", origin="new" ):
@@ -210,8 +210,8 @@ def test_the_max_plan_backend_goes_through_model_transport_with_the_pinned_model
         seen[ "model" ], seen[ "system" ], seen[ "prompt" ] = options.model, options.system_prompt, prompt
         yield AssistantMessage( content=[ TextBlock( text=" the reply " ) ], model=options.model )
     backend = jd.MaxPlanBackend( query_fn=query_fn )
-    assert asyncio.run( backend.complete( "claude-fable-5-1", "sys", "user" ) ) == "the reply"
-    assert seen == { "model": "claude-fable-5-1", "system": "sys", "prompt": "user" }
+    assert asyncio.run( backend.complete( "claude-fable-5-1", "sys", "user" ) ) == "the reply"  # model-literal: judge ledger records exact model ids
+    assert seen == { "model": "claude-fable-5-1", "system": "sys", "prompt": "user" }  # model-literal: judge ledger records exact model ids
     assert ( backend.name, backend.server_label, backend.temperature_record ) == ( "max-plan", "max-plan", "unsettable:bounded-cc" )
 
 
@@ -221,7 +221,7 @@ def test_the_work_server_backend_passes_temperature_zero_and_names_its_host():
         sent.append( ( model, system_prompt, user_prompt, temperature ) )
         return "reply"
     backend = jd.WorkServerBackend( "work.example", send )
-    assert asyncio.run( backend.complete( "claude-fable-5-1", "sys", "user" ) ) == "reply" and sent == [ ( "claude-fable-5-1", "sys", "user", 0 ) ]
+    assert asyncio.run( backend.complete( "claude-fable-5-1", "sys", "user" ) ) == "reply" and sent == [ ( "claude-fable-5-1", "sys", "user", 0 ) ]  # model-literal: judge ledger records exact model ids
     assert ( backend.name, backend.server_label, backend.temperature_record ) == ( "work-server", "work-server:work.example", 0 )
 
 
@@ -269,7 +269,7 @@ def test_a_verdict_row_has_every_field_and_the_server_label(tmp_path):
     out = run( news[ :1 ], cands, FakeBackend(), hr.Ledger( str( tmp_path / "l" ) ), slot=4 )
     row = out[ "verdicts" ][ 0 ]
     assert sorted( row ) == [ "candidate", "id", "model", "prompt_version", "reason", "server", "slot", "verdict" ]
-    assert ( row[ "model" ], row[ "prompt_version" ], row[ "server" ], row[ "slot" ] ) == ( "claude-fable-5-1", "semdup-test0001", "max-plan", 4 )
+    assert ( row[ "model" ], row[ "prompt_version" ], row[ "server" ], row[ "slot" ] ) == ( "claude-fable-5-1", "semdup-test0001", "max-plan", 4 )  # model-literal: judge ledger records exact model ids
     work = FakeBackend()
     work.server_label = "work-server:work.example"
     assert run( news[ :1 ], cands, work, hr.Ledger( str( tmp_path / "l2" ) ) )[ "verdicts" ][ 0 ][ "server" ] == "work-server:work.example"
@@ -280,7 +280,7 @@ def test_the_prompts_sent_carry_no_scrub_token_no_origin_and_one_definition_bloc
     backend = FakeBackend()
     run( news, cands, backend, hr.Ledger( str( tmp_path / "l" ) ) )
     for model, system, user in backend.calls:
-        assert model == "claude-fable-5-1" and system == jd.SYSTEM_PROMPT
+        assert model == "claude-fable-5-1" and system == jd.SYSTEM_PROMPT  # model-literal: judge ledger records exact model ids
         assert user.count( "<definition_" ) == 1 and "server" not in user and "ARM-WITH" not in user
         bl.assert_blind( system + user, SCRUB )
 
@@ -324,7 +324,7 @@ def test_a_changed_prompt_version_is_a_ledger_miss( tmp_path ):
     assert len( again.calls ) == 1
 
 
-OPUS = { **CFG, "model_id": "claude-opus-5-5" }
+OPUS = { **CFG, "model_id": "claude-opus-5-5" }  # model-literal: judge ledger records exact model ids
 
 
 def test_a_ruling_of_another_model_is_reused_with_no_call_and_every_row_names_the_model_that_ruled_it( tmp_path ):
@@ -334,15 +334,15 @@ def test_a_ruling_of_another_model_is_reused_with_no_call_and_every_row_names_th
     again = FakeBackend()
     out   = run( news[ :1 ], cands, again, hr.Ledger( path ), cfg=OPUS )
     assert again.calls == [] and [ v[ "verdict" ] for v in out[ "verdicts" ] ] == [ v[ "verdict" ] for v in first[ "verdicts" ] ] and len( out[ "verdicts" ] ) == 3
-    assert { ( v[ "model" ], v[ "reused_from_model" ] ) for v in out[ "verdicts" ] } == { ( "claude-fable-5-1", "claude-fable-5-1" ) }, "a Fable ruling never reads as an Opus one"
-    assert out[ "reused" ] == { news[ 0 ][ "id" ]: [ "claude-fable-5-1" ] }
+    assert { ( v[ "model" ], v[ "reused_from_model" ] ) for v in out[ "verdicts" ] } == { ( "claude-fable-5-1", "claude-fable-5-1" ) }, "a Fable ruling never reads as an Opus one"  # model-literal: judge ledger records exact model ids
+    assert out[ "reused" ] == { news[ 0 ][ "id" ]: [ "claude-fable-5-1" ] }  # model-literal: judge ledger records exact model ids
 
 
 def test_a_new_ruling_names_its_model_and_carries_no_reused_from_model_and_reuse_writes_nothing_to_the_ledger( tmp_path ):
     news, cands = world()
     path   = str( tmp_path / "l" )
     first  = run( news[ :1 ], cands, FakeBackend(), hr.Ledger( path ), cfg=OPUS )
-    assert { v[ "model" ] for v in first[ "verdicts" ] } == { "claude-opus-5-5" } and not any( "reused_from_model" in v for v in first[ "verdicts" ] ) and first[ "reused" ] == {}
+    assert { v[ "model" ] for v in first[ "verdicts" ] } == { "claude-opus-5-5" } and not any( "reused_from_model" in v for v in first[ "verdicts" ] ) and first[ "reused" ] == {}  # model-literal: judge ledger records exact model ids
     before = pathlib.Path( path ).read_bytes()
     run( news[ :1 ], cands, FakeBackend(), hr.Ledger( path ), cfg=CFG )
     assert pathlib.Path( path ).read_bytes() == before
@@ -355,11 +355,11 @@ def test_a_shortlist_that_moved_is_reused_when_every_candidate_has_one_saved_ver
     run( [ d ], { d[ "id" ]: ids }, FakeBackend(), hr.Ledger( path ) )
     fewer  = FakeBackend()
     out    = run( [ d ], { d[ "id" ]: ids[ :2 ] }, fewer, hr.Ledger( path ), cfg=OPUS )
-    assert fewer.calls == [] and { v[ "candidate" ] for v in out[ "verdicts" ] } == { ids[ 0 ][ "id" ], ids[ 1 ][ "id" ] } and out[ "reused" ] == { d[ "id" ]: [ "claude-fable-5-1" ] }
+    assert fewer.calls == [] and { v[ "candidate" ] for v in out[ "verdicts" ] } == { ids[ 0 ][ "id" ], ids[ 1 ][ "id" ] } and out[ "reused" ] == { d[ "id" ]: [ "claude-fable-5-1" ] }  # model-literal: judge ledger records exact model ids
     fresh  = definition( "fresh", "def fresh( z ):\n    return z - 1", origin="server" )
     more   = FakeBackend()
     out    = run( [ d ], { d[ "id" ]: [ *ids, fresh ] }, more, hr.Ledger( path ), cfg=OPUS )
-    assert len( more.calls ) == 1 and out[ "reused" ] == {} and not any( "reused_from_model" in v for v in out[ "verdicts" ] ) and { v[ "model" ] for v in out[ "verdicts" ] } == { "claude-opus-5-5" }
+    assert len( more.calls ) == 1 and out[ "reused" ] == {} and not any( "reused_from_model" in v for v in out[ "verdicts" ] ) and { v[ "model" ] for v in out[ "verdicts" ] } == { "claude-opus-5-5" }  # model-literal: judge ledger records exact model ids
 
 
 def test_a_candidate_with_two_different_saved_verdicts_is_not_reused_and_the_judge_is_asked( tmp_path ):
@@ -369,7 +369,7 @@ def test_a_candidate_with_two_different_saved_verdicts_is_not_reused_and_the_jud
     run( [ d ], { d[ "id" ]: ids }, FakeBackend(), hr.Ledger( path ) )
     kept   = hr.Ledger( path )
     other  = [ { "candidate": ids[ 0 ][ "id" ], "verdict": "distinct", "reason": "x" } ]
-    kept.put( hr.ledger_key( jd.STAGE, jd._pair( d, ids[ 1: ] ), CFG[ "prompt_version" ], "claude-sonnet-5-5", 0 ), { "rulings": other } )
+    kept.put( hr.ledger_key( jd.STAGE, jd._pair( d, ids[ 1: ] ), CFG[ "prompt_version" ], "claude-sonnet-5-5", 0 ), { "rulings": other } )  # model-literal: judge ledger records exact model ids
     asked  = FakeBackend()
     run( [ d ], { d[ "id" ]: ids[ :2 ] }, asked, hr.Ledger( path ), cfg=OPUS )
     assert len( asked.calls ) == 1

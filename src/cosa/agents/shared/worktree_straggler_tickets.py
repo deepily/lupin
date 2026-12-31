@@ -659,15 +659,8 @@ class RepositoryStragglerStore:
 
     def amend( self, ticket_id: str, note: str, reason: str ) -> None:
         """Append `note` to a live row's body; a missing or closed row is left alone."""
-        import uuid
-        from cosa.rest.db.database import get_db
-        from cosa.rest.db.repositories.task_repository import TaskRepository
-        with get_db() as session:
-            repo = TaskRepository( session )
-            item = repo.get_by_id_for_update( uuid.UUID( ticket_id ) )
-            if item is None or item.status in ( "done", "dropped" ):
-                return
-            repo.apply_amendment( item, note, actor=ARBITER_ACTOR, authority="standing", now=datetime.now( timezone.utc ), reason=reason )
+        from cosa.rest.db.repositories.task_repository import amend_in_own_session
+        amend_in_own_session( ticket_id, note, ARBITER_ACTOR, reason=reason, skip_statuses=( "done", "dropped" ) )
 
     def drop( self, ticket_id: str, reason: str ) -> None:
         """Move the row to dropped with `reason`; a row already terminal is left alone."""

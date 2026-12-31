@@ -473,8 +473,15 @@ def test_an_unreadable_tester_address_is_unknown_and_points_at_the_secrets_verb(
 
 # ── lib: pfv_kernel_check_verdict (row a863ee87, Sam's review) ───────────────────────────────────────────
 
+# Three kinds of line from the real checker on the test VM, 12 Dec 2026, shortened to two findings.
+SUSPENDED_OUT = "suspended: missing or blank under [Lupin: Testing-GCS]: kernel lupin url\nsuspended: not stated by [Lupin: Testing-GCS] itself: kernel lupin url\nnote : THE CHECK IS SUSPENDED (row 326, Rick, 2026-12-09): 2 would be faults; nothing is refused; --check --enforce gives the verdict\n0 faults in /t under [Lupin: Testing-GCS] are enforced while the check is suspended"
+
+
 @pytest.mark.parametrize( "rc, out, verdict, code", [
     ( "0", "note : x\n0 faults in /t under [Lupin: Testing]", "CLEAN", 0 ),
+    ( "0", SUSPENDED_OUT, "SUSPENDED", 4 ),
+    ( "0", SUSPENDED_OUT.splitlines()[ -1 ], "CLEAN", 0 ),
+    ( "1", SUSPENDED_OUT, "UNCHECKED", 3 ),
     ( "1", "fault: no splainer line: kernel k\n1 faults in /t", "FAULT", 1 ),
     ( "1", "fault: a\nfault: b\n2 faults in /t", "FAULT", 1 ),
     ( "1", "Traceback (most recent call last):\nModuleNotFoundError: x", "UNCHECKED", 3 ),
@@ -568,6 +575,14 @@ def test_a_key_the_kernel_requires_missing_from_the_deployed_settings_blocks_and
     out = _post( venue )
     assert "[FAIL]" in _line( out, "the deployed settings lack a key the Lupin kernel requires" )
     assert "fault: no splainer line: kernel k" in out and "lupin-vm.sh kernel-settings-check" in out
+
+
+def test_findings_of_a_suspended_kernel_check_warn_with_their_count_and_the_settings_are_not_called_complete( venue ):
+    ( venue[ "kernel" ] / KERNEL_CHECKER ).write_text( f"print( {SUSPENDED_OUT!r} )\n" )
+    out  = _post( venue )
+    line = _line( out, "the Lupin kernel's settings check is suspended, and 2 finding(s) above" )
+    assert "[WARN]" in line and "suspended: missing or blank under [Lupin: Testing-GCS]: kernel lupin url" in out
+    assert "carry every key" not in out and "lack a key" not in out
 
 
 @pytest.mark.parametrize( "rc, crash", [ ( "2", "" ), ( "1", "1" ) ] )

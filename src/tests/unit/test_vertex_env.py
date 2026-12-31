@@ -86,7 +86,7 @@ def test_google_application_credentials_defeats_the_project_guard():
 def test_a_disagreeing_anthropic_model_defeats_the_pins():
     """A pin you can override from the environment is a preference, not a pin."""
     with pytest.raises( VertexEnvError ):
-        compose_vertex_env( env={ **CLEAN_ENV, "ANTHROPIC_MODEL": "claude-3-haiku" } )
+        compose_vertex_env( env={ **CLEAN_ENV, "ANTHROPIC_MODEL": "claude-3-haiku" } )  # model-literal: Vertex model pins are about specific ids
 
 
 def test_project_disagreement_refuses_to_launch():
@@ -140,16 +140,16 @@ def test_composition_is_exact():
         "CLAUDE_CODE_USE_VERTEX"         : "1",
         "CLOUD_ML_REGION"                : "global",
         "ANTHROPIC_VERTEX_PROJECT_ID"    : "proj-x",
-        "ANTHROPIC_DEFAULT_OPUS_MODEL"   : "claude-opus-4-8",
-        "ANTHROPIC_DEFAULT_SONNET_MODEL" : "claude-sonnet-5-5",
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL"  : "claude-sonnet-5-5",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL"   : "claude-opus-4-8",  # model-literal: Vertex model pins are about specific ids
+        "ANTHROPIC_DEFAULT_SONNET_MODEL" : "claude-sonnet-5-5",  # model-literal: Vertex model pins are about specific ids
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL"  : "claude-sonnet-5-5",  # model-literal: Vertex model pins are about specific ids
     }
 
 
 def test_region_comes_from_the_vertex_key_not_the_container_deploy_key():
     """
     F-A12: LUPIN_GCP_REGION is the CONTAINER-DEPLOY region (us-central1) — where
-    claude-opus-4-8 is NOT SERVABLE. A shared name is not sameness.
+    claude-opus-4-8 is NOT SERVABLE. A shared name is not sameness.  # model-literal: Vertex model pins are about specific ids
     """
     env = { **CLEAN_ENV, "LUPIN_GCP_REGION": "us-central1" }
     composed = compose_vertex_env( env=env )
@@ -159,7 +159,7 @@ def test_region_comes_from_the_vertex_key_not_the_container_deploy_key():
 
 def test_haiku_slot_rides_the_served_sonnet():
     """No haiku id is served on Vertex, so the slot uses the served sonnet."""
-    assert MODEL_PINS[ "ANTHROPIC_DEFAULT_HAIKU_MODEL" ] == "claude-sonnet-5-5"
+    assert MODEL_PINS[ "ANTHROPIC_DEFAULT_HAIKU_MODEL" ] == "claude-sonnet-5-5"  # model-literal: Vertex model pins are about specific ids
 
 
 def test_explicit_arguments_override_the_environment():
@@ -257,7 +257,7 @@ def test_the_real_environment_is_guarded_too( monkeypatch ):
 def test_uncertified_region_refuses_to_launch():
     """
     The module ACCEPTED any string and exited 0 — including `us-central1`, the DEAD
-    region where claude-opus-4-8 is NOT SERVABLE. The docstring claimed it "enforces
+    region where claude-opus-4-8 is NOT SERVABLE. The docstring claimed it "enforces  # model-literal: Vertex model pins are about specific ids
     a constant certified once". It enforced nothing.
     """
     with pytest.raises( VertexEnvError ) as exc:
@@ -291,31 +291,31 @@ def test_certified_region_passes():
 
 def test_agreeing_model_override_is_harmless():
     """
-    ANTHROPIC_MODEL=claude-opus-4-8 is EXACTLY what the pin asks for. Aborting on it
+    ANTHROPIC_MODEL=claude-opus-4-8 is EXACTLY what the pin asks for. Aborting on it  # model-literal: Vertex model pins are about specific ids
     is the "guard that fires on a valid configuration" bug — fixed once for the
     project vars, and not swept into the sibling category.
     """
-    composed = compose_vertex_env( env={ **CLEAN_ENV, "ANTHROPIC_MODEL": "claude-opus-4-8" } )
-    assert composed[ "ANTHROPIC_DEFAULT_OPUS_MODEL" ] == "claude-opus-4-8"
+    composed = compose_vertex_env( env={ **CLEAN_ENV, "ANTHROPIC_MODEL": "claude-opus-4-8" } )  # model-literal: Vertex model pins are about specific ids
+    assert composed[ "ANTHROPIC_DEFAULT_OPUS_MODEL" ] == "claude-opus-4-8"  # model-literal: Vertex model pins are about specific ids
 
 
 def test_disagreeing_model_override_refuses_to_launch():
     """It OVERRIDES the pin — so a disagreement silently runs a model nobody priced."""
     with pytest.raises( VertexEnvError ) as exc:
-        compose_vertex_env( env={ **CLEAN_ENV, "ANTHROPIC_MODEL": "claude-3-haiku" } )
+        compose_vertex_env( env={ **CLEAN_ENV, "ANTHROPIC_MODEL": "claude-3-haiku" } )  # model-literal: Vertex model pins are about specific ids
     assert "DISAGREES" in str( exc.value )
 
 
 def test_agreeing_small_fast_model_is_harmless():
     composed = compose_vertex_env(
-        env={ **CLEAN_ENV, "ANTHROPIC_SMALL_FAST_MODEL": "claude-sonnet-5-5" }
+        env={ **CLEAN_ENV, "ANTHROPIC_SMALL_FAST_MODEL": "claude-sonnet-5-5" }  # model-literal: Vertex model pins are about specific ids
     )
-    assert composed[ "ANTHROPIC_DEFAULT_HAIKU_MODEL" ] == "claude-sonnet-5-5"
+    assert composed[ "ANTHROPIC_DEFAULT_HAIKU_MODEL" ] == "claude-sonnet-5-5"  # model-literal: Vertex model pins are about specific ids
 
 
 def test_disagreeing_small_fast_model_refuses_to_launch():
     with pytest.raises( VertexEnvError ):
-        compose_vertex_env( env={ **CLEAN_ENV, "ANTHROPIC_SMALL_FAST_MODEL": "claude-3-haiku" } )
+        compose_vertex_env( env={ **CLEAN_ENV, "ANTHROPIC_SMALL_FAST_MODEL": "claude-3-haiku" } )  # model-literal: Vertex model pins are about specific ids
 
 
 # ---------------------------------------------------------------------------
@@ -870,7 +870,7 @@ def test_the_max_pane_guard_catches_the_toggle_key():
 def test_the_max_pane_guard_catches_a_forged_model_pin():
     """C5's forgery, at runtime: a stale pin on a MAX pane is a silent model substitution."""
     with pytest.raises( VertexEnvError ) as exc:
-        pane_guard( env={ "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-0" }, vertex_path=False )
+        pane_guard( env={ "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-0" }, vertex_path=False )  # model-literal: Vertex model pins are about specific ids
     assert "ANTHROPIC_DEFAULT_OPUS_MODEL" in str( exc.value )
 
 
@@ -906,7 +906,7 @@ def test_the_vertex_pane_guard_rejects_an_uncertified_region():
 
 def test_the_vertex_pane_guard_rejects_an_altered_model_pin():
     """A --vertex pane running an unpinned or re-pinned model is a silent substitution."""
-    pane = { **_faithful_vertex_pane(), "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-7" }
+    pane = { **_faithful_vertex_pane(), "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-4-7" }  # model-literal: Vertex model pins are about specific ids
     with pytest.raises( VertexEnvError ) as exc:
         pane_guard( env=pane, vertex_path=True )
     assert "ANTHROPIC_DEFAULT_OPUS_MODEL" in str( exc.value )

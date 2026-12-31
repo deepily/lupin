@@ -5,6 +5,7 @@ Provides a unified endpoint for serving:
 - Deep research reports (markdown)
 - Podcast scripts (markdown)
 - Podcast audio files (mp3)
+- Demo videos (mp4, webm)
 - Other io/ files (pdf, etc.)
 
 Security:
@@ -37,6 +38,8 @@ MEDIA_TYPES = {
     ".yml"  : "text/yaml; charset=utf-8",
     ".mp3"  : "audio/mpeg",
     ".wav"  : "audio/wav",
+    ".mp4"  : "video/mp4",
+    ".webm" : "video/webm",
     ".pdf"  : "application/pdf",
     ".json" : "application/json",
     ".pptx" : "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -55,6 +58,7 @@ INLINE_TYPES = {
     ".pdf",
     ".png", ".jpg", ".jpeg", ".gif", ".webp",
     ".mp3", ".wav",
+    ".mp4", ".webm",
 }
 
 
@@ -93,7 +97,8 @@ async def get_io_file(
         HTTPException 404: File not found
 
     Supported types are markdown files (.md) for research reports and podcast scripts, audio
-    files (.mp3, .wav) for podcast audio, and documents (.pdf, .txt, .json).
+    files (.mp3, .wav) for podcast audio, video files (.mp4, .webm) for demo videos, and documents
+    (.pdf, .txt, .json).
     """
     # Decode the path (FastAPI does this, but be explicit)
     decoded_path = unquote( path )
@@ -252,10 +257,10 @@ async def get_io_file(
         finally:
             os.close( fd )
 
-    # For binary files (audio, pdf, images), use FileResponse
+    # For binary files (audio, video, pdf, images), use FileResponse
     else:
         try:
-            # Inline-renderable types (pdf, png/jpg/gif/webp, mp3/wav) get
+            # Inline-renderable types (pdf, png/jpg/gif/webp, mp3/wav, mp4/webm) get
             # Content-Disposition: inline so the browser renders/plays them
             # in place. Other binary types (.pptx, etc.) default to attachment
             # so they download. `?download=true` is handled above and always

@@ -29,7 +29,7 @@ def _make_config_mgr( overrides=None ):
     overrides = overrides or { }
     defaults = {
         "llm spec key for commons persona disambiguator"  : "kaitchup/phi_4_14b",
-        "commons llm disambiguator fallback model name"   : "claude-haiku-4-5",
+        "commons llm disambiguator fallback model name"   : "stub-haiku-a",
         "commons llm disambiguator timeout seconds"       : 5,
         "commons llm disambiguator confidence floor"      : 0.7,
         "commons llm disambiguator log decisions"         : False,
@@ -303,6 +303,44 @@ def test_phi4_value_error_routes_to_haiku( config_mgr, sample_personas ):
     with _patch_factory( client ):
         d = CommonsLlmDisambiguator( config_mgr )
         assert d.disambiguate( sample_personas, "the R session" ) is None
+
+
+@pytest.mark.parametrize( "error", [
+    Exception( "Error requesting completion: 404 the model does not exist" ),
+    ConnectionRefusedError( "connection refused" ),
+] )
+def test_any_model_call_error_returns_none_and_is_logged( config_mgr, sample_personas, capsys, error ):
+    """A bare client Exception or a refused connection gives no match and a log line."""
+    client = MagicMock()
+    client.run = MagicMock( side_effect=error )
+
+    with _patch_factory( client ):
+        assert CommonsLlmDisambiguator( config_mgr ).disambiguate( sample_personas, "the R session" ) is None
+
+    client.run.assert_called_once()
+    assert f"PHI-4 failed: {type( error ).__name__}" in capsys.readouterr().out
+
+
+def test_a_client_that_cannot_be_built_returns_none( config_mgr, sample_personas, capsys ):
+    """A factory error, such as an unknown spec key, is a model-call error too."""
+    factory = MagicMock()
+    factory.get_client = MagicMock( side_effect=KeyError( "no such spec key" ) )
+
+    with patch( "lupin_mcp.commons_llm_disambiguator.LlmClientFactory", return_value=factory ):
+        assert CommonsLlmDisambiguator( config_mgr ).disambiguate( sample_personas, "the R session" ) is None
+
+    assert "PHI-4 failed: KeyError" in capsys.readouterr().out
+
+
+def test_a_long_model_error_is_cut_in_the_log( config_mgr, sample_personas, capsys ):
+    """A server's error text can repeat the whole prompt, so the log keeps only its start."""
+    client = MagicMock()
+    client.run = MagicMock( side_effect=Exception( "x" * 5000 ) )
+
+    with _patch_factory( client ):
+        CommonsLlmDisambiguator( config_mgr ).disambiguate( sample_personas, "the R session" )
+
+    assert len( capsys.readouterr().out ) < 400
 
 
 def test_haiku_fallback_raises_not_implemented( config_mgr, sample_personas ):

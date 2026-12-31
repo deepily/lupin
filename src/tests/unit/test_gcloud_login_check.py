@@ -167,6 +167,32 @@ def test_a_missing_recipient_counts_as_a_failed_send( capsys ):
     assert notices.sent == [] and "did not arrive" in capsys.readouterr().out
 
 
+def waiting( root, since=STAMP, last_result="promoted" ):
+    """Store a promotion that is waiting for the login."""
+    promoted( root, last_result )
+    path  = root / "io" / "jobs" / "test-promotion" / "state.json"
+    path.write_text( json.dumps( { **json.loads( path.read_text() ), dtp.WAITING_KEY: since } ) )
+
+
+def test_a_waiting_promotion_is_started_once_for_its_flag( tmp_path ):
+    root, starter = checkout( tmp_path ), Starter()
+    waiting( root )
+    assert [ tick( root, Gcloud( WORKS ), Notices(), now=when, starter=starter ) for when in ( NOW, LATER ) ] == [ 0, 0 ]
+    assert starter.calls == [ ( str( root ), NOW ) ] and state_of( root ) == { "restarted_for": STAMP }
+    waiting( root, since="2026-12-01T18:00:02-05:00", last_result=dtp.LOGIN_EXPIRED )
+    tick( root, Gcloud( WORKS ), Notices(), now=HOUR, starter=starter )
+    assert len( starter.calls ) == 2 and state_of( root ) == { "restarted_for": "2026-12-01T18:00:02-05:00" }
+
+
+def test_the_shared_check_takes_a_two_argument_runner():
+    seen = [ ]
+    def runner( argv, timeout ):
+        seen.append( ( argv, timeout ) )
+        return 0, "ya29.secret-value", ""
+    assert gcloud_login.check_login( runner ) == ( gcloud_login.WORKS, "the login works" )
+    assert seen == [ ( [ "gcloud", "auth", "print-access-token" ], 60 ) ]
+
+
 # ── recovery ─────────────────────────────────────────────────────────────
 
 def test_recovery_sends_one_all_clear_and_starts_the_promotion_that_failed_on_the_login( tmp_path ):
@@ -203,6 +229,12 @@ def test_a_promotion_whose_switch_is_not_true_is_never_started( tmp_path, switch
     ( root / glc.INI ).write_text( "[default]\ncron job test-promotion enabled = true\n" )
     assert tick( root, Gcloud( WORKS ), notices, now=HOUR, starter=starter ) == 0
     assert starter.calls == [], "switching it on later starts no old run"
+    tick( root, Gcloud( LAPSED ), notices, now=HOUR, starter=starter )
+    assert tick( root, Gcloud( WORKS ), notices, now=HOUR, starter=starter ) == 0
+    assert starter.calls == [], "nor does a new lapse bring the old run back"
+    promoted( root, dtp.LOGIN_EXPIRED, at="2026-12-01T18:00:02-05:00" )
+    tick( root, Gcloud( WORKS ), notices, now=HOUR, starter=starter )
+    assert len( starter.calls ) == 1, "a later failed run is still started"
 
 
 @pytest.mark.parametrize( "last", [ None, "promoted", "rollback-failed", dtp.VM_FAILED, dtp.DIRTY_REFUSED ] )
@@ -222,11 +254,13 @@ def test_a_run_already_dealt_with_does_not_hide_a_clean_result_from_the_check( t
     assert starter.calls == [] and state_of( root ) == { "restarted_for": STAMP }
 
 
-def test_a_failed_all_clear_keeps_the_lapse_open_and_starts_nothing( tmp_path ):
+def test_a_failed_all_clear_keeps_the_lapse_open_and_still_starts_the_promotion( tmp_path ):
     root, starter = checkout( tmp_path, last_result=dtp.LOGIN_EXPIRED ), Starter()
     tick( root, Gcloud( LAPSED ), Notices(), starter=starter )
     assert tick( root, Gcloud( WORKS ), Notices( status=0 ), now=LATER, starter=starter ) == 3
-    assert starter.calls == [] and "down_since" in state_of( root )
+    assert len( starter.calls ) == 1 and "down_since" in state_of( root )
+    assert tick( root, Gcloud( WORKS ), Notices(), now=HOUR, starter=starter ) == 0
+    assert len( starter.calls ) == 1 and "down_since" not in state_of( root )
 
 
 def test_a_lapse_that_was_never_announced_closes_without_a_message_and_still_starts_the_promotion( tmp_path ):
@@ -274,3 +308,20 @@ def test_main_defaults_read_the_process_environment_and_the_project_root( monkey
     monkeypatch.setattr( glc.cu, "get_project_root", lambda: str( tmp_path ) )
     assert glc.main( runner=Gcloud( WORKS ), start=Starter() ) == 0
     assert state_of( tmp_path ) == { }
+
+
+def test_a_lapse_after_a_start_lets_the_same_wait_start_again( tmp_path ):
+    root, starter = checkout( tmp_path ), Starter()
+    waiting( root )
+    for gcloud, when in ( ( WORKS, NOW ), ( LAPSED, LATER ), ( WORKS, HOUR ) ):
+        tick( root, Gcloud( gcloud ), Notices(), now=when, starter=starter )
+    assert starter.calls == [ ( str( root ), NOW ), ( str( root ), HOUR ) ]
+
+
+def test_a_failed_all_clear_still_starts_the_waiting_promotion( tmp_path ):
+    root, starter = checkout( tmp_path ), Starter()
+    waiting( root )
+    tick( root, Gcloud( LAPSED ), Notices(), starter=starter )
+    assert tick( root, Gcloud( WORKS ), Notices( status=500 ), now=LATER, starter=starter ) == 3
+    assert starter.calls == [ ( str( root ), LATER ) ]
+    assert "down_since" in state_of( root ) and state_of( root )[ "restarted_for" ] == STAMP

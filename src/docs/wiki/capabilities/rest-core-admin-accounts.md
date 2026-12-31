@@ -3,7 +3,7 @@ capability: rest-core-admin-accounts
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.admin_service.list_users@64aba9ecb6
-  - cosa.rest.admin_service.get_user_details@01daf12be7
+  - cosa.rest.admin_service.get_user_details@192d61a3fb
   - cosa.rest.admin_service.update_user_roles@7798ad9dd3
   - cosa.rest.admin_service.toggle_user_status@2852a51d4d
   - cosa.rest.admin_service.admin_reset_password@e196bfd823

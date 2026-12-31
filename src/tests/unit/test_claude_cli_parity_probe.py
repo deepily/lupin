@@ -105,3 +105,48 @@ def test_the_probe_reports_through_the_callers_say_functions_as_the_preflight_do
 def test_the_preflight_sources_the_probe_and_calls_it_without_failing_the_run():
     text = open( ROOT + "/src/scripts/preflight-test-container.sh" ).read()
     assert 'source "$(dirname "${BASH_SOURCE[0]}")/lib/claude-cli-parity-probe.sh"' in text and 'probe_claude_cli_parity "${CONTAINER}" || true' in text
+
+
+REBUILD = ( "DOCKER_BUILDKIT=1 docker build -f docker/lupin/Dockerfile -t lupin:<next>-candidate .",
+            "docker compose up -d --force-recreate lupin-rest-dev" )
+
+
+def test_the_version_gap_remedy_names_the_rebuild_and_recreate_commands( tmp_path ):
+    done = _probe( _shims( tmp_path, "2.1.317", "2.1.161" ) )
+    assert [ c for c in REBUILD if c not in done.stdout ] == [], done.stdout
+
+
+def _tree( tmp_path, pin='"claude-agent-sdk==0.2.190",' ):
+    ( tmp_path / "pyproject.toml" ).write_text( f"dependencies = [\n    {pin}\n]\n" )
+    return str( tmp_path )
+
+
+def _sdk( tmp_path, image, **kwargs ):
+    path = _shims( tmp_path, "2.1.317", image )
+    return _run( [ "bash", "-c", f"set -euo pipefail; source {PROBE}; probe_image_sdk_pin lupin-rest-dev {_tree( tmp_path, **kwargs )}" ], path )
+
+
+def test_an_image_whose_sdk_is_the_pinned_one_is_ok( tmp_path ):
+    done = _sdk( tmp_path, "0.2.190" )
+    assert done.returncode == 0 and done.stdout == "[OK] lupin-rest-dev carries claude-agent-sdk 0.2.190, the pinned version\n", done.stdout + done.stderr
+
+
+def test_an_image_behind_the_pin_warns_with_the_rebuild_and_recreate_commands( tmp_path ):
+    done = _sdk( tmp_path, "0.2.177" )
+    assert done.returncode == 0, done.stderr
+    assert "[WARN] lupin-rest-dev carries claude-agent-sdk 0.2.177, pyproject.toml pins 0.2.190" in done.stdout
+    assert [ c for c in REBUILD if c not in done.stdout ] == [], done.stdout
+
+
+@pytest.mark.parametrize( "image, kwargs, words", [
+    ( "",        {},                      "could not read claude-agent-sdk in lupin-rest-dev" ),
+    ( "0.2.190", { "pin" : '"fastapi",' }, "names no single claude-agent-sdk pin" ),
+] )
+def test_a_comparison_it_cannot_make_warns_and_never_passes( tmp_path, image, kwargs, words ):
+    done = _sdk( tmp_path, image, **kwargs )
+    assert done.returncode == 0 and words in done.stdout and "[OK]" not in done.stdout, done.stdout + done.stderr
+
+
+def test_the_test_preflight_runs_the_image_comparison():
+    text = open( ROOT + "/src/scripts/preflight-test-container.sh", encoding="utf-8" ).read()
+    assert 'probe_image_sdk_pin "${CONTAINER}" "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )/../.." && pwd )"' in text

@@ -2,7 +2,7 @@
 capability: worktree-lifecycle
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.utils.seat_worktree.provision_seat_worktree@eed42d08b9
+  - cosa.utils.seat_worktree.provision_seat_worktree@ad43823a7c
   - cosa.utils.worktree_artifacts.provision_worktree_artifacts@fd62ae8430
   - cosa.agents.shared.worktree_context.WorktreeContext@9da0f9e58e
   - cosa.agents.shared.worktree_context.has_dangling_git_link@e5e3ce902c
@@ -18,7 +18,7 @@ pins:
 Git worktrees are made for each spawned seat and for each BFE or TFE job. They are removed by the seat teardown, the reaper and the arbiter's janitor. Seat trees live under the main checkout's `.claude/worktrees`. The job sandbox root is an INI value that ships as `.claude/worktrees`. The fix pipelines that use them are [[fix-expediter-bfe]] and [[fix-expediter-tfe]]. The janitor runs inside the [[heartbeat-arbiter]].
 
 ## Making a tree
-- `provision_seat_worktree` runs `provision-seat-worktree.sh`. That script adds `.claude/worktrees/seat-<slug>` with `git worktree add --detach` at the main checkout's HEAD and locks it as `lupin-seat:<seat name>`.
+- `provision_seat_worktree` runs `provision-seat-worktree.sh`. That script adds `.claude/worktrees/seat-<slug>` with `git worktree add --detach` at the main checkout's HEAD and locks it as `lupin-seat:<seat name>`. With `base_tree`, a run's tree, the seat tree is cut from that tree's head. A tree already at the seat's path is not reused: the status is `leftover` and it is named in `leftover_tree`.
 - It reuses a registered tree but answers `occupied` when a process has its working directory inside, or the tree is dirty with no newer memento. `spawn_sessions` then tries the next index.
 - If provisioning fails, the seat runs in the spawn's own work directory.
 - `provision_worktree_artifacts` symlinks `node_modules`, `src/scripts/cloud-run.env` and the Terraform providers cache from the main checkout. Nothing else is linked, and a missing source is reported but does not fail the script.

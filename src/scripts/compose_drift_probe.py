@@ -55,6 +55,7 @@ LABEL_CONFIG_FILES = "com.docker.compose.project.config_files"
 LABEL_SERVICE      = "com.docker.compose.service"
 LABEL_WORKING_DIR  = "com.docker.compose.project.working_dir"
 LABEL_PROJECT      = "com.docker.compose.project"
+LABEL_ENV_FILES    = "com.docker.compose.project.environment_file"
 
 RECREATE_ARG_PREFIX = "RECREATE_ARG="
 
@@ -238,13 +239,17 @@ def run_json( argv, env=None ):
         - returns the parsed JSON
 
     Raises:
-        - RuntimeError naming the command and its stderr when it exits non-zero
+        - RuntimeError naming the step and exit code when it exits non-zero, tagged
+          "(permission denied)" when that is the cause. It never carries stderr: compose
+          quotes the text it could not parse, and that text can be a secret from an env file
         - ValueError (json.JSONDecodeError) when stdout is not JSON
         - OSError when the executable cannot be run
     """
     result = subprocess.run( argv, capture_output=True, text=True, timeout=30, env=env )
     if result.returncode != 0:
-        raise RuntimeError( f"{' '.join( argv[ :3 ] )} exited {result.returncode}: {result.stderr.strip()[ :300 ]}" )
+        step   = "docker compose config" if argv[ :2 ] == [ "docker", "compose" ] else " ".join( argv[ :2 ] )
+        denied = " (permission denied)" if "permission denied" in result.stderr.lower() else ""
+        raise RuntimeError( f"{step} exited {result.returncode}{denied}" )
     return json.loads( result.stdout )
 
 
@@ -256,7 +261,7 @@ def compose_argv( labels ):
         - labels are the container's Config.Labels
 
     Ensures:
-        - names the project, its directory and every config file from the container's own
+        - names the project, its directory, every env file and every config file from the container's own
           labels, never the caller's tree. The probe renders with this prefix and the bounce
           script recreates with it, so both act on the same compose tree. Before this, the
           recreate used $LUPIN_ROOT: run from a worktree, that compares one tree and recreates
@@ -267,6 +272,10 @@ def compose_argv( labels ):
     """
     argv = [ "docker", "compose", "--project-name", labels[ LABEL_PROJECT ],
              "--project-directory", labels[ LABEL_WORKING_DIR ] ]
+    # Present only when the container was created with --env-file. Without it a compose file that
+    # requires a variable from that file cannot be rendered at all.
+    for env_file in ( labels.get( LABEL_ENV_FILES ) or "" ).split( "," ):
+        if env_file: argv += [ "--env-file", env_file ]
     for config_file in labels[ LABEL_CONFIG_FILES ].split( "," ):
         argv += [ "-f", config_file ]
     return argv

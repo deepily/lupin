@@ -12,7 +12,7 @@ A login that has expired, a rate limit, an unavailable service or a spent call c
 import json
 
 from cosa.agents.io_models.utils.json_object_recovery import recover_json_object
-from cosa.config.configuration_manager import ConfigurationManager
+from cosa.agents.shared.config_loader import required_model_id
 from cosa.repo.doc_lint import model_transport
 from cosa.rest.db.repositories.answer_meaning_repository import ACT_KINDS, SCHEMA_VERSION_V2
 
@@ -69,12 +69,12 @@ def model_id():
     Read the model the labeller runs on from the INI.
 
     Ensures:
-        - returns the value of the key named by MODEL_KEY
+        - returns the model id the key named by MODEL_KEY gives; a tier name such as `opus` returns that tier's id
 
     Raises:
-        - MissingConfigKeyError if the key is missing or blank
+        - MissingConfigKeyError if the key, or its tier's key, is missing or blank
     """
-    return ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ).get_required( MODEL_KEY )
+    return required_model_id( MODEL_KEY )
 
 
 def annotator_of( model ):

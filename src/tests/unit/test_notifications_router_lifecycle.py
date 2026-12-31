@@ -30,6 +30,7 @@ Fixture: `tests.helpers.notifications_endpoint_harness`.
 """
 
 import uuid
+from types import SimpleNamespace
 
 import pytest
 
@@ -296,18 +297,33 @@ class TestDeletingOne:
 
     _URL = f"/api/notifications/{_NID}"
 
+    @staticmethod
+    def _holding_the_callers_item( harness ):
+        """
+        Program the queue to hold the item for the caller.
+
+        The handler removes a queue item only for its owner, so it reads the item first.
+        """
+        return harness.queue.strict().returns( "get_by_id_hash", SimpleNamespace( user_id=harness.user_id ) )
+
     def test_a_true_return_is_a_200( self, harness ):
-        harness.queue.strict().returns( "delete_by_id_hash", True )
+        self._holding_the_callers_item( harness ).returns( "delete_by_id_hash", True )
         r = harness.client.delete( self._URL )
         assert_no_accidental_500( r )
         assert r.status_code == 200
         assert r.json()[ "notification_id" ] == _NID
 
     def test_a_FALSE_return_is_a_404( self, harness ):
-        harness.queue.strict().returns( "delete_by_id_hash", False )
+        self._holding_the_callers_item( harness ).returns( "delete_by_id_hash", False )
         r = harness.client.delete( self._URL )
         assert r.status_code == 404
         assert _NID in r.json()[ "detail" ]
+
+    def test_another_users_item_is_a_404_and_is_not_deleted( self, harness ):
+        harness.queue.strict().returns( "get_by_id_hash", SimpleNamespace( user_id="someone-else" ) )
+        r = harness.client.delete( self._URL )
+        assert r.status_code == 404
+        harness.queue.assert_only_called( "get_by_id_hash" )
 
     def test_the_delete_is_keyed_by_the_id_HASH( self, harness ):
         """
@@ -315,13 +331,14 @@ class TestDeletingOne:
         assertion: a handler reaching for a plain `delete` would remove a different
         row, or none, and still return a perfectly ordinary 200.
         """
-        harness.queue.strict().returns( "delete_by_id_hash", True )
+        self._holding_the_callers_item( harness ).returns( "delete_by_id_hash", True )
         harness.client.delete( self._URL )
-        harness.queue.assert_only_called( "delete_by_id_hash" )
+        harness.queue.assert_only_called( "get_by_id_hash", "delete_by_id_hash" )
+        assert harness.queue.call_to( "get_by_id_hash" ).first    == _NID
         assert harness.queue.call_to( "delete_by_id_hash" ).first == _NID
 
     def test_a_queue_fault_is_a_500( self, harness ):
-        harness.queue.strict().raises( "delete_by_id_hash", RuntimeError( "boom" ) )
+        self._holding_the_callers_item( harness ).raises( "delete_by_id_hash", RuntimeError( "boom" ) )
         assert harness.client.delete( self._URL ).status_code == 500
 
 

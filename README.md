@@ -14,7 +14,7 @@
 
 `FastAPI` | `Voice I/O` | `PEFT/LoRA` | `PostgreSQL + pgvector` | `Claude Agent SDK` | `MCP Protocol`
 
-Current version: **v0.2.5** (dev) | License: Apache 2.0 (the `LICENSE` file)
+Current version: **v0.2.6** (dev) | License: Apache 2.0 (the `LICENSE` file)
 
 ---
 
@@ -32,7 +32,7 @@ I can't type. That constraint is why this isn't a position paper. Since March 20
 
 ## Came here from the articles?
 
-- **The workflow corpus** -- 51 canonical workflow documents in [planning-is-prompting](https://github.com/deepily/planning-is-prompting/tree/main/workflow), the methodology repo this one runs on. In-repo: [agentic-voice-workflow.md](src/workflow/agentic-voice-workflow.md).
+- **The workflow corpus** -- 51 canonical workflow documents in [planning-is-prompting](https://github.com/deepily/planning-is-prompting/tree/main/workflow), the methodology repo this one runs on. In-repo: `.claude/skills/agentic-voice-workflow/SKILL.md`.
 - **The SWE team role definitions** -- `.claude/skills/spin-up-swe-team/SKILL.md` is the activation. The per-role charters it slices from are [workflow/swe-team-roles.md](https://github.com/deepily/planning-is-prompting/blob/main/workflow/swe-team-roles.md).
 - **Escalation and human-in-the-loop** -- two different ladders. The agent one is each agent's voice gates, which ask me before it acts. The fleet one -- what a manager may do without asking me, and what it may never do -- is [workflow/manager-autonomy.md](https://github.com/deepily/planning-is-prompting/blob/main/workflow/manager-autonomy.md).
 - **The cascade reviews** -- [plan-review-cascaded.md](.claude/commands/plan-review-cascaded.md) is the procedure; the transcripts of real cascades, findings and all, are in [src/rnd/v0.2.0/](src/rnd/v0.2.0/).
@@ -108,11 +108,20 @@ Voice flows end-to-end: browser microphone through agent execution into Claude C
 
 ---
 
-## What's New in v0.2.5
+## What's New in v0.2.6
 
-v0.2.5 ran from 29 November to 6 December 2026. Lupin's code-health tools now run on the lupin-mobile app and the kernel repos, with Dart support. They are the duplicate check, reuse review, wiki librarian, search vectors, shadow audit and doc lint. They are also an installable package that any registered repo can take on with one command. Each seat now publishes what it is doing to a fleet map in both web clients. The trust system is gone, and one approved-job door replaces the podcast-for-Rick doors. All 15 rows of the merge pyramid passed on 6 December.
+v0.2.6 ran from 6 to 31 December 2026. Lupin can now show its work: an important UI fix ships with a recorded, narrated video, and a process can become a short animated explainer. It built the harness for an experiment that asks whether reuse tools make agents write fewer duplicates. Seats on the dev server and the test VM can message each other. The job queue survives restarts and stays cleared when cleared. All 15 rows of the merge pyramid passed on 31 December.
 
-Full highlights: [WHATS-NEW.md](WHATS-NEW.md) · per-version summaries: [VERSION-HISTORY.md](VERSION-HISTORY.md) · per-feature detail: [CHANGELOG.md](CHANGELOG.md)
+### ▶ [Watch: Your PR is a postmortem](https://drive.google.com/file/d/1k9y0h2Kk5tfaf6tbngPEAgzSPTBWsIXg/view?usp=drivesdk)
+
+Human attention before and after Lupin AF, in 3 minutes 35 seconds. Humans moved from blocking every step, into planning and using. Lupin drew, checked and narrated this video itself.
+
+**Also worth a look:**
+
+- ▶ [How a cascaded plan review works](https://drive.google.com/file/d/1jr66gDvEuAmYrWB8C8NwnEw0A2gMn51W/view?usp=drivesdk), 79 seconds on the step that attacks a plan before anything is built.
+- ▶ [How the code reuse check works](https://drive.google.com/file/d/1_deSRF2EwT_ZnCAXR5Wr-w02yLWAo1xT/view?usp=drivesdk), 3 minutes 26 seconds on how Lupin avoids writing the same function twice. The [document behind it](src/docs/explainers/2026.12.31-how-the-code-reuse-check-works-explainer.md) says what the check cannot promise.
+
+Full highlights: [WHATS-NEW.md](WHATS-NEW.md) · per-version summaries: [VERSION-HISTORY.md](VERSION-HISTORY.md) · older per-feature detail, up to v0.1.5: [CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -278,7 +287,7 @@ claude mcp add cosa-voice -- python ${LUPIN_ROOT}/src/lupin_mcp/cosa_voice_mcp.p
 - [Notification API](src/docs/notification-api.md) — comprehensive notification reference with Mermaid diagrams
 - [CJ Flow Packaging Guide](src/rnd/v0.1.4/2026.02.12-cj-flow-bounded-job-packaging-guide.md) — how to add new QueueableJob types
 - [cosa-voice MCP Server](src/lupin_mcp/README.md) — MCP server setup and tool reference
-- [Agentic Voice Workflow](src/workflow/agentic-voice-workflow.md) — building new agents with voice I/O
+- Agentic Voice Workflow, `.claude/skills/agentic-voice-workflow/SKILL.md` — building new agents with voice I/O
 - [Fleet Liveness & Task-Store Architecture](src/docs/fleet-liveness-and-task-store-architecture.md) — one store, three readers; heartbeat holds; the arbiter and how to bounce it
 - [The Worker-Poke Flag Is On and Cannot Fire](src/rnd/v0.2.0/2026.08.15-worker-poke-flag-cannot-fire.md) — why enabling worker pokes changed nothing: `stuck` means repeated cap-reached, and the staleness tier is manager-only
 - [Cost Model: Bounded CC vs Firewalled SDK](src/docs/cost-model-bounded-cc-vs-firewalled-sdk.md) — which LLM path an agent lands on, and why
@@ -311,9 +320,9 @@ Bug Fix Expediter (dead-job auto-recovery), Test Fix Expediter (test-failure aut
 
 ## Version history
 
-**v0.2.0** (August 2026, in progress) — The demo that had to survive a real room. A vague spoken request ("make me a podcast about that thing I was researching") driven end to end through the Runtime Argument Expeditor. It came with first-turn document disambiguation, a shared keyword pre-filter and hard cap on the fuzzy matcher. The search-paths key was emptied after `/src` was found flooding the matcher with 6,670 candidates. Human approval gates for podcast and presentation now **fail open**. They wait 600 seconds, a timeout resolves the default, and the prompt discloses that silence continues. This was proven live on `:8000` in both the human-answered and silent-timeout directions. A floating in-tab podcast overlay ("Play Here") plays a finished episode without leaving presentation mode. Real playback is asserted under a genuine click gesture. Presentation gained an author-set slide-count override and up-front chunking of large decks behind a pinned progress bubble. It also gained a fix for a truncation detector that was failing open on an unknown `stop_reason`. Cross-session DM verbosity became its own experiment. It had a two-arm pilot, a quality judge, and a **literal freeze protocol** (extract → placehold → validate → restore). The protocol has 494 tests, a byte-exact identity round-trip across all 2,951 real messages, and every guard falsified by revert. Root causes were not where anyone looked. An empty podcast script came from a curly brace in the model's closing remarks. A demo crash was caused by that morning's own label fix. Spanish prosody was **refuted** as marker loss when it was a measurement bug. 24 ungated disambiguation tests were found and closed, and 33 stray heartbeat holds were swept. The second half of the branch turned the instruments on themselves. Every test tier now reports the sha it **started** on as well as the one it ended on. A run straddling a mid-run commit says so rather than averaging two trees. The coverage frame widened from `cosa` alone to six packages by directory path. It pulled **~40,581 previously invisible lines** into a denominator that had been passing green without them. They were the heartbeat/Stop-hook, the MCP server and the arbiter. A `--cov` run with no isolated data file is now **refused outright** after a shared file let one tier report 96.59% with ~28,000 statements missing. A conftest loading twice was found to have made **every network-access marker in the repo inert** on a directory run. Cancelled jobs were found resurrecting across a restart, including a metered 105-minute evaluation. V1 was excised in one deliberate pass. **29,167 tests, 98.46% coverage.**
+**v0.2.6** (6 – 31 December 2026) — Lupin can now show its work. An important UI fix ships with a recorded, narrated video. A process can become a short animated explainer. It built the harness for an experiment that asks whether reuse tools make agents write fewer duplicates. Seats on the dev server and the test VM can message each other. The job queue survives restarts and stays cleared when cleared. All 15 rows of the merge pyramid passed on 31 December.
 
-*Earlier releases (v0.1.9 back to v0.1.3) have moved to [VERSION-HISTORY.md](VERSION-HISTORY.md).*
+*Earlier releases (v0.2.5 back to v0.1.3) are in [VERSION-HISTORY.md](VERSION-HISTORY.md). The current release's full narrative is in [WHATS-NEW.md](WHATS-NEW.md).*
 
 [Full changelog](CHANGELOG.md)
 
@@ -321,7 +330,7 @@ Bug Fix Expediter (dead-job auto-recovery), Test Fix Expediter (test-failure aut
 
 ## Project status
 
-Lupin is an active research platform at v0.2.4 (dev). Developed by a solo engineer, it combines voice-first agent orchestration and PEFT fine-tuning into a production-grade stack. The stack is backed by 62,368 automated tests across seven tiers (Python unit, TypeScript unit, WebSocket, smoke, integration, Playwright E2E, parity oracle). It has full CI discipline and a FastAPI + PostgreSQL + pgvector architecture. Lupin has evolved from single-user PoC sketches into a multi-user platform running on GCP. The refactorings were ambitious and were made possible by Claude Code and the [Planning is Prompting](https://github.com/deepily/planning-is-prompting) methodology.
+Lupin is an active research platform at v0.2.6 (dev). Developed by a solo engineer, it combines voice-first agent orchestration and PEFT fine-tuning into a production-grade stack. The stack is backed by 62,368 automated tests, counted on 4 November 2026, across seven tiers. The tiers are Python unit, TypeScript unit, WebSocket, smoke, integration, Playwright E2E and parity oracle. It has full CI discipline and a FastAPI + PostgreSQL + pgvector architecture. Lupin has evolved from single-user PoC sketches into a multi-user platform running on GCP. The refactorings were ambitious and were made possible by Claude Code and the [Planning is Prompting](https://github.com/deepily/planning-is-prompting) methodology.
 
 ---
 
@@ -432,7 +441,7 @@ Each band below is a talk that could exist.
 
 **The automate-everything test pyramid**
 
-- 62,368 test cases across seven tiers
+- 62,368 test cases across seven tiers, counted on 4 November 2026
 - Python unit
 - TypeScript unit
 - integration

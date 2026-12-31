@@ -2,7 +2,7 @@
 """
 Tests for the dev container's Claude login check.
 
-Three doors read the one expiry field. None reads a token or calls the CLI, because a call would refresh the login.
+Three doors read the expiry and the refresh token's length. None reads a token.
 
     lib/claude-login-probe.sh        the shared probe, sourced by the other two
     check-claude-login.sh            standalone, default container lupin-rest-dev
@@ -48,7 +48,7 @@ def _fake_docker( bin_dir ):
         '  inspect) date -u +%Y-%m-%dT%H:%M:%S.000000000Z; exit 0 ;;\n'
         'esac\n'
         'case "$*" in\n'
-        '  *expiresAt*) if [ -n "${FAKE_EXPIRES_FAIL:-}" ]; then echo "KeyError" >&2; exit 1; fi; echo "$FAKE_EXPIRES"; exit 0 ;;\n'
+        '  *expiresAt*) if [ -n "${FAKE_EXPIRES_FAIL:-}" ]; then echo "KeyError" >&2; exit 1; fi; echo "108 $FAKE_EXPIRES"; exit 0 ;;\n'
         'esac\n'
         'exit 0\n' )
     path.chmod( path.stat().st_mode | stat.S_IXUSR )
@@ -113,11 +113,12 @@ def test_an_unreachable_docker_daemon_exits_two( tmp_path ):
     assert done.returncode == 2 and "docker daemon not reachable" in done.stdout
 
 
-def test_the_check_reads_the_expiry_field_once_and_never_a_token_or_the_cli( tmp_path ):
+def test_the_check_reads_the_login_once_and_takes_no_token_and_calls_no_cli( tmp_path ):
     _standalone( tmp_path, expires=FAR_AHEAD )
     log = _docker_log( tmp_path )
     assert len( [ l for l in log.splitlines() if "expiresAt" in l ] ) == 1, log
-    for forbidden in ( "accessToken", "refreshToken", "claude -p", "claude --" ):
+    assert log.count( "refreshToken" ) == log.count( "len( v.get( 'refreshToken' ) or '' )" ) == 1, log
+    for forbidden in ( "accessToken", "claude -p", "claude --" ):
         assert forbidden not in log, log
 
 

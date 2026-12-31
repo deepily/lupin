@@ -524,6 +524,11 @@ def test_a_server_without_the_key_variable_reports_key_unreadable_and_makes_no_c
     assert rt.check_exists_impl( N( "empty" ), ctx_for( env, None ), language="all" )[ "cause" ] == "KEY_UNREADABLE" and seen == []
 
 
+def unledgered_live():
+    """Ensures: returns the unpacked path's live transport, which prepare no longer builds."""
+    return rt.LiveJevTransport( budget=jev_transport.CallBudget( rt.DEFAULT_CALL_BUDGET ) )
+
+
 def test_with_the_variable_set_the_live_transport_is_used_through_the_one_http_path( env, monkeypatch ):
     need = N( "live" )
     fake = FakeJev( { FEEDS_TEXT: resp( 0.95, 0.03, 0.02 ) }, need=need )
@@ -533,7 +538,7 @@ def test_with_the_variable_set_the_live_transport_is_used_through_the_one_http_p
         return 200, json.dumps( fake.post( json.loads( body ) ) )
     monkeypatch.setenv( jev_transport.KEY_VARIABLE, "fake-key-value" )
     monkeypatch.setattr( jev_transport, "_post", door )
-    r = rt.check_exists_impl( need, ctx_for( env, None ), language="all" )
+    r = rt.check_exists_impl( need, ctx_for( env, unledgered_live() ), language="all" )
     assert ( r[ "verdict" ], r[ "cause" ] ) == ( "REUSE", None ) and fake.unexpected == []
     assert len( seen ) == 3 and all( u == jev_transport.URL and h[ "Authorization" ] == "Bearer fake-key-value" for u, h in seen )
     assert "fake-key-value" not in json.dumps( r )                                                 # the key never reaches a receipt
@@ -555,7 +560,7 @@ def test_a_refused_key_stops_all_later_http_calls_and_every_entry_becomes_call_f
     seen = []
     monkeypatch.setenv( jev_transport.KEY_VARIABLE, "wrong" )
     monkeypatch.setattr( jev_transport, "_post", live_post( [ ( 401, "no" ) ], seen ) )
-    r = rt.check_exists_impl( N( "refused" ), ctx_for( env, None ), language="all" )
+    r = rt.check_exists_impl( N( "refused" ), ctx_for( env, unledgered_live() ), language="all" )
     assert ( r[ "verdict" ], r[ "cause" ] ) == ( "UNCERTAIN_READ_SOURCE", "CALL_FAILED" )
     assert 1 <= len( seen ) <= rt.WORKERS                                                          # bounded by calls already in flight, never entries x retries
     t = rt.LiveJevTransport( post_fn=live_post( [ ( 401, "no" ) ], seen ), environ={ jev_transport.KEY_VARIABLE: "k" } )
@@ -916,7 +921,7 @@ def test_a_refused_sweep_returns_a_verdict_and_receipt_that_never_carry_the_key(
     sentinel = "sentinel-key-4d2b8e6a90"
     monkeypatch.setenv( jev_transport.KEY_VARIABLE, sentinel )
     monkeypatch.setattr( jev_transport, "_post", live_post( [ ( 401, "no" ) ] ) )
-    r = rt.check_exists_impl( N( "leak" ), ctx_for( env, None ), language="all" )
+    r = rt.check_exists_impl( N( "leak" ), ctx_for( env, unledgered_live() ), language="all" )
     assert r[ "cause" ] == "CALL_FAILED"
     stored = "".join( p.read_text( encoding="utf-8" ) for p in receipts( env ) )
     out, err = capsys.readouterr()

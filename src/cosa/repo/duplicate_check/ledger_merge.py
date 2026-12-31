@@ -29,12 +29,12 @@ def version_of( binding ):
 
 def strip_version( binding ):
     """
-    Remove the Claude Code version from a ledger binding.
+    Remove the Claude Code and agy versions from a ledger binding.
 
     Requires:
         - binding is a ledger binding string, or None
     Ensures:
-        - returns the binding as the daily ledger binds it, with the binary path, backend and server and no version; None gives None
+        - returns the binary path, backend and server with no version, as two bindings are compared; None gives None
     """
     return None if binding is None else proof_cli._VERSION.sub( "", binding )
 

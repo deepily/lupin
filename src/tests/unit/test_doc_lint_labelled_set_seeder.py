@@ -22,10 +22,10 @@ from cosa.repo.doc_lint import model_transport as mt
 SL       = s.load_stoplist( s.DEFAULT_STOPLIST )
 SMALL    = { "pairs": 15, "delete": 4, "weaken": 5, "short": 2, "class_floor": 1, "relocate": 2, "paraphrase": 4 }
 SIZES    = json.dumps( { "gate": SMALL, "dev": SMALL } )
-FABLE    = "claude-fable-5-1"
-EXTRACT  = "claude-sonnet-5-5"
-JUDGE    = "claude-haiku-4-5-20251001"
-ESCAL    = "claude-opus-5-5"
+FABLE    = "stub-fable-a"
+EXTRACT  = "stub-sonnet-a"
+JUDGE    = "stub-haiku-a"
+ESCAL    = "stub-opus-a"
 
 
 def docstring( n, filler ):
@@ -952,9 +952,9 @@ def test_fix3_a_ledger_row_from_another_model_or_prompt_is_refused_with_the_diff
     good = { "task_id": "t1", "model": FABLE, "prompt_hash": s.prompt_hash() }
     s.check_ledger_identity( [ good, dict( good, task_id = "t2" ) ] )
     s.check_ledger_identity( [] )
-    with pytest.raises( ValueError, match="t2 was written by model 'other', not 'claude-fable-5-1'" ): s.check_ledger_identity( [ good, dict( good, task_id = "t2", model = "other" ) ] )
+    with pytest.raises( ValueError, match="t2 was written by model 'other', not 'stub-fable-a'" ): s.check_ledger_identity( [ good, dict( good, task_id = "t2", model = "other" ) ] )
     with pytest.raises( ValueError, match="t2 was written by model" ): s.check_ledger_identity( [ good, dict( good, task_id = "t2", model = "other" ) ], FABLE )
-    with pytest.raises( ValueError, match="t1 was written by model 'claude-fable-5-1', not 'x'" ): s.check_ledger_identity( [ good ], "x" )
+    with pytest.raises( ValueError, match="t1 was written by model 'stub-fable-a', not 'x'" ): s.check_ledger_identity( [ good ], "x" )
     with pytest.raises( ValueError, match="prompt hash 'old'" ): s.check_ledger_identity( [ dict( good, prompt_hash = "old" ) ] )
     with pytest.raises( ValueError, match="prompt hash None" ): s.check_ledger_identity( [ { "task_id": "t1", "model": FABLE } ] )
 
@@ -1018,7 +1018,7 @@ def test_resuming_a_consistent_ledger_under_a_different_writer_model_is_refused_
     tmp_path, shared = planned
     base = tmp_path / "out"
     assert s.main( write_args( base, shared, approved="1000" ), query_fn=Writer() ) == 0
-    other = "claude-fable-5-2"
+    other = "stub-fable-b"
     before = mt.calls_used( other, str( shared ) )
     rows = s.read_jsonl( str( base / "dev" / "writer_ledger.jsonl" ) )
     s.write_jsonl( str( base / "dev" / "writer_ledger.jsonl" ), rows[ :-1 ] )      # one task still pending, so a resume would call
@@ -1258,7 +1258,7 @@ def test_the_hold_also_lowers_the_cap_the_transport_enforces_while_the_run_goes(
 
 # ---- review 1 of row 8a2de64c: the reserve and the gate are written by one model under one prompt --------
 
-OTHER_WRITER = "claude-fable-5-2"
+OTHER_WRITER = "stub-fable-b"
 
 
 def write_split( gate_root, shared, split, **over ):

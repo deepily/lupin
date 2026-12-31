@@ -77,7 +77,7 @@ class TestModelRegistry( unittest.TestCase ):
         models = self.reg.list_all_models()
         self.assertEqual( len( models ), 9 )                 # 9 default models
         self.assertIn( "gpt-4", models )
-        self.assertIn( "claude-3-haiku-20240307", models )
+        self.assertIn( "claude-3-haiku-20240307", models )  # model-literal: registry entry for one specific model
 
     def test_list_all_models_sorted( self ):
         models = self.reg.list_all_models()

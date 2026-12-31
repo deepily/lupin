@@ -191,6 +191,25 @@ class NotificationRepository( BaseRepository[Notification] ):
             Notification.created_at                  >  parked_since,
         )
 
+    def find_answered_unpark_card( self, task_id: uuid.UUID, parked_since: datetime ) -> Optional[Notification]:
+        """
+        The most recently answered un-park card for this row and this park.
+
+        Requires:
+            - task_id is the parked row; parked_since is when it was parked
+
+        Ensures:
+            - matches only a card whose server-written payload names this row, made after the park
+            - only a card a person or a default answered; a hidden card counts, since its id still resolves
+            - returns the one answered last, or None; whether its answer permits anything is the gate's call
+        """
+        return self.session.query( Notification ).filter(
+            Notification.payload[ "kind" ].astext    == "unpark_ask",
+            Notification.payload[ "task_id" ].astext == str( task_id ),
+            Notification.created_at                  >  parked_since,
+            Notification.responded_at.isnot( None ),
+        ).order_by( desc( Notification.responded_at ) ).first()
+
     def _newest_live_card( self, now: datetime, *filters ) -> Optional[Notification]:
         """
         The newest card that matches filters and is still waiting for an answer.
@@ -1061,6 +1080,32 @@ class NotificationRepository( BaseRepository[Notification] ):
         if sent is not None:
             deleted += self.session.query( Notification ).filter( *sent ).delete()
 
+        self.session.flush()
+        return deleted
+
+    def delete_one_for_recipient( self, notification_id: uuid.UUID, recipient_id: uuid.UUID ) -> int:
+        """
+        Delete one notification, only when it was sent to the given recipient.
+
+        Requires:
+            - notification_id: the notification's UUID
+            - recipient_id: the UUID of the user asking for the delete
+
+        Ensures:
+            - a row with that id and that recipient is deleted, unless it is an approval card
+            - an approval card (a payload kind in APPROVAL_CARD_KINDS) is hidden instead, so its id still resolves
+            - a row sent to anyone else is left alone
+            - returns 1 when a row was hidden or deleted, and 0 when no row matched
+
+        Returns:
+            Number of rows taken out of view: 0 or 1
+        """
+        deleted = self._hide_cards_and_delete_the_rest(
+            self.session.query( Notification ).filter(
+                Notification.id == notification_id,
+                Notification.recipient_id == recipient_id
+            )
+        )
         self.session.flush()
         return deleted
 

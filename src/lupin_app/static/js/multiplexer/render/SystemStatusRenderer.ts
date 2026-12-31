@@ -347,6 +347,7 @@ class SystemStatusRendererImpl implements SystemStatusRenderer {
     this.unsubscribers.push(
       this.bus.on<ConnectionStateChangePayload>( "connection_state_change", ( e ) => {
         this.paintSockets();
+        this.paintSessions();
         this.paintHealth();
         void e;
       } ),

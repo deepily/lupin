@@ -249,3 +249,16 @@ def test_read_rows_skips_a_whitespace_only_line_mid_file_and_as_the_last_line_wi
     path.write_text( '{"pin": "pa", "purpose": "a"}\n   \n{"pin": "pb", "purpose": "b"}\n \t ', encoding="utf-8" )
     torn = []
     assert pl.read_rows( path, torn ) == { "pa": { "pin": "pa", "purpose": "a" }, "pb": { "pin": "pb", "purpose": "b" } } and torn == []
+
+
+def test_a_fetch_similar_replay_asks_about_its_entry_without_the_purpose_line_as_the_live_call_did( notes_env ):
+    # red when: the replay builds the need from the snapshot record whole, so no cached answer is found for it
+    rt.check_exists_impl( NEED, ctx_of( notes_env, AllReuse() ), language="py" )                         # builds the index, so a pin can be read
+    path = write_purposes( notes_env, [ { "pin": pin_of( notes_env, "cosa.feeds.parse_feed" ), "purpose": "reads feeds" } ] )
+    fake = AllReuse()
+    ctx  = ctx_of( notes_env, fake, purposes_path=path )
+    r    = rt.fetch_similar_impl( "cosa.feeds.parse_feed", ctx, language="py" )
+    assert "purpose: reads feeds" not in " ".join( asked( fake ) )                                       # the entry is only the need here, never a candidate
+    rep  = rt.replay_impl( r[ "receipt_id" ], ctx )
+    assert rep[ "status" ] == "ok", rep
+    assert rep[ "differences" ] == { "frozen": [], "head": [] }

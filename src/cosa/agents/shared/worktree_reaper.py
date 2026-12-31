@@ -638,9 +638,10 @@ def list_worktrees( project_root: Optional[ str ] = None, run: Optional[ Callabl
         - run is None (real git) or an injected runner ( argv, cwd=, timeout= )
 
     Ensures:
-        - returns a list of dicts { path, branch (str|None), locked (bool),
+        - returns a list of dicts { path, head (str|None), branch (str|None), locked (bool),
           lock_reason (str|None), is_main (bool) }; is_main is True for the primary working tree
           (path == project_root)
+        - head is the full sha checked out, or None for a bare tree or one with no commit yet
         - never raises; a git failure yields []
     """
     run          = run if run is not None else _default_run
@@ -655,12 +656,14 @@ def list_worktrees( project_root: Optional[ str ] = None, run: Optional[ Callabl
         rec = {}
         for line in block.splitlines():
             if   line.startswith( "worktree " ): rec[ "path" ]   = line[ 9: ].strip()
+            elif line.startswith( "HEAD " ):     rec[ "head" ]   = line[ 5: ].strip() if line[ 5: ].strip( "0 " ) else None
             elif line.startswith( "branch " ):   rec[ "branch" ] = line[ 7: ].strip().replace( "refs/heads/", "", 1 )
             elif line == "detached":             rec[ "branch" ] = None
             elif line.startswith( "locked" ):
                 rec[ "locked" ]      = True
                 rec[ "lock_reason" ] = line[ 6: ].strip() or None
         if rec.get( "path" ):
+            rec.setdefault( "head", None )
             rec.setdefault( "branch", None )
             rec.setdefault( "locked", False )
             rec.setdefault( "lock_reason", None )

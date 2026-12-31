@@ -37,7 +37,6 @@ _CONFIG = {
     "debug auto"                              : False,
     "debug inject bugs"                       : False,
     "fifo todo queue enable input gisting"    : True,
-    "llm spec key for confirmation dialog"    : "spec-confirm",
     "similarity threshold confirmation"       : 90.0,
     "similarity confirmation enabled"         : True,
     "crud for dataframes agents enabled"      : "true",

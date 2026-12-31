@@ -95,6 +95,7 @@ def captured_pushes():
 @pytest.fixture
 def mock_notification_queue( captured_pushes ):
     class _Q:
+        websocket_mgr = None
         def push_notification( self, **kwargs ):
             captured_pushes.append( kwargs )
     return _Q()

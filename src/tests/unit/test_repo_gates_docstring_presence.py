@@ -10,6 +10,7 @@ import io
 import pytest
 
 from cosa.agents.test_suite import repo_gates as rg
+from cosa.repo import docstring_presence
 from tests.unit.test_reuse_merge_gate import git
 
 DOCUMENTED   = 'def documented():\n    """Ensures: nothing."""\n    return 1\n'
@@ -150,9 +151,9 @@ def test_a_file_that_did_not_parse_at_the_merge_base_counts_every_definition_as_
 
 
 def test_a_test_dir_given_with_a_trailing_slash_still_matches_and_the_dir_itself_matches():
-    assert rg._is_test_path( "src/pkg/tests/a.py", [ "src/pkg/tests/" ] )
-    assert rg._is_test_path( "src/pkg/tests", [ "src/pkg/tests" ] )
-    assert not rg._is_test_path( "src/pkg/testsuite.py", [ "src/pkg/tests" ] )
+    assert docstring_presence.is_test_path( "src/pkg/tests/a.py", [ "src/pkg/tests/" ] )
+    assert docstring_presence.is_test_path( "src/pkg/tests", [ "src/pkg/tests" ] )
+    assert not docstring_presence.is_test_path( "src/pkg/testsuite.py", [ "src/pkg/tests" ] )
 
 
 def test_no_source_dirs_is_not_checked( repo ):
@@ -169,4 +170,4 @@ def test_a_definition_under_an_if_or_a_try_is_listed_and_one_nested_in_a_functio
     source = ( "import sys\nif sys.version_info:\n    def guarded():\n        return 1\n"
                "try:\n    class Tried:\n        def method( self ):\n            '''Ensures: one.'''\n            return 1\nexcept ImportError:\n    pass\n"
                "def outer():\n    '''Ensures: one.'''\n    def inner():\n        return 1\n    return inner\n" )
-    assert rg._definitions( source ) == { "guarded": ( 3, False ), "Tried": ( 6, False ), "Tried.method": ( 7, True ), "outer": ( 12, True ) }
+    assert docstring_presence.definitions( source ) == { "guarded": ( 3, False ), "Tried": ( 6, False ), "Tried.method": ( 7, True ), "outer": ( 12, True ) }

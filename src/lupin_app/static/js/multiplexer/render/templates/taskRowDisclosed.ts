@@ -25,7 +25,6 @@ import {
   taskStatusClass,
   taskPriorityClass,
   formatTaskBlockedBy,
-  formatChaseTime,
   type TaskItem,
 } from "../taskListModel";
 import { ROW_SCHEMA, type RowField } from "../rowSchema";
@@ -33,6 +32,7 @@ import { renderDiscloseCell, renderControlsRow, renderErrorStripe } from "./rowD
 import { taskFilerLabel } from "../holdingAreaModel";
 import { renderActionsContent, renderDetailContent } from "./taskRowControls";
 import { renderRequestChip } from "../requestChips";
+import { formatShortStamp } from "../../../shared/row-stamp.js";
 
 /** The pane a row is rendered into — decides only the row's own extra class. */
 export type RowPane = "task-list" | "holding-area" | "epic-board";
@@ -43,7 +43,7 @@ export type RowPane = "task-list" | "holding-area" | "epic-board";
  * ⚠️ The title cell alone also carries a `title=` attribute holding the FULL
  * title, because the visible text is truncated.
  */
-function renderVisibleCell( field: RowField, task: TaskItem ): HTMLTableCellElement {
+function renderVisibleCell( field: RowField, task: TaskItem, nowMs: number, ianaZone: string | null | undefined ): HTMLTableCellElement {
   const cell = document.createElement( "td" );
   cell.className = `task-col-${ field }`;
 
@@ -90,13 +90,9 @@ function renderVisibleCell( field: RowField, task: TaskItem ): HTMLTableCellElem
     }
     return cell;
   }
-  if ( field === "class" ) {
-    const badge = document.createElement( "span" );
-    // ⚠️ The TEXT is the raw value; the CLASS NAME is the stripped slug. An
-    // item_class with a space would otherwise split into two class names.
-    badge.className   = `task-class-badge task-class-${ taskClassSlug( task.item_class ) }`;
-    badge.textContent = task.item_class || "task";
-    cell.appendChild( badge );
+  // Row 43b5d3d0: the created date and time sit where the class used to, and the class is disclosed.
+  if ( field === "created" ) {
+    cell.textContent = formatShortStamp( task.created_ts, ianaZone, nowMs );
     return cell;
   }
   if ( field === "priority" ) {
@@ -126,22 +122,30 @@ function renderVisibleCell( field: RowField, task: TaskItem ): HTMLTableCellElem
   return cell;
 }
 
+/** The class badge for one task. The text is the raw value; the class name is the stripped slug. */
+function renderClassBadge( task: TaskItem ): HTMLSpanElement {
+  const badge = document.createElement( "span" );
+  // An item_class with a space would otherwise split into two class names.
+  badge.className   = `task-class-badge task-class-${ taskClassSlug( task.item_class ) }`;
+  badge.textContent = task.item_class || "task";
+  return badge;
+}
+
 /**
  * The already-formatted display strings for the DISCLOSED fields. Pure.
  *
- * ⚠️ `chase` needs the resolved IANA zone. The holding area DOES get one; the
- * epic board deliberately does NOT — its JS wrapper passes null so next-chase
- * formats exactly as it did before that pane had a zone. Not an omission; do
- * not "fix" it in the port.
+ * `chase` is formatted like the created cell, in the same zone.
  */
 export function disclosedValues(
   task            : TaskItem,
   ianaZone        : string | null | undefined,
   reassignTargets : ReadonlyArray<string> = [],
+  nowMs           : number = Date.now(),
 ): Partial<Record<RowField, string | Node>> {
   return {
+    class       : renderClassBadge( task ),
     blocked     : taskCellOrDash( formatTaskBlockedBy( task.blocked_by ) ),
-    chase       : formatChaseTime( task.next_chase_ts, ianaZone ),
+    chase       : formatShortStamp( task.next_chase_ts, ianaZone, nowMs ),
     accountable : taskCellOrDash( task.accountable_manager ),
     filer       : taskFilerLabel( task ),
     project     : taskCellOrDash( task.project ),
@@ -169,6 +173,7 @@ export function disclosedValues(
  *     rowWidth() columns
  *   - identical cell-for-cell across every pane; only the row's extra class
  *     differs
+ *   - the created cell and next chase show in `ianaZone`, or in labelled UTC without one
  *   - a row with a PENDING request carries a `.task-request-chip` in its title cell on
  *     the task list and the holding area, never on the epic board
  */
@@ -192,7 +197,7 @@ export function renderDisclosedRow(
   tr.className = `task-row${ paneClass } ${ statusClass }${ parkedClass }`.trim();
   tr.setAttribute( "data-task-id", taskId );
 
-  ROW_SCHEMA.line1.forEach( ( field ) => tr.appendChild( renderVisibleCell( field, task ) ) );
+  ROW_SCHEMA.line1.forEach( ( field ) => tr.appendChild( renderVisibleCell( field, task, nowMs, ianaZone ) ) );
 
   // Row c9fafb9d: a manager's pending promote/demote request rides the TITLE cell of the
   // VISIBLE row, so the question waiting on Rick is on screen without a disclosure.
@@ -204,7 +209,7 @@ export function renderDisclosedRow(
   tr.appendChild( renderDiscloseCell( taskId ) );
 
   frag.appendChild( tr );
-  frag.appendChild( renderControlsRow( taskId, statusClass, disclosedValues( task, ianaZone, reassignTargets ) ) );
+  frag.appendChild( renderControlsRow( taskId, statusClass, disclosedValues( task, ianaZone, reassignTargets, nowMs ) ) );
   frag.appendChild( renderErrorStripe( taskId ) );
   return frag;
 }

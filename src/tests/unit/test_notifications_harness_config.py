@@ -11,7 +11,7 @@ import pytest
 
 import cosa.agents.prediction_engine as prediction_engine
 import cosa.config.configuration_manager as cfg_module
-from cosa.agents.prediction_engine import context_baseline
+from cosa.agents.prediction_engine import full_answer
 from cosa.config.app_timezone import get_app_timezone
 from tests.helpers.notifications_endpoint_harness import build_harness
 
@@ -33,7 +33,7 @@ def test_a_module_first_imported_under_the_harness_still_reads_its_switches_afte
     with pytest.MonkeyPatch.context() as harness_patches:
         build_harness( harness_patches )
         first_import = importlib.import_module( name )
-    assert first_import.switch_enabled( context_baseline.SWITCH_KEY ) is True, "the INI ships this switch on"
+    assert first_import.switch_enabled( full_answer.SWITCH_KEY ) is True, "the INI ships this switch on"
 
 
 def test_the_app_timezone_is_utc_until_a_test_sets_it_and_real_again_afterwards( monkeypatch ):

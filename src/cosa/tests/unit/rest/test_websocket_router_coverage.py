@@ -54,6 +54,7 @@ from cosa.rest.auth import TokenExpiredException
 # pre-patch snapshot and drops every sqlalchemy module imported inside. Importing it here puts
 # it in the snapshot, so nothing is re-loaded and the guard in src/conftest.py stays quiet.
 import cosa.rest.db.database  # noqa: F401
+from cosa.rest.websocket_manager import SessionHeldByAnotherUser
 
 _TS = "2026-01-01T12:00:00"
 _SID = "wise penguin"
@@ -75,6 +76,7 @@ def _mgr():
     m.session_subscriptions  = {}
     m.available_events       = [ "audio_streaming_status", "audio_streaming_complete", "sys_ping", "queue_update" ]
     m.active_connections     = {}
+    m.sockets_awaiting_sign_in = {}
     m.connect                = Mock()
     m.disconnect             = Mock()
     m.is_user_connected      = Mock( return_value=True )
@@ -121,15 +123,14 @@ class TestAudioEndpoint( unittest.IsolatedAsyncioTestCase ):
     Exercises websocket_audio_endpoint message-loop + lifecycle paths.
 
     Ensures:
-        - pre-registered user → user-associated connect + debug print
-        - in-loop auth_request: Bearer strip, success state updates, verify failure
+        - nothing is registered before the sign-in, whoever the session was mapped to
+        - in-loop auth_request: Bearer strip, connect with the user, verify failure, refused id
         - sys_ping → sys_pong; malformed JSON → in-loop exception break
         - finally block disconnects only when our socket is still active
     """
 
-    async def test_preregistered_auth_success_and_ping( self ):
+    async def test_auth_success_and_ping( self ):
         mgr = _mgr()
-        mgr.session_to_user[ _SID ] = "preuser"        # pre-registered → 212-214
         ws  = _ws()
         mgr.active_connections[ _SID ] = ws            # finally: our socket → disconnect
         auth_msg = json.dumps( { "type": "auth_request", "token": "Bearer tok", "subscribed_events": [ "*" ] } )
@@ -141,19 +142,16 @@ class TestAudioEndpoint( unittest.IsolatedAsyncioTestCase ):
              patch( "cosa.utils.util.get_current_datetime_iso", return_value=_TS ), \
              patch( "builtins.print" ):
             await websocket_audio_endpoint( websocket=ws, session_id=_SID )
-        # success state updates applied
-        self.assertEqual( mgr.session_to_user[ _SID ], "u9" )
-        self.assertIn( "u9", mgr.user_sessions )
-        self.assertEqual( mgr.user_to_email[ "u9" ], "u9@x.com" )
+        mgr.connect.assert_called_once_with( ws, _SID, "u9", [ "*" ], email="u9@x.com", enforce_single_session=False )
+        self.assertEqual( mgr.sockets_awaiting_sign_in, { } )
         # auth_success + sys_pong both sent
         types = [ c.args[ 0 ].get( "type" ) for c in ws.send_json.call_args_list ]
         self.assertIn( "auth_success", types )
         self.assertIn( "sys_pong", types )
         mgr.disconnect.assert_called_once_with( _SID )
 
-    async def test_auth_no_email_and_existing_user_session( self ):
+    async def test_auth_with_no_email_and_no_events( self ):
         mgr = _mgr()
-        mgr.user_sessions[ "u9" ] = [ _SID ]           # already present → no append
         ws  = _ws()
         auth_msg = json.dumps( { "type": "auth_request", "token": "tok" } )   # no Bearer, no subscribed_events
         ws.receive_text.side_effect = [ auth_msg, WebSocketDisconnect() ]
@@ -162,8 +160,21 @@ class TestAudioEndpoint( unittest.IsolatedAsyncioTestCase ):
                  return_value={ "uid": "u9" } ) ), \
              patch( "builtins.print" ):
             await websocket_audio_endpoint( websocket=ws, session_id=_SID )
-        # email absent → user_to_email NOT populated
-        self.assertNotIn( "u9", mgr.user_to_email )
+        audio_events = [ "audio_streaming_status", "audio_streaming_complete", "sys_ping" ]
+        mgr.connect.assert_called_once_with( ws, _SID, "u9", audio_events, email=None, enforce_single_session=False )
+
+    async def test_a_session_held_by_another_user_closes_4005_with_no_auth_error( self ):
+        mgr = _mgr()
+        mgr.connect.side_effect = SessionHeldByAnotherUser( "session_id_in_use" )
+        ws  = _ws()
+        ws.receive_text.side_effect = [ json.dumps( { "type": "auth_request", "token": "tok" } ) ]
+        with _patch_fastapi_main( _main( mgr ) ), \
+             patch( "cosa.rest.auth.verify_token", new=AsyncMock( return_value={ "uid": "u9" } ) ), \
+             patch( "builtins.print" ):
+            await websocket_audio_endpoint( websocket=ws, session_id=_SID )
+        ws.close.assert_awaited_once_with( code=4005, reason="session_id_in_use" )
+        self.assertEqual( [ c.args[ 0 ][ "type" ] for c in ws.send_json.call_args_list ], [ "audio_streaming_status" ] )
+        self.assertEqual( mgr.sockets_awaiting_sign_in, { } )
 
     async def test_auth_failure_emits_auth_error( self ):
         mgr = _mgr()
@@ -350,6 +361,7 @@ class TestQueueEndpointAuthOutcomes( unittest.IsolatedAsyncioTestCase ):
         # post-auth: a message that is neither sys_ping nor update_subscriptions
         mgr = _mgr()
         ws  = _ws()
+        mgr.active_connections[ _SID ] = ws      # still the id's socket, so the loop acts on its messages
         ws.receive_json.return_value = { "type": "auth_request", "token": "good" }
         other = json.dumps( { "type": "noop" } )
         ws.receive_text.side_effect = [ other, WebSocketDisconnect() ]
@@ -381,14 +393,15 @@ class TestQueueEndpointAuthOutcomes( unittest.IsolatedAsyncioTestCase ):
         auth = { "type": "auth_request", "token": "good" }
         ws.receive_json.return_value = auth
         # non-JSON text → json.loads raises → generic except → break
+        mgr.active_connections[ _SID ] = ws
         ws.receive_text.side_effect = [ "not json", ]
         with _patch_fastapi_main( _main( mgr ) ), \
              patch( "cosa.rest.auth.verify_token", new=AsyncMock( return_value={ "uid": "u1" } ) ), \
              patch( "cosa.utils.util.get_current_datetime_iso", return_value=_TS ), \
              patch( "builtins.print" ):
             await websocket_queue_endpoint( websocket=ws, session_id=_SID )
-        # finally ran; our socket not registered → skip disconnect
-        mgr.disconnect.assert_not_called()
+        # finally ran; our socket is still registered → disconnected
+        mgr.disconnect.assert_called_once_with( _SID )
 
     async def test_token_expired_inner( self ):
         mgr = _mgr()

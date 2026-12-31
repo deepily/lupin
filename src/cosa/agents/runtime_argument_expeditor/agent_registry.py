@@ -513,11 +513,108 @@ JOB_ARG_CONTRACTS = {
         "fallback_defaults"  : {},
     },
 
+    # CLICK-STARTED, not an agent a person asks for by voice (demo videos, row 9cb4f3d7). It buys
+    # text-to-speech, so only an admin's Narrate click queues it: the builder refuses every other
+    # account. Not speakable, not user-initiable, not in the router prompt or corpus
+    # (see INITIAL_DETECTION_EXEMPTIONS).
+    "agent router go to demo narration" : {
+        "job_prefix"         : "dn",
+        "cli_module"         : None,
+        "job_class_path"     : "cosa.agents.demo_narration.job.DemoNarrationJob",
+        "display_name"       : "Demo Narration",
+        "required_user_args" : [ "folder" ],
+        "system_provided"    : [ "user_id", "user_email", "session_id" ],
+        "arg_mapping"        : {
+            "folder" : "folder",
+            "row_id" : "row_id",
+        },
+        "fallback_questions" : {
+            "folder" : "Which demo video folder under io/demo-videos should I narrate?",
+        },
+        "fallback_defaults"  : {},
+    },
+
+    # Submitted by name, not an agent a person asks for by voice (demo builder, row e33d7c42). It reads the
+    # feature on bounded Claude Code and sends one clarification card, so only an admin person's submit
+    # builds it. Not speakable, not user-initiable, not in the router prompt or corpus
+    # (see INITIAL_DETECTION_EXEMPTIONS).
+    "agent router go to demo builder" : {
+        "job_prefix"         : "db",
+        "cli_module"         : None,
+        "job_class_path"     : "cosa.agents.demo_builder.job.DemoBuilderJob",
+        "display_name"       : "Demo Builder",
+        "required_user_args" : [ "brief" ],
+        "system_provided"    : [ "user_id", "user_email", "session_id" ],
+        "arg_mapping"        : {
+            "brief"   : "brief",
+            "release" : "release",
+        },
+        "fallback_questions" : {
+            "brief" : "In a sentence or two, which feature should the demo show?",
+        },
+        "fallback_defaults"  : {},
+    },
+
+    # Started by a Claude session, through the request card or by name, not an agent a person asks for by voice
+    # (process explainer, row 9993fe2e). Rick adds it to the voice router himself once it works end to end. The preview
+    # buys no speech, but the viewer it leads to does, so only an admin person's submit builds it. Not speakable, not
+    # user-initiable, not in the router prompt or corpus (see INITIAL_DETECTION_EXEMPTIONS).
+    "agent router go to process explainer" : {
+        "job_prefix"         : "px",
+        "cli_module"         : None,
+        "job_class_path"     : "cosa.agents.process_explainer.job.ProcessExplainerJob",
+        "display_name"       : "Process Explainer",
+        "required_user_args" : [ "scene_file" ],
+        "system_provided"    : [ "user_id", "user_email", "session_id" ],
+        "arg_mapping"        : {
+            "scene_file" : "scene_file",
+            "source"     : "source",
+            "answers"    : "answers",
+            "dry_run"    : "dry_run",
+        },
+        "fallback_questions" : {
+            "scene_file" : "Which scene file should I preview? Give its repo and path, ending in .scenes.json.",
+        },
+        "fallback_defaults"  : {},
+        "file_args"          : {
+            "scene_file" : {
+                "kind"         : "file",
+                "search_roots" : ( { "path": "io/tmp", "extensions": ( ".json", ) }, ),
+            },
+        },
+    },
+
+    # Started through the request card or by name, not by voice (row a38f4c8b). It starts a run on the VM
+    # host that spends hours of the Max plan, so only an admin person's submit or click builds it.
+    # Not speakable, not user-initiable, not in the router prompt or corpus (see INITIAL_DETECTION_EXEMPTIONS).
+    "agent router go to host run follower" : {
+        "job_prefix"         : "hr",
+        "cli_module"         : None,
+        "job_class_path"     : "cosa.agents.host_run_follower.job.HostRunFollowerJob",
+        "display_name"       : "Host Run",
+        "required_user_args" : [ "order" ],
+        "system_provided"    : [ "user_id", "user_email", "session_id" ],
+        "arg_mapping"        : {
+            "order" : "order",
+        },
+        "fallback_questions" : {
+            "order" : "Which run order file should I use? Give its repo and path, ending in .json.",
+        },
+        "fallback_defaults"  : {},
+        "file_args"          : {
+            "order" : {
+                "kind"         : "file",
+                "search_roots" : ( { "path": "io/tmp", "extensions": ( ".json", ) }, ),
+            },
+        },
+    },
+
     # Server-enqueued, not an agent a person asks for (principle learner, phase 1 step 5). The
     # extractor runs after an attributed human answer and the server enqueues it. This command
     # exists so the :8000 test run can submit the model-door probe through /api/v2/submit
     # (`probe` true), and so one answered notification can be extracted by hand. Not speakable,
     # not user-initiable, not in the router prompt or corpus (see INITIAL_DETECTION_EXEMPTIONS).
+
     "agent router go to principle extractor" : {
         "job_prefix"         : "pe",
         "cli_module"         : None,

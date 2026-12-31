@@ -1694,7 +1694,7 @@ def quick_smoke_test():
         if SDK_AVAILABLE:
             opts = orch._build_lead_options()
             assert opts.permission_mode == "plan"
-            assert opts.model == "claude-opus-4-6"
+            assert opts.model == orch.config.lead_model
             print( "✓ Lead options built correctly" )
         else:
             print( "⚠ Skipping lead options test (SDK not available)" )

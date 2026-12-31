@@ -9,9 +9,11 @@ pins:
   - cosa.agents.prediction_engine.principles_forecast.concurrency_cap@d37390c64c
   - cosa.agents.prediction_engine.principles_forecast.principles_forecast_enabled@6af619ae07
   - cosa.agents.prediction_engine.principles_forecast.read_cap@e6185c263b
+  - cosa.agents.prediction_engine.principles_forecast.render_code_hash@166e2d1f23
   - cosa.agents.prediction_engine.principles_forecast.run_arm@47b5723c9c
-  - cosa.agents.prediction_engine.principles_forecast.run_b1@960238fc6e
+  - cosa.agents.prediction_engine.principles_forecast.run_b1@a34f5f949a
   - cosa.agents.prediction_engine.principles_forecast.switch_enabled@46cb445fd3
+  - cosa.agents.prediction_engine.principles_forecast.version_suffix@f136db45c3
   - cosa.agents.prediction_engine.principles_forecast.with_principles@eb7580c939
 ---
 # Principles forecast arm
@@ -28,9 +30,11 @@ The baseline forecast job plus a block of applicable principles. The model and p
 - `with_principles( system, user, block )` adds the block to the user prompt after the block's own `heading` (else the default heading) and changes nothing else. With no principles the prompt equals the baseline's.
 - `run_arm` makes one arm's forecast for one ask and stores one row. Its status is ran, not_run, capacity or failed.
 - With the switch off, or `c0` None, nothing is read, called or written. A card that already has its row is left alone.
-- Past the cap, one row with no forecast and the capped reason is written, and no model is called. Otherwise one call goes out with no retry.
-- A failure gathering inputs stores one row with an `input_error` reason. The cap place is always given back.
+- Past the cap, one row with no forecast and the capped reason is written, and no model is called. Otherwise one call goes out with no retry. A failure gathering inputs stores one row with an `input_error` reason. The cap place is always given back.
 - `run_arm` takes `limits`, None or `{ bound, multiplier }`. None reads the INI file for each ask. A replay passes it so a frozen run never rereads the file.
 - `run_arm` and `_prepare` take an optional `block_provider( session, episode )` returning `{ text, principle_ids, heading }`. It replaces the principle selection: the block comes from the provider, read in the same session and as of the same ask. Its ids are stored as the row's evidence ids. The answer history arm (`answer_history_forecast`, switch `principle learner answer history arm enabled`, off) uses it to show the owner's earlier answers whole.
 - A full-answer reply the parser refuses stores the refusal's own reason and no forecast value.
-- `run_b1` is `run_arm` fixed to the principles arm, with the principle block on.
+- With the switch `principle learner unknown conditions hidden` on, the block leaves out a condition that is only the label `unknown`.
+- `render_code_hash()` is ten hex digits over the block heading and the code that renders the block: `principle_block`, `clean_caveat`, the status module's condition reader and `with_principles`.
+- `version_suffix()` is `+principles`, a hyphen and that hash, then `-unknown-hidden` while the unknown-condition switch is on. A change to the rendering code or a flip of the switch therefore starts a new version, since both change the text the model sees.
+- `run_b1` is `run_arm` fixed to the principles arm, with the principle block on and `version_suffix()` read on each call.

@@ -342,7 +342,7 @@ def test_the_header_and_the_visible_line_walk_one_schema( client_code ):
     of this contract is guarded HERE and nowhere else.
     """
     header = function_body( client_code, "_rowTableHeaderRow() {" )
-    row    = function_body( client_code, "_renderRow( task, ianaZone, opts ) {" )
+    row    = function_body( client_code, "_renderRow( task, opts ) {" )
 
     for name, body in ( ( "header", header ), ( "row", row ) ):
         assert "this.ROW_SCHEMA.line1" in body and ".map(" in body, (
@@ -1067,10 +1067,10 @@ def test_the_table_header_has_one_source_shared_with_the_rows( client_code ):
     # The spanning rows must take their width from the same place the header takes
     # its columns. A literal here renders perfectly while it is wrong, which is the
     # whole reason it is worth a test.
-    row = function_body( client_code, "_renderRow( task, ianaZone, opts ) {" )
+    row = function_body( client_code, "_renderRow( task, opts ) {" )
     assert "this._rowWidth()" in row, "the row renderer no longer derives its span width"
     for scope_name, signature in (
-        ( "the shared row renderer",    "_renderRow( task, ianaZone, opts ) {" ),
+        ( "the shared row renderer",    "_renderRow( task, opts ) {" ),
         ( "the holding-area group",     "_renderHoldingAreaGroup( filer, tasks, plans, ungrouped ) {" ),
         ( "the epic group renderer",    "_renderEpicGroup( epicKey, headerLabel, tasks, state, extraClass, storyText ) {" ),
     ):

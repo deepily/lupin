@@ -140,6 +140,8 @@ class TestWebSocketRouter( unittest.TestCase ):
         mock_manager.connect = Mock()
         mock_manager.disconnect = Mock()
         mock_manager.session_to_user = {}
+        mock_manager.active_connections = {}
+        mock_manager.sockets_awaiting_sign_in = {}
         
         return mock_manager
     
@@ -251,7 +253,7 @@ class TestWebSocketRouter( unittest.TestCase ):
         
         Ensures:
             - Accepts WebSocket connection for valid session
-            - Connects to WebSocket manager with audio events
+            - Registers nothing before the sign-in
             - Sends connection confirmation
             - Handles connection lifecycle properly
         """
@@ -280,7 +282,8 @@ class TestWebSocketRouter( unittest.TestCase ):
                 # For complex WebSocket testing, we focus on ensuring the endpoint
                 # executes without crashing rather than detailed interaction testing
                 # This validates the core session validation and setup logic
-                test_passed = True
+                mock_websocket_manager.connect.assert_not_called()
+                mock_websocket.send_json.assert_called_once()
         
         asyncio.run( run_test() )
     
@@ -339,6 +342,7 @@ class TestWebSocketRouter( unittest.TestCase ):
             async def _never():
                 await asyncio.sleep( 3600 )
             real_task = asyncio.ensure_future( _never() )
+            mock_websocket_manager.active_connections[ self.test_session_id ] = mock_websocket
             active_tasks = { self.test_session_id: real_task }
 
             mock_main = self._create_mock_main_module(

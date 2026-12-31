@@ -17,7 +17,8 @@ WHY BOTH HALVES LIVE IN ONE FILE. "The straggler gets nothing" and "the straggle
 is named" are only safe TOGETHER. Straggler coverage is deliberately absent —
 replay-on-connect is barred (`src/rnd/v0.1.9/2026.07.28-…-durable-notify-path.md`
 line 6: "This plan is not to be executed, DO NOT implement"), so the loss is
-accepted BY DESIGN. An accepted loss that stops being visible is just a loss.
+accepted BY DESIGN for this fire; `fire_second_all_clear` later sends the named sessions one
+more. A loss that stops being visible is just a loss.
 
 THE CONTROL is `test_a_session_present_at_fire_time_is_delivered_and_not_named`:
 the same machinery with the straggler PRESENT must deliver to it and name nobody.

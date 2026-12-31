@@ -12,7 +12,7 @@ import sys
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -220,7 +220,7 @@ class TestTheHistoryRoute:
 
     def test_deleting_the_card_through_the_route_deletes_the_sends( self, engine ):
         with _routes( engine ):
-            result = asyncio.run( router_module.delete_sender_conversation( SEAT, USER_EMAIL ) )
+            result = asyncio.run( router_module.delete_sender_conversation( SEAT, USER_EMAIL, Mock( **{ "get_user_notifications.return_value": [] } ) ) )
         assert result[ "deleted_count" ] == 4
 
 

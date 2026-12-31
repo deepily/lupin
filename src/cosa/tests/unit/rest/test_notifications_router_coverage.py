@@ -559,6 +559,83 @@ class TestNotifyUser( unittest.IsolatedAsyncioTestCase ):
             out = await self._call( nq, ws )
         self.assertEqual( out[ "status" ], "queued" )
 
+    # ---- a message addressed to a seat, or to the agy inbox ----
+    async def _send_to( self, job_id, listener_up, user_connected=True, **overrides ):
+        """Send one message from a sender of its own, so these tests use up nobody's rate limit."""
+        ws = _ws_manager( is_connected=user_connected, connection_count=int( user_connected ) )
+        ws.reachable_listener = Mock( side_effect=lambda job: f"cc-listener-{job}" if listener_up else None )
+        with patch( "cosa.rest.user_service.get_user_by_email", return_value={ "id": UID_STR } ), \
+             _patch_fastapi_main( self._user_main() ), patch( "builtins.print" ):
+            return await self._call( Mock(), ws, job_id=job_id, **{ "persist": False, "sender_id": f"claude.code@x#{uuid.uuid4().hex[ :8 ]}", **overrides } ), ws
+
+    async def test_a_seat_with_no_listener_is_not_reported_as_delivered_because_a_browser_is_open( self ):
+        for address in ( "0a1b2c3d", "agy-00000001" ):
+            out, ws = await self._send_to( address, False, type="user_initiated_message" )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ], out[ "delivery_path" ] ), ( "no_listener", False, None ) )
+            self.assertIn( address, out[ "message" ] )
+            ws.reachable_listener.assert_called_once_with( address )
+
+    async def test_a_type_the_seat_skips_is_reported_whether_or_not_a_browser_is_open( self ):
+        for user_connected in ( True, False ):
+            out, _ = await self._send_to( "0a1b2c3d", True, user_connected, type="custom" )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ] ), ( "ignored_by_seat", False ) )
+            self.assertIn( "user_initiated_message", out[ "message" ] )
+
+    async def test_what_the_listener_acts_on_is_still_reported_as_delivered( self ):
+        for address, extra in ( ( "0a1b2c3d", { "type": "user_initiated_message" } ), ( "agy-00000001", { "type": "custom" } ),
+                                ( "0a1b2c3d", { "type": "custom", "title": "action:disable_speakerphone" } ) ):
+            out, _ = await self._send_to( address, True, **extra )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ] ), ( "queued", True ) )
+
+    async def test_the_saved_row_is_marked_delivered_only_when_the_seat_gets_the_message( self ):
+        """The history page reads the saved state, so it must agree with the reply."""
+        good = { "type": "user_initiated_message" }
+        for user_connected, listener_up, extra, want in (
+            ( True, True, good, True ), ( True, False, good, False ), ( True, True, { "type": "custom" }, False ),
+            ( False, True, good, True ), ( False, True, { "type": "custom" }, False ) ):
+            N._idempotency_cache.clear()
+            states = [ "created" ]
+            repo   = Mock()
+            repo.create_notification.return_value = Mock( id=uuid.uuid4() )
+            repo.update_state.side_effect = lambda _id, state: states.append( state )
+            with patch.object( N, "get_db", _ctx_db( Mock() ) ), patch.object( N, "NotificationRepository", return_value=repo ):
+                out, _ = await self._send_to( "0a1b2c3d", listener_up, user_connected, idempotency_key="seat", persist=True, **extra )
+                self.assertEqual( ( out[ "delivered" ], states[ -1 ] == "delivered" ), ( want, want ) )
+                if user_connected and not listener_up:
+                    await self._send_to( "0a1b2c3d", False, idempotency_key="seat", persist=True, **extra )
+                    self.assertEqual( states, [ "created" ] )
+                    await self._send_to( "0a1b2c3d", True, idempotency_key="seat", persist=True, **extra )
+                    self.assertEqual( states[ -1 ], "delivered" )
+            self.assertEqual( repo.create_notification.call_count, 1 )
+
+    async def test_a_message_about_a_job_needs_no_listener( self ):
+        for job_id in ( "dr-a1b2c3d4", "0a1b2c3d\n", "x0a1b2c3d", None ):
+            out, _ = await self._send_to( job_id, False )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ] ), ( "queued", True ) )
+
+    async def test_a_seats_own_reply_is_delivered_to_the_human_without_a_listener( self ):
+        """job_id is then the sender's own card, so nothing is addressed to a seat."""
+        for seat, extra in ( ( "0a1b2c3d", { "type": "custom" } ), ( "agy-00000001", { "type": "progress" } ) ):
+            N._idempotency_cache.clear()
+            states = [ "created" ]
+            repo   = Mock()
+            repo.create_notification.return_value = Mock( id=uuid.uuid4() )
+            repo.update_state.side_effect = lambda _id, state: states.append( state )
+            with patch.object( N, "get_db", _ctx_db( Mock() ) ), patch.object( N, "NotificationRepository", return_value=repo ):
+                out, _ = await self._send_to( seat, False, sender_id=f"claude.code@x#{seat}", persist=True, **extra )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ], states[ -1 ] ), ( "queued", True, "delivered" ) )
+
+    async def test_only_the_exact_suffix_after_the_hash_marks_a_senders_own_card( self ):
+        for sender in ( "claude.code@x", "0a1b2c3d", "claude.code@x#0A1B2C3D", "claude.code@x#10a1b2c3d" ):
+            out, _ = await self._send_to( "0a1b2c3d", False, sender_id=sender, type="custom" )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ] ), ( "no_listener", False ), sender )
+
+    async def test_a_seats_own_reply_is_not_handed_back_to_it_when_the_human_is_away( self ):
+        for listener_up in ( True, False ):
+            out, ws = await self._send_to( "0a1b2c3d", listener_up, False, sender_id="claude.code@x#0a1b2c3d", type="custom" )
+            self.assertEqual( ( out[ "status" ], out[ "delivered" ] ), ( "user_not_available", False ) )
+            ws.emit_to_user_or_listener_sync.assert_not_called()
+
     # ---- offline + job_id listener fallback ----
     async def test_offline_listener_delivered_with_state_update( self ):
         ws = _ws_manager( is_connected=False, connection_count=0, listener_delivered=True )
@@ -986,7 +1063,7 @@ class TestSubmitResponse( unittest.IsolatedAsyncioTestCase ):
     async def test_expired_within_grace_accepted( self ):
         notif = Mock(); notif.state = "expired"; notif.recipient_id = UID_STR
         notif.expires_at = datetime.now( timezone.utc ) - timedelta( seconds=5 )
-        notif.recipient_id = UID_STR; notif.job_id = "dr-a1b2c3d4"
+        notif.recipient_id = UID_STR; notif.job_id = None     # a seat's card: its late answer is handed back
         notif.sender_id = None; notif.sender_persona = None
         repo = Mock(); repo.get_by_id.return_value = notif; repo.update_response.return_value = True
         with patch.object( N, "get_db", _ctx_db( Mock() ) ), \
@@ -998,6 +1075,22 @@ class TestSubmitResponse( unittest.IsolatedAsyncioTestCase ):
                 request_body={ "notification_id": UID_STR, "response_value": "yes" },
                 ws_manager=_ws_manager() )
         self.assertEqual( out[ "status" ], "success" )
+
+    async def test_expired_job_card_within_grace_refused_400( self ):
+        N.pending_responses.pop( UID_STR, None )
+        notif = Mock(); notif.state = "expired"; notif.recipient_id = UID_STR; notif.job_id = "dr-a1b2c3d4"
+        notif.expires_at = datetime.now( timezone.utc ) - timedelta( seconds=5 ); notif.response_default = "no"
+        repo = Mock(); repo.get_by_id.return_value = notif
+        with patch.object( N, "get_db", _ctx_db( Mock() ) ), \
+             patch.object( N, "NotificationRepository", return_value=repo ), \
+             _patch_fastapi_main( self._main_cfg() ), patch( "builtins.print" ):
+            with self.assertRaises( HTTPException ) as ctx:
+                await submit_notification_response( authenticated_user_id=UID_STR,
+                    request_body={ "notification_id": UID_STR, "response_value": "yes" },
+                    ws_manager=_ws_manager() )
+        self.assertEqual( ctx.exception.status_code, 400 )
+        self.assertIn( "already decided by its default (no)", ctx.exception.detail )
+        repo.update_response.assert_not_called()
 
     async def test_update_response_false_500( self ):
         notif = Mock(); notif.state = "delivered"; notif.recipient_id = UID_STR; notif.job_id = None
@@ -1140,6 +1233,7 @@ class TestLateAnswerHandback( unittest.IsolatedAsyncioTestCase ):
     def _delivered_notif( self, sender_id, job_id=None ):
         notif = Mock(); notif.state = "delivered"; notif.recipient_id = UID_STR
         notif.job_id = job_id; notif.sender_id = sender_id; notif.sender_persona = "tiberius"
+        notif.expires_at = datetime.now( timezone.utc ) + timedelta( minutes=5 )     # still open, so a job's card is not refused
         return notif
 
     async def _submit( self, notif, ws, repo ):
@@ -1190,9 +1284,10 @@ class TestSimpleEndpointErrors( unittest.IsolatedAsyncioTestCase ):
 
     async def test_delete_notification_error_500( self ):
         nq = Mock(); nq.delete_by_id_hash.side_effect = Exception( "x" )
+        nq.get_by_id_hash.return_value = Mock( user_id=UID_STR )
         with patch( "builtins.print" ):
             with self.assertRaises( HTTPException ) as ctx:
-                await delete_notification( notification_id="n1", notification_queue=nq )
+                await delete_notification( notification_id="n1", authenticated_user_id=UID_STR, notification_queue=nq )
         self.assertEqual( ctx.exception.status_code, 500 )
 
 
@@ -1321,8 +1416,10 @@ class TestSenderHistoryEndpoints( unittest.IsolatedAsyncioTestCase ):
         with patch( "cosa.rest.user_service.get_user_by_email", return_value={ "id": UID_STR } ), \
              patch.object( N, "get_db", _ctx_db( Mock() ) ), \
              patch.object( N, "NotificationRepository", return_value=repo ), patch( "builtins.print" ):
-            out = await delete_sender_conversation( sender_id="s", user_email=self.EMAIL )
+            nq  = Mock(); nq.get_user_notifications.return_value = []
+            out = await delete_sender_conversation( sender_id="s", user_email=self.EMAIL, notification_queue=nq )
         self.assertEqual( out[ "deleted_count" ], 2 )
+        nq.get_user_notifications.assert_called_once_with( UID_STR )
 
     async def test_delete_conversation_error_500( self ):
         with patch( "cosa.rest.user_service.get_user_by_email", side_effect=Exception( "x" ) ), patch( "builtins.print" ):

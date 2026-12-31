@@ -255,7 +255,7 @@ After each test run, the proxy prints statistics:
 | Document | Description |
 |----------|-------------|
 | [`src/docs/notification-api.md`](../notification-api.md) | One-stop reference for the notification system — architecture, REST API, WebSocket events, proxy overview |
-| [`src/workflow/agentic-voice-workflow.md`](../../workflow/agentic-voice-workflow.md) | Complete lifecycle guide for building agentic background jobs with voice I/O |
+| `.claude/skills/agentic-voice-workflow/SKILL.md` | The skill for building agentic background jobs with voice I/O |
 | [`src/tests/AUTH-TESTING-GUIDE.md`](../../tests/AUTH-TESTING-GUIDE.md) | Test credential management patterns |
 | [`src/tests/smoke/README.md`](../../tests/smoke/README.md) | Quick-start guide for all smoke tests |
 | [`src/tests/README.md`](../../tests/README.md) | Lupin testing strategy overview (5 tiers) |

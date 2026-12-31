@@ -1040,3 +1040,71 @@ def test_unresolved_token_named_on_the_BOGUS_path(
     assert "UNRESOLVED @-MENTION" in announcement
     assert "@bogus" in announcement, "the failing mention must be NAMED, not merely flagged"
     assert result[ "status" ] == "completed-with-withheld"
+
+
+# ── Host-qualified mentions address nobody on this host (row 3529bce2) ──────────
+
+def test_directive_mentions_keeps_a_host_qualified_address_whole():
+    """A known host label glued to a name is part of the address, not a second mention."""
+    assert _directive_mentions( "@maria@test-vm: sync" ) == [ "maria@test-vm" ]
+    assert _directive_mentions( "@maria @test-vm: sync" ) == [ "maria", "test-vm" ]
+    assert _directive_mentions( "@mr radio@dev @Rio: sync" ) == [ "mr radio@dev", "Rio" ]
+    assert _directive_mentions( "@maria@: sync" ) is None
+
+
+def test_parse_body_host_qualified_directive_is_withheld_not_delivered_to_local_maria():
+    """Leak 2: "@maria@test-vm: sync" used to split in two and reach the local Maria."""
+    diagnostics = [ ]
+    default, matched, non_match = _parse_body( "@maria@test-vm: sync", "Maria", _ROSTER, diagnostics )
+    assert matched   == [ ]
+    assert default   == [ ]          # not read as prose and fanned out to everyone either
+    assert non_match == 1
+    assert diagnostics == [ { "kind": "host_qualified_mention", "line": "@maria@test-vm: sync",
+                              "mentions": [ "maria@test-vm" ] } ]
+
+
+def test_parse_body_host_qualified_directive_is_withheld_without_a_roster():
+    """The roster-blind legacy parse withholds it too."""
+    default, matched, non_match = _parse_body( "@maria@test-vm: sync", "Maria" )
+    assert ( default, matched, non_match ) == ( [ ], [ ], 1 )
+
+
+def test_parse_body_mixed_run_drops_only_the_qualified_mention():
+    """A bare local mention beside a qualified one is judged as before."""
+    default, matched, non_match = _parse_body( "@maria@test-vm @Tiberius: sync", "Tiberius", _ROSTER )
+    assert matched   == [ "@maria@test-vm @Tiberius: sync" ]
+    assert non_match == 0
+    default, matched, non_match = _parse_body( "@maria@test-vm @Tiberius: sync", "Maria", _ROSTER )
+    assert matched   == [ ]
+    assert non_match == 1
+
+
+@pytest.mark.parametrize( "line, mentions", [
+    ( "@maria@rio: x",   [ "maria", "rio" ] ),
+    ( "@maria/@rio: x",  [ "maria/", "rio" ] ),
+    ( "@maria&@rio: x",  [ "maria&", "rio" ] ),
+    ( "@maria(@rio): x", [ "maria(", "rio)" ] ),
+    ( "@all@maria: x",   [ "all", "maria" ] ),
+    ( "@maria@devon: x", [ "maria", "devon" ] ),
+] )
+def test_directive_mentions_splits_glued_bare_names_as_it_always_has( line, mentions ):
+    """Only a known host label makes an address; any other glued "@" still separates two names."""
+    assert _directive_mentions( line ) == mentions
+
+
+@pytest.mark.parametrize( "body, status", [
+    ( "@maria@test-vm: sync",             "skipped" ),
+    ( "All: x\n@maria@test-vm: sync",     "completed-with-withheld" ),
+    ( "@maria@test-vm @Maria: sync",      "completed-with-withheld" ),
+] )
+def test_handle_broadcast_ack_names_the_mention_that_went_nowhere( store, maria_persona, inject_fn, body, status ):
+    """The sender is told "@maria@test-vm" reached nobody, even when other lines landed."""
+    result = handle_broadcast(
+        notification      = { "payload": { "broadcast_id": "bid-host", "body": body } },
+        local_persona     = maria_persona,
+        inject_fn         = inject_fn,
+        store             = store,
+        sender_session_id = "sess-maria",
+    )
+    assert result[ "status" ] == status
+    assert "NOT DELIVERED — broadcasts do not cross hosts: @maria@test-vm" in result[ "ack_entry" ][ "metadata" ][ "body_summary" ]

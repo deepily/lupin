@@ -22,7 +22,7 @@ class _Job:
 
 
 class _Queue:
-    """An in-memory queue with the five calls the endpoint makes; clear() really empties it."""
+    """An in-memory queue with the calls the endpoint makes; clear() really empties it."""
 
     def __init__( self, jobs=(), undeletable=() ):
         self.jobs        = list( jobs )
@@ -31,6 +31,12 @@ class _Queue:
     def get_all_jobs( self ):             return list( self.jobs )
     def size( self ):                     return len( self.jobs )
     def clear( self ):                    self.jobs.clear()
+
+    def take_all( self, may_take=None ):
+        taken = [ j for j in self.jobs if j.id_hash not in self.undeletable and ( may_take is None or may_take( j ) ) ]
+        self.jobs[ : ] = [ j for j in self.jobs if j not in taken ]
+        return taken
+
     def get_jobs_for_user( self, uid ):   return [ j for j in self.jobs if j.owner == uid ]
 
     def delete_by_id_hash( self, id_hash ):
@@ -43,7 +49,7 @@ class _Queue:
 def persisted( monkeypatch ):
     """The ids the endpoint marked cancelled, in order."""
     calls = []
-    monkeypatch.setattr( queues, "persist_job_cancelled", calls.append )
+    monkeypatch.setattr( queues, "persist_job_cancelled", lambda job_id: calls.append( job_id ) or True )
     return calls
 
 
@@ -62,14 +68,14 @@ def _delete( identity, queue_name, queue ):
     return TestClient( app ).delete( f"/api/queue/{queue_name}/all" )
 
 
-def test_admin_clearing_todo_persists_every_id_it_read_before_the_clear( persisted ):
+def test_admin_clearing_todo_persists_every_id_it_took( persisted ):
     queue = _Queue( [ _Job( "a", "u1" ), _Job( "b", "u2" ) ] )
 
     response = _delete( ADMIN, "todo", queue )
 
     assert response.status_code == 200 and response.json()[ "items_deleted" ] == 2
     assert queue.jobs == []
-    assert persisted == [ "a", "b" ], "ids must be read before clear(), when there is still something to name"
+    assert persisted == [ "a", "b" ], "every job taken out of the queue is marked cancelled"
 
 
 def test_admin_clearing_a_queue_that_is_not_cancellable_persists_nothing( persisted ):
@@ -90,6 +96,14 @@ def test_a_user_clearing_todo_persists_only_the_jobs_actually_deleted( persisted
     assert response.json()[ "items_deleted" ] == 1, "a job the queue refused to delete was counted"
     assert persisted == [ "mine-1" ]
     assert [ j.id_hash for j in queue.jobs ] == [ "mine-2", "theirs" ]
+
+
+def test_a_user_clearing_done_counts_only_the_jobs_actually_deleted( persisted ):
+    queue = _Queue( [ _Job( "gone", "user-1" ), _Job( "stuck", "user-1" ) ], undeletable=[ "stuck" ] )
+
+    response = _delete( USER, "done", queue )
+
+    assert response.json()[ "items_deleted" ] == 1
 
 
 def test_a_user_clearing_a_queue_that_is_not_cancellable_persists_nothing( persisted ):

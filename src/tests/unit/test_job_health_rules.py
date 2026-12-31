@@ -176,6 +176,20 @@ def test_machine_off_at_the_due_time_is_a_sub_reason_and_a_boot_entry_defers_lat
     assert run( with_boot, ran, at( 7, 12 ), boot=boot_late )[ "state" ] == "healthy"
 
 
+def test_a_boot_run_that_began_seconds_before_the_corrected_boot_time_is_not_silent():
+    boot = at( 7, 10, 44 ) + datetime.timedelta( seconds=19 )          # the clock was corrected after the run began at 10:44:15
+    both = entry( schedule=[ { "cron": "0 19 * * *" }, { "after_boot_seconds": 0 } ] )
+    ran  = lambda seconds: record( when=boot - datetime.timedelta( seconds=seconds ), previous=record( when=at( 6, 19 ) ) )
+    assert run( both, ran( 4 ), at( 7, 12 ), boot=boot )[ "state" ] == "healthy"
+    assert run( both, ran( 60 ), at( 7, 12 ), boot=boot )[ "state" ] == "healthy"
+    assert run( both, ran( 61 ), at( 7, 12 ), boot=boot )[ "state" ] == "silent"
+
+
+def test_a_cron_due_time_gets_no_boot_drift_allowance():
+    early = record( when=at( 7, 10 ) - datetime.timedelta( seconds=4 ) )
+    assert run( entry(), early, at( 7, 12 ) )[ "state" ] == "silent"
+
+
 def test_a_live_lock_is_running_not_silent_until_it_goes_stale():
     s = record( when=at( 6, 10 ) )
     got = run( entry(), s, at( 7, 12 ), lock_age=600 )
@@ -293,3 +307,19 @@ def test_a_fall_as_large_as_the_rise_means_the_job_keeps_up():
         return [ { "at": at( d, 10 ).isoformat(), "count": c } for d, c in ( ( 1, 10 ), ( 2, top ), ( 3, top - fall ) ) ]
     assert jh.scan_grew( series( 30 ), TUNE ) is None                  # a fall of 30 equals the rise of 30: not behind
     assert jh.scan_grew( series( 29 ), TUNE ) == ( 10, 40 )            # one item less and the rise is larger than any fall
+
+
+def test_a_job_whose_period_is_shorter_than_its_grace_still_goes_silent():
+    """The context tick runs every ten minutes with a thirty minute grace."""
+    ticker = entry( schedule=[ { "cron": "9,19,29,39,49,59 * * * *" } ] )
+    stopped = record( when=at( 5, 10, 9 ), mode=None )                     # nothing for two days
+    got = run( ticker, stopped, at( 7, 10, 35 ) )
+    assert got[ "state" ] == "silent" and rules( got ) == [ "silent" ]
+    assert got[ "schedule" ][ "last_due" ] == at( 7, 10, 29 ).isoformat(), "the page still shows the newest due time"
+
+
+def test_a_short_period_job_is_healthy_until_a_whole_grace_has_passed_without_a_run():
+    ticker = entry( schedule=[ { "cron": "9,19,29,39,49,59 * * * *" } ] )
+    last_run = record( when=at( 7, 10, 9 ), mode=None )
+    assert run( ticker, last_run, at( 7, 10, 49 ) )[ "state" ] == "healthy"   # 10:19 is exactly one grace old
+    assert run( ticker, last_run, at( 7, 10, 50 ) )[ "state" ] == "silent"    # 10:19 is past its grace with no run since

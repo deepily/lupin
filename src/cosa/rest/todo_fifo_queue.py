@@ -1358,37 +1358,65 @@ class TodoFifoQueue( FifoQueue ):
         Ensures:
             - Item is added to queue via parent method
             - Emits pending→todo state transition for UI rendering
+            - The saved row is written before take_all() or the consumer can reach the job
             - Consumer thread is notified of new work
 
         Raises:
             - TypeError if item doesn't implement QueueableJob protocol (via parent)
         """
         # Use condition variable for producer-consumer coordination
+        # The saved row is written under the same lock, so take_all() never sees a job without one.
         with self.condition:
             # Call parent's push method (includes Protocol validation)
             super().push( item )
-            # Notify consumer thread that work is available
+
+            # Emit pending → todo state transition for UI rendering
+            user_id = item.user_id
+
+            metadata = {
+                'question_text'    : item.last_question_asked,
+                'agent_type'       : item.job_type,
+                'timestamp'        : item.created_date,
+                'scheduled_at'     : item.scheduled_at,
+                'monopolize'       : item.monopolize,
+                'paused'           : item.state == JobState.PAUSED,
+                'user_email'       : item.user_email,
+                'session_id'       : item.session_id,
+                'routing_command'  : item.routing_command,
+                'original_args'    : item.original_args,
+            }
+            emit_job_state_transition( self.websocket_mgr, item.id_hash, JobState.PENDING, JobState.QUEUED, user_id, metadata )
+
+            # Wake the consumer only once the row exists
             self.condition.notify()
-
-        # Emit pending → todo state transition for UI rendering
-        user_id = item.user_id
-
-        metadata = {
-            'question_text'    : item.last_question_asked,
-            'agent_type'       : item.job_type,
-            'timestamp'        : item.created_date,
-            'scheduled_at'     : item.scheduled_at,
-            'monopolize'       : item.monopolize,
-            'paused'           : item.state == JobState.PAUSED,
-            'user_email'       : item.user_email,
-            'session_id'       : item.session_id,
-            'routing_command'  : item.routing_command,
-            'original_args'    : item.original_args,
-        }
-        emit_job_state_transition( self.websocket_mgr, item.id_hash, JobState.PENDING, JobState.QUEUED, user_id, metadata )
 
         if self.debug:
             print( f"[TODO-QUEUE] Added job, emitted pending→todo, and notified consumer: {item.id_hash}" )
+
+    def take_all( self, may_take=None ) -> list[Any]:
+        """
+        Take waiting jobs, between pushes and between consumer pops.
+
+        Overrides the parent's take_all.
+
+        Ensures:
+            - as the parent, and no push is half done when the jobs are taken
+            - wakes the consumer so it recalculates what is eligible
+        """
+        with self.condition:
+            taken = super().take_all( may_take )
+            self.condition.notify()
+            return taken
+
+    def put_back( self, items ) -> None:
+        """
+        Return taken jobs to their places, and wake the consumer for them.
+
+        Overrides the parent's put_back.
+        """
+        with self.condition:
+            super().put_back( items )
+            self.condition.notify()
 
     def delete_by_id_hash( self, id_hash: str ) -> bool:
         """

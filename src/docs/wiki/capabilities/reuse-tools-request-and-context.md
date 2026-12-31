@@ -2,7 +2,7 @@
 capability: reuse-tools-request-and-context
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_tools.canonical@667fb38877
+  - lupin_mcp.reuse_tools.canonical@135b6a1421
   - lupin_mcp.reuse_tools.sha@4706b44864
   - lupin_mcp.reuse_tools.prompt_template_hash@4b356b8077
   - lupin_mcp.reuse_tools.build_request@5359857ebb
@@ -13,7 +13,7 @@ pins:
   - lupin_mcp.reuse_tools.write_once@2bf4318ae9
   - lupin_mcp.reuse_tools.call_budget_cap_for@ac99c25d0c
   - lupin_mcp.reuse_tools.ReuseError@d93dd15bda
-  - lupin_mcp.reuse_tools.ReuseContext@62c4f66645
+  - lupin_mcp.reuse_tools.ReuseContext@38e413e574
   - lupin_mcp.reuse_tools.context_from_environment@1a79681883
 ---
 # Reuse tools: request identity and context

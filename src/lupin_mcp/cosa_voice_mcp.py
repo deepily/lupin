@@ -59,9 +59,11 @@ from fastmcp import FastMCP
 
 from lupin_mcp.persona_normalization import dm_topic_for as _derive_dm_topic
 from lupin_mcp.fleet_report_tools import mark_fleet_report_tool, publish_fleet_report_impl
+from lupin_mcp import run_profile
 from lupin_mcp import validation_alert_throttle
 from lupin_mcp import reuse_mcp_server
 from lupin_mcp.offloaded_tool import offloaded_tool as _offloaded_tool
+from lupin_mcp.answer_sheet_hook import sheet_answered
 
 # Import from lupin_cli.notifications (the notification library)
 from lupin_cli.notifications.notification_models import (
@@ -69,6 +71,7 @@ from lupin_cli.notifications.notification_models import (
     AsyncNotificationRequest,
     NotificationResponse,
     AsyncNotificationResponse,
+    MISSED_SEAT_STATUSES,
     NotificationType,
     NotificationPriority,
     ResponseType
@@ -96,6 +99,7 @@ from cosa.utils.notification_utils import (
 )
 from cosa.agents.utils.sender_id import detect_project as _detect_project_shared
 from cosa.utils.speech_text import strip_markdown_links_for_speech
+from cosa.rest.dm_address import read_relay_entry
 from lupin_cli.claude_code.hooks.lib.session_bridge import (
     get_claude_session_id, wait_for_session_id, get_session_metadata as _get_cc_metadata,
     get_claude_session_id_with_source, wait_for_session_id_with_source,
@@ -133,8 +137,9 @@ __version__ = "0.3.0"
 # ============================================================================
 
 def _get_server_url() -> str:
-    """Get Lupin server URL from environment."""
-    return os.getenv( "LUPIN_APP_SERVER_URL", "http://localhost:7999" )
+    """Get the Lupin server URL: the environment, else a seat's run profile, else the default."""
+    seat = run_profile.seat_of_environment()
+    return os.getenv( "LUPIN_APP_SERVER_URL", "http://localhost:7999" if seat is None else seat[ "seat" ][ "server_url" ] )
 
 
 def _detect_project_from_cwd() -> Optional[ str ]:
@@ -1445,8 +1450,15 @@ def _with_idempotency_key( request ):
 
 
 
+def _announce_taken( message, abstract ):
+    """Tell Rick what a sheet run took for an unsettled ask, without waiting for a reply."""
+    _notify_impl( message=message, abstract=abstract, notification_type="custom", priority="medium",
+                  suppress_ding=True, _internal_call=True )
+
+
 @mcp.tool
 @_offloaded_tool
+@sheet_answered( "converse", announce=_announce_taken )
 def converse(
     message: str,
     response_type: str = "open_ended",
@@ -1824,6 +1836,7 @@ def _notify_send(
 
     response: AsyncNotificationResponse = notify_user_async( request=request, debug=False )
 
+    if response.status in MISSED_SEAT_STATUSES: return f"Not received ({response.status}): {response.message}"
     if response.success:
         return f"Notification sent ({response.status})"
     else:
@@ -1917,6 +1930,7 @@ def _error_dict( response ) -> dict:
 
 @mcp.tool
 @_offloaded_tool
+@sheet_answered( "ask_yes_no", announce=_announce_taken )
 def ask_yes_no(
     question: str,
     default: str = "no",
@@ -2017,6 +2031,7 @@ def ask_yes_no(
 
 @mcp.tool
 @_offloaded_tool
+@sheet_answered( "ask_multiple_choice", announce=_announce_taken )
 def ask_multiple_choice(
     questions: list,
     timeout_seconds: int = 120,
@@ -2316,6 +2331,7 @@ def _parse_multiple_choice_response( response_value: Optional[ str ] ) -> dict:
 
 @mcp.tool
 @_offloaded_tool
+@sheet_answered( "ask_open_ended_batch", announce=_announce_taken )
 def ask_open_ended_batch(
     questions: list,
     timeout_seconds: int = 300,
@@ -2573,7 +2589,8 @@ def self_respin( memento_path: str, memento_nonce: str, delay_seconds: int = 20,
     Requires: your memento, written this cycle with the nonce line (`memento_path`; `memento_nonce` is its uuid); `delay_seconds`, the detached sleep before the clear; `cycle_window_seconds`, the oldest nonce allowed.
 
     Ensures:
-        - returns { status: scheduled|declined|aborted, reason, marker_path, fire_token_path, expected_return_by }
+        - returns { status: scheduled|declined|aborted, reason, marker_path, fire_token_path, expected_return_by, manager_model, running_model }
+        - the two models are reported only: the seat keeps the model it is running
         - makes NO task-store calls (the observer owns done-state)
     """
     refusal = _refuse_borrowed_identity( "self_respin" )
@@ -2581,6 +2598,7 @@ def self_respin( memento_path: str, memento_nonce: str, delay_seconds: int = 20,
 
     from dataclasses import asdict
     from lupin_mcp.self_respin_core import self_respin_from_bridge, _live_own_pressure, resolve_own_identity
+    from lupin_mcp.respin_model import manager_respin_model, running_model
 
     result = self_respin_from_bridge(
         memento_path, memento_nonce,
@@ -2588,6 +2606,7 @@ def self_respin( memento_path: str, memento_nonce: str, delay_seconds: int = 20,
         cycle_window_seconds = cycle_window_seconds,
         identity_fn          = lambda: resolve_own_identity( _get_cc_metadata, SESSION_ID ),
         pressure_fn          = _live_own_pressure,
+        models_fn            = lambda sid: ( manager_respin_model( sid, _spawn_config_mgr ), running_model( sid ) ),
     )
     return asdict( result )
 
@@ -2980,7 +2999,7 @@ def spawn_sessions(
         persona_preference: str | list, an ordered chain ("Rio,Krishna,*" or a list) sent to each child as COSA_VOICE_PERSONA_CHAIN. SessionStart takes the first FREE name, then `*` takes anything free; exhausting the chain without `*` is a LOUD failure (persona-less child, never re-allocated); siblings take successive names.
         seed_memento: a PATH to a memento record (the child opens it) or the memento CONTENT as a blob, appended verbatim to the child's prompt, never read here. Truthy also arms the re-spin wake watch.
         dry_run: print the commands, do not launch
-        model: explicit model id (e.g. "claude-opus-5"). Resolution: this param, INI `cc session spawn model <role>`, INI `cc session spawn model default`, then None (no `--model` flag: the child inherits the user default).
+        model: explicit model id (a tier name such as "opus", or a full id). Resolution: this param, INI `cc session spawn model <role>`, INI `cc session spawn model default`, then None (no `--model` flag: the child inherits the user default). In a seat of an experiment run (LUPIN_RUN_PROFILE set), the run profile's model is used, a different one is refused, and the profile's deny rules and run tree apply to every child.
 
     Returns:
         dict: { spawned:[{session_name, requested_role, status, model}], manager_persona, collection_topic, model } or {status:"error"}
@@ -2995,11 +3014,16 @@ def spawn_sessions(
     cfg          = session_spawner.resolve_spawn_config( config_mgr )
     # Resolve the child's model: explicit param wins; else the per-role INI key;
     # else the INI `default` key (covers unknown/new roles); else None (no flag →
-    # inherit the user default, fail-open). See ruling #2 (2026-07-02): managers
-    # inherit Rick's user default (Opus 5.5 on 13 Nov 2026), zero code — no `manager` INI key ships;
-    # the cost goal is met entirely by the worker-side flag.
+    # inherit the user default, fail-open). A role key may hold a tier name, which
+    # resolve_spawn_config has already turned into that tier's id. Managers are
+    # explicit since 6 Dec 2026 (row e569ab55): `cc session spawn model manager`.
     spawn_models   = cfg[ "spawn_models" ]
     resolved_model = model or spawn_models.get( role ) or spawn_models.get( "default" )
+    # A seat of an experiment run is bound by its run profile (LUPIN_RUN_PROFILE): the
+    # profile's model wins over the INI keys, and only an explicit `model` is passed on,
+    # so the spawner can refuse one that differs. The INI keys stay as the live fleet reads them.
+    from lupin_mcp import run_profile
+    if run_profile.run_profile_path_from_env() is not None: resolved_model = model
     # Stamp the re-spin's fire time BEFORE the launch, not after it. The wake
     # check ignores any receipt older than `fired_at` — that guard is what stops
     # a self_respin's own pre-clear receipt from greening its successor. Taken
@@ -3780,14 +3804,16 @@ def _dm_send_fn(
     To answer a DM you received, call dm_send back to the sender with `reply_to` = the message_id from their system-reminder and `thread_id` = the conversation's thread_id (both in the inbound framing). A reply is just a DM; there is no separate watcher.
 
     Args:
-        recipient: Recipient persona name (case/punctuation-tolerant resolution).
+        recipient: Recipient persona name (case/punctuation-tolerant resolution). For a seat on another host write `name@host`, such as `maria@test-vm`. A DM relayed to you names its sender the same way; reply to exactly that.
         body: Message body (delivered inline, no re-fetch).
         reply_to: message_id of the DM this answers. Omit for a new DM.
         thread_id: conversation id. Omit to start a fresh thread.
         recipient_session_id: precise session addressing; takes precedence over `recipient`.
 
+    A `name@host` send is only queued for the relay, so its receipt names the relay mailbox and no seat. Check it with `dm_status(message_id)`. Until the rollout lists that host in this server's `dm relay remote hosts`, the send is refused as `unknown_host_label`; that is expected, not a fault.
+
     Returns:
-        {"status":"sent","message_id","thread_id","recipient_session","recipient_session_hash8","recipient_persona","dispatched":True}, or {"status":"error","reason":"recipient_unresolved","detail":...}, or a transport/auth error {"status":"error","reason":...,"detail":...}. `recipient_session` is the FULL session id (feed it back as `recipient_session_id` for precise addressing); `recipient_session_hash8` is the persisted 8-character form that `dm_list` reports as the addressee. They are deliberately NOT the same value, so they will not compare equal (`dm_list`'s `session_id` filter accepts either).
+        {"status":"sent","message_id","thread_id","recipient_session","recipient_session_hash8","recipient_persona","dispatched":True,"listener_connected":bool}. `listener_connected: false` means the recipient's listener is not connected: an idle seat will not see the DM until its next prompt. A relayed `name@host` send carries no `listener_connected`. A failure returns {"status":"error","reason":"recipient_unresolved","detail":...}, or a transport/auth error {"status":"error","reason":...,"detail":...}. `recipient_session` is the full session id (feed it back as `recipient_session_id` for precise addressing); `recipient_session_hash8` is the persisted 8-character form that `dm_list` reports as the addressee. The two differ, so they will not compare equal (`dm_list`'s `session_id` filter accepts either).
 
     Example:
         dm_send(recipient="tiberius", body="yes — commit f4e0370", reply_to="<message_id>", thread_id="<thread_id>")
@@ -3956,6 +3982,44 @@ def _dm_get_impl( *, message_id, api_base_url, api_key, get_fn ):
     return { "status": "error", "reason": f"http_{resp.status_code}", "detail": resp.text[ :200 ] }
 
 
+_DM_RECEIPT_STATES = { 1: "queued", 2: "stored", 3: "read", 4: "answered" }
+
+
+def _dm_status_impl( *, message_id, entry_fn, get_dm_fn ):
+    """
+    Testable core for `dm_status`: say how far a DM to another host has got.
+
+    Requires:
+        - entry_fn( message_id ) returns the relay's ledger entry or None
+        - get_dm_fn( message_id ) returns what `_dm_get_impl` returns
+
+    Ensures:
+        - with a ledger entry: state is "failed", else the word for its rung, and no body is returned
+        - without one, a DM carrying relay_to is "no_receipt" at rung 1
+        - without one, any other DM is "local" with no rung
+        - a get_dm_fn error is returned unchanged
+    """
+    entry = entry_fn( message_id )
+    if entry is None:
+        row = get_dm_fn( message_id )
+        if row[ "status" ] != "ok": return row
+        if "relay_to" not in row:
+            return { "status": "ok", "message_id": message_id, "state": "local", "rung": None,
+                     "detail": "This DM was not addressed to another host, so the relay keeps no receipt for it." }
+        return { "status": "ok", "message_id": message_id, "address": row[ "relay_to" ], "state": "no_receipt", "rung": 1,
+                 "detail": "Stored for the relay, and the relay has no record of it here. It may not have run since the send, "
+                           "it may be switched off, this host may not run it, or it finished more than seven days ago." }
+    state = "failed" if "failed" in entry else _DM_RECEIPT_STATES[ entry[ "rung" ] ]
+    if state == "failed":     detail = f"Not delivered, and it will not be retried: {entry[ 'failed' ]}."
+    elif state == "queued":   detail = f"Still queued, not delivered. Passes with the other host unusable: {entry[ 'passes' ]}."
+    elif state == "stored":   detail = f"Stored on {entry[ 'destination' ]} for seat {entry[ 'remote_session' ]}. That does not mean it was read."
+    elif state == "read":     detail = f"Read at {entry[ 'read_at' ]}, no reply yet."
+    else:                     detail = "The seat replied, and the reply was carried back."
+    known = { key: entry[ key ] for key in ( "remote_session", "read_at", "settled_at" ) if key in entry }
+    return { "status": "ok", "message_id": message_id, "address": entry[ "address" ], "state": state,
+             "rung": entry[ "rung" ], "detail": detail, **known }
+
+
 def _dm_list_impl( *, thread_id, since, limit, api_base_url, api_key, get_fn,
                    session_id=None, scope="session" ):
     """
@@ -4024,7 +4088,8 @@ def dm_respond(
         recipient_session_id: precise session addressing; takes precedence over `recipient` when supplied.
 
     Returns:
-        Success: {"status":"sent","message_id","thread_id","recipient_session","recipient_session_hash8","recipient_persona","dispatched":True}.
+        Success: {"status":"sent","message_id","thread_id","recipient_session","recipient_session_hash8","recipient_persona","dispatched":True,"listener_connected":bool}.
+        `listener_connected` is as in `dm_send`.
         Recipient-resolution failure: {"status":"error","reason":"recipient_unresolved","detail":<RecipientResolutionError>}.
         Transport/auth failure: {"status":"error","reason":...,"detail":...}.
         The two id fields are the ones `dm_send` returns: `recipient_session` is the FULL session id (feed it back as `recipient_session_id`), `recipient_session_hash8` the persisted 8-character form that `dm_list` reports. They are deliberately not equal (`dm_list`'s `session_id` filter accepts either).
@@ -4074,6 +4139,30 @@ def dm_get( message_id: str ) -> dict:
         api_base_url = os.environ.get( "LUPIN_API_URL", "http://localhost:7999" ),
         api_key      = _mcp_outbound_api_key(),
         get_fn       = requests.get,
+    )
+
+
+@mcp.tool
+def dm_status( message_id: str ) -> dict:
+    """
+    **[Read tier]** Say how far a DM to a seat on another host (`name@host`) has got.
+
+    The relay keeps the receipts on the host that runs it. "stored" means the other server took the
+    message for a seat; it does not mean the seat read it. Only "answered" proves the whole trip.
+
+    Args:
+        message_id: the message_id dm_send returned.
+
+    Returns:
+        {"status":"ok","message_id","state","rung","detail"} with "address" for a cross-host DM.
+        state: "queued" (1), "stored" (2), "read" (3), "answered" (4), "failed", "no_receipt" or "local".
+        "remote_session", "read_at" and "settled_at" appear once known.
+        An unknown id or a transport failure returns dm_get's error shape.
+    """
+    return _dm_status_impl(
+        message_id = message_id,
+        entry_fn   = read_relay_entry,
+        get_dm_fn  = dm_get.fn,
     )
 
 
@@ -4748,15 +4837,19 @@ def request_job(
 
     The server checks the file and options, and sends a yes/no card to this session's notification account.
     It returns at once, and never waits or starts anything. A yes on the recipient's login starts the job.
-    So does 60 seconds of silence; an API key's yes is refused. Read the card with `job_request_status`.
+    So does 60 seconds of silence, except for a host_run, which only a yes starts. An API key's yes is refused.
+    Read the card with `job_request_status`.
 
     Args:
-        kind: The job kind, a name in the server's registry, for example "podcast".
+        kind: The job kind, a name in the server's registry: "podcast", "process_explainer" or "host_run".
         path: Absolute path to a file in the main checkout of a registered repo. A file inside a git
             worktree is refused: the server cannot see it, so write it to the main checkout's io/tmp.
         options: The kind's choices, checked by the server against its registry entry; omit for the defaults.
-            For a podcast: script_type, languages, review and length. They are recorded on the card,
-            so they cannot change after the yes.
+            For a podcast: script_type, languages, review and length. For a process_explainer, whose file is a
+            `<name>.scenes.json`: answers, the id of the run whose notes this preview answers. A host_run takes no
+            options: its file is a JSON run order with arm, model_id, frozen_sha, start_reds, and either pilot
+            true or cap_working_days. Its recipient must be an admin. Options are recorded on the card, so they
+            cannot change after the yes.
 
     Returns:
         { status: "asked", card_id, expires_at } from one request;

@@ -20,7 +20,6 @@ EXTENDS = f"REUSE-OUTCOME 5d37236290c7d93f :: rs-bc3ca2c901 :: EXTENDED lupin_mc
 WROTE   = ( "REUSE-OUTCOME 6a32406077b69d7c :: rs-610460fb20 :: WROTE_NEW the line parser and its unparsed-line finder are new (nothing reads REUSE-OUTCOME); "
             f"the receipt and search readers are extended with a receipt-keyed reader, since receipts_by_symbol and searches_by_symbol see only fetch_similar :: {PLAN}#12.3-B2" )
 REUSED  = f"REUSE-OUTCOME 0123456789abcdef :: rs-0123456789 :: REUSED lupin_mcp.reuse_ledger.AccountLedger.close_run :: {PLAN}#12.3-D6"
-SKILL   = pathlib.Path( cu.get_project_root() ) / ".claude/skills/reuse-reviewer/SKILL.md"
 
 
 def test_each_of_the_three_outcomes_is_read_with_every_part():
@@ -83,12 +82,6 @@ def test_a_half_filled_template_is_refused_and_listed_not_skipped():
 
 def test_prose_that_mentions_the_keyword_is_not_a_line():
     text = "Write a REUSE-OUTCOME line for each lookup.\nSee `REUSE-OUTCOME` in the skill.\nREUSE-OUTCOMES are checked later.\n- REUSE-OUTCOME in a list item\n"
-    assert ro.parse_outcomes( text ) == [] and ro.unparsed_outcome_lines( text ) == []
-
-
-def test_the_reviewer_skill_as_written_has_a_template_and_no_refused_line():
-    text = SKILL.read_text( encoding="utf-8" )
-    assert "REUSE-OUTCOME <receipt id>" in text, "the skill still carries the template this test reads"
     assert ro.parse_outcomes( text ) == [] and ro.unparsed_outcome_lines( text ) == []
 
 
@@ -409,3 +402,29 @@ def test_receipt_shortlist_reads_the_ids_of_a_lookup_receipt_and_nothing_else( t
     got = { rid: eg.receipt_shortlist( tmp_path, rid ) for rid in [ f"aaaaaaaaaaaaaaa{i}" for i in range( 1, 7 ) ] + [ "../receipts/x", "excluded" ] }
     assert got == { "aaaaaaaaaaaaaaa1": [ "a.one", "a.two" ], "aaaaaaaaaaaaaaa2": [], "aaaaaaaaaaaaaaa3": None, "aaaaaaaaaaaaaaa4": None,
                     "aaaaaaaaaaaaaaa5": None, "aaaaaaaaaaaaaaa6": None, "../receipts/x": None, "excluded": None }
+
+
+TYPE_DECLARATION = "src/lupin_app/static/js/shared/card-splitter.d.ts#answerFloor"
+NESTED_LOCAL     = "src/lupin_app/static/js/shared/card-splitter.js#initCardSplitter.<locals>.stop"
+
+
+@pytest.mark.parametrize( "sym", [ TYPE_DECLARATION, NESTED_LOCAL ], ids=[ "type declaration", "nested local" ] )
+def test_an_unindexed_ruling_that_cannot_be_searched_owes_no_searched_line( sym ):
+    assert ro.missing_searched_refusals( one_ruling( sym, ro.UNINDEXED_TOKEN ), {}, {}, {}, ROOT ) == []
+
+
+@pytest.mark.parametrize( "sym, receipts", [
+    ( "src/lupin_app/static/js/shared/card-splitter.js#answerFloor", [ ro.UNINDEXED_TOKEN ] ),
+    ( "src.lupin_app.static.js.shared.card-splitter.initCardSplitter.<locals>.stop", [ ro.UNINDEXED_TOKEN ] ),
+    ( TYPE_DECLARATION, [ "0123456789abcdef" ] ),
+    ( NESTED_LOCAL, [ ro.UNINDEXED_TOKEN, "0123456789abcdef" ] ),
+], ids=[ "indexed top level", "dotted index id", "real receipt", "mixed receipts" ] )
+def test_the_exemption_needs_the_token_and_an_id_that_cannot_be_searched( sym, receipts ):
+    rulings = { sym: [ row for rid in receipts for row in one_ruling( sym, rid )[ sym ] ] }
+    out     = ro.missing_searched_refusals( rulings, {}, {}, {}, ROOT )
+    assert [ r[ "symbol" ] for r in out ] == [ sym ] and "no SEARCHED line" in out[ 0 ][ "reason" ]
+
+
+def test_with_no_root_no_definition_is_exempt():
+    assert len( ro.missing_searched_refusals( one_ruling( TYPE_DECLARATION, ro.UNINDEXED_TOKEN ), {}, {}, {} ) ) == 1
+

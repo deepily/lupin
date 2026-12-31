@@ -1,0 +1,1074 @@
+{
+  "title": "How the code reuse check works",
+  "explainer": "lupin/src/docs/explainers/2026.12.31-how-the-code-reuse-check-works-explainer.md",
+  "target_seconds": 180,
+  "grid": {
+    "columns": 5,
+    "rows": 3,
+    "canvas": {
+      "width": 2200,
+      "height": 990
+    }
+  },
+  "title_card": {
+    "heading": "How the code reuse check works:",
+    "lines": [
+      "\u2060",
+      "A lookup, a gate, and a background check"
+    ]
+  },
+  "closing_card": {
+    "heading": "Code reuse:",
+    "lines": [
+      "\u2060",
+      "Look before you write, keep the receipt, and check again periodically"
+    ]
+  },
+  "misreadings": [
+    "the check stops all duplicate code",
+    "the model decides what is a duplicate and the code is changed on its word",
+    "a passed gate means the new code was needed",
+    "the background check deletes or rewrites code",
+    "the background check reads the whole project again on every run"
+  ],
+  "states": [
+    "now"
+  ],
+  "elements": {
+    "writer": {
+      "now": {
+        "column": 1,
+        "row": 2,
+        "label": "An agent writing code",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "read-part": {
+      "now": {
+        "column": 3,
+        "row": 1,
+        "label": "Code it has read",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "unread-part": {
+      "now": {
+        "column": 3,
+        "row": 3,
+        "label": "Code it has not read",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "second-copy": {
+      "now": {
+        "column": 5,
+        "row": 2,
+        "label": "The same job, written twice",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "plan": {
+      "now": {
+        "column": 1,
+        "row": 2,
+        "label": "A large plan",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "cascade": {
+      "now": {
+        "column": 3,
+        "row": 2,
+        "label": "Cascaded review: reuse check",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "code-later": {
+      "now": {
+        "column": 5,
+        "row": 2,
+        "label": "Code is written",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "own-video": {
+      "now": {
+        "column": 3,
+        "row": 3,
+        "label": "It has its own video",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "gallery": {
+      "now": {
+        "column": 1,
+        "row": 2,
+        "label": "Agent building a video gallery",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "mark": {
+      "now": {
+        "column": 3,
+        "row": 1,
+        "label": "New: _mark_listed",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "once": {
+      "now": {
+        "column": 3,
+        "row": 3,
+        "label": "Already there: write_once",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "need": {
+      "now": {
+        "column": 1,
+        "row": 1,
+        "label": "The need, or a function's name",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "index": {
+      "now": {
+        "column": 2,
+        "row": 1,
+        "label": "Index of definitions",
+        "kind": "cell",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "narrow": {
+      "now": {
+        "column": 3,
+        "row": 1,
+        "label": "Likely matches",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "judge": {
+      "now": {
+        "column": 4,
+        "row": 1,
+        "label": "A model judges each",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "answer": {
+      "now": {
+        "column": 5,
+        "row": 1,
+        "label": "List of matches",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "first-entry": {
+      "now": {
+        "column": 5,
+        "row": 3,
+        "label": "First: write_once, \"extend\"",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "uncertain": {
+      "now": {
+        "column": 3,
+        "row": 3,
+        "label": "Overall: uncertain, read the source",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "lookup": {
+      "now": {
+        "column": 1,
+        "row": 2,
+        "label": "A lookup",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "receipt": {
+      "now": {
+        "column": 3,
+        "row": 1,
+        "label": "Receipt, with an id",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "words": {
+      "now": {
+        "column": 3,
+        "row": 3,
+        "label": "Keyword search: no model",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "word-id": {
+      "now": {
+        "column": 5,
+        "row": 3,
+        "label": "Its own id",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "review": {
+      "now": {
+        "column": 1,
+        "row": 2,
+        "label": "Review reads the code",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "ruling": {
+      "now": {
+        "column": 2,
+        "row": 2,
+        "label": "Duplicate, extend or distinct",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "one-copy": {
+      "now": {
+        "column": 3,
+        "row": 2,
+        "label": "Copy deleted, write_once used",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "outcome": {
+      "now": {
+        "column": 4,
+        "row": 2,
+        "label": "Outcome line in a document",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "working": {
+      "now": {
+        "column": 1,
+        "row": 2,
+        "label": "Working branch",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "gate": {
+      "now": {
+        "column": 3,
+        "row": 2,
+        "label": "The gate: no model",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "main": {
+      "now": {
+        "column": 5,
+        "row": 2,
+        "label": "Main branch",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "log": {
+      "now": {
+        "column": 3,
+        "row": 1,
+        "label": "The tools' log",
+        "kind": "cell",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "new-defs": {
+      "now": {
+        "column": 3,
+        "row": 3,
+        "label": "Every new definition needs a line",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "blocks": {
+      "now": {
+        "column": 5,
+        "row": 3,
+        "label": "Missing or refused: it fails",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "clock": {
+      "now": {
+        "column": 1,
+        "row": 1,
+        "label": "Hourly 10am to 10pm, and at restart",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "changed": {
+      "now": {
+        "column": 1,
+        "row": 2,
+        "label": "New or changed definitions",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "matches": {
+      "now": {
+        "column": 2,
+        "row": 2,
+        "label": "A few likely matches",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "verdict": {
+      "now": {
+        "column": 3,
+        "row": 2,
+        "label": "A model judges",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "ticket": {
+      "now": {
+        "column": 4,
+        "row": 2,
+        "label": "Ticket",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "agent-rules": {
+      "now": {
+        "column": 5,
+        "row": 2,
+        "label": "An agent rules on each",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "one-question": {
+      "now": {
+        "column": 2,
+        "row": 1,
+        "label": "Does something already do this job?",
+        "kind": "finding",
+        "width": 3,
+        "height": 1
+      }
+    },
+    "in-plan": {
+      "now": {
+        "column": 1,
+        "row": 2,
+        "label": "In the plan: cascaded review",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "in-lookup": {
+      "now": {
+        "column": 2,
+        "row": 2,
+        "label": "Once there is code: the lookup",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "in-ruling": {
+      "now": {
+        "column": 3,
+        "row": 2,
+        "label": "A person or an agent rules",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "in-gate": {
+      "now": {
+        "column": 4,
+        "row": 2,
+        "label": "Before the main branch: the gate",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "in-background": {
+      "now": {
+        "column": 5,
+        "row": 2,
+        "label": "Afterwards: background check",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "run-result": {
+      "now": {
+        "column": 5,
+        "row": 3,
+        "label": "One run: 4 of 41 real",
+        "kind": "cell",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "the-aim": {
+      "now": {
+        "column": 2,
+        "row": 3,
+        "label": "The aim: save time, tokens and money",
+        "kind": "section",
+        "width": 3,
+        "height": 1
+      }
+    }
+  },
+  "arrows": {
+    "now": [
+      {
+        "name": "w-r",
+        "from": "writer",
+        "to": "read-part",
+        "label": "reads"
+      },
+      {
+        "name": "w-s",
+        "from": "writer",
+        "to": "second-copy",
+        "label": "writes"
+      },
+      {
+        "name": "p-c",
+        "from": "plan",
+        "to": "cascade"
+      },
+      {
+        "name": "c-w",
+        "from": "cascade",
+        "to": "code-later"
+      },
+      {
+        "name": "g-m",
+        "from": "gallery",
+        "to": "mark",
+        "label": "writes"
+      },
+      {
+        "name": "n-i",
+        "from": "need",
+        "to": "index"
+      },
+      {
+        "name": "i-n",
+        "from": "index",
+        "to": "narrow"
+      },
+      {
+        "name": "n-j",
+        "from": "narrow",
+        "to": "judge"
+      },
+      {
+        "name": "j-a",
+        "from": "judge",
+        "to": "answer"
+      },
+      {
+        "name": "l-r",
+        "from": "lookup",
+        "to": "receipt",
+        "label": "leaves"
+      },
+      {
+        "name": "w-i",
+        "from": "words",
+        "to": "word-id"
+      },
+      {
+        "name": "r-u",
+        "from": "review",
+        "to": "ruling"
+      },
+      {
+        "name": "u-o",
+        "from": "ruling",
+        "to": "one-copy"
+      },
+      {
+        "name": "o-l",
+        "from": "one-copy",
+        "to": "outcome"
+      },
+      {
+        "name": "b-g",
+        "from": "working",
+        "to": "gate"
+      },
+      {
+        "name": "g-n",
+        "from": "gate",
+        "to": "main"
+      },
+      {
+        "name": "g-l",
+        "from": "gate",
+        "to": "log",
+        "label": "checks"
+      },
+      {
+        "name": "c-m",
+        "from": "changed",
+        "to": "matches"
+      },
+      {
+        "name": "m-v",
+        "from": "matches",
+        "to": "verdict"
+      },
+      {
+        "name": "v-t",
+        "from": "verdict",
+        "to": "ticket"
+      },
+      {
+        "name": "t-a",
+        "from": "ticket",
+        "to": "agent-rules"
+      },
+      {
+        "name": "s-1",
+        "from": "in-plan",
+        "to": "in-lookup"
+      },
+      {
+        "name": "s-2",
+        "from": "in-lookup",
+        "to": "in-ruling"
+      },
+      {
+        "name": "s-3",
+        "from": "in-ruling",
+        "to": "in-gate"
+      },
+      {
+        "name": "s-4",
+        "from": "in-gate",
+        "to": "in-background"
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "name": "why-copies",
+      "motion": "build",
+      "state": "now",
+      "shows": [
+        "writer",
+        "read-part",
+        "unread-part",
+        "second-copy"
+      ],
+      "quote": "Code that it has not read is code that it can write a second time.",
+      "lines": [
+        {
+          "text": "In Lupin AF, AI agents write all of the code.",
+          "on": [
+            "writer"
+          ]
+        },
+        {
+          "text": "An agent reads only part of a large project.",
+          "on": [
+            "writer",
+            "read-part"
+          ]
+        },
+        {
+          "text": "Code that has not been read can be duplicated and written a second time.",
+          "on": [
+            "unread-part",
+            "second-copy"
+          ]
+        },
+        {
+          "text": "Duplicated methods can drift apart, because a fix to one does not reach the other.",
+          "on": [
+            "second-copy"
+          ]
+        },
+        {
+          "text": "The reuse check asks: does the project already have something that does this job?",
+          "on": [
+            "writer"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the-earlier-check",
+      "motion": "build",
+      "state": "now",
+      "shows": [
+        "plan",
+        "cascade",
+        "code-later",
+        "own-video"
+      ],
+      "quote": "A copy that is stopped there is never written.",
+      "lines": [
+        {
+          "text": "Lupin looks earlier too: a large plan is reviewed before being implemented.",
+          "on": [
+            "plan",
+            "cascade"
+          ]
+        },
+        {
+          "text": "That review checks reuse, and the plan is changed to reuse what already exists.",
+          "on": [
+            "cascade"
+          ]
+        },
+        {
+          "text": "A duplicate function caught at this step is not generated again, it is reused.",
+          "on": [
+            "code-later"
+          ]
+        },
+        {
+          "text": "The cascaded review has a video of its own; this one follows the rest of the codebase mutation lifecycle.",
+          "on": [
+            "own-video",
+            "code-later"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the-example",
+      "motion": "build",
+      "state": "now",
+      "shows": [
+        "gallery",
+        "mark",
+        "once"
+      ],
+      "quote": "The project already had a function that writes a file once, called `write_once`.",
+      "lines": [
+        {
+          "text": "Here is a real example, from 16 December 2026.",
+          "on": [
+            "gallery"
+          ]
+        },
+        {
+          "text": "An agent building a gallery of demo videos wrote a function called \"mark listed\".",
+          "on": [
+            "gallery",
+            "mark"
+          ]
+        },
+        {
+          "text": "Its job was to write a small marker file once.",
+          "on": [
+            "mark"
+          ]
+        },
+        {
+          "text": "The project already had a function for that, called \"write once\", in another module.",
+          "on": [
+            "once"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the-lookup",
+      "motion": "build",
+      "state": "now",
+      "shows": [
+        "need",
+        "index",
+        "narrow",
+        "judge",
+        "answer",
+        "first-entry",
+        "uncertain"
+      ],
+      "quote": "It does not read the body of the function.",
+      "lines": [
+        {
+          "text": "Stage one is the lookup: describe the need, or name code that is already written.",
+          "on": [
+            "need"
+          ]
+        },
+        {
+          "text": "On that day, one lookup recorded 12,350 definitions, functions or classes, in the index.",
+          "on": [
+            "index"
+          ]
+        },
+        {
+          "text": "The lookup first narrows the index to likely matches.",
+          "on": [
+            "index",
+            "narrow"
+          ]
+        },
+        {
+          "text": "A model judges each from its signature and short description, not from its body.",
+          "on": [
+            "judge"
+          ]
+        },
+        {
+          "text": "Here it was asked about 117 entries, and the first entry on its list of matches was \"write once\".",
+          "on": [
+            "judge",
+            "answer",
+            "first-entry"
+          ]
+        },
+        {
+          "text": "For that entry it said \"extend\": a small change or a wrapper would do the job.",
+          "on": [
+            "first-entry"
+          ]
+        },
+        {
+          "text": "For the whole lookup it said \"uncertain, read the source\": the agent must read the code.",
+          "on": [
+            "uncertain"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the-receipt",
+      "motion": "build",
+      "state": "now",
+      "shows": [
+        "lookup",
+        "receipt",
+        "words",
+        "word-id"
+      ],
+      "quote": "Every lookup that answers leaves a receipt.",
+      "lines": [
+        {
+          "text": "Every lookup that answers leaves a receipt.",
+          "on": [
+            "lookup",
+            "receipt"
+          ]
+        },
+        {
+          "text": "It stores the question, the answer and the index version.",
+          "on": [
+            "receipt"
+          ]
+        },
+        {
+          "text": "The agent also ran a keyword search, which asks no model and gets its own id.",
+          "on": [
+            "words",
+            "word-id"
+          ]
+        },
+        {
+          "text": "That keyword search did not return \"write once\"; the list from the lookup did.",
+          "on": [
+            "words"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "who-rules",
+      "motion": "build",
+      "state": "now",
+      "shows": [
+        "review",
+        "ruling",
+        "one-copy",
+        "outcome"
+      ],
+      "quote": "A person or an agent then reads the code and rules.",
+      "lines": [
+        {
+          "text": "Then a person or an agent reads the code and rules: \"duplicate\", \"extend\" or \"distinct\".",
+          "on": [
+            "review",
+            "ruling"
+          ]
+        },
+        {
+          "text": "Here the review ruled it a duplicate; the copy was deleted, and the gallery now calls \"write once\".",
+          "on": [
+            "one-copy"
+          ]
+        },
+        {
+          "text": "The agent then wrote an outcome line naming the receipt, the second search and what was done.",
+          "on": [
+            "outcome"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the-gate",
+      "motion": "build",
+      "state": "now",
+      "shows": [
+        "working",
+        "gate",
+        "main",
+        "log",
+        "new-defs",
+        "blocks"
+      ],
+      "quote": "The gate checks the paperwork.",
+      "lines": [
+        {
+          "text": "Stage two is the gate, before changes go from the working branch to the main branch.",
+          "on": [
+            "working",
+            "gate",
+            "main"
+          ]
+        },
+        {
+          "text": "It runs no model.",
+          "on": [
+            "gate"
+          ]
+        },
+        {
+          "text": "Each new definition needs an outcome line.",
+          "on": [
+            "new-defs"
+          ]
+        },
+        {
+          "text": "The gate checks that each cited receipt and search are in the tools' log.",
+          "on": [
+            "log"
+          ]
+        },
+        {
+          "text": "It checks that the line agrees with the ruling, but not whether the reason is good.",
+          "on": [
+            "gate"
+          ]
+        },
+        {
+          "text": "On 31 December 2026 it was set to block: a missing or refused line fails the merge.",
+          "on": [
+            "blocks"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the-background-check",
+      "motion": "build",
+      "state": "now",
+      "shows": [
+        "clock",
+        "changed",
+        "matches",
+        "verdict",
+        "ticket",
+        "agent-rules"
+      ],
+      "quote": "The background check does not change any code.",
+      "lines": [
+        {
+          "text": "Stage three is a background check for duplicates already in the code.",
+          "on": [
+            "changed"
+          ]
+        },
+        {
+          "text": "On 31 December 2026 it was scheduled hourly, 10 in the morning to 10 at night, and after restarts.",
+          "on": [
+            "clock"
+          ]
+        },
+        {
+          "text": "Each run takes all definitions new or changed since the last good run, leaving out test code.",
+          "on": [
+            "changed"
+          ]
+        },
+        {
+          "text": "It picks likely matches by meaning, shared words and copied code structure.",
+          "on": [
+            "matches"
+          ]
+        },
+        {
+          "text": "Then a model judges them, and findings go into a ticket.",
+          "on": [
+            "verdict",
+            "ticket"
+          ]
+        },
+        {
+          "text": "A finding is a question: an agent is asked to investigate and rule on each one.",
+          "on": [
+            "agent-rules"
+          ]
+        },
+        {
+          "text": "It changes no code.",
+          "on": [
+            "ticket"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the-whole-path",
+      "motion": "build",
+      "state": "now",
+      "shows": [
+        "one-question",
+        "in-plan",
+        "in-lookup",
+        "in-ruling",
+        "in-gate",
+        "in-background",
+        "run-result",
+        "the-aim"
+      ],
+      "quote": "One question runs through every stage: does something already do this job?",
+      "lines": [
+        {
+          "text": "Put it all together, and one question runs through every stage: does something already do this job?",
+          "on": [
+            "one-question"
+          ]
+        },
+        {
+          "text": "It is asked first in the plan, before any code is written.",
+          "on": [
+            "in-plan"
+          ]
+        },
+        {
+          "text": "Once there is code, the lookup asks it again, and a person or an agent rules.",
+          "on": [
+            "in-lookup",
+            "in-ruling"
+          ]
+        },
+        {
+          "text": "The gate checks the records before the code reaches the main branch.",
+          "on": [
+            "in-gate"
+          ]
+        },
+        {
+          "text": "And the background check looks for duplicates that are already in the code.",
+          "on": [
+            "in-background"
+          ]
+        },
+        {
+          "text": "That is still not proof that no duplicates exist."
+        },
+        {
+          "text": "In one run, on 3 November 2026, only 4 of 41 findings were ruled real.",
+          "on": [
+            "run-result"
+          ]
+        },
+        {
+          "text": "This process over generates candidates for review in an effort to avoid the more costly error of creating duplicate code."
+        },
+        {
+          "text": "Code reuse review costs tokens, but it aims to save time, tokens and money by generating less redundant code.",
+          "on": [
+            "the-aim"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -63,10 +63,11 @@ def test_a_dry_run_deploy_says_it_would_write_the_project_id_to_the_vm_env_file(
 
 
 def _writing_ssh_calls( seen ):
-    """Count the stub log's ssh calls, less the read-only kernel check that runs first."""
+    """Count the stub log's ssh calls, less the read-only hold file and kernel checks."""
     calls = [ line for line in seen.splitlines() if line.startswith( "compute ssh" ) ]
-    assert sum( "KERNEL-CHECK" in line for line in calls ) == 1 and "KERNEL-CHECK" in calls[ 0 ], seen
-    return len( calls ) - 1
+    assert sum( "HELD_BY" in line for line in calls ) == 1 and "HELD_BY" in calls[ 0 ], seen
+    assert sum( "KERNEL-CHECK" in line for line in calls ) == 1 and "KERNEL-CHECK" in calls[ 1 ], seen
+    return len( calls ) - 2
 
 
 def test_a_failed_project_id_push_stops_the_deploy_before_anything_else_runs( gcloud_stub ):
@@ -80,7 +81,7 @@ def test_a_failed_project_id_push_stops_the_deploy_before_anything_else_runs( gc
     out  = subprocess.run( [ "bash", str( SCRIPT ), "deploy" ], capture_output=True, text=True, env=env )
     seen = calls.read_text()
     assert out.returncode != 0, out.stdout + out.stderr
-    # The read-only kernel settings check (row a863ee87) is the one ssh call allowed before the writes.
+    # The read-only hold file check and kernel settings check (row a863ee87) are the ssh calls allowed before the writes.
     assert _writing_ssh_calls( seen ) == 1 and "LUPIN_GCP_PROJECT_ID" in seen, seen
     assert not any( w in seen for w in ( "preflight", "compose", "bundle", "compute scp" ) ), seen
 

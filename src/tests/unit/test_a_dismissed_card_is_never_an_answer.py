@@ -50,6 +50,7 @@ class _Row:
     def __init__( self, state="delivered", response_value=None, response_default="yes" ):
         self.state, self.response_value, self.response_default = state, response_value, response_default
         self.recipient_id, self.job_id, self.sender_id, self.sender_persona = RECIPIENT, "J", "S#abcd1234", "P"
+        self.message = "Q"
         self.response_options, self.expires_at, self.responded_at = None, None, None
         self.payload = None   # the answer door reads the card's kind from it
 
@@ -154,6 +155,7 @@ def test_a_card_still_in_created_can_be_dismissed( stored ):
 ] )
 def test_an_answer_that_loses_the_race_rereads_the_card_once( stored, monkeypatch, moved_to, value, status, detail ):
     row, calls = stored( _Row() ), []
+    row.job_id = None                  # a seat's card: only those still take an answer after expiry (row 097dd6b7)
     real       = _Repo.update_response
 
     def moved_first( self, *args, **kwargs ):

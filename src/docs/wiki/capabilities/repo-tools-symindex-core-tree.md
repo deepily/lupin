@@ -2,14 +2,14 @@
 capability: repo-tools-symindex-core-tree
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.repo.symindex.spec.IndexSpec@8cb186ff48
+  - cosa.repo.symindex.spec.IndexSpec@4c5716a55d
   - cosa.repo.symindex.spec.NotARepo@51835f1312
   - cosa.repo.symindex.spec.all_files@9b1b676e82
   - cosa.repo.symindex.spec.git_toplevel@2b61563bc7
   - cosa.repo.symindex.spec.is_lupin_tree@2e91e30932
-  - cosa.repo.symindex.spec.iter_files@da50f7b6a4
+  - cosa.repo.symindex.spec.iter_files@59eb28bc46
   - cosa.repo.symindex.spec.manifest@f74658b557
-  - cosa.repo.symindex.spec.skipped@37005c7555
+  - cosa.repo.symindex.spec.skipped@322fae842b
   - cosa.repo.symindex.spec.is_test_path@d43ece9f59
   - cosa.repo.symindex.paths.data_dir@c20448be9c
   - cosa.repo.symindex.paths.index_readable@7cb2af5d9a
@@ -25,11 +25,11 @@ pins:
 ## Choosing the tree
 - `git_toplevel( start=None )` returns the git working-tree root holding `start` (default: the current directory). It raises `NotARepo` outside a work tree.
 - `is_lupin_tree( root )` is true when `src/cosa` and `src/lupin_mcp` both exist under `root`.
-- `IndexSpec` holds one answer: `root`, `name`, the Python, JavaScript and Dart roots, the `module_base` that module names are taken from, and the skipped directory names. It may also hold `scopes`, the record scopes it publishes as searchable. Its constructor checks no directory.
+- `IndexSpec` holds one answer: `root`, `name`, the Python, JavaScript and Dart roots, and the `module_base` for module names. It holds the skipped directory names, and `skip_globs` for file patterns. It may also hold `scopes`, the record scopes it publishes as searchable. Its constructor checks no directory.
 
 ## Which files count
-- `skipped( rel_path, skip_parts )` is true when a directory part of the path is in `skip_parts`. It is also true when the name ends in `.d.ts`, `.min.js`, `.g.dart` or `.freezed.dart`. The file's own name is never matched against the directory names.
-- `skip_rule( rel_path, skip_parts )` names the rule behind a skip: the first directory part in `skip_parts`, else the matching suffix, else `None`. `skipped` is true when it names one.
+- `skipped( rel_path, skip_parts, skip_globs=() )` is true when a directory part is in `skip_parts`. So is a path that matches a `skip_globs` pattern whole. It is also true when the name ends in `.d.ts`, `.min.js`, `.g.dart` or `.freezed.dart`. The file's own name is never matched against the directory names.
+- `skip_rule` takes the same arguments and names the rule behind a skip. That is the first directory part in `skip_parts`, else the first matching pattern. Failing both it is the matching suffix, else `None`. `skipped` is true when it names one.
 - `iter_files( spec, roots, suffixes, skipped_into=None )` returns the sorted, de-duplicated absolute paths under `roots` with one of the suffixes, leaving out skipped ones. A dict passed as `skipped_into` receives each dropped path and its rule.
 - `all_files( spec )` is the union of the Python, script (`.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`) and Dart lists. `manifest` reads it. The build makes its own three `iter_files` calls, so the two populations are not tied by one shared function.
 - `manifest( spec )` is a sha1 over each indexed file's relative path, mtime in nanoseconds and size. An added, deleted, resized or touched file changes it.

@@ -430,7 +430,8 @@ class _DRGraph:
 
     def _make_config_mgr( self ):
         cm = MagicMock()
-        cm.get.side_effect = lambda key, default=None: self.cfg_values.get( key, default )
+        cm.get.side_effect          = lambda key, default=None: self.cfg_values.get( key, default )
+        cm.get_required.side_effect = lambda key, **_: self.cfg_values.get( key, f"model-for[{key}]" )
         return cm
 
     def patcher( self ):
@@ -502,12 +503,12 @@ class TestRunDeepResearch:
                              audience_context="kids", debug=True )
         with graph.patcher(), patch( "cosa.utils.util.get_project_root", return_value="/proj" ):
             result = _run( agent._run_deep_research() )
-        # ResearchConfig was constructed with explicit overrides
+        # the config built from the INI carries the explicit overrides
         rc = graph.modules[ "cosa.agents.deep_research.config" ].ResearchConfig
-        kwargs = rc.call_args.kwargs
-        assert kwargs[ "lead_model" ]       == "my-model"
-        assert kwargs[ "audience" ]         == "beginner"
-        assert kwargs[ "audience_context" ] == "kids"
+        config = rc.from_config.return_value
+        assert config.lead_model       == "my-model"
+        assert config.audience         == "beginner"
+        assert config.audience_context == "kids"
         out = capsys.readouterr().out
         assert "[DR] Session name:" in out
         assert "Storage backend:"   in out

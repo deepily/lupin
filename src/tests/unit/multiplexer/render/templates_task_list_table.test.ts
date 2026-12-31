@@ -170,7 +170,7 @@ test("renderTaskListTable: the SHARED ROW_SCHEMA header; owner + Unassigned grou
   assert.equal(toggleTh.getAttribute("aria-label"), "Row controls");
   assert.deepEqual(
     Array.from(table.querySelectorAll("thead th")).map((th) => th.textContent),
-    ["ID", "Title", "Class", "Status", "Priority", ""],
+    ["ID", "Title", "Created", "Status", "Priority", ""],
   );
 
   const groupHeaders = table.querySelectorAll(".task-group-header");
@@ -490,7 +490,7 @@ test("disclosed row: the VISIBLE line is ROW_SCHEMA.line1 + the ⋯ cell, in ord
   const host  = rowHost({ id: "x", title: "t", status: "queued", body: "d" }, undefined, ["amy"]);
   const cells = Array.from( visibleRow( host ).children ).map( ( c ) => ( c as HTMLElement ).className.split( " " )[ 0 ] );
   assert.deepEqual( cells, [
-    "task-col-id", "task-col-title", "task-col-class", "task-col-status",
+    "task-col-id", "task-col-title", "task-col-created", "task-col-status",
     "task-col-priority", "task-col-disclose",
   ] );
   // The cell count is the colspan every disclosed row and error stripe derives

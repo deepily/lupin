@@ -416,7 +416,6 @@ def fallback_function():
             prompt_files_to_check = [
                 "agents/math.txt",
                 "agents/calendaring.txt", 
-                "agents/confirmation-yes-no.txt",
                 "agent-router-template.txt",
                 "vox-command-template.txt"
             ]

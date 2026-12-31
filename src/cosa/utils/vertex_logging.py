@@ -827,7 +827,7 @@ def describe_live_calls( project_id, vertex_location, bq_location, include_maas_
         },
         {
             "id"     : "L2-canary-anthropic",
-            "call"   : f"Vertex rawPredict: claude-opus-4-8 @ locations/{vertex_location}, 1-token prompt "
+            "call"   : f"Vertex rawPredict: claude-opus-4-8 @ locations/{vertex_location}, 1-token prompt "  # model-literal: canary is defined by the model Vertex serves
                        f"carrying a minted sentinel",
             "write"  : "NO config write. One model invocation.",
             "spend"  : "~$0.01 (a few tokens of Opus)",

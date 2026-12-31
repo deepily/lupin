@@ -343,7 +343,7 @@ def _real_run( monkeypatch ):
     report = json.load( open( os.path.join( FIXTURES, "harness-report.json" ) ) )
     ledger = hn.Ledger( os.path.join( FIXTURES, "ledger.jsonl" ) )
     for p in pairs: p[ "seed_span" ] = tuple( p[ "seed_span" ] ) if p.get( "seed_span" ) else None
-    config = hn.HarnessConfig( "claude-sonnet-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "tracked-docstrings", 2, 3 )
+    config = hn.HarnessConfig( "claude-sonnet-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "tracked-docstrings", 2, 3 )  # model-literal: test depends on this exact id
     out    = jc.build_comparison( "dev", [ dict( p, design=None ) for p in pairs ], { k[ "id" ]: { f: k[ f ] for f in jc.KEY_FIELDS } for k in keys }, ledger, { "sonnet": ( config, None ) } )
     return out, out[ "judges" ][ "sonnet" ], report
 

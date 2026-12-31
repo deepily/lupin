@@ -310,7 +310,7 @@ sequenceDiagram
             A->>API: GET /some/endpoint (new token)
             API-->>A: response data
             A-->>P: return data
-        else Refresh fails (or max 2 retries)
+        else Refresh fails, 503 included (or max 2 retries)
             A->>LS: clearTokens()
             A->>P: redirect to /app/auth/login
         end

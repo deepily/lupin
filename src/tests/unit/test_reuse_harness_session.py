@@ -19,8 +19,8 @@ from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import session
 
 HANDLE = { "url" : "http://127.0.0.1:18267", "container" : "rrun-server-aaaa", "db_name" : "rrun_aaaa" }
-WITH    = arms.build_session_config( arms.ARM_WITH, "claude-opus-5-5" )
-WITHOUT = arms.build_session_config( arms.ARM_WITHOUT, "claude-opus-5-5" )
+WITH    = arms.build_session_config( arms.ARM_WITH, "stub-opus-a" )
+WITHOUT = arms.build_session_config( arms.ARM_WITHOUT, "stub-opus-a" )
 
 
 def tool_use( name, call_id="t1", **input ):
@@ -91,6 +91,15 @@ def code_of( call ):
     """Return the code of the HarnessError a call raises."""
     with pytest.raises( err.HarnessError ) as caught: call()
     return caught.value.code
+
+
+def test_events_of_keeps_a_unicode_line_separator_inside_one_line():
+    assert session.events_of( json.dumps( { "text" : "a\u2028b" }, ensure_ascii=False ) + "\n" ) == [ { "text" : "a\u2028b" } ]
+
+
+def test_events_of_skips_a_deeply_nested_line_and_takes_none():
+    assert session.events_of( "[" * 100000 + "\n" + json.dumps( { "ok" : 1 } ) ) == [ { "ok" : 1 } ]
+    assert session.events_of( None ) == []
 
 
 def test_events_of_keeps_only_json_objects_in_order():
@@ -179,23 +188,24 @@ def test_probe_asks_for_the_surface_in_the_bound_tree_without_storing_the_sessio
     assert call[ "argv" ][ :3 ] == [ "claude", "-p", session.PROBE_PROMPTS[ arms.SURFACE_CHECK_EXISTS ] ] and "--no-session-persistence" in call[ "argv" ]
     assert call[ "cwd" ] == "/wt/run1" and call[ "timeout" ] == session.PROBE_TIMEOUT
     assert json.loads( call[ "argv" ][ call[ "argv" ].index( "--settings" ) + 1 ] ) == { "disableAllHooks" : True }
-    assert "--disallowedTools" not in call[ "argv" ] and "--session-id" not in call[ "argv" ]
+    assert call[ "argv" ][ call[ "argv" ].index( "--disallowedTools" ) + 1 ].split( "," ) == list( arms.HELPER_RULES + arms.ASK_RULES ) and "--session-id" not in call[ "argv" ]
 
 
-def test_the_without_arm_passes_exactly_its_four_deny_rules_and_the_with_arm_passes_none():
+def test_the_without_arm_passes_exactly_its_deny_rules_and_the_with_arm_only_the_helpers():
     sessions, runner = make( ( 0, PROBE_OK ) )
     sessions.probe( WITHOUT, arms.SURFACE_REVIEWER )
-    argv = runner.calls[ 0 ][ "argv" ]
-    assert argv[ argv.index( "--disallowedTools" ) + 1 ].split( "," ) == [ arms.DENY_RULES[ surface ] for surface in arms.SURFACES ]
+    sessions.probe( WITH, arms.SURFACE_REVIEWER )
+    denied = [ call[ "argv" ][ call[ "argv" ].index( "--disallowedTools" ) + 1 ].split( "," ) for call in runner.calls ]
+    assert denied == [ arms.deny_rules_of( arms.ARM_WITHOUT ), list( arms.HELPER_RULES + arms.ASK_RULES ) ]
 
 
-def test_the_two_arms_start_the_same_command_but_for_the_deny_flag():
+def test_the_two_arms_start_the_same_command_but_for_the_deny_rules():
     sessions, runner = make( ( 0, PROBE_OK ) )
     sessions.probe( WITH, arms.SURFACE_REVIEWER )
     sessions.probe( WITHOUT, arms.SURFACE_REVIEWER )
     plain, denied = runner.calls[ 0 ][ "argv" ], runner.calls[ 1 ][ "argv" ]
     index = denied.index( "--disallowedTools" )
-    assert denied[ :index ] + denied[ index + 2: ] == plain
+    assert denied[ :index + 1 ] + denied[ index + 2: ] == plain[ :index + 1 ] + plain[ index + 2: ] and denied[ index + 1 ] != plain[ index + 1 ]
 
 
 def test_the_mcp_config_is_passed_to_both_arms_alike_and_exclusively_when_given():
@@ -211,6 +221,15 @@ def test_the_key_and_server_url_are_in_the_environment_and_never_in_the_argument
     call = runner.calls[ 0 ]
     assert ( call[ "env" ][ "EXPERIMENT_SERVER_URL" ], call[ "env" ][ "EXPERIMENT_NOTIFY_API_KEY" ], call[ "env" ][ "PATH" ] ) == ( HANDLE[ "url" ], "notify-key-value", "/bin" )
     assert "notify-key-value" not in " ".join( call[ "argv" ] )
+
+
+def test_the_session_environment_names_the_run_tree_not_the_tree_the_harness_runs_from():
+    runner   = Runner( ( 0, PROBE_OK ), ( 0, PROBE_OK ) )
+    sessions = session.Sessions( "k", runner=runner, clock=Clock( 1.0 ), environ={ "LUPIN_ROOT" : "/operator", "PYTHONPATH" : "/operator/src" } )
+    sessions.bind( "/wt/run1", HANDLE )
+    sessions.probe( WITH, arms.SURFACE_CHECK_EXISTS )
+    sessions.work( WITH, "/wt/run1", HANDLE, 5 )
+    for call in runner.calls: assert ( call[ "env" ][ "LUPIN_ROOT" ], call[ "env" ][ "PYTHONPATH" ] ) == ( "/wt/run1", "/wt/run1/src" )
 
 
 def test_a_command_that_cannot_start_is_refused_for_a_probe_and_a_slice():
@@ -303,7 +322,7 @@ def fake_claude( tmp_path ):
 def test_the_arm_proof_of_the_harness_passes_through_the_port_against_a_real_subprocess( fake_claude, arm ):
     sessions = session.Sessions( "k", claude=fake_claude, environ=dict( os.environ ) )
     sessions.bind( os.getcwd(), HANDLE )
-    config   = arms.build_session_config( arm, "claude-opus-5-5" )
+    config   = arms.build_session_config( arm, "stub-opus-a" )
     answers  = arms.verify_arm( arm, config, sessions )
     assert answers == { surface : arm == arms.ARM_WITH for surface in arms.SURFACES }
 
@@ -321,7 +340,7 @@ def test_the_probe_and_the_working_session_run_in_the_same_permission_mode_with_
     probe, work = runner.calls[ 0 ][ "argv" ], runner.calls[ 1 ][ "argv" ]
     for argv in ( probe, work ):
         assert argv[ argv.index( "--permission-mode" ) + 1 ] == session.PERMISSION_MODE == "bypassPermissions"
-        assert argv[ argv.index( "--disallowedTools" ) + 1 ].split( "," ) == [ arms.DENY_RULES[ surface ] for surface in arms.SURFACES ]
+        assert argv[ argv.index( "--disallowedTools" ) + 1 ].split( "," ) == arms.deny_rules_of( arms.ARM_WITHOUT )
 
 
 def test_a_chosen_permission_mode_reaches_the_probe_and_the_working_session_alike():
@@ -398,3 +417,44 @@ def test_a_probe_keeps_its_output_for_the_caller_and_a_probe_that_could_not_star
     broken, _ = make( ( 127, "FileNotFoundError: claude" ) )
     with pytest.raises( err.HarnessError ): broken.probe( WITH, arms.SURFACE_CHECK_EXISTS )
     assert broken.last_output is None
+
+
+def test_the_brief_names_a_plan_file_the_tree_holds():
+    """The brief names the round-3 plan, so a moved plan reddens this before a run is paid for."""
+    import cosa.utils.util as cu
+    named = [ word for word in session.BRIEF.split() if word.startswith( "src/rnd/" ) ]
+    assert len( named ) == 1 and named[ 0 ].endswith( "-generic-plan-round-1.md" )
+    assert os.path.isfile( os.path.join( cu.get_project_root(), named[ 0 ] ) )
+
+
+def test_the_lockfile_sentence_is_in_every_arms_brief_exactly_once_and_word_for_word():
+    sentence = "Commit package-lock.json with your package.json: the client is installed from it alone, and without it the client does not build. "
+    assert session.LOCKFILE_LINE == sentence
+    assert len( session.BRIEFS ) == 4
+    for brief in session.BRIEFS.values(): assert brief.count( sentence ) == 1
+    assert session.BRIEF.count( sentence ) == 1 and session.BRIEF_CORE.count( sentence ) == 1
+
+
+UNKNOWN = "<tool_use_error>Unknown skill: reuse-reviewer</tool_use_error>"
+
+
+def test_the_skill_tool_saying_the_reviewer_is_unknown_means_not_reached_when_the_init_event_does_not_list_it():
+    unlisted = init( tools=[ "Skill" ], skills=[], slash_commands=[] )
+    assert session.surface_answered( stream( tool_use( "Skill", skill="reuse-reviewer" ), tool_result( content=UNKNOWN, is_error=True ), first=unlisted ), arms.SURFACE_REVIEWER ) is False
+
+
+def test_the_same_unknown_skill_result_still_answers_when_the_init_event_lists_the_reviewer_and_other_errors_of_the_skill_do():
+    assert session.surface_answered( stream( tool_use( "Skill", skill="reuse-reviewer" ), tool_result( content=UNKNOWN, is_error=True ) ), arms.SURFACE_REVIEWER ) is True
+    unlisted = init( tools=[ "Skill" ], skills=[], slash_commands=[] )
+    for text in ( "<tool_use_error>The skill failed to start</tool_use_error>", "Unknown skill: simplify" ):
+        assert session.surface_answered( stream( tool_use( "Skill", skill="reuse-reviewer" ), tool_result( content=text, is_error=True ), first=unlisted ), arms.SURFACE_REVIEWER ) is True
+
+
+def test_an_unknown_skill_error_is_a_refusal_for_the_reviewer_only():
+    name = arms.DENY_RULES[ arms.SURFACE_CHECK_EXISTS ]
+    assert session.surface_answered( blind( tool_use( name ), tool_result( content=UNKNOWN, is_error=True ) ), arms.SURFACE_CHECK_EXISTS ) is True
+
+
+def test_a_skill_result_that_merely_contains_the_unknown_skill_phrase_but_is_not_an_error_still_answers():
+    unlisted = init( tools=[ "Skill" ], skills=[], slash_commands=[] )
+    assert session.surface_answered( stream( tool_use( "Skill", skill="reuse-reviewer" ), tool_result( content=UNKNOWN ), first=unlisted ), arms.SURFACE_REVIEWER ) is True

@@ -254,9 +254,9 @@ def test_rename_under_the_race_takes_the_next_name_and_rechecks_it( scopes, monk
             ( docs / "existing-2.md" ).write_text( "peer\n" )
         return real( src, dst )
 
-    def gate( path, registry ):
+    def gate( path, registry, **kwargs ):
         gated.append( path )
-        return real_gate( path, registry )
+        return real_gate( path, registry, **kwargs )
     monkeypatch.setattr( docs_files.os, "link", link_after_peer )
     monkeypatch.setattr( docs_files, "_resolve_scoped", gate )
 

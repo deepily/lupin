@@ -1,0 +1,245 @@
+{
+  "title": "How the explainer judge decides",
+  "explainer": "lupin/src/docs/explainers/2026.12.21-how-the-explainer-judge-decides-explainer.md",
+  "target_seconds": 45,
+  "speaker": "Nora",
+  "grid": {
+    "columns": 14,
+    "rows": 6
+  },
+  "title_card": {
+    "heading": "How the explainer judge decides",
+    "lines": [
+      "Pass, refused or could not check"
+    ]
+  },
+  "closing_card": {
+    "heading": "Three answers",
+    "lines": [
+      "Each one says what to do next"
+    ]
+  },
+  "misreadings": [
+    "a pass means the video is good",
+    "could not check means the scene file is wrong",
+    "the judge chooses the example or the length"
+  ],
+  "states": [
+    "check"
+  ],
+  "elements": {
+    "explainer": {
+      "check": {
+        "column": 1,
+        "row": 1,
+        "label": "The explainer",
+        "kind": "card",
+        "width": 3
+      }
+    },
+    "scene-file": {
+      "check": {
+        "column": 1,
+        "row": 4,
+        "label": "The scene file",
+        "kind": "card",
+        "width": 3
+      }
+    },
+    "quote-check": {
+      "check": {
+        "column": 5,
+        "row": 2,
+        "label": "Quote check",
+        "kind": "cell",
+        "width": 3
+      }
+    },
+    "stills": {
+      "check": {
+        "column": 5,
+        "row": 5,
+        "label": "A still per scene",
+        "kind": "card",
+        "width": 3
+      }
+    },
+    "judge": {
+      "check": {
+        "column": 9,
+        "row": 3,
+        "label": "The judge",
+        "kind": "reviewer",
+        "width": 2
+      }
+    },
+    "pass": {
+      "check": {
+        "column": 12,
+        "row": 1,
+        "label": "Pass",
+        "kind": "cell",
+        "width": 3
+      }
+    },
+    "refused": {
+      "check": {
+        "column": 12,
+        "row": 3,
+        "label": "Refused",
+        "kind": "finding",
+        "width": 3
+      }
+    },
+    "could-not-check": {
+      "check": {
+        "column": 12,
+        "row": 5,
+        "label": "Could not check",
+        "kind": "finding",
+        "width": 3
+      }
+    }
+  },
+  "arrows": {
+    "check": [
+      {
+        "name": "explainer-to-quote",
+        "from": "explainer",
+        "to": "quote-check"
+      },
+      {
+        "name": "scene-to-quote",
+        "from": "scene-file",
+        "to": "quote-check"
+      },
+      {
+        "name": "scene-to-stills",
+        "from": "scene-file",
+        "to": "stills"
+      },
+      {
+        "name": "quote-to-judge",
+        "from": "quote-check",
+        "to": "judge"
+      },
+      {
+        "name": "stills-to-judge",
+        "from": "stills",
+        "to": "judge"
+      },
+      {
+        "name": "judge-to-pass",
+        "from": "judge",
+        "to": "pass"
+      },
+      {
+        "name": "judge-to-refused",
+        "from": "judge",
+        "to": "refused"
+      },
+      {
+        "name": "judge-to-could-not",
+        "from": "judge",
+        "to": "could-not-check"
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "name": "two-files",
+      "motion": "build",
+      "state": "check",
+      "shows": [
+        "explainer",
+        "scene-file",
+        "quote-check"
+      ],
+      "quote": "A quote must appear in the explainer word for word.",
+      "lines": [
+        {
+          "text": "The check starts with two files, the explainer and the scene file.",
+          "on": [
+            "explainer",
+            "scene-file"
+          ]
+        },
+        {
+          "text": "It compares each quote with the explainer, word for word.",
+          "on": [
+            "quote-check"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the-judge",
+      "motion": "trace",
+      "state": "check",
+      "shows": [
+        "scene-file",
+        "stills",
+        "quote-check",
+        "judge"
+      ],
+      "route": [
+        "scene-file",
+        "stills",
+        "judge"
+      ],
+      "quote": "The judge is a model.",
+      "lines": [
+        {
+          "text": "Next it draws a still picture of each scene.",
+          "on": [
+            "stills"
+          ]
+        },
+        {
+          "text": "The judge, a model, reads the explainer, the spoken lines and the stills.",
+          "on": [
+            "judge"
+          ]
+        },
+        {
+          "text": "For each line it gives one verdict: ok, adds or misleads."
+        }
+      ]
+    },
+    {
+      "name": "three-answers",
+      "motion": "still",
+      "state": "check",
+      "shows": [
+        "judge",
+        "pass",
+        "refused",
+        "could-not-check"
+      ],
+      "quote": "A could-not-check answer is not a refusal.",
+      "lines": [
+        {
+          "text": "Every quote matched and every line ok is a pass.",
+          "on": [
+            "pass"
+          ]
+        },
+        {
+          "text": "A quote that does not match, or a line that adds or misleads, is refused.",
+          "on": [
+            "refused"
+          ]
+        },
+        {
+          "text": "If the judge cannot do its work, the answer is could not check.",
+          "on": [
+            "could-not-check"
+          ]
+        },
+        {
+          "text": "That says nothing about the scene file."
+        }
+      ]
+    }
+  ]
+}

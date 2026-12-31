@@ -45,7 +45,7 @@ import { PodcastAutoplay, wirePodcastAutoplay } from "./wirePodcastAutoplay";
 import { isPodcastOverlayOpen, onPodcastOverlayClosed, showPodcastOverlay } from "./render/podcastLinks";
 import { wireTtsPlayback } from "./wireTtsPlayback";
 import { wireQaMetrics } from "./wireQaMetrics";
-import { resolveTransportSessionIds } from "./shared/transportSessionIds";
+import { replaceTransportSessionId, resolveTransportSessionIds } from "./shared/transportSessionIds";
 import {
   createNotificationsListRenderer,
   createNotificationsHeaderRenderer,
@@ -187,7 +187,7 @@ function bootMultiplexer(): void {
   // Session IDs: read or generate via StorageService (DC2), ONE PER SOCKET. The
   // server keeps one socket + one subscription list per id, so a shared id let
   // the audio socket overwrite the queue's subscriptions (row d2b1b59a).
-  const { queueSessionId, audioSessionId } = resolveTransportSessionIds(storage, generateSessionId);
+  const sessionIds = resolveTransportSessionIds(storage, generateSessionId);
 
   // AuthManager: production singleton wired to shared storage + bus.
   const authManager = createAuthManager({
@@ -247,7 +247,10 @@ function bootMultiplexer(): void {
   // ---------------------------------------------------------------------
 
   const baseUrl    = buildWebSocketBaseUrl();
-  const transports = createTransports(authManager, eventBus, baseUrl);
+  const transports = createTransports(authManager, eventBus, baseUrl, {
+    queue : () => replaceTransportSessionId(storage, generateSessionId, sessionIds, "queueSessionId"),
+    audio : () => replaceTransportSessionId(storage, generateSessionId, sessionIds, "audioSessionId"),
+  });
 
   // Row aa13fdd7 — ONE reader for the live TTS fraction, declared here because
   // BOTH consumers below need it: TtsQueueStore's 0%-means-silent gate (via
@@ -292,7 +295,7 @@ function bootMultiplexer(): void {
     // Parity B-1 — the `websocket_id` every v2 door is handed. Legacy sends its
     // queueSessionId on the working ask paths (notifications.js:3165, :3174, :6953);
     // §6a ruling 13 makes that the multiplexer's contract too.
-    qaSessionId         : () => queueSessionId,
+    qaSessionId         : () => sessionIds.queueSessionId,
     // B-3 F3 — the admin gate on the view-mode switch. Read per-call, not captured:
     // the token (and so the roles claim) can be refreshed after the stores are built.
     isAdmin             : () => authManager.isCurrentUserAdmin(),
@@ -346,7 +349,7 @@ function bootMultiplexer(): void {
   // Row 802c94d3 — the same fetch carries `podcast_auto_play_here_on_finish`. A finished podcast starts in the Play Here
   // player by itself when it is true. It is off until the answer lands (a failed fetch leaves it off), like the other flags.
   const podcastAutoplayConfig = { enabled: false };
-  apiClient.get<{
+  const clientConfigApplied = apiClient.get<{
     tts_preview_enabled?                 : boolean;
     tts_preview_min_chars?               : number;
     tts_urgent_floor_fraction?           : number;
@@ -395,7 +398,7 @@ function bootMultiplexer(): void {
   // Parity B-1b — `stores.qa` is handed in as the request observer: the TTFA clock
   // starts inside this wire, immediately before the POST, which is where legacy
   // stamps it ("Start timing BEFORE the fetch for accurate TTFA measurement").
-  wireTtsPlayback(eventBus, stores.ttsQueue, apiClient, audioSessionId, stores.audio, stores.qa);
+  wireTtsPlayback(eventBus, stores.ttsQueue, apiClient, () => sessionIds.audioSessionId, stores.audio, stores.qa);
 
   // Parity B-1b — the other half of the same metric: the first decoded chunk of each
   // utterance stamps TTFA and RTT together, as legacy's isFirstChunk branch does.
@@ -498,7 +501,7 @@ function bootMultiplexer(): void {
     // Phase 6c Node D Step D5 — inject the conversation-mode-aware sort
     // BEFORE first render so the initial paint already respects pin priority.
     senderSortComparator : phase6cSenderSort,
-    // S2a–d / S3 (2026-09-10) — sender-card header controls (📋 · ✨ · rename ·
+    // S2a–d / S3 (2026-09-10) — sender-card header controls (📋 ·
     // × delete-all) and the per-date × delete. The email is read at click time.
     api                  : apiClient,
     getUserEmail         : () => authManager.getCurrentUserEmail(),
@@ -572,7 +575,7 @@ function bootMultiplexer(): void {
     api         : apiClient,
     // W5 — the WS/session id sent as `websocket_id` in the per-job retry POST so
     // the server routes the re-queued job's events back to this client.
-    websocketId : queueSessionId,
+    websocketId : () => sessionIds.queueSessionId,
     // Row 83c3ff74 — legacy's single Mine / Not Mine / All Users control: the jobs pane reads and
     // sets the SAME mode as the notifications header, and an admin's "Mine" names their uid.
     filterStore         : stores.notifications,
@@ -970,6 +973,7 @@ function bootMultiplexer(): void {
   // the WS transports; it polls /api/tasks on its own 60s timer.
   const taskListRenderer = createTaskListRenderer({
     eventBus,
+    appTimezoneFn,
     // Phase 2 — the fleet store supplies the owner-reassignment roster (active
     // personas, Sam included — Q5) from the SAME source the fleet-status card uses.
     stores : {
@@ -1012,6 +1016,7 @@ function bootMultiplexer(): void {
   // mount, off the WS transports.
   const holdingAreaRenderer = createHoldingAreaRenderer({
     eventBus,
+    appTimezoneFn,
     store : stores.holdingArea,
     // Parity A-2 #0 — the row mic's dictation upload.
     getAuthToken : readCachedAccessToken,
@@ -1047,6 +1052,7 @@ function bootMultiplexer(): void {
 
   const epicBoardRenderer = createEpicBoardRenderer({
     eventBus,
+    appTimezoneFn,
     store     : stores.taskList,
     storiesFn : () => stores.epicStories.stories(),
     // Parity A-2 #9 — the row mic's dictation upload, as on the other two panes.
@@ -1066,6 +1072,12 @@ function bootMultiplexer(): void {
   // where legacy showed the story immediately. Boot is still not blocked; the
   // load simply now has a consumer.
   void epicStoriesLoaded.then( () => epicBoardRenderer.repaint() );
+  // Rows painted before the server zone arrived show UTC; repaint them in the zone (row 43b5d3d0).
+  void clientConfigApplied.then( () => {
+    taskListRenderer.repaint();
+    holdingAreaRenderer.repaint();
+    epicBoardRenderer.repaint();
+  } );
 
   // Background jobs (row d540113f): Rick's ruling puts the accordion in this client, right after
   // the Epic Board. Row c80ef763: the list also carries each job's on/off switch, so it takes its own fetch of
@@ -1153,7 +1165,11 @@ function bootMultiplexer(): void {
     appTimezoneFn,
     auth       : authManager,
     transports : { queue: transports.queue, audio: transports.audio },
-    sessionIds : { queue: queueSessionId, audio: audioSessionId },
+    // Read at each paint: a refused id is replaced while the page runs.
+    sessionIds : {
+      get queue() { return sessionIds.queueSessionId; },
+      get audio() { return sessionIds.audioSessionId; },
+    },
     reinitConfig : () => apiClient.get<{ status?: string; message?: string }>("/api/init"),
   });
   systemStatusRenderer.mount(systemStatusMountEl);
@@ -1257,8 +1273,8 @@ function bootMultiplexer(): void {
   // Per Pass 2 A8: transports start AFTER every renderer mount so the audio
   // chunk_decoded subscription in TtsChromeRenderer is wired before the first
   // audio frame arrives. AC9b smoke test asserts this invariant.
-  transports.queue.start(queueSessionId);
-  transports.audio.start(audioSessionId, stores.audio.binaryHandler);
+  transports.queue.start(sessionIds.queueSessionId);
+  transports.audio.start(sessionIds.audioSessionId, stores.audio.binaryHandler);
 
   // Per D-C ratification 2026-05-04 PM (Option B): emit boot_complete on
   // EventBus + mirror to console.log so AC9's Playwright check can verify the
@@ -1399,7 +1415,7 @@ function bootMultiplexer(): void {
 
   // Phase 3 boot signal — preserves the Phase 1 console-line invariant for
   // Playwright smoke test continuity, and tags the resolved session.
-  console.log("hello multiplexer", { sessionId: queueSessionId, audioSessionId });
+  console.log("hello multiplexer", { sessionId: sessionIds.queueSessionId, audioSessionId: sessionIds.audioSessionId });
 }
 
 bootMultiplexer();

@@ -174,6 +174,18 @@ def test_required_model_id_builds_the_process_manager_and_keeps_its_banner_off_s
     assert ( captured.out, captured.err ) == ( "", "BANNER\n" )
 
 
+def test_required_model_id_turns_a_tier_name_into_its_tier_id():
+    mgr = _RequiredMgr( { "x lead model": "Opus", "model tier opus": "id-for-opus" } )
+    assert required_model_id( "x lead model", mgr ) == "id-for-opus"
+    assert [ c[ 0 ] for c in mgr.calls ] == [ "x lead model", "model tier opus" ]
+
+
+def test_the_loader_turns_a_tier_name_in_a_model_field_into_its_tier_id():
+    mgr = _RequiredMgr( { "x lead model": "sonnet", "model tier sonnet": "id-for-sonnet" } )
+    mgr.get = lambda key, default=None, return_type="string", **_: default
+    assert load_kwargs_from_ini( _WithModel, mgr, { "lead": "x lead model" } ) == { "lead": "id-for-sonnet" }
+
+
 def test_required_model_id_refuses_a_key_the_real_ini_lacks():
     with pytest.raises( MissingConfigKeyError, match="no such model key for the test" ):
         required_model_id( "no such model key for the test" )

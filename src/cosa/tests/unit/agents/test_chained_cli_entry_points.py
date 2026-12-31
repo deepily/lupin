@@ -41,10 +41,11 @@ SHARED_DEFAULTS = {
 PODCAST_ONLY_DEFAULTS      = { "languages": None, "max_segments": None }
 PRESENTATION_ONLY_DEFAULTS = { "target_duration_minutes": None, "target_slide_count": None, "theme": None }
 
-# Hashes of the full help text, taken from the code before the shared helper existed
+# Hashes of the full help text. They were taken before the shared helper existed and recorded again
+# when the lead-model help line changed to: Model for DR lead agent (default: INI `deep research lead model`)
 HELP_SHA256 = {
-    "podcast"      : "e4f72399b3fee447c1d7c84593b5be8140c0e573f75c0e9b26019a3681d25bc5",
-    "presentation" : "645dfb05761f12173620876ca4dd3ddeb739365ab1e31c02a52ae7ade9c4747f",
+    "podcast"      : "e5645d610dd53e6e812cd1043d622241f5fab6d7f7caeaeb0dbadc628cef6cde",
+    "presentation" : "bc05472cd2b11b77a05755282475fed71cfaad89f214c2f2086cbb83d53de62b",
 }
 
 

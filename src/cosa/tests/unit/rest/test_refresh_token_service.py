@@ -528,7 +528,7 @@ class TestRotateRefreshToken( unittest.TestCase ):
         self.assertEqual( tok, "newtok" )
         names = [ c[ 0 ] for c in m[ "order" ].mock_calls ]
         self.assertEqual( names, [ "store", "revoke" ] )
-        m[ "revoke" ].assert_called_once_with( "oldjti" )
+        m[ "revoke" ].assert_called_once_with( "oldjti", raise_on_db_error=True )
 
     def test_failed_final_revoke_takes_the_new_token_back( self ):
         """

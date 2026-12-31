@@ -1,7 +1,8 @@
 """
 Smoke tests for /api/io/file directory listing (polymorphic endpoint).
 
-Venue: :7999 (AI-discretionary) — read-only, no state mutation, ~seconds.
+Venue: :7999 (AI-discretionary) — no database or queue writes, ~seconds. The PNG and pptx tests make a
+throwaway folder under io/ and remove it.
 
 Covers the scope=io case of the directory-listing extension:
 - Directory listing returns JSON with scope="io"
@@ -22,9 +23,13 @@ Design docs:
 """
 
 import os
+import shutil
+import uuid
 
 import pytest
 import requests
+
+import cosa.utils.util as du
 
 
 BASE_URL = os.environ.get( "LUPIN_API_URL", "http://localhost:7999" )
@@ -210,17 +215,34 @@ def test_io_existing_file_serving_unchanged():
 # Added 2026-05-12 per Rick's "I want to view PNGs in place" request.
 # ---------------------------------------------------------------------------
 
-PNG_PATH = (
-    "test-suite/visual-baselines/test_doc_viewer_directory/"
-    "test_visual_docs_scope_listing/doc_viewer_directory_listing_docs.png"
-)
+@pytest.fixture
+def io_folder():
+    """
+    Make a throwaway folder under io/ holding a small PNG and pptx, and remove it afterwards.
+
+    Requires:
+        - the server under test serves the io/ directory of this checkout
+
+    Ensures:
+        - yields the folder's io-relative name; it holds `picture.png` and `deck.pptx`
+        - the folder is removed however the test ends
+    """
+    name = f"smoke-io-files-{uuid.uuid4().hex}"
+    path = os.path.join( du.get_project_root(), "io", name )
+    os.makedirs( path )
+    try:
+        # The endpoint judges a file by its name, so the bytes need only be recognisable.
+        for file_name, content in ( ( "picture.png", b"\x89PNG\r\n\x1a\nsmoke" ), ( "deck.pptx", b"PK\x03\x04smoke" ) ):
+            with open( os.path.join( path, file_name ), "wb" ) as handle:
+                handle.write( content )
+        yield name
+    finally:
+        shutil.rmtree( path )
 
 
-def test_png_serves_with_inline_content_disposition():
+def test_png_serves_with_inline_content_disposition( io_folder ):
     """PNG default response has Content-Disposition: inline so browser renders in place."""
-    response = _get( PNG_PATH )
-    if response.status_code == 404:
-        pytest.skip( "visual baseline PNG not present in this environment" )
+    response = _get( f"{io_folder}/picture.png" )
     assert response.status_code == 200
     assert response.headers[ "content-type" ] == "image/png"
     cd = response.headers.get( "content-disposition", "" ).lower()
@@ -228,40 +250,30 @@ def test_png_serves_with_inline_content_disposition():
     assert "attachment" not in cd
 
 
-def test_png_with_download_flag_forces_attachment():
+def test_png_with_download_flag_forces_attachment( io_folder ):
     """?download=true still forces attachment for PNGs (override preserved)."""
-    response = _get( PNG_PATH, download="true" )
-    if response.status_code == 404:
-        pytest.skip( "visual baseline PNG not present in this environment" )
+    response = _get( f"{io_folder}/picture.png", download="true" )
     assert response.status_code == 200
     cd = response.headers.get( "content-disposition", "" ).lower()
     assert "attachment" in cd, f"expected attachment with download flag, got: {cd}"
 
 
-def test_pptx_still_defaults_to_attachment():
+def test_pptx_still_defaults_to_attachment( io_folder ):
     """pptx (non-inline-renderable) defaults to attachment without download flag."""
-    # Find any pptx in io/ — skip if none exist
-    listing = _get( "" ).json()
-    pptx_entries = [ e for e in listing.get( "entries", [ ] ) if e[ "name" ].endswith( ".pptx" ) ]
-    if not pptx_entries:
-        pytest.skip( "no .pptx files at io root in this environment" )
-    response = _get( pptx_entries[ 0 ][ "rel_path" ] )
+    response = _get( f"{io_folder}/deck.pptx" )
     assert response.status_code == 200
     cd = response.headers.get( "content-disposition", "" ).lower()
     assert "attachment" in cd, f"pptx should default to attachment, got: {cd}"
 
 
-def test_png_listed_in_directory_with_inline_view_url():
+def test_png_listed_in_directory_with_inline_view_url( io_folder ):
     """PNG entries appear in directory listings with /api/io/file view_url (no download flag)."""
-    response = _get( "test-suite/visual-baselines/test_doc_viewer_directory/test_visual_docs_scope_listing" )
-    if response.status_code == 404:
-        pytest.skip( "visual baseline directory not present in this environment" )
-    body = response.json()
-    png_entries = [ e for e in body[ "entries" ] if e[ "name" ].endswith( ".png" ) ]
-    assert len( png_entries ) > 0, "PNG should appear in listing now that it's whitelisted"
-    for entry in png_entries:
-        assert entry[ "view_url" ].startswith( "/api/io/file?path=" )
-        assert "download" not in entry[ "view_url" ]
+    response = _get( io_folder )
+    assert response.status_code == 200
+    png_entries = [ e for e in response.json()[ "entries" ] if e[ "name" ].endswith( ".png" ) ]
+    assert [ e[ "name" ] for e in png_entries ] == [ "picture.png" ], "PNG should appear in the listing"
+    assert png_entries[ 0 ][ "view_url" ].startswith( "/api/io/file?path=" )
+    assert "download" not in png_entries[ 0 ][ "view_url" ]
 
 
 if __name__ == "__main__":

@@ -37,6 +37,7 @@ import { dirname, resolve } from "node:path";
 import vm from "node:vm";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { publishOnWindow as publishRowStamp } from "../../../lupin_app/static/js/shared/row-stamp.js";
 
 import { TASK_LIST_QUERY, HOLDING_AREA_QUERY } from "../../../lupin_app/static/js/shared/task-list-query.js";
 import { TASK_VERB_SPECS } from "../../../lupin_app/static/js/shared/task-verbs.js";
@@ -61,6 +62,7 @@ before( () => {
   const fullSource = readFileSync( NOTIFICATIONS_JS, "utf8" );
   const initIdx    = fullSource.indexOf( "// Initialize when DOM is ready" );
   assert.ok( initIdx > 0, "bottom-of-file init marker must be found" );
+  publishRowStamp( window );
   vm.runInThisContext(
     fullSource.slice( 0, initIdx ) + "\n;globalThis.NotificationsUI = NotificationsUI;",
     { filename: NOTIFICATIONS_JS }
@@ -432,7 +434,7 @@ test( "a populated pane paints groups, batch controls and a LABELLED table heade
   const heads = [ ...container.querySelectorAll( "thead th" ) ];
   assert.equal( heads.length, 6 );
   assert.deepEqual( heads.slice( 0, 5 ).map( th => th.textContent ),
-                    [ "ID", "Title", "Class", "Status", "Priority" ] );
+                    [ "ID", "Title", "Created", "Status", "Priority" ] );
   assert.equal( heads[ 5 ].className, "task-col-disclose" );
   assert.equal( ( document.getElementById( "holding-area-count" ) as HTMLElement ).textContent, "2" );
 } );

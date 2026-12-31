@@ -3,11 +3,13 @@ from cosa.agents.receptionist_agent import ReceptionistAgent
 from cosa.agents.weather_agent import WeatherAgent
 from cosa.crud_for_dataframes.agent import CrudForDataFramesAgent
 from cosa.rest.fifo_queue import FifoQueue
+from cosa.rest.job_persistence import is_reattachable_job_type
 from cosa.rest.job_state import JobState
 from cosa.rest.queue_util import emit_job_state_transition
 from cosa.rest.queue_protocol import is_queueable_job
 from cosa.agents.agent_base import AgentBase
-from cosa.agents.agentic_job_base import AgenticJobBase
+from cosa.agents.agentic_job_base import AgenticJobBase, JobDetached
+from cosa.agents.shared.stale_server import describe_failure
 from cosa.memory.input_and_output_table import InputAndOutputTable
 from cosa.memory.solution_snapshot import SolutionSnapshot
 from cosa.memory.gist_normalizer import GistNormalizer
@@ -122,7 +124,16 @@ class RunningFifoQueue( FifoQueue ):
             max_workers        = 1,                          # Gate B already serializes monopolizers at intake
             thread_name_prefix = "MonopolizePool"
         )
-        self._agentic_futures        = { }                   # { id_hash : Future } (BOTH executors)
+        # The follow lane: one worker for a job that only follows work outside this server
+        # (job_persistence.REATTACHABLE_JOB_TYPES). Such a job can last for days, so it must not
+        # hold a worker of the shared pool. Its Future is tracked with the others below.
+        self._follow_pool            = ThreadPoolExecutor(
+            max_workers        = 1,
+            thread_name_prefix = "FollowPool"
+        )
+        self._follow_id              = None                  # id_hash last given to the follow lane; _follow_inflight_id() says if it is live
+        self._detaching              = False                 # True once shutdown_pool has begun
+        self._agentic_futures        = { }                   # { id_hash : Future } (every executor)
         # RLock (not Lock): when a Future completes before add_done_callback
         # returns — possible for fast-running work — the callback fires
         # synchronously on the SAME thread inside add_done_callback. That thread
@@ -448,6 +459,37 @@ class RunningFifoQueue( FifoQueue ):
             - submit(), the _agentic_futures[id_hash] assignment and add_done_callback all run
               inside _agentic_futures_lock, which closes the race where a fast-completing
               Future fires its callback before _agentic_futures has the key
+            - a re-attachable job runs on the follow lane, also when it asks to monopolize
+            - a second one is moved to dead at once, naming the first, instead of waiting for days
+              behind it while its card says running
+        """
+        follows = is_reattachable_job_type( job.job_type )
+        with self._agentic_futures_lock:
+            active = self._follow_inflight_id() if follows else None
+            if active is None: self._submit_to_executor( job, follows )
+        if active is not None:
+            self._transition_to_dead( job, RuntimeError( f"Refused: job {active} is still following a run, and only one can be followed at a time" ) )
+
+    def _follow_inflight_id( self ) -> Optional[ str ]:
+        """
+        Return the id of the job on the follow lane, or None when the lane is free.
+
+        Ensures:
+            - the answer comes from the tracked Future, so no terminal path has to clear anything
+        """
+        with self._agentic_futures_lock:
+            future = self._agentic_futures.get( self._follow_id )
+            return None if future is None or future.done() else self._follow_id
+
+    def _submit_to_executor( self, job: AgenticJobBase, follows: bool ) -> None:
+        """
+        Pick the executor for an agentic job, submit it and track its Future.
+
+        Requires:
+            - follows says whether the job is re-attachable; when True the follow lane is free
+
+        Ensures:
+            - see _submit_agentic_job, whose caller-facing promises these steps keep
         """
         with self._agentic_futures_lock:
             # Shape-B (bug fe375cf6): route a monopolize job to the DEDICATED
@@ -458,8 +500,9 @@ class RunningFifoQueue( FifoQueue ):
             # dict, set the hold, register the callback) is identical for both, so
             # invariants I1-I3 (atomic track, release-before-transition, ghost
             # sweep) hold regardless of which executor produced the Future.
-            is_mono = getattr( job, "monopolize", False ) and self._is_monopolize_enabled()
-            pool    = self._monopolize_pool if is_mono else self._agentic_pool
+            is_mono = not follows and getattr( job, "monopolize", False ) and self._is_monopolize_enabled()
+            pool    = self._follow_pool if follows else self._monopolize_pool if is_mono else self._agentic_pool
+            if follows: self._follow_id = job.id_hash
             future  = pool.submit( self._execute_agentic_in_pool, job )
             self._agentic_futures[ job.id_hash ] = future
             # Option (a) true-monopoly (bug 30398595): a monopolize job now holds
@@ -493,6 +536,10 @@ class RunningFifoQueue( FifoQueue ):
         proof that a transition never happened. Reversing the two steps lets the sweeper
         dead-letter a job that was just moved to done_queue.
 
+        A follower that raised JobDetached while the server shuts down is neither done nor dead.
+        Its row stays `running`, and the next startup queues it again. At any other time a
+        JobDetached is a failure like any other, because no startup is coming to pick the job up.
+
         Defensive:
           - The outer `except BaseException` logs KeyboardInterrupt, SystemExit and
             GeneratorExit survivors and leaves them for the sweeper. It does not push them
@@ -510,6 +557,10 @@ class RunningFifoQueue( FifoQueue ):
             self._release_monopolize_hold( job.id_hash )
 
             exc = future.exception()
+            if isinstance( exc, JobDetached ) and self._detaching:
+                print( f"[AGENTIC-POOL] {job.id_hash} detached; its work goes on and the next startup re-attaches" )
+                return
+
             if exc is not None:
                 if isinstance( exc, Exception ):
                     # Regular Exception → dead-letter path
@@ -792,7 +843,7 @@ class RunningFifoQueue( FifoQueue ):
                 error_msg   = cause
                 stack_trace = cause
             else:
-                error_msg   = str( cause )
+                error_msg   = describe_failure( cause )
                 try:
                     stack_trace = "".join( traceback.format_exception( type( cause ), cause, cause.__traceback__ ) )
                 except Exception:
@@ -912,7 +963,8 @@ class RunningFifoQueue( FifoQueue ):
             - Pool initialized in __init__
 
         Ensures:
-            - Returns dict with keys: inflight_agentic_jobs, max_agentic_workers, pending_in_pool
+            - Returns dict with keys: inflight_agentic_jobs, max_agentic_workers, pending_in_pool,
+              monopolize_inflight, monopolize_id, follow_id
             - inflight = submitted-but-not-done (running + pending)
             - pending  = queued inside pool's internal queue, not yet picked up by a worker
             - UI "running" count = inflight - pending
@@ -927,14 +979,16 @@ class RunningFifoQueue( FifoQueue ):
             # running = inflight - pending invariant would break. At most ONE
             # monopolizer can be present (Gate B defers a 2nd at intake before it
             # ever reaches _agentic_futures), so a single mono_id exclusion is complete.
-            mono_id  = self._monopolize_active
-            inflight = sum(
+            # The follow lane is a separate executor too, and is left out for the same reason.
+            mono_id   = self._monopolize_active
+            follow_id = self._follow_inflight_id()
+            inflight  = sum(
                 1 for h, f in self._agentic_futures.items()
-                if not f.done() and h != mono_id
+                if not f.done() and h not in ( mono_id, follow_id )
             )
-            pending  = sum(
+            pending   = sum(
                 1 for h, f in self._agentic_futures.items()
-                if not f.running() and not f.done() and h != mono_id
+                if not f.running() and not f.done() and h not in ( mono_id, follow_id )
             )
 
         payload = {
@@ -943,6 +997,7 @@ class RunningFifoQueue( FifoQueue ):
             "pending_in_pool"       : pending,
             "monopolize_inflight"   : mono_id is not None,      # Shape-B: the out-of-pool monopolizer
             "monopolize_id"         : mono_id,                  # None when no monopolizer holds
+            "follow_id"             : follow_id,                # the job on the follow lane, or None
         }
 
         # WG-8 (2026-04-28): consumer-thread heartbeat for stall detection.
@@ -990,6 +1045,8 @@ class RunningFifoQueue( FifoQueue ):
             - the future named by exclude_id_hash (the sweep's own) is skipped
             - a job whose spawned_by_id_hash == exclude_id_hash (a lineage child
               of the sweep) is skipped — spawned by the sweep is not foreign to it
+            - the job on the follow lane is skipped: it only reads the state of work outside this
+              server, and waiting for it would refuse every monopolize job for as long as that lasts
             - a future whose backing job is absent from queue_dict is reported
               with job_type "unknown" — fail-loud on the unclassifiable, it is
               still a writer we cannot vouch for
@@ -1012,7 +1069,8 @@ class RunningFifoQueue( FifoQueue ):
             list of { "id_hash": str, "job_type": str } for foreign inflight writers
         """
         with self._agentic_futures_lock:
-            inflight_hashes = [ h for h, f in self._agentic_futures.items() if not f.done() ]
+            follow_id       = self._follow_inflight_id()
+            inflight_hashes = [ h for h, f in self._agentic_futures.items() if not f.done() and h != follow_id ]
 
         offenders = [ ]
         for id_hash in inflight_hashes:
@@ -1187,6 +1245,9 @@ class RunningFifoQueue( FifoQueue ):
         If wait=True, block up to `timeout` seconds for in-flight jobs to finish. Survivors
         after the timeout are dead-lettered so no phantom `running` rows remain on restart.
 
+        The job on the follow lane is told to detach first, and is never dead-lettered here. Its
+        row must stay `running`, because that is what the next startup re-attaches.
+
         Run it before the consumer thread exits and before the HTTP socket closes.
         In-flight pool workers can then still emit WebSocket state transitions.
         It stops the ghost-job sweeper first, so the sweeper does not race the drain.
@@ -1197,7 +1258,14 @@ class RunningFifoQueue( FifoQueue ):
         if self._ghost_job_sweeper_thread.is_alive():
             print( "[AGENTIC-POOL] Warning: ghost-job sweeper did not exit within 5s" )
 
+        with self._agentic_futures_lock:
+            self._detaching = True
+            follow_id       = self._follow_inflight_id()
+        follower = self.get_by_id_hash( follow_id ) if follow_id in self.queue_dict else None
+        if follower is not None: follower.detach()
+
         self._agentic_pool.shutdown( wait=False, cancel_futures=False )
+        self._follow_pool.shutdown( wait=False, cancel_futures=False )
         # Shape-B (bug fe375cf6): the dedicated monopolize executor shuts down on the
         # same no-new-work flag as the shared pool.
         self._monopolize_pool.shutdown( wait=False, cancel_futures=False )
@@ -1216,6 +1284,9 @@ class RunningFifoQueue( FifoQueue ):
             try:
                 future.result( timeout=remaining )
             except TimeoutError:
+                if id_hash == follow_id:
+                    print( f"[AGENTIC-POOL] {id_hash} did not detach in time; its row stays running for the next startup" )
+                    continue
                 try:
                     job = self.get_by_id_hash( id_hash )
                     if job is not None:

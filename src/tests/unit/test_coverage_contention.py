@@ -245,7 +245,7 @@ def test_a_seat_whose_brief_merely_quotes_a_pytest_command_is_dropped():
     there. Krishna's measured pids and reasoning above are untouched — the gate moved, the
     evidence did not.
     """
-    brief = "/home/rruiz/.local/bin/claude --model claude-opus-5 Run: python -m pytest src/"
+    brief = "/home/rruiz/.local/bin/claude --model stub-opus-a Run: python -m pytest src/"
     assert cc.looks_like_pytest( brief ) is True, "precondition: argv cannot tell"
     table = lambda: [ ( 22130, brief ) ]
     assert cc.find_foreign_pytest( process_table=table, ancestors=[],
@@ -446,7 +446,7 @@ def test_an_agent_seat_quoting_the_command_is_not_a_running_suite():
     THE REGRESSION PIN, in the exact shape that broke the gate. The command line is
     invocation-shaped and would pass looks_like_pytest on its own; comm is what saves it.
     """
-    briefing = ( 'claude --model claude-opus-5 PROVE THE GATE: '
+    briefing = ( 'claude --model stub-opus-a PROVE THE GATE: '
                  'LUPIN_ROOT="$PWD" .venv/bin/python -m pytest src/tests/unit/test_x.py -q' )
     assert cc.looks_like_pytest( briefing ) is True, "precondition: the shape test is fooled"
     assert cc.find_foreign_pytest( process_table=lambda: [ ( 22130, briefing ) ],

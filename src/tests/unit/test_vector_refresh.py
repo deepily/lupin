@@ -374,7 +374,7 @@ def test_an_unreadable_switch_stays_off_and_says_why( world, monkeypatch ):
 
 def test_the_switch_is_read_from_this_jobs_own_key( world, monkeypatch ):
     seen = []
-    monkeypatch.setattr( lt, "read_value", lambda key, reader=None, errors=None: seen.append( key ) or "true" )
+    monkeypatch.setattr( lt, "read_value", lambda key, reader=None, errors=None: seen.append( key ) or ( "" if key == "model server cloud run service" else "true" ) )
     rc, _, _ = run_main( world, [], writer_factory=lambda a: answering_writer( [] ), client=tvb.FakeClient() )
     assert rc == 0 and seen[ 0 ] == vr.ENABLED_KEY and lt.ENABLED_KEY not in seen and vr.ENABLED_KEY != lt.ENABLED_KEY, "the switch comes first; the status check after the run reads only its own stale-hours key"
 
@@ -408,7 +408,7 @@ def test_the_default_writer_and_client_come_from_the_driver( world, monkeypatch 
     monkeypatch.setattr( vr, "run_refresh", lambda root, writer, client, state, now, **kw: seen.update( writer=writer, client=client ) or ( 0, { "ran": False } ) )
     rc, _, _ = run_main( world, [ "--base-url", "http://t:8000" ], enabled_fn=lambda: True )
     assert rc == 0 and seen[ "writer" ] == "WRITER" and seen[ "url" ] == "http://t:8000" and seen[ "root" ] == str( world[ "root" ] )
-    assert isinstance( seen[ "client" ], cb.vb.EndpointClient )
+    assert isinstance( seen[ "client" ]._client, cb.vb.EndpointClient )      # wrapped by the model server switch
 
 
 def test_the_root_defaults_to_the_environment_and_then_the_working_folder( world, monkeypatch ):

@@ -35,7 +35,7 @@ from tests.helpers.main_ini_fence import main_ini_fence   # noqa: F401 - autouse
 
 MODULE_PATH = os.path.join( cu.get_project_root(), "src", "cosa", "rest", "cron_job_switches.py" )
 ROUTER_PATH = os.path.join( cu.get_project_root(), "src", "cosa", "rest", "routers", "cron_jobs.py" )
-INI_CALLS   = { "read_value_from_disk", "write_bool_to_disk", "locate_key" }
+INI_CALLS   = { "read_value_from_disk", "write_bool_to_disk", "write_bool_in_section", "locate_key" }
 
 
 def _tree( path ):
@@ -67,7 +67,7 @@ def test_every_call_into_the_ini_module_passes_the_resolver():
     tree  = _tree( MODULE_PATH )
     calls = [ c for name in INI_CALLS for c in _calls( tree, name ) ]
     calls += [ n for n in ast.walk( tree ) if isinstance( n, ast.Call ) and isinstance( n.func, ast.Name ) and n.func.id == "read_switch" ]
-    assert len( calls ) == 3, f"the module has exactly the shared read, the locate and the write; found {len( calls )}"
+    assert len( calls ) == 6, f"the module has the shared read, the own-section read, the locate and three writes; found {len( calls )}"
     for call in calls:
         first = call.args[ 0 ]
         assert isinstance( first, ast.Call ) and isinstance( first.func, ast.Name ) and first.func.id == "ini_path", \

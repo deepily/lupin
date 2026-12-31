@@ -18,6 +18,7 @@ import { dirname, resolve } from "node:path";
 import vm from "node:vm";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { publishOnWindow as publishJobFormat } from "../../../lupin_app/static/js/shared/job-format.js";
 
 const HERE       = dirname( fileURLToPath( import.meta.url ) );
 const STATIC     = resolve( HERE, "../../../lupin_app/static" );
@@ -78,6 +79,7 @@ beforeEach( () => {
 async function load(): Promise<G> {
   delete g.window.cronJobs;
   delete g.window.backgroundJobs;
+  publishJobFormat( g.window );                                       // the module tag runs before the deferred list script
   vm.runInThisContext( CRON_SRC, { filename : CRON_PATH } );
   vm.runInThisContext( JOBS_SRC, { filename : JOBS_PATH } );
   await flush();

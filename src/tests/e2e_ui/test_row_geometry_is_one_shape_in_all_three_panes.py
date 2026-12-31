@@ -213,7 +213,7 @@ PANES = [
     ( "epic board",   "#epic-board-container",   "epic-row"  ),
 ]
 
-COLUMNS = [ "id", "title", "class", "status", "priority", "disclose" ]
+COLUMNS = [ "id", "title", "created", "status", "priority", "disclose" ]
 
 
 # ---------------------------------------------------------------------------

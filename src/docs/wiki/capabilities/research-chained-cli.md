@@ -11,7 +11,7 @@ pins:
   - cosa.agents.deep_research_to_presentation.__main__.run_pipeline@f1e8811b80
   - cosa.agents.deep_research_to_presentation.__main__.show_dry_run@5c87617a33
   - cosa.agents.deep_research_to_presentation.state.PipelineState@014a7bab54
-  - cosa.agents.utils.chained_cli.add_deep_research_arguments@3d3dc35c79
+  - cosa.agents.utils.chained_cli.add_deep_research_arguments@1985f4109b
   - cosa.agents.utils.chained_cli.add_mode_arguments@ab8382cd2a
   - cosa.agents.utils.chained_cli.run_chained_cli@cfcf6bff6c
   - cosa.agents.utils.chained_cli.run_agent_and_report@225bc810a4

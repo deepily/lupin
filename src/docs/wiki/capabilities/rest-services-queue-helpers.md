@@ -8,7 +8,7 @@ pins:
   - cosa.rest.queue_util.emit_job_state_transition@ba7483f9c6
   - cosa.rest.running_fifo_queue.compute_duration_seconds@8803f27d89
   - cosa.rest.salutations.parse_salutations@3ab075cb2b
-  - cosa.rest.todo_fifo_queue.TodoFifoQueue@1ba477c5d5
+  - cosa.rest.todo_fifo_queue.TodoFifoQueue@be47807cca
   - cosa.rest.todo_fifo_queue.get_routing_command@a8a02fc1fe
   - cosa.rest.util_llm_client.StopOnTokens@d0c8d6208b
   - cosa.rest.util_llm_client.query_llm_in_memory@7353ead10a
@@ -24,7 +24,7 @@ Small helpers around the job queues. The pipeline itself is in [[cj-flow-queue]]
 - `emit_job_state_transition` validates a transition against the `JobState` matrix and emits `job_state_transition`. With a user id it goes to that user and to the watching admins; with none it goes to everyone. It persists a transition to Postgres only when `metadata[ "agent_type" ]` names an agentic job type, and only for some transitions. A websocket or persistence failure is logged, never raised.
 - `compute_duration_seconds( started_at, completed_at )` takes ISO strings or datetimes and returns seconds, or `None` if either is empty or unparseable.
 - `parse_salutations( transcription, salutations )` splits a leading run of salutations from the text and returns `( salutations, remaining )`.
-- `TodoFifoQueue` holds todo items. Question routing in production goes through `AskFlow`. `push_job_agentic` submits an agentic job with an explicit routing command and no expeditor, and returns a dict with `message` and `job_id`. `push` emits the pending to todo transition.
+- `TodoFifoQueue` holds todo items. Question routing in production goes through `AskFlow`. `push_job_agentic` submits an agentic job with an explicit routing command and no expeditor, and returns a dict with `message` and `job_id`. `push` emits the pending to todo transition, writing the saved row before the consumer can reach the job. `take_all` and `put_back` run under the same lock and wake the consumer.
 - `get_routing_command( question, config_mgr, llm_factory )` asks the router LLM and returns `( command, args )`. If the XML does not parse it returns `( "unknown", "" )`.
 - `query_llm_in_memory` runs a loaded model and returns the cleaned text. Generation stops on `</response>`, the end-of-sequence token or `max_new_tokens`, which defaults to 128. `StopOnTokens` stops generation when the end of the first batch row equals the stop token ids.
 

@@ -168,7 +168,19 @@ services:
     # 1.1.5 (no pptx) and 1.1.4 (no google_auth_oauthlib) each lacked. Checked in the built
     # image by import: pptx, playwright, pytest, googleapiclient, google_auth_oauthlib; and
     # chromium-1208 present. Rollback: lupin:1.1.5-gdrive-candidate plus a force-recreate.
-    image: lupin:1.1.7-candidate  # rollback: lupin:1.1.6-candidate
+    # 2026-12-17 (Mr. Radio, row 9993fe2e): 1.1.9-candidate is the Dockerfile with AGY 1.6.0, which cannot
+    # update itself. Against 1.1.7 it also carries what 1.1.8 brought to :8000 on 8 December: claude-agent-sdk
+    # 0.2.190 with Claude Code 2.1.337 (was 2.1.317), and d2 0.10.1 (was 0.9.0). AGY's login is the
+    # agy-login-dev volume below.
+    # Rollback: put lupin:1.1.7-candidate back here, warn the fleet, then run
+    # `docker compose up -d --force-recreate --no-deps lupin-rest-dev`. The volume can stay. Do not rely on
+    # bounce-dev-server.sh for it: the script does not compare images, so it restarts the container on 1.1.9.
+    # 2026-12-21 (Mr. Radio, row d81cf61d): 1.1.10-candidate is the 1.1.9 Dockerfile with AGY 1.6.1, which sees
+    # a picture through its read_file step. Built from the main checkout's Dockerfile, with the layers of 1.1.9
+    # reused. The binary in the image measured 1.6.1 with sha256 93a2c733b736b700109b4efe9455e553fd97727d69f3dd3974cda0229b899a57.
+    # Rollback: put lupin:1.1.9-candidate back here, warn the fleet, then run
+    # `docker compose up -d --force-recreate --no-deps lupin-rest-dev`. The agy-login-dev volume can stay.
+    image: lupin:1.1.10-candidate  # rollback: lupin:1.1.9-candidate
     container_name: lupin-rest-dev
     # Row 4b99211e (2026-11-30): with no options the one json log grows without bound, and the NUL bytes a host
     # crash left in it broke every `docker logs` read until the container was recreated. Rotation bounds it: a
@@ -290,6 +302,9 @@ services:
       # as the host user before a recreate, or Docker makes them owned by root and no host run can write.
       - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:ro
       - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:ro
+      # The VM DM relay's state: the seat names last seen on the VM, for the "did you mean name@test-vm"
+      # hint (row 3529bce2). Read-only. Create the host folder as the host user before a recreate.
+      - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin/vm-dm-relay:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/vm-dm-relay:ro
       - ./pytest.ini:/var/lupin/pytest.ini:ro
       # Repo-root deploy artifacts the unit suite ASSERTS ABOUT (bug b5b6d252).
       # Without these, 19 unit tests fail in-container with FileNotFoundError
@@ -331,6 +346,12 @@ services:
       # fails "Resource busy" regardless. A host symlink does not help either: rename
       # replaces the SYMLINK, not its target (both measured, 2026-08-01/02).
       - claude-creds-dev:/home/rruiz/.claude
+      # AGY login store — this container's OWN sign-in, as above, never a bind of the host's ~/.gemini
+      # (row 9993fe2e). Seed once with `docker exec -it lupin-rest-dev agy login --no-browser`. Only dev has
+      # one: the explainer job's judge runs here, and no test on :8000 makes a real AGY call. The image holds
+      # an empty ~/.gemini owned by rruiz, and an empty volume takes its owner from that folder. Under an image
+      # without the folder (1.1.8 and older) a new volume belongs to root, and AGY cannot save a sign-in in it.
+      - agy-login-dev:/home/rruiz/.gemini
       # CC session bridges — the HOST hook writes these; the container reads/rewrites
       # them via set_voice_persona(). Read-write so the cosa-voice conversation-mode
       # endpoint can flip conversation_mode_active. Container runs as rruiz (uid 1001,
@@ -357,6 +378,8 @@ services:
       - ~/.claude/plans:/var/external-claude/plans:ro
     environment:
       LUPIN_ROOT: /var/lupin
+      # The image has no .git, so sender_id would guess "src" from the path (row 4eaa3c32). Name it.
+      LUPIN_PROJECT_NAME: lupin
       LUPIN_ENV: development
       # FCM wake-ups (row 9b366409): firebase_admin needs the project with USER credentials.
       # Never a literal — it outranks ANTHROPIC_VERTEX_PROJECT_ID and could bill the wrong
@@ -507,7 +530,7 @@ services:
     # 2026-11-02 (Mr. Radio, Rick user_direct, row eded549d): the dev-stays-behind note above
     # is superseded; dev and test now share 1.1.6-candidate (see lupin-rest-dev for the
     # receipts). Rollback: lupin:1.1.4-pptx-candidate plus a force-recreate.
-    image: lupin:1.1.7-candidate  # rollback: lupin:1.1.6-candidate
+    image: lupin:1.1.8-candidate  # rollback: lupin:1.1.7-candidate
     container_name: lupin-rest-test
     # Log rotation, as on lupin-rest-dev (row 4b99211e). Resolves at container CREATE: needs --force-recreate.
     logging:
@@ -611,6 +634,9 @@ services:
       # as the host user before a recreate, or Docker makes them owned by root and no host run can write.
       - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/code-health:ro
       - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review:ro
+      # The VM DM relay's state: the seat names last seen on the VM, for the "did you mean name@test-vm"
+      # hint (row 3529bce2). Read-only. Create the host folder as the host user before a recreate.
+      - /mnt/DATA01/include/www.deepily.ai/projects-data/lupin/vm-dm-relay:/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/vm-dm-relay:ro
       # The host's Dart package cache, read-only at the host's own path (row c8b7ce14). The Dart extractor of the
       # per-repo reuse gate resolves the analyzer package from it, offline. It holds downloaded packages, no secrets.
       - /home/rruiz/.pub-cache:/home/rruiz/.pub-cache:ro
@@ -691,6 +717,8 @@ services:
       - ~/.claude/plans:/var/external-claude/plans:ro
     environment:
       LUPIN_ROOT: /var/lupin
+      # The image has no .git, so sender_id would guess "src" from the path (row 4eaa3c32). Name it.
+      LUPIN_PROJECT_NAME: lupin
       LUPIN_ENV: testing
       # Option A for main.py (row e1a36bb4): "1" runs the server under `coverage run`. Env resolves at
       # container CREATE, so turning it on or off needs `up -d --force-recreate lupin-rest-test`.
@@ -926,6 +954,10 @@ volumes:
   claude-creds-dev:
     driver: local
   claude-creds-test:
+    driver: local
+  # AGY (Google Antigravity CLI) login for lupin-rest-dev, seeded once by a sign-in inside the container
+  # (row 9993fe2e). `docker compose down -v` deletes it, and the sign-in with it.
+  agy-login-dev:
     driver: local
 
 networks:

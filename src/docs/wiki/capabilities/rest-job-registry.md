@@ -10,6 +10,7 @@ pins:
   - cosa.rest.job_registry.with_installed_schedule@11f2ffedb8
   - cosa.rest.job_registry.resolve_path@ac25cf83ea
   - cosa.rest.job_registry.row_of_run@5e0a1745ba
+  - cosa.rest.job_registry.every_seconds_of@7064ab2f2e
 ---
 # Job registry and run-time overrides
 
@@ -18,6 +19,7 @@ pins:
 ## Loading
 - `load_registry` reads the file and checks it. The schema must be `job-registry/1`, and each job needs an id, a title, an owner and a plain-English description of at most three sentences. Ids are unique and the owner must be a lowercase seat name, not a role label.
 - Each schedule entry holds exactly one of `cron`, `after_boot_seconds` or `every_seconds`. Reporting, when present, is `on` or `off`, and `off` needs a reason. Any breach raises `ValueError`.
+- `every_seconds_of` returns a job's one `every_seconds` interval, and raises `ValueError` unless there is exactly one.
 - `reporting_on` is false only for a job that says `off`. Switching reporting off hides the job from the list and the counts and does not stop it.
 
 ## Overrides

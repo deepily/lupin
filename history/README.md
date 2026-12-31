@@ -12,6 +12,7 @@ This directory contains archived session history from the Lupin project, organiz
 
 | Archive | Period | Sessions | Key Topics |
 |---------|--------|----------|------------|
+| [2026-11-17-to-12-06](2026-11-17-to-12-06-history.md) | Nov 17 – Dec 6, 2026 | 31 entries | Mr. Radio's and Cheech's manager sessions of 2026-11-17 through 12-06, moved verbatim; not summarised here, read the entry titles |
 | [2026-10-26-to-11-16](2026-10-26-to-11-16-history.md) | Oct 26 – Nov 16, 2026 | 25 entries | Mr. Radio's and Cheech's manager sessions of 2026-10-26 through 11-16 (v0.2.3), moved verbatim; not summarised here, read the entry titles |
 | [2026-10-14-to-23](2026-10-14-to-23-history.md) | Oct 14 – Oct 23, 2026 | 9 entries | Mr. Radio's and Cheech's manager sessions of 2026-10-14 through 10-23, moved verbatim; not summarised here, read the entry titles |
 | [2026-10-06-to-08](2026-10-06-to-08-history.md) | Oct 6 – Oct 8, 2026 | 7 entries | Mr. Radio's and Cheech's manager sessions of 2026-10-06 through 10-08, moved verbatim; not summarised here, read the entry titles |

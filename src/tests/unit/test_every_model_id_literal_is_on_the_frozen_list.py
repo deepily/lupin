@@ -15,7 +15,7 @@ import pytest
 
 import cosa.utils.util as cu
 
-MODEL_LITERAL = re.compile( r"[\"'][\w.:/@-]*claude-(?:[a-z]+-)?[0-9]" )      # claude-opus-5-5, claude-3-5-sonnet, us.anthropic.claude-…
+MODEL_LITERAL = re.compile( r"[\"'][\w.:/@-]*claude-(?:[a-z]+-)?[0-9]" )      # claude-opus-5-5, claude-3-5-sonnet, us.anthropic.claude-…  # model-literal: the frozen-list guard is about literal ids
 NON_SOURCE      = re.compile( r"(^|/)tests?/|^src/rnd/|^src/cosa/rnd/" )
 SKIPPED_PARTS = ( ".venv", "node_modules", "site-packages" )
 NOW_IN_INI    = ( "src/cosa/repo/duplicate_check/config.py", "src/lupin_mcp/reuse_needset/draft.py", "src/lupin_mcp/reuse_expansion.py",
@@ -23,18 +23,14 @@ NOW_IN_INI    = ( "src/cosa/repo/duplicate_check/config.py", "src/lupin_mcp/reus
                   "src/cosa/agents/notification_proxy/config.py" )
 
 FROZEN = {
-    "src/cosa/agents/bug_fix_expediter/job.py"             : 1,
-    "src/cosa/agents/bug_fix_expediter/orchestrator.py"    : 1,
     "src/cosa/agents/deep_research/api_client.py"          : 1,
     "src/cosa/agents/deep_research/cost_tracker.py"        : 15,
     "src/cosa/agents/llm_client.py"                        : 1,
     "src/cosa/agents/model_registry.py"                    : 2,
     "src/cosa/agents/podcast_generator/api_client.py"      : 3,
     "src/cosa/agents/presentation_generator/api_client.py" : 3,
-    "src/cosa/agents/test_fix_expediter/job.py"            : 1,
     "src/cosa/utils/vertex_env.py"                         : 5,
     "src/cosa/utils/vertex_spend_ceiling.py"               : 1,
-    "src/lupin_mcp/cosa_voice_mcp.py"                      : 1,
     "src/scripts/tfe_to_cc_phase1_smoke.py"                : 1,
     "src/scripts/tfe_to_cc_phase3_live.py"                 : 1,
     "src/scripts/verify_vertex_logging.py"                 : 1,
@@ -63,9 +59,9 @@ def model_literals( root ):
     return { path: count for path, count in counts.items() if count > 0 }
 
 
-@pytest.mark.parametrize( "text, hit", [ ( '"claude-opus-5-5"', True ), ( "'claude-3-5-sonnet-latest'", True ), ( '"anthropic:claude-3-5-sonnet"', True ),
-                                         ( '"us.anthropic.claude-opus-4-8"', True ), ( '"claude-fable-5-1"', True ), ( '"/repo/.claude-memento-maya-9e0b977d.md"', False ),
-                                         ( '"claude-code"', False ), ( "claude-opus-5-5 unquoted", False ) ] )
+@pytest.mark.parametrize( "text, hit", [ ( '"claude-opus-5-5"', True ), ( "'claude-3-5-sonnet-latest'", True ), ( '"anthropic:claude-3-5-sonnet"', True ),  # model-literal: the frozen-list guard is about literal ids
+                                         ( '"us.anthropic.claude-opus-4-8"', True ), ( '"claude-fable-5-1"', True ), ( '"/repo/.claude-memento-maya-9e0b977d.md"', False ),  # model-literal: the frozen-list guard is about literal ids
+                                         ( '"claude-code"', False ), ( "claude-opus-5-5 unquoted", False ) ] )  # model-literal: the frozen-list guard is about literal ids
 def test_the_literal_pattern_sees_model_ids_in_every_spelling_and_not_memento_names( text, hit ):
     assert ( MODEL_LITERAL.search( text ) is not None ) == hit
 

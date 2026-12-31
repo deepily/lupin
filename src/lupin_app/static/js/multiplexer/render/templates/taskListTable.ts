@@ -9,7 +9,7 @@
 //
 // 🔴 THE ROW IS PROGRESSIVE-DISCLOSURE, NOT ELEVEN FLAT CELLS (Rick's keypress
 // ruling 2026-09-05: re-shape the TS row FIRST, then build the two new panes).
-// The visible line is ROW_SCHEMA.line1 — ID · Title · Class · Status · Priority
+// The visible line is ROW_SCHEMA.line1 — ID · Title · Created · Status · Priority
 // — plus the ⋯ toggle's own cell; Blocked by · Next chase · Accountable · Filed
 // by · Project and the nine controls live behind that toggle. The ELEVEN-column
 // flat row this file used to emit was a PRE-DISCLOSURE GENERATION, not an
@@ -76,7 +76,7 @@ function renderGroupHeader( group: TaskGroup, isCollapsed: boolean, idSlug: stri
  *
  * Requires:
  *   - model is the { totalCount, groups } shape from groupTasksByOwner
- *   - ianaZone is the IANA zone for next-chase cells, or null/undefined
+ *   - ianaZone is the IANA zone for the created and next-chase times, or null/undefined
  * Ensures:
  *   - Returns a `.task-list-table` <table> element
  *   - each owner group is its OWN <tbody class="task-group" data-owner> (the

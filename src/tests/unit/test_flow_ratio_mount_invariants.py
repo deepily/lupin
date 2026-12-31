@@ -51,6 +51,12 @@ ENV_KEY = "LUPIN_FLOW_RATIO_DIR"
 # compose file carries it, on the service key and on container_name alike.
 REST_SERVICE_PREFIX = "lupin-rest"
 
+# Tracked compose files that deploy no rest service on purpose, each with its reason. A file named here must
+# exist and must stay free of a rest service; the moment it gains one it is watched like the rest.
+NO_REST_SERVICE = {
+    "docker-compose.vm-experiment-overlay.yml": "it runs only the experiment database, lupin-pgvector-exp",
+}
+
 
 # ── THE POPULATION IS DERIVED, AND THAT IS THE FIX FOR WHAT THIS FILE MISSED ──────────
 #
@@ -385,6 +391,7 @@ def test_the_read_only_helper_both_directions():
     assert _is_read_only( {},       "/ctr/a" )              is False
 
 
+@pytest.mark.census
 def test_the_population_is_not_a_corpus():
     """
     THE DENOMINATOR, stated out loud — the guard this file was missing.
@@ -413,7 +420,11 @@ def test_the_population_is_not_a_corpus():
         f"nothing while reporting green."
     )
 
-    unwatched = [ path for path, names in per_file.items() if not names ]
+    for path, reason in NO_REST_SERVICE.items():
+        assert path in per_file, f"{path} is named as a file with no rest service ({reason}) but is not tracked any more; remove it from NO_REST_SERVICE"
+        assert not per_file[ path ], f"{path} now declares {per_file[ path ]}, so it is no longer an exception ({reason}); remove it from NO_REST_SERVICE and let it be watched"
+
+    unwatched = [ path for path, names in per_file.items() if not names and path not in NO_REST_SERVICE ]
     assert not unwatched, (
         f"tracked compose file(s) {unwatched} declare no service named {REST_SERVICE_PREFIX}*, "
         f"so nothing in them is checked. If one genuinely deploys no rest service, say so "

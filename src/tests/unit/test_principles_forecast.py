@@ -180,7 +180,7 @@ def test_the_row_carries_the_arm_the_version_the_cutoff_the_principles_and_the_r
     nid, pid = ask( factory ), principle( factory )
     run( factory, nid, Baseline( reply="no" ), now=T0 + timedelta( minutes=1 ) )
     row = rows( factory )[ 0 ]
-    assert ( row.arm, row.displayed, row.predictor_version, row.forecast, row.abstention_reason ) == ( "B1", False, "c0-v1+principles", { "stance": "no" }, None )
+    assert ( row.arm, row.displayed, row.predictor_version, row.forecast, row.abstention_reason ) == ( "B1", False, "c0-v1" + pf.version_suffix(), { "stance": "no" }, None )
     assert row.evidence_ids == [ str( pid ) ] and str( row.notification_id ) == nid
     assert pf.aware_moment( row.input_cutoff ) == T0 and pf.aware_moment( row.forecast_ready_at ) == T0 + timedelta( minutes=1 )
 
@@ -242,7 +242,7 @@ def test_the_cap_turns_a_card_away_at_once_without_a_call_and_names_the_reason( 
     assert gate.try_enter() is True
     assert run( factory, nid, c0, gate=gate ) == { "status": "capacity", "reason": CAPPED_ARM_REASON }
     row = rows( factory )[ 0 ]
-    assert c0.calls == [] and ( row.forecast, row.abstention_reason, row.predictor_version ) == ( None, CAPPED_ARM_REASON, "c0-v1+principles" ) and gate.inflight == 1
+    assert c0.calls == [] and ( row.forecast, row.abstention_reason, row.predictor_version ) == ( None, CAPPED_ARM_REASON, "c0-v1" + pf.version_suffix() ) and gate.inflight == 1
 
 
 def test_the_cap_for_a_missing_card_fails_loudly( factory ):
@@ -340,7 +340,7 @@ def test_a_failure_gathering_inputs_stores_one_input_error_row_and_returns_faile
     result = asyncio.run( pf.run_b1( factory, nid, c0, Broken(), ENCODER, EXTRACT, gate, enabled=True ) )
     row    = rows( factory )[ 0 ]
     assert result == { "status": "failed", "reason": "input_error: RuntimeError", "stored": True } and c0.calls == [] and gate.inflight == 0
-    assert ( row.forecast, row.forecast_ready_at, row.abstention_reason, row.evidence_ids, row.predictor_version ) == ( None, None, "input_error: RuntimeError", [], "c0-v1+principles" )
+    assert ( row.forecast, row.forecast_ready_at, row.abstention_reason, row.evidence_ids, row.predictor_version ) == ( None, None, "input_error: RuntimeError", [], "c0-v1" + pf.version_suffix() )
     assert pf.aware_moment( row.input_cutoff ) == T0 and len( rows( factory ) ) == 1
 
 
@@ -571,27 +571,27 @@ def test_prepare_passes_the_applicability_check_and_the_caveat_flag_only_when_th
 
     Both off: no check goes to retrieval and the block takes no caveats. Both on: the card text goes as the check and the dropped ones are printed.
     """
-    nid, seen, blocks = ask( factory ), [], []
+    nid, seen, blocks, hides = ask( factory ), [], [], []
     def fake_retrieve( session, owner, project, vector, asked, enc, ext, k, bound, multiplier, applicability, caveats ):
         seen.append( ( applicability, caveats ) )
         return { "principles": [], "applicability": [ { "principle_id": "p1", "rule": "antecedent" } ] }
     monkeypatch.setattr( pf, "retrieve_principles", fake_retrieve )
-    monkeypatch.setattr( pf, "principle_block", lambda selected, caveats: blocks.append( caveats ) or { "text": "", "principle_ids": [], "suffix": None } )
+    monkeypatch.setattr( pf, "principle_block", lambda selected, caveats, hide_unknown: blocks.append( caveats ) or hides.append( hide_unknown ) or { "text": "", "principle_ids": [], "suffix": None } )
     monkeypatch.setattr( pf, "retrieval_limits", lambda: { "bound": 5, "multiplier": 0 } )
     on = set()
     monkeypatch.setattr( pf, "switch_enabled", lambda key: key in on )
     pf._prepare( factory, nid, Baseline(), Embedder(), ENCODER, EXTRACT, 5 )
-    assert seen == [ ( None, False ) ] and blocks == [ False ] and "applicability dropped" not in capsys.readouterr().out
-    on.update( { pf.APPLICABILITY_KEY, pf.CAVEATS_KEY } )
+    assert seen == [ ( None, False ) ] and blocks == [ False ] and hides == [ False ] and "applicability dropped" not in capsys.readouterr().out
+    on.update( { pf.APPLICABILITY_KEY, pf.CAVEATS_KEY, pf.UNKNOWN_KEY } )
     pf._prepare( factory, nid, Baseline(), Embedder(), ENCODER, EXTRACT, 5 )
-    assert seen[ 1 ][ 0 ][ "card_stage" ] == "what_to_do_once_asked" and "the plan" in seen[ 1 ][ 0 ][ "card" ] and seen[ 1 ][ 1 ] is True and blocks[ 1 ] is True
+    assert seen[ 1 ][ 0 ][ "card_stage" ] == "what_to_do_once_asked" and "the plan" in seen[ 1 ][ 0 ][ "card" ] and seen[ 1 ][ 1 ] is True and blocks[ 1 ] is True and hides[ 1 ] is True
     assert "applicability dropped: [{'principle_id': 'p1', 'rule': 'antecedent'}]" in capsys.readouterr().out
     on.discard( pf.APPLICABILITY_KEY )
     seen.clear()
     pf._prepare( factory, nid, Baseline(), Embedder(), ENCODER, EXTRACT, 5 )
     assert seen == [ ( None, True ) ] and "applicability dropped" not in capsys.readouterr().out
     pf._prepare( factory, nid, Baseline(), Embedder(), ENCODER, EXTRACT, 5, use_principles=False )
-    assert len( seen ) == 1 and blocks[ -1 ] is False
+    assert len( seen ) == 1 and blocks[ -1 ] is False and hides[ -1 ] is False
 
 
 def test_the_two_new_switches_ship_off_with_an_explainer():
@@ -600,9 +600,42 @@ def test_the_two_new_switches_ship_off_with_an_explainer():
     root = os.environ[ "LUPIN_ROOT" ] + "/src/conf/"
     for name, expect in ( ( "lupin-app.ini", True ), ( "lupin-app-splainer.ini", False ) ):
         text = open( root + name ).read()
-        for key in ( "principle learner applicability checks enabled", "principle learner caveats enabled" ):
+        for key in ( "principle learner applicability checks enabled", "principle learner caveats enabled", "principle learner unknown conditions hidden" ):
             line = [ l for l in text.splitlines() if l.startswith( key ) ]
             assert len( line ) == 1 and ( line[ 0 ].split( "=" )[ 1 ].strip() == "false" ) is expect
+
+
+
+@pytest.mark.parametrize( "changed", [ "principle_block", "clean_caveat", "_conditions", "with_principles" ] )
+def test_a_one_character_change_to_the_rendering_code_changes_the_arms_version( monkeypatch, changed ):
+    """
+    A change to the rendering code changes the principles arm's version.
+
+    The version hashes the code that renders the block, so a rendering change starts a new ledger.
+    """
+    import inspect
+    before   = pf.version_suffix()
+    original = inspect.getsource
+    target   = { "principle_block": pf.principle_block, "clean_caveat": pf.clean_caveat, "_conditions": pf.principle_status._conditions, "with_principles": pf.with_principles }[ changed ]
+    monkeypatch.setattr( inspect, "getsource", lambda obj: original( obj ) + ( "x" if obj is target else "" ) )
+    assert before.startswith( "+principles-" ) and len( before ) == len( "+principles-" ) + 10
+    assert pf.version_suffix() != before
+
+
+def test_flipping_the_unknown_condition_switch_changes_the_arms_version_and_off_keeps_todays( monkeypatch ):
+    """
+    Flipping the unknown-condition switch changes the principles arm's version.
+
+    Off keeps today's exact value, so rows written before the switch existed stay on their ledger.
+    """
+    monkeypatch.setattr( pf, "switch_enabled", lambda key: False )
+    off = pf.version_suffix()
+    monkeypatch.setattr( pf, "switch_enabled", lambda key: key == pf.UNKNOWN_KEY )
+    on  = pf.version_suffix()
+    monkeypatch.setattr( pf, "switch_enabled", lambda key: key != pf.UNKNOWN_KEY )
+    assert off == "+principles-f37d0ec16a"
+    assert on  == "+principles-f37d0ec16a-unknown-hidden"
+    assert pf.version_suffix() == off
 
 
 def test_a_reply_the_full_answer_parser_refuses_stores_that_refusals_own_reason( factory ):

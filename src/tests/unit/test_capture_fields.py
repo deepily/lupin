@@ -110,6 +110,7 @@ class _Row:
     job_id            = "JOB"
     sender_id         = "SENDER"
     sender_persona    = "PERSONA"
+    message           = "QUESTION"
     response_options  = { "questions": [ { "header": "DB", "options": [ { "label": "PostgreSQL" } ] } ] }
     response_value    = None
     payload           = None   # the answer door reads the card's kind from it

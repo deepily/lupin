@@ -1,0 +1,28 @@
+flowchart LR
+    %% scene what-reaches-the-human
+    %% e22 = time-helper (finding, column 1, row 1, 4 x 1)
+    e22["Use the existing time helper"]
+    %% e23 = dismissed (finding, column 1, row 2, 4 x 1)
+    e23["Snooze after a dismissal"]
+    %% e24 = restart (finding, column 1, row 3, 4 x 1)
+    e24["Snooze lost on a restart"]
+    %% e25 = delivery-test (finding, column 1, row 4, 4 x 1)
+    e25["Name the delivery test"]
+    %% e26 = backfill (finding, column 1, row 5, 4 x 1)
+    e26["Fill in old reminders"]
+    %% e27 = manager (person, column 7, row 3, 2 x 1)
+    e27["Manager"]
+    %% e28 = human (person, column 12, row 3, 2 x 1)
+    e28["Human"]
+    %% arrow time-helper-to-manager
+    e22 --> e27
+    %% arrow dismissed-to-manager
+    e23 --> e27
+    %% arrow restart-to-manager
+    e24 --> e27
+    %% arrow delivery-test-to-manager
+    e25 --> e27
+    %% arrow backfill-to-manager
+    e26 --> e27
+    %% arrow manager-to-human
+    e27 -->|"one"| e28

@@ -44,14 +44,15 @@ const DELETE_HANDLERS = {
 // drift this whole change exists to remove. A prototype getter is visible to every
 // caller and every harness, and there is nothing to keep in step.
 const ROW_SCHEMA = {
-    line1 : [ "id", "title", "class", "status", "priority" ],
-    line2 : [ "blocked", "chase", "accountable", "filer", "project" ],
+    line1 : [ "id", "title", "created", "status", "priority" ],
+    line2 : [ "class", "blocked", "chase", "accountable", "filer", "project" ],
     line3 : [ "detail", "actions" ]
 };
 
 const ROW_FIELD_LABELS = {
     id          : "ID",
     title       : "Title",
+    created     : "Created",
     class       : "Class",
     status      : "Status",
     priority    : "Priority",
@@ -715,7 +716,8 @@ class NotificationsUI {
         // each channel owns those.
         this.queueWsConnected = false;
         this.audioWsConnected = false;
-        this.authRefreshAttempted = false; // Track refresh attempts to prevent loops
+        this.authRefreshAttempted = false; // True while a refresh for a refused sign-in is running
+        this.signInRetried = false;        // True from a retry with a fresh token until a sign-in succeeds
         this.isInitialLoad = false;        // Track initial load vs runtime for card ordering
         
         // Job completion debugging
@@ -781,7 +783,7 @@ class NotificationsUI {
         this.QUEUE_FILTER_PREF_KEY = 'notifications_filter_preference';  // Filter mode storage
         this.ACTION_REQUIRED_KEY = 'notifications_action_required';  // Persist action-required notifications
         this.TTS_QUEUE_KEY = 'notifications_tts_queue';  // Persist TTS queue across refresh
-        this.SESSION_NAMES_KEY = 'notifications_session_names';  // Persist user-edited session names
+        this.SESSION_NAMES_KEY = 'notifications_session_names';  // Persist the names sessions announce
         this.RESUME_MODEL_PREF_KEY  = 'notifications_resume_model';   // Default model for stalled-job resume (TFE/BFE)
         this.RESUME_EFFORT_PREF_KEY = 'notifications_resume_effort';  // Default thinking-effort for stalled-job resume
         this.CONVERSATION_MODES_KEY = 'notifications_conversation_modes';  // Per-session conversation/notification toggle (object keyed by session_id)
@@ -1333,13 +1335,13 @@ class NotificationsUI {
             this.log( "Access token expired - attempting refresh" );
             const refreshed = await this.refreshAccessToken();
 
-            if ( !refreshed ) {
-                this.log( "Token refresh failed - redirecting to login" );
+            if ( refreshed === false ) {
+                this.log( "Refresh token rejected - redirecting to login" );
                 this.handleAuthFailure();
                 return;
             }
 
-            // Get refreshed tokens
+            // The refreshed tokens. With no verdict, the old one: the sockets refresh it again with their backoff.
             const newTokens = this.getStoredTokens();
             this.authToken = newTokens.accessToken;
         } else {
@@ -1832,7 +1834,7 @@ class NotificationsUI {
     /**
      * Refreshes the access token when it is missing or expired, before an API call.
      *
-     * If the refresh fails it calls handleAuthFailure, which clears tokens and redirects to login, and throws an Error.
+     * If the refresh fails it throws an Error. A rejected refresh token also clears the tokens and redirects to login.
      * It also copies the in-memory token into localStorage when the stored one differs.
      */
     async ensureValidToken() {
@@ -1873,7 +1875,7 @@ class NotificationsUI {
             if ( !refreshed ) {
                 const error = "Token refresh failed - cannot proceed with API call";
                 this.error( error );
-                this.handleAuthFailure();
+                if ( refreshed === false ) this.handleAuthFailure();
                 throw new Error( error );
             }
 
@@ -1958,7 +1960,9 @@ class NotificationsUI {
          * Refresh access token using refresh token.
          *
          * Returns:
-         *     Boolean - true if refresh succeeded, false otherwise
+         *     true  - the new tokens are stored
+         *     false - the refresh token is missing or the server rejected it (401): the session is over
+         *     null  - no verdict (a 5xx, a timeout, no connection): keep the tokens and try again later
          */
         const tokens = this.getStoredTokens();
 
@@ -1977,7 +1981,8 @@ class NotificationsUI {
                 },
                 body: JSON.stringify({
                     refresh_token: tokens.refreshToken
-                })
+                }),
+                signal: AbortSignal.timeout( 30 * 1000 )  // a silent server must not hold the sockets for good
             });
 
             if ( response.ok ) {
@@ -1992,11 +1997,11 @@ class NotificationsUI {
                 return true;
             } else {
                 this.error( `Token refresh failed: ${response.status} ${response.statusText}` );
-                return false;
+                return response.status === 401 ? false : null;
             }
         } catch ( error ) {
             this.error( "Token refresh error:", error );
-            return false;
+            return null;
         }
     }
 
@@ -3284,7 +3289,7 @@ class NotificationsUI {
             // a regular script, not an ES module — dynamic import is the only
             // way to pull in `createChannel` here).
             if ( !this._createChannel ) {
-                const mod = await import( "/static/js/ws-channel.js?v=bbc8108536bb" );
+                const mod = await import( "/static/js/ws-channel.js?v=334b1cedda01" );
                 this._createChannel = mod.createChannel;
             }
 
@@ -3477,37 +3482,78 @@ class NotificationsUI {
     // cause. For `reason === "auth-permanent"` AND `code === 4001`, attempt
     // a token refresh BEFORE showing the banner — if refresh succeeds,
     // manualRetry on both channels and the user never sees a banner flash.
-    // If refresh fails (or reason is 4002/4003), banner copy reflects the
-    // auth-permanent semantics.
+    // If the refresh token is rejected (or reason is 4002/4003), banner copy
+    // reflects the auth-permanent semantics.
+    //
+    // Code 4005 is not about the token: another user holds this socket's session
+    // id. The page takes a new id and shows nothing unless every attempt fails.
+    //
+    // The two `auth_error` handlers come here too, with `reason ===
+    // "sign-in-refused"`. A rejected refresh token then goes to the login page.
     /**
-     * Reacts to a WebSocket circuit-open event with a token refresh or a banner.
+     * Answers a refused sign-in or an open circuit: new token, new session ID or banner.
      */
     _showCircuitBanner( detail ) {
         const reason = ( detail && detail.reason ) || "budget-exhausted";
         const code   = ( detail && detail.code !== undefined ) ? detail.code : null;
         this.error( `[ws-circuit-open] ${detail && detail.name || "?"} — attempts=${detail && detail.attempts || 0} reason=${reason}${code !== null ? " code=" + code : ""}` );
 
-        // Phase 5 — auth-permanent + code 4001 path: try token refresh FIRST.
-        // If refresh succeeds, manualRetry both channels and skip showing the
-        // banner. If refresh fails, fall through to the auth-permanent banner.
-        if ( reason === "auth-permanent" && code === 4001 && !this.authRefreshAttempted ) {
+        // The server refused the token (4001). Refresh it, then reconnect both channels. While a
+        // refresh is running, its outcome also serves the other socket and this socket's close.
+        if ( code === 4001 ) {
+            if ( this.authRefreshAttempted ) return;
             this.authRefreshAttempted = true;
-            this.log( "[ws-circuit-open] 4001 received — attempting token refresh before showing banner" );
-            this.refreshAccessToken().then( ( success ) => {
+            this.log( "[ws-circuit-open] 4001 — attempting token refresh before showing banner" );
+            this.refreshAccessToken().then( ( refreshed ) => {
                 this.authRefreshAttempted = false;
-                if ( success ) {
-                    this.log( "[ws-circuit-open] token refresh succeeded — manualRetry both channels (no banner shown)" );
-                    if ( this.queueChannel ) this.queueChannel.manualRetry();
-                    if ( this.audioChannel ) this.audioChannel.manualRetry();
-                } else {
-                    this.error( "[ws-circuit-open] token refresh failed — showing auth-permanent banner" );
-                    this._renderCircuitBanner( reason, code );
+                if ( refreshed === false ) {
+                    this.error( "[ws-circuit-open] the refresh token is rejected" );
+                    if ( reason === "sign-in-refused" ) this.handleAuthFailure();
+                    else this._renderCircuitBanner( reason, code );
+                    return;
                 }
+                // The first fresh token is tried at once. After that, or with no answer to the
+                // refresh, the channels keep their backoff, so the server is not asked without end.
+                const reconnect = refreshed && !this.signInRetried ? "manualRetry" : "retryLater";
+                if ( refreshed ) this.signInRetried = true;
+                this.log( `[ws-circuit-open] refresh ${refreshed ? "succeeded" : "got no answer"} — ${reconnect} both channels` );
+                if ( this.queueChannel ) this.queueChannel[ reconnect ]();
+                if ( this.audioChannel ) this.audioChannel[ reconnect ]();
             } );
             return;
         }
 
+        if ( code === 4005 ) {
+            this._replaceRefusedSession( detail.name );
+            return;
+        }
+
         this._renderCircuitBanner( reason, code );
+    }
+
+    /**
+     * Reconnects a channel under a new session ID, because another user holds its own.
+     *
+     * The channel keeps its backoff and its attempt limit, so a server that refuses every ID ends in the banner.
+     */
+    async _replaceRefusedSession( name ) {
+        const storageKey = name === "audio" ? this.AUDIO_SESSION_KEY : this.QUEUE_SESSION_KEY;
+        const idField    = `${name}SessionId`;
+        let   newUrl     = null;
+
+        // Another tab may have stored a new ID already; then use that one
+        if ( localStorage.getItem( storageKey ) === this[ idField ] ) localStorage.removeItem( storageKey );
+        try {
+            this[ idField ] = await this.getOrCreateSessionId( name );
+            this.updateElement( `${name}-session`, this[ idField ] );
+            const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+            newUrl = `${protocol}//${window.location.host}/ws/${name}/${this[ idField ]}`;
+        } catch ( error ) {
+            // The old ID is refused again after the backoff, which asks for a new one again
+            this.error( `[ws-circuit-open] no new ${name} session ID yet:`, error );
+        }
+        const channel = this[ `${name}Channel` ];
+        if ( channel ) channel.retryLater( newUrl );
     }
 
     /**
@@ -3691,6 +3737,9 @@ class NotificationsUI {
                     // Phase 3: hide the circuit-breaker banner on the FIRST successful
                     // auth (per Q10 — global banner, not per-channel).
                     this._hideCircuitBanner();
+                    this.signInRetried = false;
+                    // The audio socket may have given up during an outage, and the banner is now gone.
+                    if ( this.audioChannel ) this.audioChannel.revive();
 
                     // Store the server-provided user ID for notifications
                     this.notificationState.userId = envelope.user_id;
@@ -3708,30 +3757,7 @@ class NotificationsUI {
                     this.updateStatus( "queue-ws-status", "Auth Failed", "error" );
                     this.updateStatus( "auth-status", `Auth failed: ${envelope.message}`, "error" );
 
-                    // Attempt token refresh once
-                    if ( !this.authRefreshAttempted ) {
-                        this.authRefreshAttempted = true;
-                        this.log( "Attempting token refresh after auth error..." );
-
-                        this.refreshAccessToken().then( ( success ) => {
-                            if ( success ) {
-                                this.log( "Token refreshed - reconnecting WebSockets via manualRetry" );
-                                this.authRefreshAttempted = false;
-                                // Phase 2: bypass the channel's circuit breaker via
-                                // manualRetry() rather than calling connectWebSockets()
-                                // (which would no-op because the channels already exist).
-                                if ( this.queueChannel ) this.queueChannel.manualRetry();
-                                if ( this.audioChannel ) this.audioChannel.manualRetry();
-                            } else {
-                                this.error( "Token refresh failed - redirecting to login" );
-                                this.handleAuthFailure();
-                            }
-                        });
-                    } else {
-                        // Already tried refresh - give up and redirect to login
-                        this.error( "Auth error after refresh attempt - redirecting to login" );
-                        this.handleAuthFailure();
-                    }
+                    this._showCircuitBanner( { name: "queue", reason: "sign-in-refused", code: 4001 } );
                     break;
 
                 case "connect":
@@ -3844,6 +3870,9 @@ class NotificationsUI {
                     this.updateStatus( "audio-ws-status", "Connected", "good" );
                     // Phase 3: same global-banner-hide as the queue auth_success path.
                     this._hideCircuitBanner();
+                    this.signInRetried = false;
+                    // The queue socket may have given up during an outage, and the banner is now gone.
+                    if ( this.queueChannel ) this.queueChannel.revive();
                     break;
 
                 case "auth_error":
@@ -3851,25 +3880,8 @@ class NotificationsUI {
                     this.updateStatus( "audio-ws-status", "Auth Failed", "error" );
                     this.updateStatus( "auth-status", "Auth failed", "error" );
 
-                    // Audio WebSocket auth error - delegate to queue handler logic
-                    // (Both WebSockets use same auth token, so one refresh attempt handles both)
-                    if ( !this.authRefreshAttempted ) {
-                        this.authRefreshAttempted = true;
-                        this.log( "Attempting token refresh after audio auth error..." );
-
-                        this.refreshAccessToken().then( ( success ) => {
-                            if ( success ) {
-                                this.log( "Token refreshed - reconnecting WebSockets via manualRetry" );
-                                this.authRefreshAttempted = false;
-                                // Phase 2: same manualRetry pattern as the queue auth_error path.
-                                if ( this.queueChannel ) this.queueChannel.manualRetry();
-                                if ( this.audioChannel ) this.audioChannel.manualRetry();
-                            } else {
-                                this.error( "Token refresh failed - redirecting to login" );
-                                this.handleAuthFailure();
-                            }
-                        });
-                    }
+                    // Both sockets use the same token, so one refresh serves both.
+                    this._showCircuitBanner( { name: "audio", reason: "sign-in-refused", code: 4001 } );
                     break;
                     
                 case "connect":
@@ -7078,7 +7090,7 @@ class NotificationsUI {
         if ( notifType === 'session_topic' && notification.session_name ) {
             const parsed = this.parseSenderId( this.resolveSenderId( notification ) );
             if ( parsed.sessionId ) {
-                this.saveSessionName( parsed.sessionId, notification.session_name, { fromServer: true } );
+                this.saveSessionName( parsed.sessionId, notification.session_name );
                 this.refreshSessionNameDisplay( parsed.sessionId, notification.session_name );
             }
             this.log( `Session topic updated for ${parsed.sessionId}: ${notification.session_name}` );
@@ -11739,45 +11751,14 @@ class NotificationsUI {
     }
 
     /**
-     * Formats a next-chase timestamp as month, day and time in the given time zone.
+     * Formats a task row timestamp as the shortest readable date and time.
      *
-     * A timestamp without a zone is read as UTC. Returns a dash when missing or unparseable.
+     * Reads like "Dec 8 10:48" in the server's zone. The year shows only when it is not the current one.
+     * Without a usable server zone the time is UTC and says so. No offset means UTC. Unparseable gives a dash.
      */
-    _formatTaskChaseTime( iso, ianaZone ) {
-        /**
-         * Format an ISO-8601 next-chase timestamp as "MM-DD HH:MM" in the given IANA
-         * zone (DST-aware via Intl). CHEECH NIT: the `/api/tasks` columns are
-         * `DateTime(timezone=True)` so isoformat() carries an offset — but as
-         * belt-and-suspenders, a NAIVE ISO string (no `Z` and no ±HH:MM offset) is
-         * treated as UTC before `new Date()` parses it, so a browser-local misparse
-         * can never produce a wrong time.
-         *
-         * Requires:
-         *     - iso is an ISO-8601 string, or null/undefined
-         *     - ianaZone is an IANA zone string, or null/undefined (→ UTC)
-         *
-         * Ensures:
-         *     - null/absent → "—"; unparseable → "—"
-         *     - a naive (tz-less) string is interpreted as UTC, not browser-local
-         *     - invalid IANA zone degrades to UTC (never throws)
-         *     - Pure: no DOM, no side effects
-         */
-        if ( !iso ) return "—";
-        // Naive-UTC guard: append "Z" when the string carries no timezone designator
-        // (no trailing Z, and no ±HH:MM offset after the time component).
-        const hasTz   = /[zZ]$|[+-]\d{2}:?\d{2}$/.test( iso );
-        const safeIso = hasTz ? iso : `${iso}Z`;
-        const date    = new Date( safeIso );
-        if ( Number.isNaN( date.getTime() ) ) return "—";
-        const opts = { hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" };
-        if ( ianaZone ) {
-            try {
-                return new Intl.DateTimeFormat( undefined, { ...opts, timeZone: ianaZone } ).format( date );
-            } catch ( error ) {
-                this.log( `Invalid task chase timezone "${ianaZone}", falling back to UTC: ${error}` );
-            }
-        }
-        return new Intl.DateTimeFormat( undefined, { ...opts, timeZone: "UTC" } ).format( date ) + " UTC";
+    _formatTaskStamp( iso, nowMs = Date.now() ) {
+        return window.LUPIN_ROW_STAMP.formatShortStamp( iso, this.appTimezone, nowMs,
+            ( zone, error ) => this.log( `Invalid app timezone "${zone}", falling back to UTC: ${error}` ) );
     }
 
     /**
@@ -12069,7 +12050,7 @@ class NotificationsUI {
      *
      * Store values are escaped. Returns an object keyed by the field names of the row schema.
      */
-    _rowFieldParts( task, ianaZone ) {
+    _rowFieldParts( task ) {
         /**
          * Every field a row can show, keyed by the names ROW_SCHEMA uses.
          *
@@ -12085,7 +12066,6 @@ class NotificationsUI {
          *
          * Requires:
          *     - task is a row object (fields rendered defensively — falsy to "—")
-         *     - ianaZone is the IANA zone for the next-chase field, or null/undefined
          *
          * Ensures:
          *     - returns { <field>: { html, cls } } for every name in ROW_SCHEMA
@@ -12148,11 +12128,12 @@ class NotificationsUI {
             // geometry value is 0 under happy-dom, while computed styles read back fine),
             // so whether the clamp actually binds is measurable ONLY in a real browser.
             title       : { html: `<span class="task-title">${this.escapeHtml( this._taskTitleLabel( task ) )}</span>`, cls: "" },
+            created     : { html: this.escapeHtml( this._formatTaskStamp( task.created_ts ) ), cls: "" },
             class       : { html: `<span class="task-class-badge task-class-${classSlug}">${this.escapeHtml( itemClass )}</span>`, cls: "" },
             status      : { html: `<span class="task-status-dot"></span>${statusWord}${parkedBadge}`, cls: "" },
             priority    : { html: this.escapeHtml( this._taskCellOrDash( task.priority ) ), cls: prioClass ? " " + prioClass : "" },
             blocked     : { html: this.escapeHtml( this._taskCellOrDash( blockedRaw ) ), cls: "" },
-            chase       : { html: this.escapeHtml( this._formatTaskChaseTime( task.next_chase_ts, ianaZone ) ), cls: "" },
+            chase       : { html: this.escapeHtml( this._formatTaskStamp( task.next_chase_ts ) ), cls: "" },
             accountable : { html: this.escapeHtml( this._taskCellOrDash( task.accountable_manager ) ), cls: "" },
             filer       : { html: this.escapeHtml( this._taskFilerLabel( task ) ), cls: "" },
             project     : { html: this.escapeHtml( this._taskCellOrDash( task.project ) ), cls: "" },
@@ -12166,7 +12147,7 @@ class NotificationsUI {
      *
      * Produces the visible line with a disclosure toggle, a hidden controls row and a hidden error stripe. The row class and time zone are parameters.
      */
-    _renderRow( task, ianaZone, opts ) {
+    _renderRow( task, opts ) {
         /**
          * THE row renderer — one implementation, all three panes.
          *
@@ -12191,7 +12172,6 @@ class NotificationsUI {
          *
          * Requires:
          *     - task is a row object (fields rendered defensively — falsy to "—")
-         *     - ianaZone is the IANA zone for next-chase, or null/undefined
          *     - opts.rowClass is the pane's row class (default "task-row")
          *
          * Ensures:
@@ -12204,7 +12184,7 @@ class NotificationsUI {
          *     - Pure: no DOM access, no side effects (object in to string out)
          */
         const rowClass  = ( opts && opts.rowClass ) ? opts.rowClass : "task-row";
-        const parts     = this._rowFieldParts( task, ianaZone );
+        const parts     = this._rowFieldParts( task );
         // Row c9fafb9d: a pending request rides the VISIBLE row's title cell, so the question
         // waiting on Rick is on screen without a disclosure. ⚠️ NOT ON THE EPIC BOARD — it
         // shows the task list's rows again and wires no verdict handler.
@@ -12242,20 +12222,20 @@ class NotificationsUI {
      *
      * A thin wrapper over the shared row renderer.
      */
-    _renderTaskRow( task, ianaZone ) {
+    _renderTaskRow( task ) {
         /**
          * The task list's and holding area's entry point — a thin wrapper over the one
          * renderer. Kept as a named method because every call site and several tests
          * address it by name; it holds no markup of its own.
          *
          * Requires:
-         *     - task is a row object; ianaZone is an IANA zone or null/undefined
+         *     - task is a row object
          *
          * Ensures:
          *     - returns `_renderRow` output with the "task-row" row class
          *     - Pure: no DOM access, no side effects (object in to string out)
          */
-        return this._renderRow( task, ianaZone, { rowClass: "task-row" } );
+        return this._renderRow( task, { rowClass: "task-row" } );
     }
 
     /**
@@ -14152,7 +14132,7 @@ class NotificationsUI {
      * Each owner gets its own tbody with a clickable header bar and that owner's rows.
      * Groups whose key is in the collapsed set render collapsed. Pure, with no DOM access.
      */
-    renderTaskListTable( model, ianaZone, collapsedOwners ) {
+    renderTaskListTable( model, collapsedOwners ) {
         /**
          * Render the owner-grouped model as a read-only table (mirrors
          * renderFleetStatusTable). Each owner becomes its OWN <tbody class="task-group"
@@ -14167,7 +14147,6 @@ class NotificationsUI {
          *
          * Requires:
          *     - model is the { totalCount, groups } shape from groupTasksByOwner
-         *     - ianaZone is the IANA zone for next-chase cells, or null/undefined
          *     - collapsedOwners is a Set of collapsed owner keys, or undefined
          *       (treated as empty → all groups expanded, the first-load default)
          *
@@ -14201,7 +14180,7 @@ class NotificationsUI {
                     <td colspan="${this._rowWidth()}">${chevron}${headerLabel}</td>
                 </tr>`;
 
-            const rows = group.tasks.map( t => this._renderTaskRow( t, ianaZone ) ).join( "" );
+            const rows = group.tasks.map( t => this._renderTaskRow( t ) ).join( "" );
             return `<tbody class="task-group${isCollapsed ? " collapsed" : ""}" id="${idSlug}" data-owner="${ownerAttr}">${groupHeaderHtml}${rows}</tbody>`;
         } ).join( "" );
 
@@ -14316,7 +14295,7 @@ class NotificationsUI {
             container.innerHTML = `<p class="task-list-message task-list-empty" data-testid="task-status-filter-empty">No tasks match the selected statuses — press All to see the whole list.</p>`;
         } else {
             const model = this.groupTasksByOwner( shownTasks );
-            container.innerHTML = this.renderTaskListTable( model, undefined, this.loadCollapsedTaskOwners() );
+            container.innerHTML = this.renderTaskListTable( model, this.loadCollapsedTaskOwners() );
         }
         this._restoreOperatorState( container, operatorState );
         this._hydrateRequestChips( container );
@@ -14359,7 +14338,7 @@ class NotificationsUI {
         if ( !container || !this._taskLookupPinned ) return;
         const model = this.groupTasksByOwner( [ this._taskLookupPinned ] );
         const operatorState = this._captureOperatorState( container );
-        container.innerHTML = this.renderTaskListTable( model, undefined, this.loadCollapsedTaskOwners() );
+        container.innerHTML = this.renderTaskListTable( model, this.loadCollapsedTaskOwners() );
         this._restoreOperatorState( container, operatorState );
         this._hydrateRequestChips( container );
         if ( countEl ) countEl.textContent = "Live: 1";
@@ -14895,7 +14874,7 @@ class NotificationsUI {
         const indicator = `<p class="task-list-message task-list-unreachable">⚠️ Store unreachable.</p>`;
         const lastGood  = this._taskListLastGoodTasks;
         if ( lastGood && lastGood.length > 0 ) {
-            container.innerHTML = indicator + this.renderTaskListTable( this.groupTasksByOwner( lastGood ), undefined, this.loadCollapsedTaskOwners() );
+            container.innerHTML = indicator + this.renderTaskListTable( this.groupTasksByOwner( lastGood ), this.loadCollapsedTaskOwners() );
             this._hydrateRequestChips( container );
             if ( countEl ) countEl.textContent = this._taskListCountText( lastGood );
         } else {
@@ -16806,8 +16785,7 @@ class NotificationsUI {
         const n        = plan.ids.length;
         const expanded = this._holdingAreaExpandedPlans instanceof Set
             && this._holdingAreaExpandedPlans.has( this._holdingPlanId( filer, plan.key ) );
-        const ianaZone = this.getResolvedTimeZone ? this.getResolvedTimeZone() : undefined;
-        const rows     = plan.tasks.map( t => this._renderTaskRow( t, ianaZone ) ).join( "" );
+        const rows     = plan.tasks.map( t => this._renderTaskRow( t ) ).join( "" );
         return `
             <div class="holding-plan-group${expanded ? "" : " collapsed"}" data-filer="${fkey}" data-plan="${pkey}">
                 <div class="holding-plan-header" role="button" tabindex="0" aria-expanded="${expanded ? "true" : "false"}"
@@ -17041,12 +17019,11 @@ class NotificationsUI {
         const label    = this.escapeHtml( assignee ? filer.slice( HOLDING_ASSIGNEE_ID_PREFIX.length ) : filer );
         // How the batch tooltips say whose rows these are: "Rachel filed", or "assigned to Rachel".
         const whose    = assignee ? `assigned to ${label}` : `${label} filed`;
-        const ianaZone = this.getResolvedTimeZone ? this.getResolvedTimeZone() : undefined;
 
         const planList = Array.isArray( plans ) ? plans : [];
         const loose    = Array.isArray( ungrouped ) ? ungrouped : tasks;
         const planHtml = planList.map( p => this._renderHoldingPlanGroup( filer, p ) ).join( "" );
-        const rows     = loose.map( t => this._renderTaskRow( t, ianaZone ) ).join( "" );
+        const rows     = loose.map( t => this._renderTaskRow( t ) ).join( "" );
         const table    = loose.length === 0 ? "" : `
                 <table class="task-list-table holding-area-table">
                     ${this._taskTableHeaderRow()}
@@ -18187,7 +18164,7 @@ class NotificationsUI {
          *     - identical cell-for-cell to the task list's row, by construction
          *     - Pure: no DOM access, no side effects (object in to string out)
          */
-        return this._renderRow( task, null, { rowClass: "epic-row" } );
+        return this._renderRow( task, { rowClass: "epic-row" } );
     }
 
     /**
@@ -21024,6 +21001,9 @@ class NotificationsUI {
 
         // Splitter — draggable divider between .left-column and .content-pane.
         this._initPaneSplitter();
+        const cardPane = document.getElementById( "content-pane" );
+        if ( window.LUPIN_CARD_SPLITTER && cardPane ) window.LUPIN_CARD_SPLITTER.initCardSplitter( cardPane );
+        else this.error( "Card splitter module or pane missing; the card cannot be resized" );
         // Apply persisted ratio on init so the geometry is right from the first open.
         this._applyPaneSplitRatio();
 
@@ -21824,7 +21804,7 @@ class NotificationsUI {
         // 50/50 split (see _enterActionRequiredPaneMode) would persist and render the
         // abstract at 50%. Action-required keeps its own 50/50; only the accordion is half-width.
         this._applyPaneSplitRatio();
-        if ( titleEl ) titleEl.textContent = title || "";
+        this._setContentPaneTitle( title );
         if ( backBtn ) backBtn.disabled = this._contentPaneHistory.length <= 1;
         // Pane just opened → left column shrank; re-center the toolbar over it.
         this._updateToolbarPosition();
@@ -21900,6 +21880,29 @@ class NotificationsUI {
     }
 
     /**
+     * Write the reading pane's header, by the rule both clients share (shared/pane-title.js).
+     *
+     * Requires:
+     *     - entryTitle is the title of the entry in the pane body, or null when there is none
+     *     - cardInPane defaults to whether an action-required card is in the pane now
+     *
+     * Ensures:
+     *     - #content-pane-title reads paneTitle( cardInPane, entryTitle )
+     *     - with the shared module missing, logs an error and writes the entry title alone
+     */
+    _setContentPaneTitle( entryTitle, cardInPane = this._actionRequiredInPane === true ) {
+        const titleEl = document.getElementById( "content-pane-title" );
+        if ( !titleEl ) return;
+        const shared = window.LUPIN_PANE_TITLE;
+        if ( !shared ) {
+            console.error( "shared/pane-title.js did not load: window.LUPIN_PANE_TITLE is missing" );
+            titleEl.textContent = entryTitle || "";
+            return;
+        }
+        titleEl.textContent = shared.paneTitle( cardInPane, entryTitle );
+    }
+
+    /**
      * Enter "action-required in reading pane" mode (Rick 2026-06-08). In HORIZONTAL
      * layout, LIFT-AND-MOVE the live #action-required-content element into the reader
      * pane at a forced 50/50 split. Stashes the prior pane content + divider position
@@ -21913,7 +21916,6 @@ class NotificationsUI {
         const pane    = document.getElementById( "content-pane" );
         const body    = document.getElementById( "content-pane-body" );
         const shell   = document.querySelector( ".content-shell" );
-        const titleEl = document.getElementById( "content-pane-title" );
         const slot    = document.getElementById( "content-pane-action-slot" );
         if ( !content || !pane || !body || !shell || !slot ) return;
 
@@ -21938,11 +21940,11 @@ class NotificationsUI {
         // Open the pane + force the 50/50 split.
         pane.hidden = false;
         shell.classList.add( "pane-open" );
-        if ( titleEl ) titleEl.textContent = "Action Required";
         this._paneSplitRatio = 0.5;
         this._applyPaneSplitRatio();
         this._updateToolbarPosition();
         this._actionRequiredInPane = true;
+        this._setContentPaneTitle( this._contentPaneHistory[ this._contentPaneHistory.length - 1 ]?.title );
     }
 
     /**
@@ -21975,8 +21977,7 @@ class NotificationsUI {
         if ( current ) {
             // Row 0c23fb54: the entry below the card is already rendered; it takes the
             // whole pane again, at the restored ratio, with no iframe reload.
-            const titleEl = document.getElementById( "content-pane-title" );
-            if ( titleEl ) titleEl.textContent = current.title || "";
+            this._setContentPaneTitle( current.title, false );
             this._applyPaneSplitRatio();
             this._updateToolbarPosition();
         } else {
@@ -22037,7 +22038,7 @@ class NotificationsUI {
         // content below it. The card and the pane stay.
         if ( this._actionRequiredInPane ) {
             if ( body ) { body.innerHTML = ""; body.hidden = true; }
-            if ( titleEl ) titleEl.textContent = "Action Required";
+            this._setContentPaneTitle( null );
             if ( backBtn ) backBtn.disabled = true;
             this._contentPaneHistory = [];
             return;
@@ -22137,8 +22138,7 @@ class NotificationsUI {
         const prev = this._contentPaneHistory[ this._contentPaneHistory.length - 1 ];
         if ( prev ) {
             this._renderContentPaneEntry( prev );
-            const titleEl = document.getElementById( "content-pane-title" );
-            if ( titleEl ) titleEl.textContent = prev.title || "";
+            this._setContentPaneTitle( prev.title );
         }
         const backBtn = document.getElementById( "content-pane-back" );
         if ( backBtn ) backBtn.disabled = this._contentPaneHistory.length <= 1;
@@ -22446,49 +22446,11 @@ class NotificationsUI {
      * Save a session name to localStorage.
      * @param {string} sessionId - Session ID (hex string)
      * @param {string} name - Session name to save
-     * @param {object} options - Optional flags: { fromServer: true } to skip push-back
      */
-    saveSessionName( sessionId, name, options = {} ) {
+    saveSessionName( sessionId, name ) {
         this.sessionNames[ sessionId ] = name;
         localStorage.setItem( this.SESSION_NAMES_KEY, JSON.stringify( this.sessionNames ) );
         this.log( `Saved session name for ${sessionId}: ${name}` );
-        // Only push back to server if this came from the UI (not from server)
-        if ( !options.fromServer ) {
-            this.pushSessionTopicNotification( sessionId, name );
-        }
-    }
-
-    /**
-     * Push a session topic notification so the CC listener can update the session bridge file.
-     * Uses hybrid encoding: type=custom, title=action:set_session_topic, job_id=sessionHash.
-     * @param {string} sessionId - Session ID (8-char hex hash)
-     * @param {string} topic - The session topic text
-     */
-    async pushSessionTopicNotification( sessionId, topic ) {
-        try {
-            // /api/notify reads every parameter from the query string, and target_user is required:
-            // the listener's account, taken from the seat's voice input as the Send path does.
-            const voiceDiv   = document.querySelector( `.cc-voice-input[data-session-hash="${sessionId}"]` );
-            const ccSenderId = voiceDiv?.getAttribute( 'data-sender-id' ) || '';
-            if ( !ccSenderId.includes( '#' ) ) {
-                this.log( `No listener account for ${sessionId}; session topic not pushed` );
-                return;
-            }
-            const params = new URLSearchParams( {
-                message       : topic,
-                type          : 'custom',
-                title         : 'action:set_session_topic',
-                job_id        : sessionId,
-                priority      : 'low',
-                suppress_ding : 'true',
-                target_user   : ccSenderId.split( '#' )[ 0 ]
-            } );
-            const response = await this.authedFetch( `/api/notify?${params.toString()}`, { method : 'POST' } );
-            if ( !response.ok ) throw new Error( `HTTP ${response.status}` );
-            this.log( `Pushed session topic notification for ${sessionId}: ${topic}` );
-        } catch ( error ) {
-            this.log( `Failed to push session topic: ${error.message}` );
-        }
     }
 
     /**
@@ -22591,16 +22553,6 @@ class NotificationsUI {
         // Truncate to 30 chars if needed
         const result = name || 'Session';
         return result.length > 30 ? result.substring( 0, 27 ) + '...' : result;
-    }
-
-    /**
-     * Allow user to edit a session name inline via prompt dialog.
-     * @param {string} sessionId - Session ID (hex string)
-     */
-    editSessionName( sessionId ) {
-        const currentName = this.sessionNames[ sessionId ] || '';
-        // Create voice-first edit modal instead of browser prompt
-        this.showSessionNameEditModal( sessionId, currentName );
     }
 
     /**
@@ -22822,131 +22774,6 @@ class NotificationsUI {
     }
 
     /**
-     * Show the voice-first session name edit modal.
-     * Modal auto-starts recording for audio-first UX.
-     * @param {string} sessionId - Session ID (hex string)
-     * @param {string} currentName - Current session name
-     */
-    showSessionNameEditModal( sessionId, currentName ) {
-        // Remove any existing modal
-        const existingModal = document.getElementById( 'session-name-edit-modal' );
-        if ( existingModal ) existingModal.remove();
-
-        // Create modal overlay
-        const modal = document.createElement( 'div' );
-        modal.id = 'session-name-edit-modal';
-        modal.className = 'session-name-edit-modal';
-        modal.innerHTML = `
-            <div class="session-name-edit-content">
-                <div class="session-name-edit-header">
-                    <span>Rename Session</span>
-                    <button class="session-name-edit-close" onclick="window.notificationsUI.closeSessionNameEditModal()">&times;</button>
-                </div>
-                <div class="session-name-edit-body">
-                    <div class="session-name-input-row">
-                        <button id="session-name-mic-btn" class="stt-button" title="Voice input (click to record)">🎤</button>
-                        <input type="text" id="session-name-input" class="session-name-input"
-                               value="${this.escapeHtml( currentName )}"
-                               placeholder="Enter session name..."
-                               autocomplete="off" />
-                    </div>
-                    <div class="session-name-edit-hint">Click mic to speak, or type directly</div>
-                </div>
-                <div class="session-name-edit-footer">
-                    <button class="session-name-cancel-btn" onclick="window.notificationsUI.closeSessionNameEditModal()">Cancel</button>
-                    <button class="session-name-save-btn" onclick="window.notificationsUI.saveSessionNameFromModal('${sessionId}')">Save</button>
-                </div>
-            </div>
-        `;
-
-        document.body.appendChild( modal );
-
-        // Auto-focus input
-        const input = document.getElementById( 'session-name-input' );
-        input.focus();
-        input.select();
-
-        // Wire up mic button using existing recordingManager with toggle logic
-        const micBtn = document.getElementById( 'session-name-mic-btn' );
-        const self = this;
-        micBtn.addEventListener( 'click', async () => {
-            // If already recording, stop it (toggle behavior)
-            if ( self.recordingManager.isRecording() ) {
-                await self.recordingManager.stopRecording();
-                return;
-            }
-
-            // If processing, ignore click
-            if ( self.recordingManager.isProcessing() ) {
-                return;
-            }
-
-            // Start new recording
-            await self.recordingManager.startRecording(
-                `session-name-${sessionId}`,
-                micBtn,
-                input,
-                {
-                    onTranscriptionComplete: ( text ) => {
-                        self.log( `Session name voice input: "${text}"` );
-                    }
-                }
-            );
-        } );
-
-        // Handle spacebar on mic button to stop recording (voice-first UX)
-        micBtn.addEventListener( 'keydown', async ( e ) => {
-            if ( e.key === ' ' || e.key === 'Enter' ) {
-                e.preventDefault();
-                micBtn.click();
-            }
-        } );
-
-        // Handle Enter key to save, Escape to cancel (on input field)
-        input.addEventListener( 'keydown', ( e ) => {
-            if ( e.key === 'Enter' ) {
-                self.saveSessionNameFromModal( sessionId );
-            } else if ( e.key === 'Escape' ) {
-                self.closeSessionNameEditModal();
-            }
-        } );
-
-        // Auto-start recording for voice-first UX, then focus mic button for spacebar
-        setTimeout( async () => {
-            micBtn.click();
-            // Focus mic button after recording starts so spacebar can stop it
-            setTimeout( () => {
-                micBtn.focus( { preventScroll: true } );
-            }, 100 );
-        }, 100 );
-    }
-
-    /**
-     * Close the session name edit modal.
-     */
-    closeSessionNameEditModal() {
-        const modal = document.getElementById( 'session-name-edit-modal' );
-        if ( modal ) modal.remove();
-    }
-
-    /**
-     * Save session name from the edit modal.
-     * @param {string} sessionId - Session ID (hex string)
-     */
-    saveSessionNameFromModal( sessionId ) {
-        const input = document.getElementById( 'session-name-input' );
-        const newName = input?.value?.trim() || '';
-
-        if ( newName ) {
-            this.saveSessionName( sessionId, newName );
-            this.refreshSessionNameDisplay( sessionId, newName );
-            this.log( `Session ${sessionId} renamed to: ${newName}` );
-        }
-
-        this.closeSessionNameEditModal();
-    }
-
-    /**
      * Refresh the session name display across all sender cards with this session ID.
      * @param {string} sessionId - Session ID (hex string)
      * @param {string} newName - New session name to display
@@ -22958,83 +22785,6 @@ class NotificationsUI {
             const nameSpan = card.querySelector( '.sender-session-name' );
             if ( nameSpan ) nameSpan.textContent = newName;
         } );
-    }
-
-    /**
-     * Generate a smart gist (3-4 word summary) for a session using backend LLM.
-     * Collects messages from the session and calls the gist API endpoint.
-     * @param {string} senderId - Full sender ID to generate gist for
-     */
-    async generateSessionGist( senderId ) {
-        const parsed = this.parseSenderId( senderId );
-        const sessionId = parsed.sessionId;
-        if ( !sessionId ) {
-            this.log( 'No session ID found for gist generation' );
-            return;
-        }
-
-        const group = this.senderGroups.get( senderId );
-        if ( !group?.dateGroups?.size ) {
-            this.log( 'No notifications to generate gist from' );
-            return;
-        }
-
-        // Flatten all notifications from all date groups
-        const allNotifications = Array.from( group.dateGroups.values() ).flat();
-        if ( !allNotifications.length ) {
-            this.log( 'No notifications to generate gist from' );
-            return;
-        }
-
-        // Collect both messages and abstracts for richer gist generation
-        const messages = allNotifications.map( n => n.message ).filter( Boolean );
-        const abstracts = allNotifications.map( n => n.abstract ).filter( Boolean );
-
-        if ( messages.length === 0 && abstracts.length === 0 ) {
-            this.log( 'No messages or abstracts for gist generation' );
-            return;
-        }
-
-        // Find and disable the gist button to prevent duplicate clicks
-        const gistBtn = document.querySelector( `[data-session-id="${sessionId}"] .sender-gist-btn` );
-        if ( gistBtn ) {
-            gistBtn.disabled = true;
-            gistBtn.classList.add( 'working' );
-            gistBtn.innerHTML = '⏳';
-        }
-
-        this.log( `Generating gist for session ${sessionId} from ${messages.length} messages and ${abstracts.length} abstracts...` );
-
-        try {
-            // Call backend API to generate gist (include abstracts for richer semantic signal)
-            const response = await this.authedFetch( '/api/notifications/generate-gist', {
-                method  : 'POST',
-                headers : { 'Content-Type': 'application/json' },
-                body    : JSON.stringify( { messages, abstracts } )
-            } );
-
-            if ( !response.ok ) {
-                throw new Error( `API error: ${response.status}` );
-            }
-
-            const data = await response.json();
-            const gist = data.gist;
-
-            // Save and display the generated gist
-            this.saveSessionName( sessionId, gist );
-            this.refreshSessionNameDisplay( sessionId, gist );
-            this.log( `Generated gist for ${sessionId}: ${gist}` );
-
-        } catch ( error ) {
-            this.error( 'Failed to generate gist:', error );
-        } finally {
-            // Restore button state (always runs, even on error)
-            if ( gistBtn ) {
-                gistBtn.disabled = false;
-                gistBtn.classList.remove( 'working' );
-                gistBtn.innerHTML = '✨';
-            }
-        }
     }
 
     /**
@@ -23087,7 +22837,7 @@ class NotificationsUI {
         if ( notification.session_name ) {
             const parsed = this.parseSenderId( senderId );
             if ( parsed.sessionId ) {
-                this.saveSessionName( parsed.sessionId, notification.session_name, { fromServer: true } );
+                this.saveSessionName( parsed.sessionId, notification.session_name );
             }
         }
 
@@ -23354,7 +23104,6 @@ class NotificationsUI {
         const sessionName = sessionId ? this.getSessionName( sessionId, firstMsg ) : null;
 
         // Build session display string (only if session_id present)
-        // Session name is clickable for inline editing, gist button triggers LLM summary
         //
         // Per-session DND toggle (2026-05-14 evening):
         // - `this.conversationModes` map tracks per-session speakerphone state
@@ -23384,12 +23133,7 @@ class NotificationsUI {
                      onclick="event.stopPropagation();">#${sessionId}</span><span class="sender-session-copy copy-btn"
                      onclick="event.stopPropagation(); window.notificationsUI.copySenderSessionId( this )"
                      title="Copy session ID">📋</span>
-               <button class="sender-gist-btn"
-                       onclick="event.stopPropagation(); window.notificationsUI.generateSessionGist('${escapedSenderId}')"
-                       title="Generate smart gist from conversation">✨</button>
-               <span class="sender-session-name"
-                     onclick="event.stopPropagation(); window.notificationsUI.editSessionName('${sessionId}')"
-                     title="Click to rename">${this.escapeHtml( sessionName || '' )}</span>`
+               <span class="sender-session-name">${this.escapeHtml( sessionName || '' )}</span>`
             : '';
 
         // Active indicator: filled circle for most recent sender, hollow for others
@@ -25758,6 +25502,7 @@ class NotificationsUI {
                     id                   : id,
                     notification         : state.notification,
                     expiresAt            : state.expiresAt,            // null for pending
+                    serverDeadline       : state.serverDeadline,
                     activatedAt          : state.activatedAt,          // null for pending
                     timeoutSeconds       : state.timeoutSeconds,
                     isActive             : state.isActive || false,
@@ -25828,6 +25573,7 @@ class NotificationsUI {
                 const state = {
                     notification         : notification,
                     expiresAt            : saved.expiresAt,       // null for pending
+                    serverDeadline       : saved.serverDeadline,  // absent on a card saved by an older page
                     activatedAt          : saved.activatedAt,     // null for pending
                     timeoutSeconds       : saved.timeoutSeconds,
                     isExpired            : false,
@@ -26038,6 +25784,8 @@ class NotificationsUI {
         const state = {
             notification          : notification,
             expiresAt             : null,              // DEFERRED: set when activated, not on arrival
+            // When the server's wait runs out: timeout_seconds from arrival (a page-load card carries the seconds left)
+            serverDeadline        : Date.now() + ( notification.timeout_seconds * 1000 ),
             activatedAt           : null,              // Timestamp when promoted to active
             timeoutSeconds        : notification.timeout_seconds,
             isExpired             : false,
@@ -26160,12 +25908,20 @@ class NotificationsUI {
             return;
         }
 
+        // A card that ran out or was answered while it waited is dropped, never drawn as live
+        if ( state.isResponded || state.serverDeadline <= Date.now() ) {
+            this.dropQueuedActionRequired( notificationId, state );
+            this.activateNextNotification();
+            return;
+        }
+
         // Promote to active
         this.activeActionRequiredId = notificationId;
         state.isActive = true;
         state.queuePosition = null;
         state.activatedAt = Date.now();
-        state.expiresAt = Date.now() + ( state.timeoutSeconds * 1000 );
+        // The countdown ends when the server's does; a card saved by an older page has no deadline
+        state.expiresAt = state.serverDeadline ?? Date.now() + ( state.timeoutSeconds * 1000 );
         state.serverExpiryEstimate = state.expiresAt;  // Track original expiry for grace period reference
 
         this.log( `Activating notification: ${notificationId}, timeout: ${state.timeoutSeconds}s` );
@@ -28600,22 +28356,7 @@ class NotificationsUI {
      *   - Returns raw input if parsing fails
      */
     formatMultipleChoiceResponse( responseJson ) {
-        try {
-            const parsed = typeof responseJson === 'string' ? JSON.parse( responseJson ) : responseJson;
-            const answers = parsed.answers || {};
-
-            const parts = [];
-            for ( const [ header, value ] of Object.entries( answers ) ) {
-                if ( Array.isArray( value ) ) {
-                    parts.push( value.join( ', ' ) );
-                } else {
-                    parts.push( value );
-                }
-            }
-            return parts.join( ' • ' ) || responseJson;
-        } catch ( e ) {
-            return responseJson;  // Return raw if parsing fails
-        }
+        return window.LUPIN_REPLY_FORMAT.formatMultipleChoiceResponse( responseJson );
     }
 
     /**
@@ -28674,6 +28415,30 @@ class NotificationsUI {
         }, 1000 );
 
         this.countdownTimers.set( notificationId, intervalHandle );
+    }
+
+    /**
+     * Remove a card that finished while it was still waiting in the queue.
+     *
+     * Requires:
+     *     - state is the map entry for notificationId, and the card is not the active one
+     *
+     * Ensures:
+     *     - the card leaves the map, the queue and the page, and the queue is renumbered
+     *     - a card that was not answered is filed to history as expired, with its default
+     *     - nothing is promoted; the caller decides that
+     */
+    dropQueuedActionRequired( notificationId, state ) {
+        this.actionRequiredNotifications.delete( notificationId );
+        this.actionRequiredQueue = this.actionRequiredQueue.filter( id => id !== notificationId );
+        document.getElementById( `action-required-minimized-${notificationId}` )?.remove();
+        if ( !state.isResponded ) {
+            this.routeCompletedNotification( state.notification, state.notification.response_default || 'none', true,
+                this.getLocalTimeDisplay(), this.getLocalDateDisplay() );
+        }
+        this.recalculateQueuePositions();
+        this.updateActionRequiredCount();
+        this.saveActionRequiredState();
     }
 
     /**
@@ -28757,7 +28522,7 @@ class NotificationsUI {
                 }
 
                 // Already responded/expired server-side — dismiss card gracefully
-                if ( apiResponse.status === 400 && errorData.detail?.includes( 'already responded' ) ) {
+                if ( apiResponse.status === 400 && /already responded|already decided by its default/.test( errorData.detail ?? '' ) ) {
                     this.handleGracePeriodExceeded( notificationId, state );
                     return;
                 }
@@ -29076,7 +28841,8 @@ class NotificationsUI {
     /**
      * Marks a notification expired when its countdown ends and routes it to its card.
      *
-     * It returns without a visible change when the notification is unknown, already answered, or has no card on the page.
+     * It returns without a visible change when the notification is unknown or already answered.
+     * A card still waiting in the queue has no full card on the page: it is dropped and filed as expired.
      * For open-ended input it submits the text already typed, if any. Otherwise the default is only shown, not sent.
      * With a card but no destination to animate to, it shows the expired state in place.
      * The destination card scrolls into view after the move, unless Keep place is on.
@@ -29090,7 +28856,12 @@ class NotificationsUI {
         state.isExpired = true;
 
         const card = document.getElementById( `action-required-${notificationId}` );
-        if ( !card ) return;
+        if ( !card ) {
+            this.dropQueuedActionRequired( notificationId, state );
+            // A card deferred behind speech leaves no active card, so the next one is promoted once speech is over
+            if ( this.activeActionRequiredId === null && !this.activeTTSItem ) this.activateNextNotification();
+            return;
+        }
 
         // Determine the default value used
         let defaultValue = state.notification.response_default || 'none';

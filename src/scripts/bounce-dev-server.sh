@@ -346,6 +346,13 @@ if "${SCRIPT_DIR}/lib/wait-for-health.sh" "${health_args[@]}"; then
     # shellcheck source=lib/check-container-logs.sh
     source "${SCRIPT_DIR}/lib/check-container-logs.sh"
     probe_container_logs "$CONTAINER"
+    # The host venv's claude-agent-sdk against the pin: warn only (see lib/preflight-dev-sdk-probe.sh).
+    # LUPIN_DEV_SDK_CHECK=skip turns the step off.
+    if [ "${LUPIN_DEV_SDK_CHECK:-on}" != "skip" ] && [ -r "${SCRIPT_DIR}/lib/preflight-dev-sdk-probe.sh" ]; then
+        # shellcheck source=lib/preflight-dev-sdk-probe.sh
+        source "${SCRIPT_DIR}/lib/preflight-dev-sdk-probe.sh"
+        probe_dev_sdk "$( cd -- "${SCRIPT_DIR}/../.." && pwd )"
+    fi
     # The database roles' grants: check, and repair once when LUPIN_DB_GRANTS_REPAIR=on (off until the one-time
     # apply has been run by hand). The server is already up, so this never undoes the bounce: a red answer is
     # reported, and it sets the exit code only after a repair attempt that left the roles short.

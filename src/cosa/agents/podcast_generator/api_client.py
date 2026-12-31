@@ -306,7 +306,7 @@ def quick_smoke_test():
         print( "Testing APIResponse dataclass..." )
         response = APIResponse(
             content       = "Test content",
-            model         = "claude-opus-4-6",
+            model         = "claude-opus-4-6",  # model-literal: smoke-test fixture priced by one specific id
             input_tokens  = 100,
             output_tokens = 50,
             stop_reason   = "end_turn",
@@ -318,8 +318,8 @@ def quick_smoke_test():
         # Test 4: CostEstimate tracking (+ SDK telemetry)
         print( "Testing CostEstimate..." )
         cost = CostEstimate()
-        cost.add_usage( "claude-opus-4-6", 1000, 500 )
-        cost.add_usage( "claude-sonnet-4-6", 2000, 1000 )
+        cost.add_usage( "claude-opus-4-6", 1000, 500 )  # model-literal: smoke-test fixture priced by one specific id
+        cost.add_usage( "claude-sonnet-4-6", 2000, 1000 )  # model-literal: smoke-test fixture priced by one specific id
         cost.add_sdk_cost( 0.2051 )
         assert cost.total_api_calls == 2
         assert cost.total_input_tokens == 3000

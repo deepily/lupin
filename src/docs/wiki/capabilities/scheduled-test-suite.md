@@ -2,11 +2,11 @@
 capability: scheduled-test-suite
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.test_suite.job.TestSuiteJob@acd2c0f815
+  - cosa.agents.test_suite.job.TestSuiteJob@c1f872dea6
   - cosa.agents.test_suite.job.TestSuiteJob.do_all@e22090c710
   - cosa.agents.test_suite.job.unknown_suite_names@9f548f8b52
   - cosa.agents.test_suite.job.BetweenSuiteResetError@d5be6190f9
-  - cosa.agents.test_suite.v2_client.submit_body@44eb514dad
+  - cosa.agents.test_suite.v2_client.submit_body@9c49240042
   - cosa.agents.test_suite.v2_client.read_reply@977acafd19
   - cosa.agents.test_suite.attestation.append_attestation@ea206219ee
   - cosa.agents.test_suite.attestation.verify_chain@8888b25752
@@ -16,7 +16,7 @@ pins:
 `TestSuiteJob` (`JOB_TYPE` `test_suite`) runs the project's test suites as a queue job. It starts each suite's shell script as a subprocess. The failures of a finished run are what [[fix-expediter-tfe]] repairs. Guide: `src/docs/agents/test-suite-scheduling-guide.md`.
 
 ## Submitting
-- The one door is `POST /api/v2/submit` with the command `agent router go to test suite`. `submit_body` builds the request, and `read_reply` reads the answer. The old `/api/test-suite/submit` door answers 410.
+- The one door is `POST /api/v2/submit` with the command `agent router go to test suite`. `submit_body` builds the request, and `read_reply` reads the answer. A `repo` other than lupin asks for [[test-suite-per-repo-merge-gates]]. The old `/api/test-suite/submit` door answers 410.
 - A refused submit is HTTP 200 with `status` `failed` and the cause in `error`. Only `status` `waiting` on a 2xx answer counts as accepted.
 - `unknown_suite_names` lists names that are not keys of `SUITE_SCRIPTS`. `e2e_ui` is a directory, not a suite.
 - `all` expands to `ALL_SUITE_COMPONENTS`: typecheck, stylelint, doclint, reuse, unit, cosa, coverage, typescript, smoke, docker_smoke, websocket, integration, e2e_a, e2e_b. Duplicates are dropped, first one wins.
@@ -31,7 +31,7 @@ pins:
 - A failed reset raises `BetweenSuiteResetError`. The next suite is recorded as failed with `errors` 1, the sweep stops, and the summary still reports a failing verdict.
 
 ## Verdicts
-- A run with all counts zero is `NOT EXECUTED`, not a pass. A collection error is `COLLECTION ERROR`. A unit run that exits 72 was killed for memory, and its card says `OUT OF MEMORY`, not a test failure. The exit code counts too. A non-zero exit with only passes or skips is counted as one error. The coverage gate prints no counts, so exit 0 is one pass and exit 1 one failure. A suite that counted nothing is marked not executed.
+- A run with all counts zero is `NOT EXECUTED`, not a pass. A collection error is `COLLECTION ERROR`. A unit run that exits 72 was killed for memory, and its card says `OUT OF MEMORY`, not a test failure. The exit code counts too. A non-zero exit with only passes or skips is counted as one error. The coverage gate prints no counts, so exit 0 is one pass and exit 1 one failure. A suite that counted nothing is marked not executed. A run writes its report as `io/test-suite/<time>-<suites>-<run id>-results.md`. A failing run also writes `…-remediation.json` beside it. The run id keeps apart two runs that finish in one minute.
 - Any failed or errored test is `FAILED`, and so is a printed coverage-threshold miss on a run where tests ran. A tier that did not run, with no failures, is `NOT EXECUTED`. Only a run where every tier ran with no failures is `PASSED`.
 
 ## Attestation

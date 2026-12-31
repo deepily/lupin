@@ -313,6 +313,8 @@ def test_a_click_carries_script_type_and_languages_as_a_list_or_a_comma_string( 
 def test_a_click_with_no_choice_sends_neither_key( world ):
     assert _click( world ).status_code == 200
     assert set( world[ "flow" ].calls[ 0 ][ "args" ] ) == { "research" }
+    # Row ae40d7a0: a click is Rick's own start, so no interactive key is sent and the job keeps its default, True.
+    assert "interactive" not in world[ "flow" ].calls[ 0 ][ "args" ]
 
 
 def test_a_different_type_on_the_same_bytes_is_its_own_job_inside_the_window( world ):

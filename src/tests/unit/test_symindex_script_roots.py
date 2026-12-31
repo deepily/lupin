@@ -1,10 +1,14 @@
 """
 Unit tests for the wider script roots, the skip rules and the purpose lines on records.
 """
+import json
 import pathlib
 
 from cosa.repo.symindex import build as bd
 from cosa.repo.symindex import spec as sp
+from cosa.repo.symindex.candidates import purpose_lines as pl
+from cosa.repo.symindex.candidates.search import read_purposes
+from lupin_mcp import reuse_tools as rt
 from tests.unit.symindex_helpers import make_lupin_repo, make_repo
 
 
@@ -62,6 +66,28 @@ def test_attach_purposes_copies_only_the_records_whose_pin_has_a_line():
     assert [ a, b ] == [ { "pin": "p1", "id": "a" }, { "pin": "p2", "id": "b" } ]           # neither input record was changed in place
     assert bd.attach_purposes( [ a ], None ) == [ a ] and bd.attach_purposes( [ a ], {} ) == [ a ]
     assert bd.attach_purposes( [ a ], None ) is not bd.attach_purposes( [ a ], None )       # a new list each time
+
+
+# The first line of the VM workbench copy's purpose.jsonl, captured 2026-12-11.
+REAL_PURPOSE_ROW = '{"pin": "7b3dea2f9c", "prompt_hash": "a72e84ce7f82353a", "purpose": "Signal that generated code could not be repaired after every automated debugging attempt, so the request should fail with a server error.", "writer_version": "bounded-cc-1"}\n'
+
+
+def test_attach_purposes_takes_the_text_out_of_a_stored_row_so_the_screen_can_read_the_record( tmp_path ):
+    store = tmp_path / "purpose.jsonl"
+    store.write_text( REAL_PURPOSE_ROW, encoding="utf-8" )
+    rec   = { "pin": "7b3dea2f9c", "id": "a.Failed", "sig": "()", "doc": "Raise." }
+    line  = json.loads( REAL_PURPOSE_ROW )[ "purpose" ]
+    out   = bd.attach_purposes( [ rec ], pl.load_lines( store ) )
+    assert out == [ { **rec, "purpose": line } ] and "purpose" not in rec
+    assert out == bd.attach_purposes( [ rec ], read_purposes( store ) )                  # both readers of the store give one record
+    kept, dropped = rt.sendable( out )
+    assert dropped == [] and rt.entry_text( kept[ 0 ] ).endswith( f"| purpose: {line}" )
+
+
+def test_a_sensitive_line_inside_a_stored_row_is_still_screened():
+    rec = { "pin": "p1", "id": "a.b", "sig": "()", "doc": "Does." }
+    out = bd.attach_purposes( [ rec ], { "p1": { "pin": "p1", "purpose": "Mail someone@example.com the result." } } )
+    assert rt.sendable( out ) == ( [], [ "a.b" ] )
 
 
 def test_searchable_jsonl_carries_the_purpose_when_given( tmp_path ):

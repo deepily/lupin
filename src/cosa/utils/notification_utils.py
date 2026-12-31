@@ -18,6 +18,7 @@ KNOWN_PROJECTS = {
     "/planning-is-prompting" : "plan",
     "/lupin"                 : "lupin",
     "/lupin-mobile"          : "lupin-mobile",
+    "/lupin-workbench"       : "lupin-workbench",
     "/lupin-plugin-firefox"  : "lupin-plugin-firefox",
     "/scratchpad"            : "scratchpad",
 }

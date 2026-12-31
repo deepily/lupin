@@ -133,8 +133,7 @@ export interface SenderStore {
    */
   hydrate(records: ReadonlyArray<ServerSenderHydrationRecord>): void;
   /**
-   * S2b/S2c (2026-09-10) — set a sender's session name from the card controls
-   * (✨ gist result, click-to-rename). Same path as a `session_topic` event:
+   * Set a sender's session name. A `session_topic` event goes through here:
    *
    * Requires:
    *   - `senderId` and `name` are strings (the caller has already trimmed and

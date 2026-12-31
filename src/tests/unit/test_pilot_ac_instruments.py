@@ -755,7 +755,7 @@ def test_phase_1_4_writes_the_config_at_the_certified_region_variable():
             "the setPublisherModelConfig write does NOT name `$LUPIN_VERTEX_REGION` as its "
             "target region. The ONLY certified Vertex region variable is LUPIN_VERTEX_REGION "
             "(= global). LUPIN_GCP_REGION is the CONTAINER-DEPLOY region (us-central1), where "
-            "claude-opus-4-8 is NOT SERVABLE — rawPredict returns 400. Rev. 5 aimed this exact "
+            "claude-opus-4-8 is NOT SERVABLE — rawPredict returns 400. Rev. 5 aimed this exact "  # model-literal: an id Vertex was measured not to serve
             "write there, and it is the write that would have burned metered Opus in a region "
             "that cannot serve it."
         )

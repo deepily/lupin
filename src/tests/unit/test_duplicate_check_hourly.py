@@ -6,10 +6,11 @@ import json
 import pytest
 
 from cosa.repo.doc_lint import model_transport as mt
+from cosa.repo.duplicate_check import errors as err
 from lupin_mcp import duplicate_check_daily as dd
 from lupin_mcp import duplicate_check_filing as ff
 from lupin_mcp import duplicate_check_history as hist
-from tests.unit.test_duplicate_check_daily import NOW, commit, git, history, parts_of, repo   # noqa: F401  (repo is a fixture)
+from tests.unit.test_duplicate_check_daily import NOW, FakeClient, commit, git, history, parts_of, repo   # noqa: F401  (repo is a fixture)
 from tests.unit.test_duplicate_check_score_run import FakeBackend
 from tests.unit.test_librarian_tick import cron   # noqa: F401  (fixture: the fake crontab and the fake lock)
 
@@ -534,6 +535,64 @@ def test_a_run_whose_new_calls_all_failed_without_a_limit_is_failed_not_carried_
     assert mixed[ "status" ] == "ok" and mixed[ "judge_failed" ] == 0
 
 
+class ScriptedBackend( FakeBackend ):
+    """A backend that raises the next of its scripted errors on each call, repeating the last."""
+
+    def __init__( self, *errors ):
+        super().__init__()
+        self.errors = list( errors )
+
+    async def complete( self, model, system_prompt, user_prompt ):
+        raise self.errors.pop( 0 ) if len( self.errors ) > 1 else self.errors[ 0 ]
+
+
+def test_the_counting_backend_keeps_the_first_three_distinct_errors_on_one_line_each_and_cut():
+    errors = [ mt.ModelCallError( "a\n  b" ), mt.ModelCallError( "a b" ), mt.ModelCallTimeout( "x" * 500 ), mt.ModelCallError( "c" ), mt.ModelCallError( "d" ) ]
+    count  = dd.Counting( ScriptedBackend( *errors ) )
+    for _ in errors:
+        with pytest.raises( mt.ModelCallError ): asyncio.run( count.complete( "m", "s", "u" ) )
+    cut = ( "ModelCallTimeout: " + "x" * 500 )[ :dd.ERROR_CHARS ]
+    assert count.errors == [ "ModelCallError: a b", cut, "ModelCallError: c" ] and count.failed == 5
+
+
+def test_a_run_whose_new_calls_all_failed_records_each_cause_and_ends_its_error_line_with_them( repo, tmp_path ):
+    history( repo )
+    backend = ScriptedBackend( mt.ModelCallError( "model call failed: boom" ), mt.ModelCallError( "model call returned no text" ) )
+    doc     = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts_of( tmp_path, backend=backend ) )
+    causes  = [ "ModelCallError: model call failed: boom", "ModelCallError: model call returned no text" ]
+    assert sorted( doc[ "judge_errors" ] ) == causes and doc[ "status" ] == "failed"
+    assert doc[ "error" ].endswith( f": {' | '.join( doc[ 'judge_errors' ] )}" ) and doc[ "error" ].startswith( f"all {doc[ 'judge_calls' ]} new judge calls failed" )
+    saved = json.loads( next( ( tmp_path / "io" / "duplicate-check-daily" ).glob( "*-cron.json" ) ).read_text() )
+    assert saved[ "judge_errors" ] == doc[ "judge_errors" ]
+    line = hist.read_lines( tmp_path / "io" / "duplicate-check-daily" )[ -1 ]
+    assert "model call failed: boom" in line[ "failure" ]
+
+
+def test_a_run_with_no_failed_call_records_an_empty_error_list( repo, tmp_path ):
+    history( repo )
+    doc = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts_of( tmp_path ) )
+    assert doc[ "status" ] == "ok" and doc[ "judge_errors" ] == [ ]
+
+
+def test_a_run_that_dies_after_a_failed_call_keeps_that_calls_error( repo, tmp_path ):
+    history( repo )
+    backend = ScriptedBackend( mt.ModelCallError( "first" ), RuntimeError( "backend gone" ) )
+    doc     = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts_of( tmp_path, backend=backend ), parallel=1 )
+    assert doc[ "error" ] == "RuntimeError: backend gone" and doc[ "judge_errors" ] == [ "ModelCallError: first" ]
+
+
+def test_the_failure_alert_speaks_no_error_text_and_lists_long_errors_in_its_abstract( repo, tmp_path ):
+    history( repo )
+    hooks   = Hooks()
+    parts   = parts_of( tmp_path, urgent=hooks.hook( "urgent" ) )
+    backend = ScriptedBackend( *[ mt.ModelCallError( letter * 500 ) for letter in "xyz" ] )
+    doc     = dd.run( repo, NOW, "cron", 10, "/bin/claude", { **parts, "backend": backend } )
+    dd.announce( parts, tmp_path / "io" / "duplicate-check-daily", [ doc ], NOW, None )
+    spoken, abstract = next( ( s[ 1 ], s[ 2 ] ) for s in hooks.sent if "failed" in s[ 1 ] )
+    assert len( spoken ) < 500 and "ModelCallError" not in spoken and spoken.endswith( "replayed from the ledger or earlier." )
+    assert doc[ "judge_errors" ] and all( f"- {e}" in abstract for e in doc[ "judge_errors" ] )
+
+
 def test_a_limited_run_keeps_its_carried_status_because_the_backoff_and_the_alert_already_name_the_limit( repo, tmp_path ):
     history( repo )
     doc = dd.run( repo, NOW, "cron", 10, "/bin/claude", parts_of( tmp_path, backend=LimitedBackend() ) )
@@ -664,3 +723,49 @@ def test_the_command_refuses_a_run_it_cannot_name_and_runs_nothing( tmp_path, mo
     environ = {} if name is None else { "LUPIN_JOB_NAME": name }
     assert dd.main( [ "--root", str( root ), "--cap", "1", "--claude-cli-path", "c" ], environ=environ, err=said.append, out=lambda t: None ) == 1
     assert reason in said[ 0 ] and not ( tmp_path / "data" ).exists()
+
+
+@pytest.mark.parametrize( "stage", [ "setup", "judging", "baseline" ] )
+def test_a_run_that_dies_on_a_long_exception_speaks_only_its_stage_and_type_and_keeps_the_text_in_abstract_and_record( repo, tmp_path, monkeypatch, stage ):
+    history( repo )
+    text  = "a long cause " * 100
+    hooks = Hooks()
+    parts = parts_of( tmp_path, urgent=hooks.hook( "urgent" ), noter=hooks.hook( "noter" ) )
+    def dying( *args, **kwargs ): raise RuntimeError( text )
+    if stage == "setup":
+        monkeypatch.setattr( dd, "window_of", dying )
+        docs = [ dd.run( repo, NOW, "cron", 10, "/bin/claude", parts ) ]
+    elif stage == "judging":
+        docs = [ dd.run( repo, NOW, "cron", 10, "/bin/claude", { **parts, "backend": ScriptedBackend( RuntimeError( text ) ) } ) ]
+    else:
+        monkeypatch.setattr( dd, "MIN_BASELINE_CALLS", 1 )
+        real = dd.run
+        monkeypatch.setattr( dd, "run", lambda *args, **kwargs: dying() if kwargs.get( "baseline" ) else real( *args, **kwargs ) )
+        docs = dd.adaptive_run( *adaptive_args( repo, tmp_path, parts, ceiling=10 ) )
+    hooks.sent.clear()
+    dd.announce( parts, tmp_path / "io" / "duplicate-check-daily", docs, NOW, None )
+    spoken, abstract = next( ( s[ 1 ], s[ 2 ] ) for s in hooks.sent if "failed" in s[ 1 ] )
+    assert docs[ -1 ][ "stage" ] == stage and docs[ -1 ][ "error" ] == f"RuntimeError: {text}"
+    assert len( spoken ) < 500 and spoken.endswith( f"failed: {stage}: RuntimeError." )
+    assert docs[ -1 ][ "error" ] in abstract
+
+
+@pytest.mark.parametrize( "failing", [ "embeddings", "frozen", "no_file" ] )
+def test_a_prerequisite_that_fails_on_a_long_exception_speaks_only_its_name_and_type( repo, tmp_path, failing ):
+    history( repo )
+    text  = "a long cause " * 100
+    hooks = Hooks()
+    parts = parts_of( tmp_path, urgent=hooks.hook( "urgent" ) )
+    def dead(): raise RuntimeError( text )
+    def drifted(): raise err.DuplicateCheckError( err.CONFIG_DRIFT, text )
+    def missing(): raise FileNotFoundError( 2, "absent", text )
+    client = FakeClient()
+    client.info = dead
+    over, name, said = { "embeddings": ( { "client": client }, dd.PREREQ_EMBEDDINGS, "RuntimeError" ),
+                         "frozen"    : ( { "verify": drifted }, dd.PREREQ_FROZEN, err.CONFIG_DRIFT ),
+                         "no_file"   : ( { "verify": missing }, dd.PREREQ_FROZEN, "FileNotFoundError" ) }[ failing ]
+    doc = dd.run( repo, NOW, "cron", 10, "/bin/claude", { **parts, **over } )
+    dd.announce( parts, tmp_path / "io" / "duplicate-check-daily", [ doc ], NOW, None )
+    spoken, abstract = next( ( s[ 1 ], s[ 2 ] ) for s in hooks.sent if "failed" in s[ 1 ] )
+    assert len( spoken ) < 500 and spoken.endswith( f"failed: {name}: {said}." )
+    assert text in doc[ "detail" ] and doc[ "detail" ] in abstract

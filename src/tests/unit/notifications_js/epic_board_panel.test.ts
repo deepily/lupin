@@ -24,6 +24,7 @@ import { dirname, resolve } from "node:path";
 import vm from "node:vm";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { publishOnWindow as publishRowStamp } from "../../../lupin_app/static/js/shared/row-stamp.js";
 
 import { TASK_LIST_QUERY } from "../../../lupin_app/static/js/shared/task-list-query.js";
 import { TASK_VERB_SPECS } from "../../../lupin_app/static/js/shared/task-verbs.js";
@@ -40,6 +41,7 @@ before( () => {
   const fullSource = readFileSync( NOTIFICATIONS_JS, "utf8" );
   const initIdx    = fullSource.indexOf( "// Initialize when DOM is ready" );
   assert.ok( initIdx > 0, "bottom-of-file init marker must be found" );
+  publishRowStamp( window );
   vm.runInThisContext(
     fullSource.slice( 0, initIdx ) + "\n;globalThis.NotificationsUI = NotificationsUI;",
     { filename: NOTIFICATIONS_JS }
@@ -470,7 +472,7 @@ test( "_epicGroupIdSlug: non-id-safe characters become dashes", () => {
 test( "renderEpicBoardTable: the shared six-cell schema — and owner is still deliberately absent", () => {
   const ui = newUI();
   const html = ui.renderEpicBoardTable( ui.groupTasksByEpic( [ R_SEAL_A ] ), {} );
-  for ( const col of [ "task-col-id", "task-col-title", "task-col-class", "task-col-status",
+  for ( const col of [ "task-col-id", "task-col-title", "task-col-created", "task-col-status",
                        "task-col-priority", "task-col-disclose" ] ) {
     assert.ok( html.includes( col ), `the epic board must render ${col}` );
   }

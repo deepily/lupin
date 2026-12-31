@@ -12,6 +12,8 @@ pins:
   - lupin_app.asset_tokens.source_files@3093a3afc7
   - lupin_app.asset_tokens.collect_refs@489e59a812
   - lupin_app.asset_tokens.main@a6aa3d34f8
+  - lupin_app.main.approved_job_start_loop@f386bfc77d
+  - lupin_app.lifespan_steps.start_approved_job_start_task@f5bc67aabf
 ---
 # App startup tasks and asset tools
 
@@ -25,8 +27,9 @@ The model loader and background loops that `lifespan` starts, and the file helpe
 - `notification_expiry_sweep_loop` closes response-required notifications whose asking client walked away. It runs only when `notification expiry sweep enabled` is true, and an absent key means off. Before every pass it also reads the `cron job notification-expiry enabled` switch fresh from disk. A false or unreadable switch skips the pass, still sleeps and keeps the loop alive.
 - The sweep waits `notification grace period seconds` past `expires_at` before marking a row, so a late answer is still honoured. It handles at most `notification expiry sweep batch limit` rows a pass.
 - The sweep does its database work off the event loop, logs a database error and retries on the next tick.
-- `project_static_root` and `static_url_to_path` map the project root and a `/static/...` URL to paths on disk.
-- `source_files` lists every authored `.html` and `.js` under the static tree, sorted, reading the disk so a new file counts before it is committed.
+- `approved_job_start_loop` starts approved-job cards whose yes stands, by calling `run_start_pass` off the event loop. `lupin_app.lifespan_steps.start_approved_job_start_task` always creates its task, with no INI boot flag.
+- Before every pass the loop reads the `cron job approved-job-start enabled` switch fresh from disk, so the switch needs no restart. It sleeps the job registry's `every_seconds` for `approved-job-start`, and prints a line only when a card was ready. [[approved-job-start]] describes the pass itself.
+- `project_static_root` and `static_url_to_path` map the project root and a `/static/...` URL to paths on disk. `source_files` lists every authored `.html` and `.js` under the static tree, sorted, reading the disk so a new file counts before it is committed.
 - `collect_refs` returns one `( source, url, token )` tuple per versioned reference in those files. `main` runs verify or stamp and returns 0, 1 on drift, or 2 when stamp cannot converge.
 
 ## Don't
@@ -34,4 +37,4 @@ The model loader and background loops that `lifespan` starts, and the file helpe
 - Don't let a loop exit on an error. Each loop logs it and carries on, and only cancellation at shutdown ends it.
 
 ## Invariants
-- Every loop runs until the task is cancelled, and a cancellation is the normal way it ends.
+- Every loop runs until the task is cancelled, and a cancellation is the normal way it ends. `approved_job_start_loop` raises `ValueError` before its first pass when the registry does not give the job exactly one interval.

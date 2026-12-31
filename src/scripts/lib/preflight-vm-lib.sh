@@ -1617,6 +1617,28 @@ pfv_cron_python_status() {
     printf 'NONE:%s' "$( tail -n 1 <<< "$out" )"; return 1
 }
 
+# ── pfv_job_health ───────────────────────────────────────────────────────────
+# Is one cron job running and clean on this host? (row f2ba07b9) A job that stops says nothing, so somebody has to
+# ask. The verdict is lupin_mcp.job_check's, which is the jobs page's own; this only carries it to the preflight.
+#
+# Requires:
+#   - $1 is an interpreter that can run cron jobs, $2 the checkout, $3 a job name in its registry
+# Ensures:
+#   - prints one "<state>: <why>" line, and reads only: the job is not run
+#   - returns 0 for healthy and 1 for silent, failing or behind
+#   - returns 2 and prints "unknown: ..." for anything else, a crash or a code that does not match its word included
+pfv_job_health() {
+    local out rc
+    out="$( LUPIN_ROOT="$2" PYTHONPATH="$2/src" PYTHONDONTWRITEBYTECODE=1 "$1" -m lupin_mcp.job_check --job "$3" 2>/dev/null )"; rc=$?
+    out="$( tail -n 1 <<< "$out" )"
+    case "$rc:$out" in
+        "0:healthy: "*) printf '%s' "$out"; return 0 ;;
+        "1:silent: "*|"1:failing: "*|"1:behind: "*) printf '%s' "$out"; return 1 ;;
+        "2:unknown: "*) printf '%s' "$out"; return 2 ;;
+    esac
+    printf 'unknown: the check did not answer (exit %s)' "$rc"; return 2
+}
+
 # ── pfv_overlay_present ──────────────────────────────────────────────────────
 # Does the test-server overlay exist on this host? Its checks run only when it does.
 #
@@ -1636,7 +1658,9 @@ pfv_overlay_present() {
 # Requires:
 #   - $1 is the checker's exit code; $2 is its output
 # Ensures:
-#   - prints CLEAN and returns 0 for exit 0 whose last count line reads "0 faults"
+#   - prints CLEAN and returns 0 for exit 0 whose last count line reads "0 faults" and that lists nothing as suspended
+#   - prints SUSPENDED and returns 4 for the same with at least one line starting "suspended:". The kernel can suspend its
+#     check: it then exits 0 and counts 0 faults whatever the files hold, and marks each finding so (row 8ecf09da)
 #   - prints FAULT and returns 1 for exit 1 whose last count line reads "N faults" with N above 0 and whose output
 #     has at least one line starting "fault"
 #   - prints UNCHECKED and returns 3 for anything else: a traceback, no count line, or a count that disagrees with
@@ -1644,7 +1668,10 @@ pfv_overlay_present() {
 pfv_kernel_check_verdict() {
     local rc="$1" out="${2:-}" n
     n="$( printf '%s\n' "$out" | sed -n 's/^\([0-9][0-9]*\) faults\{0,1\} in .*/\1/p' | tail -n 1 )"
-    if [ "$rc" = "0" ] && [ "$n" = "0" ]; then printf 'CLEAN'; return 0; fi
+    if [ "$rc" = "0" ] && [ "$n" = "0" ]; then
+        if grep -q '^suspended:' <<< "$out"; then printf 'SUSPENDED'; return 4; fi
+        printf 'CLEAN'; return 0
+    fi
     if [ "$rc" = "1" ] && [ -n "$n" ] && [ "$(( 10#$n ))" -gt 0 ] && grep -q '^fault' <<< "$out"; then
         printf 'FAULT'; return 1
     fi
@@ -1796,4 +1823,146 @@ pfv_iap_port_states() {
         fi
     done <<< "$rows"
     return $rc
+}
+
+# ── pfv_pinned_version ───────────────────────────────────────────────────────
+# Print the exact version a pyproject.toml pins for one package.
+#
+# Requires:
+#   - $1 = path to a pyproject.toml, $2 = a package name of letters, digits and dashes
+# Ensures:
+#   - returns 0 and prints the version when exactly one line is `"<name>==<version>"`
+#   - returns 1 and prints nothing when the file is unreadable or has no such line, or more than one
+pfv_pinned_version() {
+    local file="$1" name="$2" found
+    [ -r "$file" ] || return 1
+    found="$( sed -n "s/^[[:space:]]*\"${name}==\([0-9][0-9A-Za-z.+!-]*\)\",\{0,1\}[[:space:]]*\(#.*\)\{0,1\}\$/\1/p" "$file" )"
+    [ -n "$found" ] && [ "$( printf '%s\n' "$found" | wc -l )" -eq 1 ] || return 1
+    printf '%s' "$found"
+}
+
+# ── pfv_drift_is_switch_flips ────────────────────────────────────────────────
+# Say whether a checkout's drift is only the server's recorded panel switch flips. A deploy writes those
+# flips back, so without this every deploy that keeps one fails its own post check (row c2eb0a11).
+#
+# Requires:
+#   - $1 = the checkout, $2 = its porcelain lines with untracked ones removed, $3 = the app container
+# Ensures:
+#   - returns 0 only when $2 is the one configuration file, unstaged, and the server in $3 says its
+#     recorded flips account for every difference from HEAD
+#   - returns 1 when HEAD cannot be read or the server cannot be asked, so the caller reports the drift
+pfv_drift_is_switch_flips() {
+    local repo="$1" dirty="$2" container="$3" ini="src/conf/lupin-app.ini" committed
+    [ "$dirty" = " M $ini" ] || return 1
+    committed="$( sudo -n git -c "safe.directory=$repo" -C "$repo" show "HEAD:$ini" 2>/dev/null && printf x )" || return 1
+    printf '%s' "${committed%x}" | docker exec -i -w /var/lupin -e PYTHONPATH=/var/lupin/src "$container" \
+        python -m cosa.rest.cron_job_switches explains-drift >/dev/null 2>&1 || return 1
+}
+
+# ── pfv_node_status ──────────────────────────────────────────────────────────
+# Can this host run the Node tools a cron job needs from the checkout? (row 65cf5aec, item 8)
+# The test VM had no Node at all, and Ubuntu 22.04's own package is Node 12, so the builder's duplicate check failed daily.
+#
+# Requires:
+#   - $1 = the checkout whose node_modules the jobs run from
+# Ensures:
+#   - prints MISSING and returns 1 when node or npm is not on PATH
+#   - prints OLD:<version> and returns 2 when node's major version is below 20, which the lock file's packages need
+#   - prints UNFILLED:<version> and returns 3 when the checkout holds no runnable node_modules/.bin/jscpd
+#   - prints OK:<version> and returns 0 otherwise
+pfv_node_status() {
+    local version major
+    command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 || { printf 'MISSING'; return 1; }
+    version="$( node --version 2>/dev/null )"
+    major="${version#v}"; major="${major%%.*}"
+    case "$major" in ''|*[!0-9]*) major=0 ;; esac
+    [ "$major" -ge 20 ] || { printf 'OLD:%s' "$version"; return 2; }
+    [ -x "$1/node_modules/.bin/jscpd" ] || { printf 'UNFILLED:%s' "$version"; return 3; }
+    printf 'OK:%s' "$version"
+}
+
+# ── pfv_node_install_command ─────────────────────────────────────────────────
+# The one line a person runs on a host with no usable Node: NodeSource's signed apt repository, then the package.
+#
+# Ensures:
+#   - prints the command and returns 0
+pfv_node_install_command() {
+    printf '%s' 'curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | sudo gpg --dearmor --yes -o /usr/share/keyrings/nodesource.gpg && echo "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" | sudo tee /etc/apt/sources.list.d/nodesource.list && sudo apt-get update && sudo apt-get install -y nodejs'
+}
+
+# ── pfv_vertex_status ────────────────────────────────────────────────────────
+# Does a container hold what Claude Code needs to reach Vertex? (row 65cf5aec, item 9)
+# The VM's test server has no browser login, so there is no expiry to read. This makes no model call: it proves
+# configuration and a credentials source, not a working call. It prints setting names only, never a value or a path.
+#
+# Requires:
+#   - $1 = a container name
+# Ensures:
+#   - prints MISSING:<names> and returns 1 when CLAUDE_CODE_USE_VERTEX is not 1, or CLOUD_ML_REGION or
+#     ANTHROPIC_VERTEX_PROJECT_ID is empty
+#   - with GOOGLE_APPLICATION_CREDENTIALS set: OK:... and 0 when that file is readable, else UNREADABLE and 2
+#   - without it: OK:... and 0 when the metadata server names a service account, else NOCRED and 3
+#   - prints UNKNOWN and returns 4 when the container cannot be asked
+pfv_vertex_status() {
+    local script answer
+    script='missing=""
+[ "${CLAUDE_CODE_USE_VERTEX:-}" = "1" ] || missing="$missing CLAUDE_CODE_USE_VERTEX"
+[ -n "${CLOUD_ML_REGION:-}" ] || missing="$missing CLOUD_ML_REGION"
+[ -n "${ANTHROPIC_VERTEX_PROJECT_ID:-}" ] || missing="$missing ANTHROPIC_VERTEX_PROJECT_ID"
+if [ -n "$missing" ]; then printf "MISSING:%s" "${missing# }"; exit 0; fi
+if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]; then
+    if [ -r "$GOOGLE_APPLICATION_CREDENTIALS" ]; then printf "OK:the file GOOGLE_APPLICATION_CREDENTIALS names"; else printf UNREADABLE; fi
+    exit 0
+fi
+if python3 -c "import urllib.request as u; u.urlopen( u.Request( \"http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/email\", headers={ \"Metadata-Flavor\": \"Google\" } ), timeout=3 )" >/dev/null 2>&1
+then printf "OK:the metadata server"; else printf NOCRED; fi'
+    answer="$( docker exec "$1" sh -c "$script" 2>/dev/null )" || answer=""
+    case "$answer" in
+        OK:*)       printf '%s' "$answer"; return 0 ;;
+        MISSING:*)  printf '%s' "$answer"; return 1 ;;
+        UNREADABLE) printf '%s' "$answer"; return 2 ;;
+        NOCRED)     printf '%s' "$answer"; return 3 ;;
+    esac
+    printf 'UNKNOWN'; return 4
+}
+
+# ── pfv_missing_cron_lines ───────────────────────────────────────────────────
+# Ask which switched-on jobs have no crontab line (row 65cf5aec, item 4). Reads only.
+#
+# Requires:
+#   - $1 = a python that can import the checkout; $2 = the checkout; $3 = "" or --other-repos
+# Ensures:
+#   - prints cron_generate --missing's own line and returns 0 none, 1 missing, 2 unknown
+#   - anything else, a traceback included, is unknown with the exit code and none of its text
+pfv_missing_cron_lines() {
+    local out rc
+    out="$( LUPIN_ROOT="$2" PYTHONPATH="$2/src" PYTHONDONTWRITEBYTECODE=1 "$1" -m lupin_mcp.cron_generate --root "$2" --missing ${3:+"$3"} 2>/dev/null )"; rc=$?
+    out="$( tail -n 1 <<< "$out" )"
+    case "$rc:$out" in
+        "0:none")        printf '%s' "$out"; return 0 ;;
+        "1:missing: "*)  printf '%s' "$out"; return 1 ;;
+        "2:unknown: "*)  printf '%s' "$out"; return 2 ;;
+    esac
+    printf 'unknown: the check did not answer (exit %s)' "$rc"; return 2
+}
+
+# ── pfv_unlisted_cron_lines ──────────────────────────────────────────────────
+# Ask which crontab lines name a job the registry does not list (row 935b652a). Reads only.
+# Such a line runs on time and does nothing but log "no job <name> in the registry".
+#
+# Requires:
+#   - $1 = a python that can import the checkout; $2 = the checkout
+# Ensures:
+#   - prints cron_generate --unlisted's own line and returns 0 none, 1 unlisted, 2 unknown
+#   - anything else, a traceback included, is unknown with the exit code and none of its text
+pfv_unlisted_cron_lines() {
+    local out rc
+    out="$( LUPIN_ROOT="$2" PYTHONPATH="$2/src" PYTHONDONTWRITEBYTECODE=1 "$1" -m lupin_mcp.cron_generate --root "$2" --unlisted 2>/dev/null )"; rc=$?
+    out="$( tail -n 1 <<< "$out" )"
+    case "$rc:$out" in
+        "0:none")        printf '%s' "$out"; return 0 ;;
+        "1:unlisted: "*) printf '%s' "$out"; return 1 ;;
+        "2:unknown: "*)  printf '%s' "$out"; return 2 ;;
+    esac
+    printf 'unknown: the check did not answer (exit %s)' "$rc"; return 2
 }

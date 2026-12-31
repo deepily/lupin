@@ -70,7 +70,19 @@ ALLOWED_VALUE_FLAGS = {
     # tree. A flag that is confined but not recognised is not a stricter guard,
     # it is a broken one.
     "--deselect", "--ignore",
+    # pytest-playwright recording. --video is limited by VALUE_CHOICES and
+    # --output is a delete target, limited to OUTPUT_ROOT.
+    "--video", "--output",
 }
+
+# Value flags that accept only these values.
+VALUE_CHOICES = { "--video": ( "on", "retain-on-failure" ) }
+
+# The only folder `--output` may name, or sit under, relative to project root.
+# pytest-playwright runs rmtree on the --output folder at session start, so "anywhere
+# under io/" would let a submit delete all of io/: tracked visual baselines, reports,
+# write-ups and mementos. This folder holds recordings and nothing else.
+OUTPUT_ROOT = "io/playwright-output"
 
 # ---- Flags deliberately NOT allowed, and why ---------------------------------
 # Recorded rather than merely omitted, because the next person to widen this
@@ -91,6 +103,9 @@ ALLOWED_VALUE_FLAGS = {
 #                  pytest imports on the next run. The job appends its own
 #                  --junit-xml in TestSuiteJob._run_suite (agents/test_suite/job.py) after validation, so nothing
 #                  legitimate needs the caller to supply one.
+#
+#   --tracing      Not needed for a demo video; traces also hold DOM snapshots and
+#   --screenshot   network bodies, so allow them only when something asks for them.
 #
 #   --rootdir      Relocates pytest's config discovery, which changes which
 #                  conftest.py is imported.
@@ -165,6 +180,53 @@ def _path_is_confined( raw_path, project_root ):
     return False
 
 
+def _output_path_is_confined( raw_path, project_root ):
+    """
+    Return True if an `--output` value names OUTPUT_ROOT or a folder under it.
+
+    Requires:
+        - raw_path is a caller token
+        - project_root is an absolute path to the repository root
+
+    Ensures:
+        - returns True iff the whole value resolves to OUTPUT_ROOT or below it,
+          after symlink and `..` resolution; `::` is not treated as a node id
+        - returns False when OUTPUT_ROOT itself is a symlink that leads elsewhere
+        - never raises
+    """
+    resolved = os.path.realpath( os.path.join( project_root, raw_path ) )
+    # Only io/ is resolved, not the last component: a symlink there must not move the root.
+    io_dir, leaf = OUTPUT_ROOT.split( "/" )
+    root         = os.path.join( os.path.realpath( os.path.join( project_root, io_dir ) ), leaf )
+    return resolved == root or resolved.startswith( root + os.sep )
+
+
+def _check_flag_value( flag, value, project_root ):
+    """
+    Refuse a value that its flag does not permit.
+
+    Requires:
+        - flag is a member of ALLOWED_VALUE_FLAGS
+        - value is the caller's value for it, from either spelling
+
+    Ensures:
+        - returns None when the flag puts no limit on the value, or the value meets it
+
+    Raises:
+        - PytestArgsRejected naming the flag and the value
+    """
+    if flag in PATH_VALUE_FLAGS and not _path_is_confined( value, project_root ):
+        raise PytestArgsRejected(
+            f"path for {flag} must resolve inside {' or '.join( ALLOWED_TEST_ROOTS )}: {value!r}"
+        )
+    if flag in VALUE_CHOICES and value not in VALUE_CHOICES[ flag ]:
+        raise PytestArgsRejected(
+            f"{flag} must be {' or '.join( VALUE_CHOICES[ flag ] )}: {value!r}"
+        )
+    if flag == "--output" and not _output_path_is_confined( value, project_root ):
+        raise PytestArgsRejected( f"path for --output must resolve inside {OUTPUT_ROOT}: {value!r}" )
+
+
 def validate_pytest_args( tokens, project_root ):
     """
     Validate already-parsed pytest argument tokens against the allowlist.
@@ -178,6 +240,8 @@ def validate_pytest_args( tokens, project_root ):
         - raises PytestArgsRejected naming the offending token and the reason
           when any token is not a recognised flag, a value bound to one, or a
           path confined to an allowed test root
+        - `--video` takes only the VALUE_CHOICES values, and `--output` only a
+          folder at or under OUTPUT_ROOT, in both spellings
         - the message echoes only the offending token, so a refusal cannot be
           used to reflect arbitrary content back to a caller
 
@@ -199,10 +263,7 @@ def validate_pytest_args( tokens, project_root ):
         if expecting_value_for is not None:
             flag                = expecting_value_for
             expecting_value_for = None
-            if flag in PATH_VALUE_FLAGS and not _path_is_confined( token, project_root ):
-                raise PytestArgsRejected(
-                    f"path for {flag} must resolve inside {' or '.join( ALLOWED_TEST_ROOTS )}: {token!r}"
-                )
+            _check_flag_value( flag, token, project_root )
             continue
 
         name = _flag_name( token )
@@ -227,10 +288,7 @@ def validate_pytest_args( tokens, project_root ):
                 value = token.split( "=", 1 )[ 1 ]
                 if not value:
                     raise PytestArgsRejected( f"{name} given an empty value" )
-                if name in PATH_VALUE_FLAGS and not _path_is_confined( value, project_root ):
-                    raise PytestArgsRejected(
-                        f"path for {name} must resolve inside {' or '.join( ALLOWED_TEST_ROOTS )}: {value!r}"
-                    )
+                _check_flag_value( name, value, project_root )
             else:
                 expecting_value_for = name
             continue

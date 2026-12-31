@@ -27,7 +27,7 @@ import math
 import os
 import re
 import secrets
-import shutil
+import shutil  # noqa: F401 -- the tests of this module patch its rmtree by this name
 import signal
 import subprocess
 import sys
@@ -38,6 +38,7 @@ import uuid
 
 import cosa.utils.util as cu
 from cosa.agents.shared.sdk_error_result import LOGIN_MARKERS, login_hint
+from cosa.orchestration.agy import closed_call
 from cosa.orchestration.agy import runtime as agy_runtime
 
 # The SDK names this module uses, mapped to their names in claude_agent_sdk. The SDK is loaded only on
@@ -122,6 +123,15 @@ TRANSPORT  = "claude"
 
 # agy takes one prompt and has no system-prompt slot, so the two are joined with this text.
 AGY_PROMPT_JOIN = "\n\n"
+
+# The fixed words a log is searched for after agy updated itself, and the steps that accept a new version.
+AGY_UNKNOWN_VERSION_TAG = "[AGY-UNKNOWN-VERSION]"
+AGY_ADD_VERSION_STEPS   = (
+    "To accept it, follow src/docs/agy-accept-a-new-version.md (worked example: commit cd3108d61): "
+    "(1) on the host that runs agy, capture two calls, a pong and a write_file request; "
+    "(2) add both outputs as REAL_STDOUT_<version> and REAL_DENIED_<version> fixtures in src/cosa/tests/unit/orchestration/agy/test_runtime.py; "
+    "(3) add the version to KNOWN_AGY_VERSIONS in src/cosa/orchestration/agy/runtime.py."
+)
 
 AGY_BIN     = None
 AGY_PIN     = None
@@ -456,6 +466,22 @@ def configure( cli_path=None, cwd=None ):
     CWD      = cwd
 
 
+def unknown_agy_version_refusal( agy_bin, version ):
+    """
+    Word the refusal of an agy version whose output shapes have not been read.
+
+    Requires:
+        - version is what agy reported
+
+    Ensures:
+        - returns None when agy_runtime.KNOWN_AGY_VERSIONS lists the version
+        - otherwise returns one line opening with AGY_UNKNOWN_VERSION_TAG, naming the binary, the version, the known versions and the steps that add one
+    """
+    if version in agy_runtime.KNOWN_AGY_VERSIONS: return None
+    return ( f"{AGY_UNKNOWN_VERSION_TAG} agy binary {agy_bin!r} reports version {version!r}, whose output shapes have not been read; "
+             f"known versions: {', '.join( agy_runtime.KNOWN_AGY_VERSIONS )}. {AGY_ADD_VERSION_STEPS}" )
+
+
 def configure_agy( agy_bin=agy_runtime.DEFAULT_AGY_BIN, runner=None ):
     """
     Send every later call through agy, pinned to the binary on disk now, for this process.
@@ -484,8 +510,8 @@ def configure_agy( agy_bin=agy_runtime.DEFAULT_AGY_BIN, runner=None ):
         pin     = agy_runtime.binary_fingerprint( agy_bin )
     except agy_runtime.AgyCallError as e:
         raise ValueError( f"agy binary {agy_bin!r} is not usable: {e}" ) from e
-    if version not in agy_runtime.KNOWN_AGY_VERSIONS:
-        raise ValueError( f"agy binary {agy_bin!r} reports version {version!r}, whose output shapes have not been read; known versions: {', '.join( agy_runtime.KNOWN_AGY_VERSIONS )}" )
+    refusal = unknown_agy_version_refusal( agy_bin, version )
+    if refusal is not None: raise ValueError( refusal )
     AGY_WAKE.clear()
     TRANSPORT   = "agy"
     AGY_BIN     = agy_bin
@@ -733,44 +759,23 @@ def _agy_call_once( model, prompt, timeout_seconds ):
     """
     global AGY_STOP
     try:
-        scratch = tempfile.mkdtemp( prefix="agy-call-", dir=_scratch_parent() )
+        parent = _scratch_parent()
     except OSError as e:
         raise ModelCallError( f"model call to {model} could not make its scratch directory: {e}" ) from e
     try:
-        agent_file = os.path.join( scratch, AGY_AGENT_PATH )
-        try:
-            os.makedirs( os.path.dirname( agent_file ) )
-            with open( agent_file, "w", encoding="utf-8" ) as f: f.write( AGY_AGENT_TEXT )
-        except OSError as e:
-            raise ModelCallError( f"model call to {model} could not write its agent definition: {e}" ) from e
-        try:
-            result = agy_runtime.run_agy( prompt, model=model, workspace_dir=scratch, timeout_seconds=timeout_seconds, agent=AGY_AGENT_NAME,
-                                          agy_bin=AGY_BIN, pinned_fingerprint=AGY_PIN, runner=AGY_RUNNER )
-        except agy_runtime.AgyUnavailable:
-            raise
-        except agy_runtime.AgyCallError as e:
-            raise ModelCallError( f"model call to {model} failed: {e}" ) from e
-        except agy_runtime.AgyBinaryChanged as e:
-            if AGY_STOP is None:
-                AGY_STOP = str( e )
-                AGY_WAKE.set()
-            raise
-        try:
-            holds = _scratch_entries( scratch )
-        except OSError as e:
-            raise ModelCallError( f"model call to {model} left a scratch directory that cannot be listed: {e}" ) from e
-        intact = holds == AGY_SCRATCH_ENTRIES and not os.path.islink( agent_file )
-        if intact:
-            try:
-                with open( agent_file, encoding="utf-8" ) as f: intact = f.read() == AGY_AGENT_TEXT
-            except ( OSError, UnicodeDecodeError ) as e:
-                raise ModelCallError( f"model call to {model} left an agent definition that cannot be read back: {e}" ) from e
-    finally:
-        shutil.rmtree( scratch, ignore_errors=True )
-    if result.denied_actions:
-        raise ModelCallError( f"model call to {model} tried tool actions and was refused them: {result.denied_actions}" )
-    if not intact:
-        raise ModelCallError( f"model call to {model} changed its scratch directory, which now holds: {holds}" )
+        result = closed_call.run_closed_agy( prompt, model=model, agent=AGY_AGENT_NAME, agent_text=AGY_AGENT_TEXT, may_hold=AGY_SCRATCH_ENTRIES,
+                                             timeout_seconds=timeout_seconds, agy_bin=AGY_BIN, pinned_fingerprint=AGY_PIN, runner=AGY_RUNNER, parent=parent )
+    except agy_runtime.AgyUnavailable:
+        raise
+    except closed_call.ClosedCallError as e:
+        raise ModelCallError( f"model call to {model} {e}" ) from e.__cause__
+    except agy_runtime.AgyCallError as e:
+        raise ModelCallError( f"model call to {model} failed: {e}" ) from e
+    except agy_runtime.AgyBinaryChanged as e:
+        if AGY_STOP is None:
+            AGY_STOP = str( e )
+            AGY_WAKE.set()
+        raise
     with _AGY_USAGE_LOCK:
         tally = AGY_USAGE.setdefault( model, dict( { field: 0 for field in AGY_USAGE_FIELDS }, calls=0 ) )
         tally[ "calls" ] += 1
@@ -778,26 +783,6 @@ def _agy_call_once( model, prompt, timeout_seconds ):
             count = result.usage.get( field )
             if isinstance( count, int ) and not isinstance( count, bool ): tally[ field ] += count
     return result.response.strip()
-
-
-def _scratch_entries( scratch ):
-    """
-    List every file and directory under a scratch directory, as sorted paths relative to it.
-
-    Requires:
-        - scratch is an existing directory
-
-    Ensures:
-        - directories are listed as well as files, so an empty directory an answer left behind is seen
-        - a symbolic link to a directory is listed and not followed
-
-    Raises:
-        - OSError if any directory under scratch cannot be listed; os.walk would otherwise skip it
-          and report nothing
-    """
-    def refuse( error ): raise error
-    return sorted( os.path.relpath( os.path.join( folder, name ), scratch )
-                   for folder, folders, files in os.walk( scratch, onerror=refuse ) for name in folders + files )
 
 
 def cli_version( cli_path, run_fn=None ):

@@ -145,7 +145,15 @@ LEGAL_TRANSITIONS = {
 # server, not the caller, decides whether it counts (task_promotion_gate.unpark_card_refusal).
 APPROVAL_CARD_KEY = "approval_card"
 
-RECEIPT_KEY_WHITELIST = ( "commit", "test_run", "qid", "doc_path", "log_line", "operator_attestation", "manager_attestation", APPROVAL_CARD_KEY )
+# The dev row a test-VM original is closed for (row 311aac51). It closes a row only through
+# is_vm_propagator_close; the router refuses it anywhere else.
+DEV_ROW_RECEIPT_KEY = "dev_row"
+
+# The VM row a dev copy is closed for, when the VM original closed first (Rick, 8 Dec 2026). It closes a row
+# only through is_vm_copy_close; the router refuses it anywhere else.
+VM_ROW_RECEIPT_KEY = "vm_row"
+
+RECEIPT_KEY_WHITELIST = ( "commit", "test_run", "qid", "doc_path", "log_line", "operator_attestation", "manager_attestation", APPROVAL_CARD_KEY, DEV_ROW_RECEIPT_KEY, VM_ROW_RECEIPT_KEY )
 
 # The subset a THIRD PARTY can independently check without taking the closer's word
 # (row 9bfb4b73). The others are not junk — they are context — but `doc_path` and
@@ -562,8 +570,8 @@ def validate_receipt_refs( receipt_refs, scope_roots: Optional[dict] = None,
             errors.append( f"receipt test_run '{value}' must match 'ts-<8 hex chars>'" )
         elif key == "qid" and not QID_PATTERN.fullmatch( value ):
             errors.append( f"receipt qid '{value}' must be a canonical lowercase UUID" )
-        elif key == APPROVAL_CARD_KEY and not QID_PATTERN.fullmatch( value ):
-            errors.append( f"receipt {APPROVAL_CARD_KEY} '{value}' must be a canonical lowercase UUID" )
+        elif key in ( APPROVAL_CARD_KEY, DEV_ROW_RECEIPT_KEY, VM_ROW_RECEIPT_KEY ) and not QID_PATTERN.fullmatch( value ):
+            errors.append( f"receipt {key} '{value}' must be a canonical lowercase UUID" )
         elif key in ( OPERATOR_ATTESTATION_KEY, MANAGER_ATTESTATION_KEY ) and not OPERATOR_ATTESTATION_PATTERN.fullmatch( value ):
             # Shape only, for both attestations. Whether this caller may ASSERT one is
             # the router's question and cannot be asked here — see
@@ -1347,6 +1355,87 @@ def is_vm_propagation( created_by, origin_ref, status ):
     return isinstance( created_by, str ) and created_by.strip().endswith( f"({VM_PROPAGATOR_TOOL})" )
 
 
+def _reason_quotes_receipts( reason, prefix, to_status ):
+    """
+    Say whether a copier close reason opens with prefix, then quotes the other row's receipts.
+
+    Requires:
+        - prefix is DEV_CLOSE_PREFIX or VM_CLOSE_PREFIX, already filled in for this close
+
+    Ensures:
+        - True when reason starts with prefix followed by a receipts object (text opening '{"')
+        - also True when the text after prefix is "none" and to_status is not done, because dropped and
+          wont_fix close without receipts
+        - False for anything else, a reason that is not a string included
+    """
+    if not isinstance( reason, str ) or not reason.startswith( prefix ): return False
+    quoted = reason[ len( prefix ): ]
+    if quoted.startswith( '{"' ): return True
+    return to_status != "done" and quoted.startswith( "none" )
+
+
+# The opening of the copier's close reason. The copier writes it and the door requires it, so a close
+# always says which dev row it follows and what that row's receipts were.
+DEV_CLOSE_PREFIX = "Closed on dev: row {dev_row} is {status}. Dev receipts: "
+
+
+def is_vm_propagator_close( actor, to_status, receipt_refs, origin_ref, reason ):
+    """
+    Say whether a transition is the ticket copier closing a VM original for its dev copy.
+
+    Mr. Radio ruled this on 7 Dec 2026 within Rick's "Copier closes it", shaped like
+    is_vm_propagation: the claim is not checked further. Such a close skips the approval gates, from any
+    open status, held and parked included.
+
+    Requires:
+        - actor, to_status and reason are the transition's own; receipt_refs is its receipts or None
+        - origin_ref is the target row's origin_ref or None
+
+    Ensures:
+        - True only when to_status is done, dropped or wont_fix, actor ends with "(vm-propagator)", receipt_refs
+          names a `dev_row` UUID, and the target is an original (no origin_ref)
+        - reason opens with DEV_CLOSE_PREFIX for that dev row and status, followed by a non-empty
+          receipts object; dropped and wont_fix may say "none", because they close without receipts
+        - False for every other transition, so today's rules apply to it unchanged
+    """
+    if to_status not in TERMINAL_STATUSES or origin_ref: return False
+    if not isinstance( actor, str ) or not actor.strip().endswith( f"({VM_PROPAGATOR_TOOL})" ): return False
+    dev_row = receipt_refs.get( DEV_ROW_RECEIPT_KEY ) if isinstance( receipt_refs, dict ) else None
+    if not isinstance( dev_row, str ) or QID_PATTERN.fullmatch( dev_row ) is None: return False
+    return _reason_quotes_receipts( reason, DEV_CLOSE_PREFIX.format( dev_row=dev_row, status=to_status ), to_status )
+
+
+# The opening of the copier's reason when it closes a dev copy whose VM original closed first. The copier
+# writes it and dev's door requires it, so the close always says which VM row it follows and how that closed.
+VM_CLOSE_PREFIX = "Closed on the VM: row {vm_row} is {status}. VM receipts: "
+
+
+def is_vm_copy_close( actor, to_status, receipt_refs, origin_ref, reason ):
+    """
+    Say whether a transition is the copier closing a dev copy whose VM original closed first.
+
+    Rick ruled on 8 Dec 2026: "a ticket closed on the VM first should be propagated to the Dev copy". This is
+    the mirror of is_vm_propagator_close, for the dev store, and like it the claim is not checked further.
+
+    Requires:
+        - actor, to_status and reason are the transition's own; receipt_refs is its receipts or None
+        - origin_ref is the target row's origin_ref or None
+
+    Ensures:
+        - True only when to_status is done, dropped or wont_fix, actor ends with "(vm-propagator)", receipt_refs
+          names a `vm_row` UUID, and the target is the copy of exactly that row (origin_ref "vm:<that UUID>")
+        - reason opens with VM_CLOSE_PREFIX for that VM row and status, followed by a non-empty receipts
+          object; dropped and wont_fix may say "none", because they close without receipts
+        - False for every other transition, so today's rules apply to it unchanged
+    """
+    if to_status not in TERMINAL_STATUSES: return False
+    if not isinstance( actor, str ) or not actor.strip().endswith( f"({VM_PROPAGATOR_TOOL})" ): return False
+    vm_row = receipt_refs.get( VM_ROW_RECEIPT_KEY ) if isinstance( receipt_refs, dict ) else None
+    if not isinstance( vm_row, str ) or QID_PATTERN.fullmatch( vm_row ) is None: return False
+    if origin_ref != f"{VM_ORIGIN_PREFIX}{vm_row}": return False
+    return _reason_quotes_receipts( reason, VM_CLOSE_PREFIX.format( vm_row=vm_row, status=to_status ), to_status )
+
+
 def creator_refusal( created_by, known_keys=None, approver_keys=None ):
     """
     Why a row's creator is not a persona, or None when it is.
@@ -1595,6 +1684,7 @@ def validate_transition(
     park_reason   = None,
     current_blocked_by    = None,
     current_next_chase_ts = None,
+    vm_close      : bool  = False,
 ) -> list:
     """
     Validate one state transition against the structural rules.
@@ -1610,6 +1700,7 @@ def validate_transition(
         - receipt_refs / next_chase_ts / blocked_by / reason are the candidate
           payload fields (each may be None)
         - scope_roots: optional override for receipt path checks (tests)
+        - vm_close is True when is_vm_propagator_close or is_vm_copy_close allowed this request
 
     Ensures:
         - returns [] iff all hold:
@@ -1617,7 +1708,7 @@ def validate_transition(
             authority is a valid authority
             from_status is not terminal (done, dropped and wont_fix are append-only)
             to_status == done => receipt_refs passes validate_receipt_refs and
-            carries a key from CLOSING_RECEIPT_KEYS
+            carries a key from CLOSING_RECEIPT_KEYS, unless vm_close
             receipt_refs present on any transition => it passes
             validate_receipt_refs, so junk never lands in the audit trail
             to_status == blocked => blocked_by passes validate_blocked_fields: at
@@ -1745,7 +1836,7 @@ def validate_transition(
         # was already refused — noise that makes the real reason harder to find.
         errors.extend( validate_receipt_refs(
             receipt_refs, scope_roots,
-            require_checkable=( to_status == "done" and from_status not in TERMINAL_STATUSES ),
+            require_checkable=( to_status == "done" and from_status not in TERMINAL_STATUSES and not vm_close ),
         ) )
     if to_status == "blocked":
         # I3 kind-aware chase + >=1 typed ref — the ->blocked invariant, expressed

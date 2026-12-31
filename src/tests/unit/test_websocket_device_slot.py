@@ -56,6 +56,7 @@ def _manager():
     mgr.user_sessions           = {}
     mgr.user_to_email           = {}
     mgr.session_is_admin        = {}
+    mgr.confirmed_listeners     = set()
     mgr.session_client_types    = {}
     mgr.cc_transcript_watchers  = {}
     mgr.session_device_slots    = {}

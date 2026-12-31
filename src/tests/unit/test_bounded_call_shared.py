@@ -59,7 +59,7 @@ def test_steer_is_folded_into_the_system_prompt_and_the_reply_is_wrapped( capsys
     client = _Client( _Cfg(), True, False, True )
     out = _run( client, lambda t: "BE CREATIVE" if t > 0.8 else "", seen )
     prompt, options = seen[ 0 ]
-    assert prompt == "user" and options.kw == { "model": "m", "system_prompt": "SYS\n\nBE CREATIVE", "tools": [], "permission_mode": "default", "max_turns": 7 }
+    assert prompt == "user" and options.kw == { "model": "m", "system_prompt": "SYS\n\nBE CREATIVE", "tools": [], "permission_mode": "default", "max_turns": 7, "cwd": None }
     assert out == _Response( "hi", "m", 3, 4, "end_turn", 0.5, None ) and client.cost_estimate.total_api_calls == 1
     printed = capsys.readouterr().out
     assert "[TestClient] sdk_query m for kind (max_turns=7)" in printed and "Response: 3 in, 4 out, sdk_cost_usd=$0.5000" in printed
@@ -109,3 +109,26 @@ def test_the_presentation_wrapper_passes_its_own_tools_permission_mode_and_conte
     client.config.content_max_turns = 9
     options = _options_of( ac, client )
     assert options.tools == ac.PRESENTATION_CONTENT_TOOLS and options.permission_mode == ac.PRESENTATION_PERMISSION_MODE and options.max_turns == 9
+
+
+def test_extra_options_reach_the_options_and_none_adds_nothing():
+    seen = []
+    client = _Client( _Cfg(), False, False, True )
+    async def sdk_query( prompt, options ):
+        seen.append( options )
+        yield _Result()
+    sdk = ( _Options, sdk_query, _Assistant, _Text, _Result )
+    asyncio.run( client._call_bounded( "m", "S", "u", "k", 0.1, lambda t: "", sdk, [], "plan", 1, _Response, extra_options={ "max_thinking_tokens": 5000 } ) )
+    asyncio.run( client._call_bounded( "m", "S", "u", "k", 0.1, lambda t: "", sdk, [], "plan", 1, _Response ) )
+    assert seen[ 0 ].kw[ "max_thinking_tokens" ] == 5000 and seen[ 0 ].kw[ "model" ] == "m" and "max_thinking_tokens" not in seen[ 1 ].kw
+
+
+class _TrackedElsewhere( _Client ):
+    COST_ESTIMATE_CLASS = None
+
+
+def test_a_client_that_tracks_cost_elsewhere_reads_a_reply_without_a_cost_estimate():
+    seen = []
+    client = _TrackedElsewhere( _Cfg(), False, False, True )
+    out = _run( client, lambda t: "", seen )
+    assert client.cost_estimate is None and out.content == "hi" and out.input_tokens == 3 and out.sdk_cost_usd == 0.5

@@ -21,7 +21,7 @@ import cosa.agents.prediction_engine.full_answer as fa
 import cosa.agents.prediction_engine.opus_twins as ot
 import cosa.agents.principle_learner.opus_call as oc
 import cosa.agents.principle_learner.principles_call as pc
-from cosa.agents.prediction_engine.principles_forecast import CapGate, concurrency_cap
+from cosa.agents.prediction_engine.principles_forecast import CapGate, concurrency_cap, version_suffix
 from cosa.agents.principle_learner import extractor_job
 from cosa.research.preference_replay.arm_summary import per_arm_summary
 from cosa.rest.db.repositories.arm_forecast_repository import CAPPED_ARM_REASON
@@ -110,7 +110,7 @@ def test_the_principles_twin_adds_the_same_block_the_principles_forecast_gets( f
     assert result == { "status": "ran", "reason": None }
     assert c0.calls[ 0 ][ "model" ] == OPUS and c0.calls[ 0 ][ "user" ].startswith( "USER prompt for Which plan?" )
     assert "link what you ask me to approve" in c0.calls[ 0 ][ "user" ]
-    assert ( row.arm, row.displayed, row.predictor_version, row.evidence_ids ) == ( "B1-opus", False, "c0-v1+principles+opus", [ str( pid ) ] )
+    assert ( row.arm, row.displayed, row.predictor_version, row.evidence_ids ) == ( "B1-opus", False, "c0-v1" + version_suffix() + "+opus", [ str( pid ) ] )
 
 
 def test_a_failed_call_is_one_call_with_no_retry_and_one_not_ready_row( factory ):

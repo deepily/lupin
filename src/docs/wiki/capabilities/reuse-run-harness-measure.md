@@ -28,7 +28,7 @@ The pilot pair sizes the cap and says how many pairs one machine can run (plan 3
 - `working_days` divides by 86400. `guard_reached` is true once 10 working days are used.
 
 ## The pilot
-- `--pilot` makes the spec's cap `None`. The run has no seat-hour cap. It stops at `all_pass`, or at `guard_working_days` after 10 working days, or at `session_ended`.
+- `--pilot` makes the spec's cap `None`. The run has no cap in working days. It stops at `all_pass`, or at `guard_working_days` after 10 working days, or at `session_ended`.
 - Each slice is given the working hours left under the guard. `time_to_all_pass_working_days` is set only when the stop is `all_pass`.
 - The cap for scored runs is 1.5 times the slower arm's `time_to_all_pass_working_days`, rounded up to whole days.
 

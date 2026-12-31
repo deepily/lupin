@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 import cosa.utils.util as cu
-from cosa.agents.prediction_engine import prediction_engine
+from cosa.agents.prediction_engine import answer_tagger, prediction_engine
 from cosa.agents.prediction_engine.accuracy_comparators import (
     answered_texts,
     batch_card_texts,
@@ -37,7 +37,7 @@ from cosa.agents.prediction_engine.prediction_engine import PredictionEngine
 from cosa.agents.prediction_engine.prediction_result import PredictionResult
 
 
-def failing_judge( predicted_text, actual_text, asked_text ):
+def failing_judge( predicted_text, actual_text, asked_text, stance=None ):
     """The transport that fails if called: the plain-code part must not need the judge."""
     raise AssertionError( f"the judge was called with {predicted_text!r} and {actual_text!r}" )
 
@@ -45,7 +45,7 @@ def failing_judge( predicted_text, actual_text, asked_text ):
 def judge_saying( keeps, invents_nothing ):
     """A canned judge that records its calls and answers as told."""
     calls = []
-    def judge( predicted_text, actual_text, asked_text ):
+    def judge( predicted_text, actual_text, asked_text, stance=None ):
         calls.append( ( predicted_text, actual_text ) )
         judge.asked.append( asked_text )
         return { "keeps_every_restriction": keeps, "invents_nothing": invents_nothing }
@@ -515,6 +515,18 @@ def test_the_judge_is_given_the_question_and_the_stance_and_never_the_stored_ans
     judge = judge_saying( True, True )
     compare_complete_action_yes_no( { "value": "no", "qualifier": "ask me first" }, { "value": "no" }, judge=judge, card=YES_NO )
     assert judge.asked == [ "Question: Shall I go?\nDetails: why\nThey answered: no" ]
+
+
+def test_a_bare_yes_reaches_the_tagger_through_the_comparator():
+    """The real hybrid judge routes on the stance; only the model call is faked."""
+    systems = []
+    def complete( model, system, user, query_fn=None ):
+        systems.append( system )
+        return '{"adds": "none", "condition": null, "changes_work": null}'
+    judge = answer_tagger.make_split_judge( "a-model", complete=complete, mode="hybrid" )
+    match, detail = compare_complete_action_yes_no( { "value": "yes", "qualifier": "as before" }, { "value": "yes" }, judge=judge, card=YES_NO )
+    assert match is True and detail[ "judge" ][ "route" ] == answer_tagger.ROUTE_TAGGER
+    assert systems == [ cu.get_file_as_string( cu.get_project_root() + answer_tagger.RUBRIC_PATH ) ]
 
 
 def test_a_judge_with_no_card_is_refused_not_asked_without_the_question():

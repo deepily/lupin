@@ -16,14 +16,16 @@ import json
 import os
 
 from lupin_mcp.reuse_harness import arms
+from lupin_mcp.reuse_harness import boot_run
 from lupin_mcp.reuse_harness import driver
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import freeze
 from lupin_mcp.reuse_harness import gitrepo
+from lupin_mcp.reuse_harness import mcp_config
 from lupin_mcp.reuse_harness import session
 
 SUMMARY_FILE = "live-check.json"
-RUN_IDS      = { arms.ARM_WITH : "livecheck-a", arms.ARM_WITHOUT : "livecheck-b", "boot" : "livecheck-boot" }
+RUN_IDS      = { arms.ARM_EVERYTHING : "livecheck-a", arms.ARM_NOTHING : "livecheck-b", "boot" : "livecheck-boot" }
 
 
 def plan_text( args ):
@@ -38,7 +40,7 @@ def plan_text( args ):
         - starts nothing
     """
     root    = os.path.abspath( args.repo_root )
-    probes  = len( arms.ARMS ) * len( arms.SURFACES )
+    probes  = len( arms.FIRST_PAIR ) * len( arms.SURFACES )
     command = ( f"cd {root} && LUPIN_ROOT={root} PYTHONPATH={root}/src {root}/.venv/bin/python -m lupin_mcp.reuse_harness.live_check "
                 f"--repo-root {root} --data-root {os.path.abspath( args.data_root )} --frozen-sha {args.frozen_sha} --model-id {args.model_id}"
                 + ( f" --mcp-config {args.mcp_config}" if args.mcp_config else "" ) + " --execute" )
@@ -46,6 +48,7 @@ def plan_text( args ):
                         f"  sessions : {probes} short probe sessions of the real CLI, {len( arms.SURFACES )} per arm, model {args.model_id}, permission mode {session.PERMISSION_MODE}",
                         "  container: one run server and one throwaway database, created, seeded, sampled, queried by the acceptance tests and removed",
                         "  worktrees: one per probe arm and one for the boot, each removed at the end",
+                        f"  mcp      : --mcp-config if given, else one written under the live-check folder, which needs {' and '.join( mcp_config.REQUIRED )}; both arms get the same file",
                         f"  writes   : {SUMMARY_FILE} and one init event per arm under the data root's live-check folder; scrub the events before committing one as a fixture" ] )
 
 
@@ -57,29 +60,19 @@ def boot_check( spec, ports ):
         - spec passes check_spec; ports are the real ports of that run
 
     Ensures:
-        - the order is: worktree, server and database, fresh check, seed, one container sample, one acceptance run
+        - the order is: worktree, server and database, fresh check, seed, one container sample, one acceptance run, by the harness's own port on the unchanged start tree
         - the server, the database and the worktree are removed on every exit
-        - returns { url, fresh, sample, passing_tests, total_tests, client_builds, gone_after_stop }
+        - returns { url, fresh, sample, passing_tests, total_tests, gone_after_stop }
         - gone_after_stop is true when a sample taken after the stop finds no container
 
     Raises:
         - HarnessError from any port
     """
-    config = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
-    path   = ports.worktree.create( spec[ "run_id" ], spec[ "server_commit" ], config[ "remove_paths" ] )
-    try:
-        handle = ports.server.start( spec[ "run_id" ], path )
-        try:
-            fresh   = ports.server.db_is_fresh( handle )
-            ports.server.seed( handle )
-            sample  = ports.server.sample( handle )
-            outcome = ports.tests.run( handle, path, list( spec[ "test_ids" ] ) )
-        finally:
-            ports.server.stop( handle )
-    finally:
-        ports.worktree.remove( path )
-    return { "url" : handle[ "url" ], "fresh" : fresh, "sample" : sample, "passing_tests" : sum( outcome[ "results" ].values() ), "total_tests" : len( outcome[ "results" ] ),
-             "client_builds" : outcome[ "client_builds" ], "gone_after_stop" : ports.server.sample( handle ) is None }
+    ran     = boot_run.boot_and_test( spec, ports, check_server=ports.server.db_is_fresh, sample_seeded=ports.server.sample )
+    handle  = ran[ "handle" ]
+    results = ran[ "outcome" ][ "results" ]
+    return { "url" : handle[ "url" ], "fresh" : ran[ "checked" ], "sample" : ran[ "sampled" ], "passing_tests" : sum( results.values() ), "total_tests" : len( results ),
+             "gone_after_stop" : ports.server.sample( handle ) is None }
 
 
 def parse( argv ):
@@ -105,6 +98,7 @@ def main( argv, factory=driver.build_ports, environ=None ):
     Ensures:
         - returns 0 for the plan alone or for a check whose both arms and boot held, and 2 for a refusal, printing its code
         - each arm is proven through driver.dry_run, which refuses a wrong answer on any surface
+        - without --mcp-config both arms and the boot get the one file mcp_config.write_config puts in that folder
         - the init event of the latest probe of each arm is written under <data root>/live-check/, named by the arm's label
         - the summary holds the answers per surface for each arm and the boot result
 
@@ -121,14 +115,15 @@ def main( argv, factory=driver.build_ports, environ=None ):
         git      = gitrepo.GitRepo( args.repo_root )
         with open( os.path.join( args.repo_root, driver.COMPOSE_FILE ), encoding="utf-8" ) as f: image = driver.image_of( f.read() )
         summary  = { "arms" : {} }
-        for arm in arms.ARMS:
+        servers  = args.mcp_config or mcp_config.write_config( args.repo_root, out_dir, environ )
+        for arm in arms.FIRST_PAIR:
             spec  = freeze.build_spec( git, RUN_IDS[ arm ], arm, args.model_id, args.frozen_sha, None )
-            ports = factory( spec, args.repo_root, args.data_root, image, args.mcp_config, environ )
+            ports = factory( spec, args.repo_root, args.data_root, image, servers, environ )
             summary[ "arms" ][ arm ] = driver.dry_run( spec, ports )
             with open( os.path.join( out_dir, f"init-event-{arms.ARM_LABELS[ arm ]}.json" ), "w", encoding="utf-8" ) as f:
                 json.dump( session.init_of( session.events_of( ports.session.last_output ) ), f, indent=2, sort_keys=True )
-        spec  = freeze.build_spec( git, RUN_IDS[ "boot" ], arms.ARM_WITH, args.model_id, args.frozen_sha, None )
-        summary[ "boot" ] = boot_check( spec, factory( spec, args.repo_root, args.data_root, image, args.mcp_config, environ ) )
+        spec  = freeze.build_spec( git, RUN_IDS[ "boot" ], arms.ARM_EVERYTHING, args.model_id, args.frozen_sha, None )
+        summary[ "boot" ] = boot_check( spec, factory( spec, args.repo_root, args.data_root, image, servers, environ ) )
     except err.HarnessError as error:
         print( f"REFUSED {error}" )
         return driver.EXIT_REFUSED

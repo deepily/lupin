@@ -127,6 +127,15 @@ fi
 CC_VENV_REQS="fastmcp==2.14.2 requests pydantic regex pytz"   # host closure — cosa_voice_mcp.py + the 8 hooks + their TRANSITIVE in-repo chain (cosa.utils.util pulls regex; config/tz pulls pytz). Confirmed complete 2026-07-24 by MCP connecting (30 tools) on the VM. Everything else is stdlib or in-repo via PYTHONPATH.
 LUPIN_CC_VENV="${LUPIN_CC_VENV:-$LUPIN_ROOT/.venv}"
 
+# The reuse lookups run in the voice server and import claude-agent-sdk, at the version pyproject.toml pins.
+if [ "$MODE" = "install" ]; then
+    # shellcheck source=lib/preflight-vm-lib.sh
+    . "$LUPIN_ROOT/src/scripts/lib/preflight-vm-lib.sh"
+    SDK_PIN="$( pfv_pinned_version "$LUPIN_ROOT/pyproject.toml" claude-agent-sdk )" \
+        || { fail_check "no single claude-agent-sdk==<version> line in $LUPIN_ROOT/pyproject.toml (nothing was changed)"; exit 1; }
+    CC_VENV_REQS="$CC_VENV_REQS claude-agent-sdk==$SDK_PIN"
+fi
+
 # Preflight: refuse a CC venv that is a symlink into a foreign-uid service venv
 # (catches the arbiter-symlink collision loudly instead of a cryptic permission /
 # ModuleNotFound failure at first hook fire).
@@ -158,7 +167,14 @@ if [ ! -f "$VENV_PYTHON" ]; then
     pass_check "CC venv provisioned: $LUPIN_CC_VENV"
 else
     # Pre-existing venv — ensure the closure is present (idempotent, cheap no-op if satisfied).
-    if command -v uv &> /dev/null; then
+    # An install stops when this fails; the other two modes only report, so they stay usable offline.
+    if [ "$MODE" = "install" ]; then
+        if command -v uv &> /dev/null; then
+            uv pip install --python "$VENV_PYTHON" $CC_VENV_REQS || { fail_check "CC venv dependency install failed"; exit 1; }
+        else
+            "$VENV_PYTHON" -m pip install --quiet $CC_VENV_REQS  || { fail_check "CC venv dependency install failed"; exit 1; }
+        fi
+    elif command -v uv &> /dev/null; then
         uv pip install --python "$VENV_PYTHON" $CC_VENV_REQS > /dev/null 2>&1 || true
     fi
     pass_check "CC venv found: $LUPIN_CC_VENV"
@@ -418,9 +434,10 @@ else
     # ── Carry the reuse-check settings across the re-add ─────────────
     # The remove-then-add below rebuilds the entry from scratch, so a value that was only in the old entry
     # would be dropped (plan 3 section 12.3 D3, first caution). Each setting is taken from this shell if set.
-    # The pack size is otherwise kept from the registration about to be removed. The token ceiling is otherwise
-    # the one constant the capacity check reads, reuse_ledger.LOOKUP_CEILING_TOKENS, so the live ceiling and
-    # the checked one cannot drift apart; an older value in the old entry is not carried over. Each is checked
+    # The pack size is otherwise kept from the registration about to be removed, and failing that is
+    # reuse_ledger.LOOKUP_PACK_SIZE. The token ceiling is otherwise reuse_ledger.LOOKUP_CEILING_TOKENS, the one
+    # constant the capacity check reads, so the live ceiling and the checked one cannot drift apart; an older
+    # ceiling in the old entry is not carried over. Each is checked
     # here, before anything is removed: a wrong value makes every reuse lookup fail with BAD_SPEND_LIMIT, and
     # an install that stops leaves the old entry whole.
     REUSE_PASSTHROUGH_VARS="LUPIN_REUSE_JEV_PACK_SIZE LUPIN_REUSE_JEV_TOKEN_CEILING"
@@ -437,6 +454,10 @@ with open( sys.argv[1] ) as f:
     env = json.load( f ).get( 'mcpServers', {} ).get( 'cosa-voice', {} ).get( 'env', {} )
 print( env.get( sys.argv[2], '' ) )
 " "$USER_CONFIG_FILE" "$var" 2>/dev/null || true )"
+        fi
+        if [ -z "$value" ] && [ "$var" = "LUPIN_REUSE_JEV_PACK_SIZE" ]; then
+            value="$( PYTHONPATH="$LUPIN_ROOT/src" python3 -c "from lupin_mcp import reuse_ledger as rl; print( rl.LOOKUP_PACK_SIZE )" 2>/dev/null || true )"
+            [ -z "$value" ] && warn_check "could not read reuse_ledger.LOOKUP_PACK_SIZE, so no pack size is written"
         fi
         [ -z "$value" ] && continue
         if ! [[ "$value" =~ ^[1-9][0-9]*$ ]]; then

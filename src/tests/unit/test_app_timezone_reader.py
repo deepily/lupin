@@ -111,6 +111,23 @@ def test_before_startup_the_process_configuration_is_loaded_not_a_default( monke
         ConfigurationManager.reset_for_testing()
 
 
+def test_the_process_manager_is_built_with_its_banner_on_stderr( monkeypatch, capsys ):
+    """A caller that writes its answer to stdout must not get the banner in it."""
+    from cosa.config.app_timezone import process_config_mgr
+    made = []
+
+    class _Builds:
+        def __init__( self, env_var_name=None ):
+            made.append( env_var_name )
+            print( "BANNER" )
+
+    monkeypatch.setattr( "cosa.config.configuration_manager.ConfigurationManager", _Builds )
+    assert isinstance( process_config_mgr( None ), _Builds )
+    captured = capsys.readouterr()
+    assert made == [ "LUPIN_CONFIG_MGR_CLI_ARGS" ]
+    assert ( captured.out, captured.err ) == ( "", "BANNER\n" )
+
+
 def test_a_notification_built_before_startup_gets_the_configured_zone( monkeypatch, tmp_path ):
     """Same entry as the incident: NotificationItem with lupin_app.main.config_mgr still None."""
     import lupin_app.main as main_module

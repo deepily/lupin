@@ -20,7 +20,7 @@ from tests.unit.test_reuse_needset_hardness import crowded_index
 from tests.unit.test_reuse_needset_positive_control import pool
 from tests.unit.test_reuse_needset_stage3 import lexical_ask, twenty
 
-FABLE = "claude-fable-5-1"
+FABLE = "stub-fable-a"
 
 
 @pytest.fixture( autouse=True )

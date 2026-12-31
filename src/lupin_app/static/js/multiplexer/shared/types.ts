@@ -273,6 +273,9 @@ export type LupinEventType =
   // activates. A-2 #2d (row dcaeb0fc) consumes it; the arrival-time read is
   // TtsQueueStore.isPlaying(). Payload: StoreTtsSlotReleasedPayload.
   | "store_tts_slot_released"
+  // Row 431fa814 — the server refused the unsent text an expiry submitted. NotificationStore marks
+  // that reply with the default that applied. Payload: { id_hash, text } of the ask and its refused text.
+  | "store_typed_default_refused"
   // Row 0b384107 — wireTtsPlayback emits this when the speech request for the
   // active item fails. TtsQueueStore treats it as that item's completion, as
   // legacy's playTTS catch does (notifications.js:22394-22396). Without it the
@@ -485,7 +488,8 @@ export interface ConnectionStateChangePayload {
   // `code` is the WebSocket close code, so the cutover consumer can route
   // 4001 → token-refresh, 4002 → session-displaced, 4003 → permission-denied
   // (parity with legacy ws-channel.js CIRCUIT_OPEN_EVENT.detail). Absent on
-  // every other transition (incl. budget-exhausted `failed`).
+  // every other transition (incl. budget-exhausted `failed`). 4005 (another
+  // user holds the session id) is not one of these: it goes to `backoff`.
   reason?   : string;
   code?     : number;
 }
@@ -662,6 +666,7 @@ export interface Notification {
   abstract?         : string;         // detailed description; surfaced via 📋 indicator
   progress_group_id?: string;         // groups messages with history accordion (Q-G)
   was_expired?      : boolean;        // true → renders EXPIRED badge on sender-message
+  expired_default?  : string;         // archived on expiry: the default that applied, or "none"
   time_display?     : string;         // backend-provided "HH:MM TZ" override
   // WS2 / C2-d (D3 — Rick 2026-06-20): chat-bubble direction. Absent/"incoming"
   // → inbound persona message (.sender-message.incoming); "outgoing" → the
@@ -1107,6 +1112,10 @@ export interface ActionRequiredItem {
   // reaches the active slot, as legacy's does (activateNextNotification, notifications.js:21467).
   expires_at    : number | null;
   timeout_seconds : number;          // the ask's full timeout; shown on a queued row
+  // When the server's wait runs out: arrival + timeout_seconds, on the same clock as
+  // `expires_at`. A queued card's countdown ends here, not a full timeout after it activates, as
+  // legacy's does since 8830182ea (`serverDeadline`). Absent on a card saved by an older page.
+  server_deadline? : number;
   state         : ActionRequiredState;
   response?     : ActionRequiredResponse;
   // Parity A-2 #2f — the operator's ⏸️. `paused_at` is the (server-offset) ms epoch the pause

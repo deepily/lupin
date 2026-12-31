@@ -24,7 +24,9 @@ main.py's 367 missing — `_emit_managed_bounce` 5, `load_stt_model` 5, `_log_vr
 Venue: :7999-eligible — in-process, no server, no network, no persistent-state mutation.
 """
 
+import io
 import types
+from contextlib import redirect_stderr
 import unittest
 
 from unittest import mock
@@ -163,6 +165,73 @@ class EmitManagedBounceTest( unittest.TestCase ):
         """The caller reads `recipients` off this to write the fire-time receipt."""
         result, sentinel, _kwargs, _cfg = self._run()
         self.assertIs( result, sentinel )
+
+
+class SecondAllClearWiringTest( unittest.IsolatedAsyncioTestCase ):
+    """main.py binds the second all-clear to the live config, sockets and emit."""
+
+    def _config( self ):
+        fake_cfg = mock.MagicMock()
+        fake_cfg.get.side_effect = lambda key, default=None, return_type=None: default
+        return fake_cfg
+
+    def test_the_first_all_clear_returns_the_sessions_that_had_not_rejoined( self ):
+        gate = { "reason": "deadline", "missing": [ "s2" ], "roster_size": 2, "elapsed": 15.0, "curve": [ 1 ] }
+        with mock.patch.object( main, "config_mgr", self._config(), create=True ), \
+             mock.patch( "cosa.rest.managed_bounce_broadcast.wait_for_roster_coverage", return_value=gate ), \
+             mock.patch.object( main, "_emit_managed_bounce", return_value={ "recipients": 1 } ), \
+             redirect_stderr( io.StringIO() ):
+            self.assertEqual( main._managed_bounce_all_clear_blocking( 9, "start", 0.0 ), [ "s2" ] )
+
+    def test_the_emit_wrapper_passes_the_narrowing_through( self ):
+        fake_cfg = mock.MagicMock()
+        fake_cfg.get.return_value = "900"
+        with mock.patch.object( main, "config_mgr", fake_cfg, create=True ), \
+             mock.patch.object( main, "commons_store", "STORE", create=True ), \
+             mock.patch.object( main, "commons_rate_limiter", "LIMITER", create=True ), \
+             mock.patch.object( main, "commons_ack_watcher", "WATCHER", create=True ), \
+             mock.patch.object( main, "jobs_notification_queue", "QUEUE", create=True ), \
+             mock.patch( "cosa.rest.managed_bounce_broadcast.emit_bounce_broadcast_in_process" ) as emit:
+            main._emit_managed_bounce( "all-clear", "up", only_session_ids=[ "s1" ] )
+        self.assertEqual( emit.call_args.kwargs[ "only_session_ids" ], [ "s1" ] )
+
+    def test_the_second_send_targets_the_missed_and_prints_who_is_still_absent( self ):
+        sockets = types.SimpleNamespace( active_connections={ "cc-listener-aaaaaaaa": 1 } )
+        err     = io.StringIO()
+        with mock.patch.object( main, "config_mgr", self._config(), create=True ), \
+             mock.patch.object( main, "websocket_manager", sockets, create=True ), \
+             mock.patch.object( main, "_emit_managed_bounce", return_value={ "recipients": 2 } ) as emit, \
+             redirect_stderr( err ):
+            main._managed_bounce_second_all_clear_blocking( [ "aaaaaaaa-1", "bbbbbbbb-2" ], 9, "start", main.time.monotonic() - 90 )
+        kind, message = emit.call_args.args
+        self.assertEqual( kind, "all-clear" )
+        self.assertIn( "boot #9, started start, available for 1.5 minutes", message )
+        self.assertEqual( emit.call_args.kwargs, { "only_session_ids": [ "aaaaaaaa-1", "bbbbbbbb-2" ] } )
+        self.assertIn( "reached 2 of 2 missed session(s); still without a live socket: ['bbbbbbbb-2']", err.getvalue() )
+
+    def test_an_unwired_commons_reports_no_recipients( self ):
+        sockets = types.SimpleNamespace( active_connections={ } )
+        err     = io.StringIO()
+        with mock.patch.object( main, "config_mgr", self._config(), create=True ), \
+             mock.patch.object( main, "websocket_manager", sockets, create=True ), \
+             mock.patch.object( main, "_emit_managed_bounce", return_value=None ), \
+             redirect_stderr( err ):
+            main._managed_bounce_second_all_clear_blocking( [ "aaaaaaaa-1" ], 9, "start", 0.0 )
+        self.assertIn( "reached None of 1 missed", err.getvalue() )
+
+    async def test_the_task_sends_a_second_all_clear_to_what_the_first_returned( self ):
+        with mock.patch.object( main, "config_mgr", self._config(), create=True ), \
+             mock.patch.object( main, "_managed_bounce_all_clear_blocking", return_value=[ "s1" ] ), \
+             mock.patch.object( main, "_managed_bounce_second_all_clear_blocking" ) as second:
+            await main._run_managed_bounce_all_clear( boot_id=3, boot_started="start", startup_began=main.time.monotonic() - 100 )
+        self.assertEqual( second.call_args.args[ :3 ], ( [ "s1" ], 3, "start" ) )
+
+    async def test_the_task_sends_nothing_more_when_nobody_was_missed( self ):
+        with mock.patch.object( main, "config_mgr", self._config(), create=True ), \
+             mock.patch.object( main, "_managed_bounce_all_clear_blocking", return_value=[ ] ), \
+             mock.patch.object( main, "_managed_bounce_second_all_clear_blocking" ) as second:
+            await main._run_managed_bounce_all_clear( boot_id=3, boot_started="start", startup_began=0.0 )
+        second.assert_not_called()
 
 
 class LoadSttModelTest( unittest.IsolatedAsyncioTestCase ):

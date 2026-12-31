@@ -6,11 +6,17 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 
 ## Job queue and agents
 
+- [[cj-flow-follow-lane]] — jobs that only follow work outside the server: their own lane, detach at shutdown and re-attach at startup. `cosa.rest` (job_persistence, running_fifo_queue), `cosa.agents.agentic_job_base`
+- [[host-run-follower]] — the queue job that starts, follows and cancels a run on the VM host. `cosa.agents.host_run_follower`
 - [[cj-flow-queue]] — the todo, running, done and dead queues, the agentic pool, the ghost-job sweeper and job persistence. `cosa.rest` (fifo_queue, todo_fifo_queue, running_fifo_queue, queue_consumer, queue_protocol, job_persistence, dead_queue_watchdog), `cosa.agents.agentic_job_base`
 - [[agent-llm-clients]] — the shared LLM client layer: model registry, client factory, completion and chat clients, token counting, prompt formatting, LLM exceptions. `cosa.agents` (llm_client, llm_client_factory, model_registry, base_llm_client, completion_client, token_counter, prompt_formatter, llm_exceptions)
+- [[util-process-group-and-port]] — stop a subprocess with its whole process group, and ask whether a local port has a listener. `cosa.utils` (process_group, local_port)
+- [[util-warning-filters]] — silence a warning from third-party code we cannot edit, one named module at a time. `cosa.utils` (warning_filters)
+- [[util-model-tiers]] — turn a tier name or a full model id from the INI into the model to call. `cosa.utils` (model_spec)
 - [[util-jsonl-file]] — the reader of JSON Lines files: skips blank lines, raises on a bad line, and can treat a missing file as empty. `cosa.utils` (jsonl_file)
 - [[util-csv-text]] — the one reading of an operator-typed comma list: strip each entry, drop blanks, optionally lowercase. `cosa.utils` (csv_text)
 - [[util-local-data-tier]] — the `local_data` test tier: a skip that names the missing file, a ledger of ran and skipped, and `--require-local-data`. `cosa.utils` (local_data_tier)
+- [[util-shared-hooks-guard]] — fails a pytest run that changes the repository's shared git hooks folder. `cosa.utils` (shared_hooks_guard)
 - [[util-agreement-stats]] — the exact two-sided McNemar p and the interpolated percentile, shared by the duplicate check proof and the reuse tools. `cosa.utils` (agreement_stats)
 - [[agents-xml-models-field-validators]] — the two shared checks of the xml_models files: None to empty string, and refuse an empty field. `cosa.agents.io_models` (field_validators)
 - [[bounded-claude-code-jobs]] — running a Claude Code task as a bounded or interactive CJ Flow job, and dispatching it. `cosa.agents.claude_code`, `cosa.orchestration.claude_code`
@@ -35,6 +41,10 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[heartbeat-arbiter]] — fleet liveness: the arbiter loop, watchdogs, escalation, context-pressure, health watcher and the poker job. `cosa.agents` (heartbeat_arbiter, heartbeat_poker_job, heartbeat_poker_commons_gateway), `lupin_arbiter_app`, `cosa.rest` (follow_through_escalation_watcher, commons_*_watcher)
 - [[claude-code-hooks]] — the session-start, stop, pre/post tool and prompt hooks, heartbeat events and the session bridge. `lupin_cli.claude_code.hooks`
 - [[seat-lifecycle]] — spawning seats, the fleet size cap, mementos, self re-spin, reaping and worktree hygiene. `lupin_mcp` (session_spawner, fleet_size_cap, fleet_cap_*, memento_*, reap_*, self_respin_core)
+- [[vm-access-and-dm-daily-check]] — reaching the test VM from dev by key and IAP tunnel, and the daily check that a DM gets there and back. `lupin_mcp` (vm_access, vm_dm_daily_check)
+- [[vm-dm-relay]] — the dev-host pass that carries host-qualified DMs between dev and the test VM, with its receipt ladder and crash-safe posting. `lupin_mcp` (vm_dm_relay)
+- [[vm-ticket-copier]] — copying open test VM tickets to the dev store once each, and closing the partner when either side closes. `lupin_mcp` (vm_ticket_copier)
+- [[workbench-sync]] — bringing the test VM's workbench checkout to the working tip by git bundle and refreshing its search index. `lupin_mcp` (workbench_sync)
 - [[fleet-cap-and-skeleton-crew-switches]] — the two configuration-file dials, fleet cap and skeleton crew: single-key reads and writes, the on/off rule and who set it. `lupin_mcp` (fleet_cap_ini_io, skeleton_crew)
 - [[fleet-cap-census-and-admission]] — how the fleet cap is resolved, who counts as a manager, and the reservation that keeps two launches from taking the last seat. `lupin_mcp` (fleet_size_cap, fleet_cap_admission)
 - [[fleet-operator-settings]] — the JSON file outside the checkout that keeps the fleet panel's cap and skeleton crew switch across a test VM deploy. `lupin_mcp` (fleet_operator_settings)
@@ -59,9 +69,10 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[utils-batch-halving]] — retries a refused embedding batch in halves down to one text. `cosa.utils` (batch_halving)
 - [[utils-task-store-adapter]] — the shared base of the librarian tick's and the duplicate check's task-store adapters. `cosa.repo.symindex` (task_store_adapter)
 - [[utils-speech-text]] — turns markdown links and bare addresses into speakable text for the TTS doors and the spoken-length cap. `cosa.utils` (speech_text)
-- [[utils-atomic-json]] — the whole-file atomic JSON write and the never-raising section read. `cosa.utils` (atomic_json)
+- [[utils-atomic-json]] — the whole-file atomic JSON and bytes writes and the never-raising section read. `cosa.utils` (atomic_json)
 - [[utils-http-json]] — the one urllib JSON request that returns the status, body and headers for any HTTP answer. `cosa.utils` (http_json)
 - [[utils-polling]] — waiting for something that is not ready: the poll loop and the wait for a server's health address. `cosa.utils` (polling)
+- [[utils-canonical-json]] — the one stable JSON text for a value, so equal values hash equally. `cosa.utils` (canonical_json)
 - [[utils-file-hash]] — the one sha256 of a file's bytes, read in chunks. `cosa.utils` (file_hash)
 - [[utils-expect-raises]] — the one "this guard must raise" check for smoke tests. `cosa.utils` (expect_raises)
 - [[utils-iso-timestamp]] — the one never-raising ISO-8601 reader, with a naive-UTC option, shared by three arbiter modules. `cosa.utils` (iso_timestamp)
@@ -83,6 +94,9 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[reuse-outcome-line-checks]] — reading REUSE-OUTCOME lines and checking tokens, the call log, kind pairing and missing lines. `lupin_mcp` (reuse_outcome)
 - [[reuse-refusals-record]] — judging one document's outcome lines and keeping refusals.jsonl. `lupin_mcp` (reuse_refusals)
 - [[reuse-tools-index-helpers]] — the send screen and its drop report, the run-time vector refresher and the slow-refresh note of the reuse tools. `lupin_mcp` (reuse_tools)
+- [[web-client-fleet-map]] — the globe overlay of every seat, its reports and what waits on the operator. `lupin_app` static (fleet-map, fleetMapLauncher)
+- [[web-client-fleet-map-cards]] — drawing a seat card and its drawer, and messaging a manager. `lupin_app` static (fleet-map)
+- [[web-client-shared-helpers]] — card splitter, pane title, short row date and operator-message request shared by both clients. `lupin_app` static (shared)
 - [[web-client-holding-group-by]] — the holding area's Creator and Assignee grouping: its labels, tooltip phrase and saved choice. `src.lupin_app.static.js.multiplexer` (render)
 - [[auth-token-handling]] — the auth page script's token storage, expiry check, proactive refresh and the retrying API call. `src.lupin_app.static.html` (auth)
 - [[auth-page-state-and-actions]] — who the signed-in user is, login, logout, register, change password and the safe redirect. `src.lupin_app.static.html` (auth)
@@ -106,7 +120,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[question-vector-backfill-plan]] — the backfill script's side file contract and the plan of inserts and updates it builds. `scripts` (backfill_missing_question_vectors)
 - [[question-vector-backfill-run]] — the backfill script's dry run, rehearsal, counted apply and read-back. `scripts` (backfill_missing_question_vectors)
 - [[preference-checkpoint-run-script]] — the record of the script that made the committed preference checkpoint report. `scripts` (preference_step9_checkpoint_run)
-- [[api-key-and-account-scripts]] — the service account, model-server key, admin test account and password reset scripts. `scripts` (create_service_account_postgres, mint-model-server-api-key, create_admin_test_account, reset_user_password)
+- [[api-key-and-account-scripts]] — the service account, model-server key, admin test account and password reset scripts, and the test login check. `scripts` (create_service_account_postgres, mint-model-server-api-key, create_admin_test_account, reset_user_password, check_test_login)
 - [[lupin-config-cli]] — the lupin-config tool: init, show, list, add, use, test and migrate for the per-user environment config. `scripts` (lupin_config)
 - [[dump-solution-cache-learn-back]] — the solution cache dump tool's check that the emptied cache learns again, with polling, login and receipts. `scripts` (dump_solution_cache)
 - [[dump-solution-cache-dump]] — the solution cache dump tool's scope flags, backup, counted delete transaction and empty check. `scripts` (dump_solution_cache)
@@ -116,6 +130,9 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[v2-eval-run-and-report]] — the v2 eval harness's HTTP client, the two passes, the early record dump and the report. `scripts` (v2_eval)
 - [[v2-eval-metrics-and-guards]] — the v2 eval harness's metrics, cache-threshold table and the guards that refuse an untrustworthy run. `scripts` (v2_eval)
 - [[v2-eval-corpus-and-records]] — the v2 eval harness's corpus loading, seeded sampling and readers of one answered request. `scripts` (v2_eval)
+- [[typed-reply-scripts]] — the offline test of predicting the words typed into a multiple-choice field: predict, score by kind, and the judge sample. `scripts` (typed_reply_test, typed_reply_score, typed_reply_judge_sample)
+- [[test-made-row-scripts]] — the check that fails a dev-database test run leaving test-account rows, its run lock, and the backed-up cleanup of rows tests already left. `scripts` (test_row_growth, cleanup_test_made_rows)
+- [[judge-revalidation-check]] — the daily check that files a row when an untested class of the answer judge has enough new answers to validate again. `scripts` (judge_revalidation_check)
 - [[model-training]] — PEFT training, XML prompt generation and validation, quantization. `cosa.training`, `cosa.research`
 
 ## Web client
@@ -139,6 +156,13 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[presentation-visual-renderers]] — the seventh pipeline phase, which replaces each `VISUAL` marker in the Marp file with renderer output. `cosa.agents.presentation_generator.renderers`
 - [[podcast-generation]] — turning a research document into a two-host script and one MP3 per language. `cosa.agents.podcast_generator` (orchestrator)
 - [[podcast-length-tiers]] — the short, medium and long word bands, the spoken-word count and the one-cut rule texts. `cosa.agents.podcast_generator` (length)
+- [[demo-video]] — joins a voiced, captioned narration to a Playwright recording and writes an mp4. `lupin_mcp.demo_video` (compose)
+- [[demo-video-cards]] — the title card, closing card and chapter captions a `cards.json` adds to a narrated video. `lupin_mcp.demo_video` (cards)
+- [[demo-video-timing]] — how a narration, its marks and its cards are timed against the recording. `lupin_mcp.demo_video` (compose, cards)
+- [[demo-video-recording-code]] — who is recorded and how the browser actions are timed. `cosa.agents.test_suite` (demo_recording), `lupin_mcp.demo_video` (timeline)
+- [[demo-video-gallery-and-narration]] — list the demo videos, narrate one on an admin's click and put them in a PR. `cosa.agents.demo_narration`, `cosa.rest` (demo_videos)
+- [[demo-video-folder]] — the rules of a demo video folder, and the sweep that deletes old silent ones. `cosa.agents.demo_narration` (video_folder), `lupin_mcp.demo_video` (retention)
+- [[demo-video-seed]] — a demo account and rows on the test database, removed after the recording. `cosa.agents.test_suite` (demo_seed)
 - [[podcast-drive-phone-api]] — the phone's list and Range-capable stream of the podcasts in the owner's Drive folder. `cosa.rest` (routers/podcast_drive)
 - [[podcast-card-links]] — the Play Here, Listen and Download links on a podcast card, with the script, original document and clean title. `cosa.agents.podcast_generator` (play_links)
 - [[fix-expediter-bfe]] — the bug-fix expediter: takes one dead queue job and tries to fix the code that killed it. `cosa.agents.bug_fix_expediter`
@@ -146,6 +170,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[fix-shared-primitives]] — the coder and tester retry loop, the git step and the plan and report writers both expediters use. `cosa.agents.shared` (fix_executor)
 - [[swe-team-orchestrator]] — the SWE team job: a Lead splits a task, a Coder builds each piece, a Tester checks it. `cosa.agents.swe_team` (agent_definitions)
 - [[scheduled-test-suite]] — the test suite runner as a queue job, its scheduling and attestation. `cosa.agents.test_suite` (job, attestation, v2_client)
+- [[test-suite-per-repo-merge-gates]] — running another registered repo's merge gates in a detached copy. `cosa.agents.test_suite` (repo_gates, job)
 - [[notification-proxy]] — a separate process that answers response-required notifications by following a script for a test profile. `cosa.agents.notification_proxy` (option_sentinels, scalar_answers, strategies)
 - [[proxy-agent-base]] — the shared layer under the proxy agents: WebSocket listener, responder base, strategy protocol, REST submitter, settings and flags. `cosa.agents.utils.proxy_agents` (base_cli, base_config, rest_submitter)
 - [[dev-server-lifecycle]] — small modules that say whether a server is free, announce its restarts and name the code it runs. `cosa.rest` (venue_idle, managed_bounce_broadcast, code_identity, error_envelope, pytest_args_policy)
@@ -187,10 +212,12 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[cc-hook-context-clear-marker]] — writing one context-cleared marker line at SessionStart when the payload's source is clear. `lupin_cli.claude_code.hooks` (register_session)
 - [[research-chained-pipelines]] — the two jobs that run deep research and hand its report to podcast or presentation generation. `cosa.agents` (deep_research_to_podcast, deep_research_to_presentation)
 - [[doc-lint-gate]] — the pre-commit gate that lints docstrings, comments and markdown on staged files. `cosa.repo.doc_lint` (gate, cli, changed_ranges, text_rules)
+- [[code-health-commit-gate]] — the commit gate of a repository Lupin onboarded: staged Dart and Markdown lines linted with Lupin's rules. Its pre-push hook has no gate. `code_health.gate`
 - [[cosa-voice-mcp-server]] — the FastMCP server a seat uses to speak, ask blocking questions and read or change its session state. `lupin_mcp` (cosa_voice_mcp)
 - [[db-session-and-schema]] — the Postgres engine, session manager, ORM base, boot-time Alembic upgrade and schema drift check. `cosa.rest.db` (database, auto_migrate, schema_drift)
 - [[branch-and-directory-loc-analysis]] — counting lines of code by branch change, by directory and by day. `cosa.repo` (branch_analyzer, directory_analyzer, git_loc_delta)
 - [[claude-code-dispatch]] — `ClaudeCodeDispatcher`: runs one bounded or interactive Claude Code task and returns its result. `cosa.orchestration.claude_code`
+- [[agy-inbox]] — a polled mailbox for a planner that is not a fleet seat: a listener writes tagged notifications, a reader prints the new ones. `lupin_cli.agy_inbox`
 - [[agy-runtime]] — one prompt through Google's `agy` command-line agent and one raw answer back, with a pinned binary fingerprint. `cosa.orchestration.agy`
 - [[embedding-caches-and-pool]] — the question and text embedding caches, the OpenAI embedding manager, engine accessors and the bounded embedding pool. `cosa.memory`
 - [[embedding-engine-info]] — the embedding dimension read and each engine's describe report, including the remote engines block. `cosa.memory` (embedding_provider, local_embedding_engine)
@@ -201,7 +228,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[mcp-session-spawn-and-reap]] — the four MCP tools a manager seat uses to start, list and end Claude Code seats. `lupin_mcp` (session_spawner, reap_memento, self_respin_core)
 - [[quiet-workers-by-default]] — a spawned worker starts speakerphone off with the ding kept, and its urgent notify still speaks. `lupin_mcp` (worker_voice_mode), `session_bridge`, both web clients
 - [[self-respin-memento-and-clear]] — the memento proof, wake prompt, guarded clear and the stale-observer warnings of a self re-spin. `lupin_mcp` (self_respin_core)
-- [[self-respin-identity-and-ask]] — how a seat resolves its own identity and pressure, asks to re-spin and decides to go. `lupin_mcp` (self_respin_core)
+- [[self-respin-identity-and-ask]] — how a seat resolves its own identity and pressure, asks to re-spin and decides to go, and the models it reports. `lupin_mcp` (self_respin_core, respin_model)
 - [[mcp-spawner-helpers]] — the spawner's identity, config, prompt, command and alarm helpers, and the idle reap. `lupin_mcp` (session_spawner)
 - [[session-transcript-console]] — showing another seat's transcript as display blocks: a REST backlog plus a live WebSocket tail, admin accounts only. `cosa.rest` (cc_transcript_mapper, cc_transcript_tailer), `cosa.rest.routers` (cc_transcript, websocket)
 - [[doc-viewer]] — serving repo files and the `io/` folder to the browser by `path=<project>/<rel>`, and admin upload into them. `cosa.rest.routers` (docs_files, io_files, _scope_registry), `cosa.rest` (upload_size_guard), `cosa.config` (docview_manifest)
@@ -269,6 +296,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[job-run-wrapper]] — cron wrapper that runs a shell job and writes its job-summary record from the exit code. `lupin_mcp.job_run` (job_run)
 - [[job-run-lock-and-login]] — the cron wrapper's run lock and skipped record, the daily catch-up slot, and the one row a refused model login files. `lupin_mcp.job_run` (job_run)
 - [[job-summary-record]] — shared writer of the job-summary/1 record: attempts, scan and fix debt, atomic write. `lupin_mcp.job_summary` (job_summary)
+- [[job-summary-green-days]] — the count of days a job ran without a crash, from its run lines. `lupin_mcp.job_summary` (job_summary)
 - [[job-summary-adapters]] — turns librarian, vector-refresh and reuse-behaviour runs into job-summary records. `lupin_mcp.job_summary_adapters` (job_summary_adapters)
 - [[job-backfill]] — one-time backfill of job-summary.json from existing job records; dry run and force. `lupin_mcp.job_backfill` (job_backfill)
 - [[job-backfill-readers]] — the per-source log and state readers used by the backfill. `lupin_mcp.job_backfill` (job_backfill)
@@ -287,12 +315,26 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[reuse-search-terms-and-grep]] — reuse_search term derivation, the fixed-string git grep, the freshness check and the receipt and entry text sources. `lupin_mcp` (reuse_search)
 - [[reuse-need-redaction]] — the need redactor that blanks emails, URLs, IPs, paths and secrets before Jev sees a need, and the known-route list it keeps. `lupin_mcp` (reuse_redact)
 - [[reuse-real-stage-check]] — the command that ranks five seeded targets with the real candidate stage and a negative control. `lupin_mcp` (reuse_real_stage_check)
-- [[reuse-run-harness]] — one reuse-experiment run: the arm switch for the four surfaces, its own server and database, the seat-hour cap and the stop. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness]] — one reuse-experiment run: the arm switch for the four surfaces, its own server and database, the cap in working days and the stop. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness-status]] — the file that says how a run is doing now, written at each poll and change of phase. `lupin_mcp.reuse_harness` (status)
+- [[reuse-run-harness-fleet]] — driving a run through real fleet seats, waking and dismissing them, and measuring the crew. `lupin_mcp.reuse_harness` (session, measure)
+- [[reuse-run-harness-start-tree]] — what a run's tree leaves out and the clean copy of the build plan. `lupin_mcp.reuse_harness` (start_tree, clean_plan)
 - [[reuse-run-harness-start]] — start a reuse-experiment run or dry-run its arm: the command, the run folder, the log and the result file. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness-start-reds]] — measure the unit tests a run's starting tree reddens, count them by cause, and write the list a run leaves out. `lupin_mcp.reuse_harness` (start_reds)
 - [[reuse-run-harness-frozen-spec]] — a run's spec from the frozen commit, and the map from tests to features. `lupin_mcp.reuse_harness`
-- [[reuse-run-harness-worktree]] — the tree a run builds in: cut at the frozen sha, client folder empty. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness-worktree]] — the tree a run builds in: cut at the frozen sha, client folder holding only the host. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness-host-check]] — the host's tests run against a host-only tree before the freeze, with no session. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness-boot-run]] — the one sequence both server checks share, with three hooks for a check's own steps. `lupin_mcp.reuse_harness` (boot_run)
 - [[reuse-run-harness-server]] — a run's own server container and database, and the seeded sender key. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-tests-and-session]] — a run's acceptance tests with the tamper check, and each arm's headless session. `lupin_mcp.reuse_harness`
+- [[reuse-run-harness-seat-account]] — how a run's commits are built and tested as the seats' own account, and the proxy that keeps the model key. `lupin_mcp.reuse_harness` (seat_acceptance, seat_client, built_files), `scripts.lib` (reuse_key_proxy)
+- [[reuse-run-harness-seat-fleet]] — starting, waking and dismissing a run's seats as the seat account, and what the harness trusts. `lupin_mcp.reuse_harness` (seat_fleet, seat_fleet_client)
+- [[reuse-run-harness-seat-fleet-checks]] — what the seat verbs trust and how they check it. `lupin_mcp.reuse_harness` (seat_fleet)
+- [[reuse-run-harness-seat-fleet-client]] — the harness side of the seat verbs and the driver's session port for them. `lupin_mcp.reuse_harness` (seat_fleet_client, driver)
+- [[reuse-run-harness-seat-wrapper]] — the one program the harness runs as the seat account, and its six verbs. `lupin_mcp.reuse_harness` (seat_wrapper)
+- [[reuse-run-harness-seat-wrapper-checks]] — the checks and clean-up behind those verbs. `lupin_mcp.reuse_harness` (seat_wrapper)
+- [[reuse-run-harness-stop]] — stop a reuse-experiment run cleanly, remove what a failed one left, and read how it ended. `lupin_mcp.reuse_harness` (stopping, cleanup, hold)
+- [[reuse-run-harness-options]] — the run command's options that are off unless given: hold file, workflow stamp, answer sheet, model route. `lupin_mcp.reuse_harness` (hold, sheet_config)
 - [[reuse-run-harness-measure]] — what a run records (working days, CPU, peak memory, seats) and the pilot with its 10-working-day guard. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-live-check]] — the one-off live check: real CLI probes of both arms and one real server boot, printed as a plan until --execute. `lupin_mcp.reuse_harness`
 - [[reuse-stage-one-probe-plan]] — stage-one probe choice, neighbour lists and the six position packs, written once. `lupin_mcp` (reuse_stage1_probe)
@@ -328,7 +370,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[persona-slug-sweep]] — the dry-run sweep that renames non-canonical DM-topic files to the canonical persona slug. `scripts` (sweep_persona_slug_canonicalization)
 - [[falsify-mutation-harness]] — the mutation harness that proves where a falsifier bit, with hard refusals for a misplaced mutation. `scripts` (falsify)
 - [[swe-workload-runner]] — the software-team workload catalog and the runner that submits its tasks and records how each ended. `scripts` (swe_workload_runner, swe_workload_catalog)
-- [[delivery-collision-scan]] — the scan for files edited by several branches whose edits are not yet delivered. `scripts` (delivery-collision-scan)
+- [[delivery-collision-scan]] — the scan for files that several branches, detached worktrees or pins edited and have not delivered. `scripts` (delivery-collision-scan)
 - [[interchangeable-assertions-finder]] — the triage aid for assertions whose expected values repeat. `scripts` (find_interchangeable_assertions)
 - [[stale-process-scan]] — the two-stage scan for long-lived processes running code older than a merge. `scripts` (stale-process-scan)
 - [[orphaned-dm-buffers-report]] — the report of buffered peer DMs whose session ended before they were read. `scripts` (report-orphaned-dm-buffers)
@@ -336,6 +378,24 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[delivery-latency-measure]] — the per-commit delivery wait measure and the largest silent stretch. `scripts` (delivery_latency)
 - [[rejoin-done-blocked-rows]] — the dry-run-first pass that moves blocked rows whose blockers are done back to queued. `scripts` (rejoin-done-blocked-rows)
 - [[submit-test-suite]] — the sanctioned command that submits one test-suite job to a server. `scripts` (submit-test-suite)
+- [[demo-video-recording]] — the silent video and action timeline of the test that proves a P0 or P1 UI fix, and the seat's narration file. `cosa` (demo_recording), `lupin_mcp` (demo_video)
+- [[demo-builder]] — turns a brief into a clarification card and a scene list in the demo's own folder, on bounded Claude Code. `cosa.agents.demo_builder` (job, card, scenes)
+- [[demo-builder-exploration]] — tries a demo's scenes in the live app and writes the script, the talk track and the stills. `cosa.agents.demo_builder` (explore)
+- [[process-explainer]] — the scene file of a process explainer video and the reader that checks it. `cosa.agents.process_explainer` (scenes)
+- [[process-explainer-checks]] — the quote check and the judge a process explainer passes before its narration is bought, and a person's acceptance of a refused line. `cosa.agents.process_explainer` (checks, judge)
+- [[process-explainer-architecture-check]] — checks an architecture drawing's code and settings in checks.json, and writes its pins at approval. `cosa.agents.process_explainer` (architecture_check)
+- [[process-explainer-code-check]] — checks the `code` sources of a drawing against the symbol index. `cosa.agents.process_explainer` (code_check)
+- [[process-explainer-voices]] — speech that is bought once and kept, and the silent voice of a preview. `cosa.agents.process_explainer` (voices), `lupin_mcp.demo_video` (retention)
+- [[process-explainer-video]] — makes the preview or the narrated video: speech, times, drawing and joining. `cosa.agents.process_explainer` (video, timing)
+- [[process-explainer-settings-check]] — checks the `setting` sources of a drawing against the settings file. `cosa.agents.process_explainer` (settings_check)
+- [[process-explainer-charts]] — draws one moment of a process explainer's chart as SVG: boxes, arrows, labels, motion, the font and the style file. `cosa.agents.process_explainer` (draw, layout, style)
+- [[process-explainer-recording]] — records a process explainer's charts as a silent mp4, and writes them as Mermaid text. `cosa.agents.process_explainer` (record, mermaid)
+- [[process-explainer-preview]] — the queue job that checks a scene file and draws its silent preview, its run folder, and the view door. `cosa.agents.process_explainer` (job, run_folder), `cosa.rest` (routers.explainers)
+- [[process-explainer-viewer]] — the preview viewer page, its Redraw that saves edited words and draws again, and Accept. `cosa.agents.process_explainer` (edits), `cosa.rest` (routers.explainers, routers.pages), `cosa.agents.demo_narration` (video_folder.claim_holder), the explainerPreview page module
+- [[process-explainer-host-command]] — the skill's host command: checks, word budget, copy-back and pins. `cosa.agents.process_explainer` (host_command, run_folder)
+- [[process-explainer-narration-and-notes]] — the narration compose step and the notes about charts. `cosa.agents.process_explainer` (narrate, notes)
+- [[demo-video-replay]] — replays a JSON demo script of named steps into a silent video and a step-named timeline, with venue, login and an action deny-list. `lupin_mcp` (demo_video)
+- [[demo-seeded-recording]] — records a demo that writes, as an account made for it on the test server and removed afterwards. `cosa` (demo_seed)
 - [[embedding-cost-and-training-distribution]] — the query-embedding cost measurement and the training-data distribution analysis. `scripts` (v2_embedding_cost, analyze-training-distribution)
 - [[bounce-probe-and-memory-peak]] — the busy probe behind the dev-server bounce guard and the memory-peak derivation. `scripts` (bounce_busy_probe, derive_cc_memory_peak)
 - [[api-keys-table-creator]] — creating the api_keys table in the auth database and validating its schema. `scripts` (create_api_keys_table)
@@ -346,6 +406,18 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[one-shot-operator-scripts]] — the clock-hold plugin, test-database initializer, bounded-billing probe, phase-one smoke and heartbeat-arbiter runner. `scripts` (clock_hold_plugin, init_test_database, probe_cc_bounded_billing, run-heartbeat-arbiter, tfe_to_cc_phase1_smoke)
 - [[needset-records-and-quota]] — the need-set record and validator, named errors, the kind-by-language quota and the seeded draw. `lupin_mcp` (reuse_needset)
 - [[needset-seed-pool]] — which symbols may seed a need set item, their twin groups and the cell pools. `lupin_mcp` (reuse_needset)
+- [[needset-dart-members]] — reading and stripping Dart members for the need set. `lupin_mcp.reuse_needset` (strip)
+- [[needset-measure-needs]] — asking the checker about every need of a drawn set and recording where its known answer landed. `lupin_mcp.reuse_needset` (measure_needs)
+- [[needset-no-name-check]] — the after-the-fact check that no need names its target. `lupin_mcp.reuse_needset` (no_name_check)
+- [[run-profile]] — the file every seat of an experiment run inherits: model, deny rules, run tree and spawn permission. `lupin_mcp` (run_profile)
+- [[answer-sheet-entries]] — Rick's decisions as append-only sheet entries. `cosa.agents.answer_sheet` (sheet)
+- [[answer-sheet-freeze-points]] — named cuts of the answer sheet and the boundary file. `cosa.agents.answer_sheet` (freeze, boundary)
+- [[answer-sheet-register]] — what each run asked, and the answer sheet command line. `cosa.agents.answer_sheet` (register, __main__)
+- [[answer-sheet-judge]] — the two-call model that matches a question to sheet entries. `cosa.agents.answer_sheet` (judge)
+- [[answer-sheet-qualification]] — the near-miss bar a judge passes before a run may use it. `cosa.agents.answer_sheet` (qualify)
+- [[answer-sheet-guard]] — the ask shape and the push, delete and spend guard. `cosa.agents.answer_sheet` (ask, guard)
+- [[answer-sheet-decide]] — how a run's ask is settled from the sheet or its recommendation. `cosa.agents.answer_sheet` (decide)
+- [[answer-sheet-hook]] — the ask-tool wrapper that answers from the sheet during a run. `lupin_mcp` (answer_sheet_hook)
 - [[needset-member-text]] — stripped member text for the drafter and raw bodies for search, Python and script. `lupin_mcp` (reuse_needset)
 - [[needset-drafter-plumbing]] — need-set drafter calls, the shared ledger, reply parsing and the leak check. `lupin_mcp` (reuse_needset)
 - [[needset-drafting-flows]] — drafting a need for a seed, a cell and the nothing cell, with replacements. `lupin_mcp` (reuse_needset)
@@ -443,7 +515,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[web-client-experimental-tts]] — the experimental TTS scripts. `src/lupin_app/static/js`
 - [[deep-research-door]] — the deep-research router: it serves finished reports and a health check, and no longer accepts jobs. `cosa.rest.routers` (deep_research, _retired_doors)
 - [[app-bootstrap-and-static]] — how `lupin_app` builds the FastAPI app: startup root check, `/static` serving and cache-busting asset tokens. `lupin_app` (main, bootstrap_helpers, versioned_static, asset_tokens)
-- [[app-startup-tasks-and-asset-tools]] — the speech model loader and background loops `lifespan` starts, and the static-file helpers of the asset token check. `lupin_app.main`, `lupin_app.asset_tokens`
+- [[app-startup-tasks-and-asset-tools]] — the speech model loader and background loops `lifespan` starts, and the static-file helpers of the asset token check. `lupin_app.main`, `lupin_app.asset_tokens`, `lupin_app.lifespan_steps`
 - [[lifespan-steps]] — the startup and shutdown steps `lifespan` calls: model loading, commons start, background tasks, boot recovery and teardown. `lupin_app.lifespan_steps`
 - [[dm-rewrite-model-study]] — the one-off package that compares Phi-4 14B on a local vLLM host with `gemini-3.1-flash-lite` on Vertex for the DM Tutor rewrite task. It replays frozen DM bodies. `cosa.research.phi4_flash_lite_study` (freeze_corpus, replay_harness)
 - [[dm-rewrite-study-freeze]] — the helpers that checksum, filter, sample and verify the frozen DM replay set. `cosa.research.phi4_flash_lite_study` (freeze_corpus)
@@ -465,7 +537,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[claude-process-memory-watch]] — samples live Claude Code process memory and writes one alert line per runaway, naming the session. `cosa.utils` (cc_memory_watch)
 - [[gcloud-login-check]] — timed check that the host's gcloud login works; urgent notification, all-clear and a restart of the promotion. `lupin_mcp` (gcloud_login_check), `cosa.utils` (gcloud_login)
 - [[daily-test-promotion]] — the daily job that deploys the newest build to the cloud test VM, smokes it and rolls back on failure. `lupin_mcp` (daily_test_promotion)
-- [[daily-test-promotion-landing-gate]] — the watcher's hourly, code-only gate for landing runs: docs-only tips set aside, a second run inside the hour held. `lupin_mcp.daily_test_promotion` (daily_test_promotion)
+- [[daily-test-promotion-landing-gate]] — the watcher's code-only gate for landing runs at fixed windows: docs-only tips set aside. A tip landed since the last window waits for the next. `lupin_mcp.daily_test_promotion` (daily_test_promotion)
 - [[cc-memory-watch-switch]] — the side-services on/off key that gates each memory-watch pass, read fresh with a vendored parse rule. `cosa.utils` (cc_memory_watch)
 - [[model-server-liveness-and-transcript-tail]] — refusing a run when a vLLM endpoint is dead, and byte-offset JSONL transcript reads for the console. `cosa.utils` (model_server_liveness, transcript_tail)
 - [[tree-state-and-import-origin]] — the tree-state line, start sha and bundle hash, and the imports= origin token. `cosa.utils` (tree_state, import_origin)
@@ -492,7 +564,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[iterative-debugging-agent]] — the agent that asks an LLM to fix code that failed, runs the fix, and reports whether it worked. `cosa.agents` (iterative_debugging_agent), `cosa.agents.agent_base`
 - [[runtime-argument-expeditor]] — finding the arguments a voice command left out, asking the user for them, and returning a complete args dict. `cosa.agents.runtime_argument_expeditor` (expeditor, agent_registry, cli_help)
 - [[prediction-engine]] — guessing how the user will answer a notification, showing the guess as a hint, and logging the real answer to measure accuracy. `cosa.agents.prediction_engine`
-- [[prediction-borrowed-pieces]] — blank-case rule, category classifier and decision embedding store that the forecaster kept. `cosa.agents` (prediction_engine)
+- [[prediction-borrowed-pieces]] — blank-case rule, category classifier and decision embedding store that the forecaster kept, and the script that re-categorises stored cases with the whole-word rule. `cosa.agents` (prediction_engine), `scripts` (recategorise_prediction_decisions)
 - [[prediction-episode-view]] — the ask-time record the principle learner reads, with its pool, history, fields and links. `cosa.agents` (prediction_engine.episode_view, history_context_rebuild)
 - [[prediction-exposure-rules]] — the pure rules that class a final answer as unaided, switched or exposed, and the review-card marker. `cosa.agents` (prediction_engine.exposure, review_card)
 - [[principle-retrieval]] — fetching the principles that apply to one ask as of its moment, and the prompt block and card features. `cosa.agents` (prediction_engine.principle_retrieval, principle_features)
@@ -550,6 +622,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[doc-lint-support-modules]] — caps fixer, diff ranges, links, waivers, swept scope, word list. `cosa.repo.doc_lint` (caps_fix, changed_ranges, links, waivers, swept_scope, word_list)
 - [[doc-lint-text-rules]] — writing rules and docstring linter. `cosa.repo.doc_lint` (text_rules, docstring_lint)
 - [[doc-lint-markdown-comments-and-tools]] — md linter, ruff/markdownlint/dart runners. `cosa.repo.doc_lint` (md_lint, tool_runners)
+- [[doc-lint-onboarded-repo-markdown]] — page classes and same-line waivers for an onboarded repo's Markdown. `cosa.repo.doc_lint` (markdown_scope, md_lint)
 - [[doc-lint-comment-rules]] — `#` comment linter: pointers, dangling paths, commented-out code. `cosa.repo.doc_lint` (comment_lint)
 - [[doc-lint-package-sweep]] — scope gate, package lister, package lock. `cosa.repo.doc_lint` (scope_gate, sweep_packages, sweep_lock)
 - [[doc-lint-package-check]] — per-package rewrite check. `cosa.repo.doc_lint` (package_check)
@@ -578,6 +651,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[doc-lint-judge-comparison-report]] — per-judge tables. `cosa.repo.doc_lint` (judge_comparison)
 - [[doc-lint-docs-only-diff]] — proves a rewrite left code unchanged. `cosa.repo.doc_lint` (docs_only_diff, ts_docs_only_diff)
 - [[doc-lint-contract-diff]] — Requires/Ensures/Raises diff. `cosa.repo.doc_lint` (contract_diff)
+- [[doc-lint-burn-down]] — the checks a docstring burn-down batch in another repo must pass, and the one-file model rewrite. `cosa.repo.doc_lint` (burn_down, burn_down_rewrite)
 - [[doc-lint-cli-and-rnd-gate]] — shared cli helpers and R&D gate 0. `cosa.repo.doc_lint` (cli, rnd_gate0)
 - [[doc-lint-pool-builder]] — Python docstring pool. `cosa.repo.doc_lint` (pool_builder)
 - [[doc-lint-dart-pairs]] — Dart before/after pairs. `cosa.repo.doc_lint` (dart_pairs)
@@ -613,7 +687,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[rest-data-v2-routing]] — the command registry, router client and prompt generator, and the request bearer token. `cosa.rest.v2` (registry, router_client, router_prompt_generator, request_context)
 - [[rest-data-v2-cache-and-sources]] — V2Cache, StageTrace, the near-match guard and source-document validation. `cosa.rest.v2` (cache, trace, near_match_guard, source_document)
 - [[agent-feedback-and-project-utils]] — Approval and rejection reading, project detection, Claude Code job notifications. `cosa.agents` (claude_code, utils)
-- [[agent-small-agents-and-helpers]] — Calendar, date-time and todo agents, runnable code, confirmation dialog, id generator. `cosa.agents` (agent_base, calendaring_agent, confirmation_dialog, date_and_time_agent, receptionist_agent, runnable_code, todo_list_agent, two_word_id_generator)
+- [[agent-small-agents-and-helpers]] — Calendar, date-time and todo agents, runnable code, id generator. `cosa.agents` (agent_base, calendaring_agent, date_and_time_agent, receptionist_agent, runnable_code, todo_list_agent, two_word_id_generator)
 - [[agent-voice-io-functions]] — Voice-first questions with terminal fallback, mode and job id switches. `cosa.agents` (utils)
 - [[bfe-data-model]] — Bug fix expediter state records, dead-job packaging and config. `cosa.agents` (bug_fix_expediter)
 - [[bfe-prompts-and-voice]] — Bug fix expediter agent prompts and voice and notify wrappers. `cosa.agents` (bug_fix_expediter)
@@ -725,7 +799,11 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[repo-tools-git-loc-delta-outputs]] — the daily LoC delta's console, JSON and CSV output, sidecar file and plot. `cosa.repo.git_loc_delta` (report_formatter, csv_writer, plotter)
 - [[repo-tools-coupling-census]] — the dated census of Lupin-specific assumptions: fixed-string needles over tracked files, a positive control and a stamped markdown table. `cosa.repo` (coupling_census)
 - [[repo-tools-code-health-settings]] — the per-repo code-health keys in the INI and their readers: detection on blank, refusals that name the key. `cosa.repo` (code_health_settings)
+- [[repo-tools-code-health-gate-settings]] — the per-repo merge gate, model transport, repo name and index skip readers. `cosa.repo` (code_health_settings), `cosa.repo.symindex` (spec)
+- [[code-health-onboarding]] — the command that onboards a repo: settings, registry rows, compose mounts, ledger and hooks. `lupin_mcp` (code_health_onboard)
+- [[code-health-offboarding]] — the command that takes a repo off code health: keys, registry rows, compose mounts and hooks; no data or cron line is deleted. `lupin_mcp` (code_health_offboard)
 - [[repo-tools-code-health-repo-context]] — the repo context of one checkout, and which languages the duplicate check judges for a repo. `cosa.repo` (code_health_settings)
+- [[repo-tools-docstring-presence]] — the functions and classes a change adds with no docstring, asked by the merge gate and the onboarded commit hook. `cosa.repo` (docstring_presence)
 - [[repo-tools-seam-contracts]] — the eight code-health seams, one contract paragraph each, with the defaults a test pins to base-sha literals. `cosa.repo` (seam_contracts)
 - [[reuse-ledger-sync-and-drift-check]] — writes a repo's Jev ledger limit row from its INI key and fails loud on any drift. A drifted key refuses a live Jev run. `lupin_mcp` (reuse_ledger_sync)
 - [[repo-tools-loc-cli-entrypoints]] — the four line-count command lines, their flags, default output paths and exit codes. `cosa.repo` (run_branch_analyzer, run_directory_analyzer, run_git_loc_delta, run_git_loc_delta_global)
@@ -745,6 +823,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[repo-tools-symindex-labelled-run]] — the twin-group split and the join of answered pairs to the negatives record. `cosa.repo.symindex` (stage2_split, labelled_set)
 - [[repo-tools-symindex-repair-check]] — replaying a missed reuse receipt before and after a summary rewrite. `cosa.repo.symindex` (repair_check)
 - [[repo-tools-symindex-vectors-refresh]] — the daily vector refresh job and the purpose-line and vector build it runs. `cosa.repo.symindex` (vector_refresh, candidate_build)
+- [[repo-tools-symindex-purpose-writers]] — the bounded Claude Code or agy purpose-line writer and the reply reader. `cosa.repo.symindex` (candidate_build)
 - [[repo-tools-symindex-vectors-status]] — the stale-vector-set check and its status file and store row. `cosa.repo.symindex` (vector_status)
 - [[repo-tools-candidate-ranking]] — candidate shortlist ranking: identifier splitting, BM25, rank fusion, the wiki page list and error codes. `cosa.repo.symindex.candidates` (bm25, rank_fusion, identifier_split, wiki_list, errors)
 - [[repo-tools-candidate-vector-store]] — the sealed on-disk vector set, its hashes, swap-in and load checks. `cosa.repo.symindex.candidates` (vector_store)
@@ -800,7 +879,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[rest-job-health-rules]] — the health states of a background job: silence, strip of recent attempts, reasons and the full assessment. `cosa.rest` (job_health)
 - [[rest-job-health-debts]] — scan debt and fix debt tests, clears-in estimate and freshness for the behind state. `cosa.rest` (job_health)
 - [[rest-job-registry]] — loading and checking the job registry, run-time overrides and the installed crontab schedule. `cosa.rest` (job_registry)
-- [[rest-job-service-assessment]] — the service that assesses every registered job and builds the jobs summary response. `cosa.rest` (job_service)
+- [[rest-job-service-assessment]] — the service that assesses every registered job and builds the jobs summary response, and the one-job check after a deploy. `cosa.rest` (job_service), `lupin_mcp` (job_check)
 - [[rest-job-service-run-now]] — building a job's run command and the operator's Run now action. `cosa.rest` (job_service)
 - [[rest-routers-job-summary-and-duplicate-check]] — the jobs summary and Run now endpoints plus the duplicate-check status routes. `cosa.rest` (routers.job_summary, routers.duplicate_check_status)
 - [[rest-routers-v2-ask-bodies]] — the typed request and reply bodies of the `/api/v2` doors. `cosa.rest.routers` (v2_ask)
@@ -828,6 +907,8 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[rest-core-persona-key-backfill]] — the sweep that canonicalizes persona keys on task-store rows. `cosa.rest` (persona_key_backfill)
 - [[rest-core-podcast-door]] — the podcast proxy's document check, refusals and judged copy. `cosa.rest` (podcast_proxy)
 - [[rest-core-podcast-cards]] — the approved-job card's payload, wording and state words, the default yes and the dry-run switch. `cosa.rest` (podcast_proxy, approved_jobs)
+- [[rest-services-vm-ticket-copier-door]] — the create and close exemptions the task store gives the test-VM ticket copier. `cosa.rest` (task_store_rules, task_approval_settings)
+- [[rest-dm-cross-host-addressing]] — routing a `<persona>@<host>` DM to the relay mailbox, this host or a refusal. `cosa.rest` (dm_address, routers.dm)
 - [[approved-job-door]] — one door for any registered job kind: a session proposes, the recipient's yes starts the job as that person. `cosa.rest` (approved_jobs, routers.approved_jobs)
 - [[approved-job-viewer-doors]] — the doc viewer's check and start, where the click is the yes; the old `/api/podcast-proxy` URLs are gone. `cosa.rest` (routers.approved_jobs)
 - [[approved-job-start]] — how a yes on an approved-job card starts its job once: the answer door's refusal, the judge, the claim and the queue. `cosa.rest` (approved_jobs)
@@ -870,7 +951,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[audio-player-page]] — the player page's mini face and full face, and the query values it reads. `src/lupin_app/static/html`
 - [[web-client-render-items-request-chips]] — a manager's pending promote or demote request on a board row, with Approve and Deny and a header count badge. `src.lupin_app.static.js.multiplexer.render` (requestChips)
 - [[web-client-render-items-status-badges]] — poke mute switch, listener error badge, missed badge and truncated-board banner. `src.lupin_app.static.js.multiplexer.render` (pokeMuteSwitch, listenerErrorBadge, missedBadge, truncationBanner)
-- [[web-client-render-panes-modals-and-state]] — persisted open state of job buckets, the session rename dialog and the persona popover. `src.lupin_app.static.js.multiplexer.render` (jobsBucketExpand, sessionNameEditModal, personaModal)
+- [[web-client-render-panes-modals-and-state]] — persisted open state of job buckets and the persona popover. `src.lupin_app.static.js.multiplexer.render` (jobsBucketExpand, personaModal)
 - [[web-client-render-panes-section-chrome]] — section header with collapse chevron, visibility toolbar and top nav bar. `src.lupin_app.static.js.multiplexer.render` (sectionHeader, sectionToolbar, navBar)
 - [[web-client-render-panes-submit-and-qa]] — element builders for the Submit Agentic Jobs pane cards and the question pane. `src.lupin_app.static.js.multiplexer.render` (submitJobsChrome, qaChrome)
 - [[web-client-render-notifications-list]] — the notifications list and header renderers: sender cards, patch-or-replace repaint, Clear All. `src.lupin_app.static.js.multiplexer.render` (NotificationsListRenderer, NotificationsHeaderRenderer)
@@ -884,6 +965,13 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[rest-cron-job-switches]] — the on/off key of each scheduled job, its read and write module, the GET and PUT endpoint and the legacy accordion. `cosa.rest` (cron_job_switches, routers.cron_jobs)
 - [[cc-hook-cron-switch-guard]] — the PreToolUse guard and the pre-commit check that stop a hand edit of a scheduled-job switch. `lupin_cli.claude_code.hooks.lib` (cron_switch_guard, cron_switch_commit_check)
 - [[web-client-render-chrome-and-settings]] — the nav bar, section toolbar, debug, filter settings and system status panes. `src.lupin_app.static.js.multiplexer.render` (NavBarRenderer, SectionToolbarRenderer, DebugPanelRenderer, FilterSettingsRenderer, SystemStatusRenderer)
+- [[agent-stale-server-advice]] — the plain-words advice for a job error caused by a server running older code than the files on disk. `cosa.agents.shared` (stale_server)
+- [[cc-listener-sessions-script]] — the script that lists the server's WebSocket sessions for every account in a credentials file. `scripts` (cc_listener_sessions)
+- [[demo-builder-brief-and-card]] — the demo builder's model call, clarification card and settings. `cosa.agents.demo_builder` (brief, card, client, config)
+- [[demo-builder-folder-and-script-card]] — the demo builder's folder, scene list and the script card shown before recording. `cosa.agents.demo_builder` (folder, scenes, script_card, job)
+- [[demo-builder-exploration-pieces]] — the records and helpers of a scene exploration. `cosa.agents.demo_builder` (explore)
+- [[demo-video-replay-helpers]] — the script checks, settings and file helpers of the demo replay runner. `lupin_mcp.demo_video` (demo_replay, demo_script)
+- [[rest-websocket-session-refusal]] — the refusal of a session id held by another user. `cosa.rest` (websocket_manager)
 
 ## Draft slugs folded into written pages
 

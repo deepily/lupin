@@ -81,7 +81,7 @@ class ModelPrice:
 # 10% premium DOES NOT APPLY to us — global is both the only servable endpoint
 # and the cheapest one.
 CLAUDE_OPUS_4_8 = ModelPrice(
-    model_id            = "claude-opus-4-8",
+    model_id            = "claude-opus-4-8",  # model-literal: price entry for one specific id
     usd_per_mtok_input  = 5.00,
     usd_per_mtok_output = 25.00,
     source_url          = "https://platform.claude.com/docs/en/about-claude/pricing",

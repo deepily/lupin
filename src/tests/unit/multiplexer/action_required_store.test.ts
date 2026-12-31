@@ -380,7 +380,7 @@ test("360de81b: two prompts — only the first counts down; the queued one has n
   assert.equal(ctx.store.getById("ar2")!.expires_at, null);
 });
 
-test("360de81b: the countdown starts at ACTIVATION, not at arrival — a stale or malformed timestamp does not move it (legacy activateNextNotification :21467)", async () => {
+test("360de81b + 43534691: the countdown starts at ACTIVATION but ends at the server's deadline, timeout_seconds from arrival — the timestamp field moves neither", async () => {
   const ctx = setup({ now: 1_000_000 });
   emitArPrompt(ctx.bus, { id_hash: "ar1", message: "p1", response_requested: true, timeout_seconds: 30, timestamp: new Date(0).toISOString() });
   emitArPrompt(ctx.bus, { id_hash: "ar2", message: "p2", response_requested: true, timeout_seconds: 60, timestamp: "garbage-not-a-date" });
@@ -390,7 +390,8 @@ test("360de81b: the countdown starts at ACTIVATION, not at arrival — a stale o
   const before = ctx.events.length;
   ctx.timeouts.fireAll();                                          // ar1's grace ends → ar1 leaves → ar2 activates
   assert.equal(ctx.store.getById("ar1"), undefined);
-  assert.equal(ctx.store.getById("ar2")!.expires_at, 1_020_000 + 60_000, "ar2's countdown starts when it reaches the slot");
+  assert.equal(ctx.store.getById("ar2")!.expires_at, 1_000_000 + 60_000,
+    "ar2 waited 20 s in the queue, so it shows the 40 s the server still gives it, not a fresh 60 s");
   assert.equal(ctx.timers.pending(), 1, "ar2 now ticks");
   const kinds = ctx.events.slice(before).map(e => [e.payload.changeKind, e.payload.id_hash]);
   assert.deepEqual(kinds, [["removed", "ar1"], ["activated", "ar2"]]);
@@ -875,14 +876,17 @@ test("bcf15f08: the store's surface is UNCHANGED — a new member must be classi
   // Also here: dismissAndAwait posts a dismissal and no answer. The cancel tests guard its rejection.
   // submitAndAwait is the one POST behind respondAndAwait and dismissAndAwait. It is the answer
   // path and it keeps their guard: a rejection marks the card failed and re-throws.
+  // Row 431fa814 added: recordTypedText, typedDefault and typedText only keep text. submitTyped is an
+  // answer path: a refusal warns and the card's reply names the text, since the card has expired.
+  // Row d0fbb53e added: expirySubmitted and submittedAtExpiry only record that an expiry posted.
   const EXPECTED = [
     "activateHead", "api", "applyContextForecast", "audioControl", "audioPausedByPrompt", "bus", "clearIntervalFn",
     "clearTimeoutFn", "clockOffset",
     "constructor", "dismissAndAwait", "disposeForTesting", "emit", "emitCountdown", "emitWithDetails", "entries",
-    "expireEntry", "freezeAll", "getById", "hydrateAwaiting", "ingest", "list", "nowFn", "onConnectionState",
-    "onExpired", "onQueueUpdate", "onResponded", "onSysTimeUpdate", "persist", "recordStep",
+    "expireEntry", "expirySubmitted", "freezeAll", "getById", "hydrateAwaiting", "ingest", "list", "nowFn", "onConnectionState",
+    "onExpired", "onQueueUpdate", "onResponded", "onSysTimeUpdate", "persist", "recordStep", "recordTypedText", "reportRefusedText", "submitTyped", "typedDefault", "typedText",
     "removeEntry", "respondAndAwait", "restore", "retire", "setIntervalFn", "setTimeoutFn",
-    "startInterval", "stopInterval", "storage", "submitAndAwait", "subscribe", "thawAll", "tick", "togglePause",
+    "startInterval", "stopInterval", "storage", "submitAndAwait", "submittedAtExpiry", "subscribe", "thawAll", "tick", "togglePause",
     "ttsHoldsHead", "ttsSlot", "unsubscribers",
   ].sort();
 
@@ -946,7 +950,7 @@ test("360de81b: countdown reaches zero — expired for 600 ms, then the card lea
   assert.deepEqual(ctx.timeouts.delays(), [600]);
   ctx.timeouts.fireAll();
   assert.equal(ctx.store.getById("ar1"), undefined);
-  assert.equal(ctx.store.getById("ar2")!.expires_at, 1_031_000 + 60_000);
+  assert.equal(ctx.store.getById("ar2")!.expires_at, 1_000_000 + 60_000, "row 43534691: ar2 counts to its server deadline, from arrival");
 });
 
 test("360de81b: the server's notification_expired removes the ACTIVE card whatever its countdown shows (María's rule; legacy handleNotificationExpired :24591)", () => {
@@ -1081,6 +1085,64 @@ test("360de81b: the connection freeze touches only the active card — a queued 
   const before = ctx.events.length;
   ctx.bus.emit({ type: "connection_offline", payload: { ts: 0, transport: "QueueTransport" }, source: "test", ts: 0 });
   assert.deepEqual(ctx.events.slice(before).map(e => [e.payload.changeKind, e.payload.id_hash]), [["offline-frozen", "ar1"]]);
+});
+
+// ===========================================================================
+// row bd7f0fd7 — a card whose deadline passed while it waited never activates
+// (legacy dropQueuedActionRequired)
+// ===========================================================================
+
+const kinds = (ctx: ReturnType<typeof setup>, from: number): string[] =>
+  ctx.events.slice(from).map(e => `${e.payload.changeKind}:${e.payload.id_hash}`);
+
+test("bd7f0fd7: a queued card whose deadline is exactly now is retired as expired, and the next card activates", async () => {
+  const ctx = setup({ now: 1_000_000 });
+  emitArPrompt(ctx.bus, { id_hash: "ar1", response_requested: true, timeout_seconds: 90 });
+  emitArPrompt(ctx.bus, { id_hash: "ar2", response_requested: true, timeout_seconds: 60, response_default: "no" });
+  emitArPrompt(ctx.bus, { id_hash: "ar3", response_requested: true, timeout_seconds: 120 });
+  await ctx.store.respondAndAwait("ar1", "yes");
+  ctx.setNow(1_060_000);
+  const late = ctx.store.getById("ar2")!;
+  const before = ctx.events.length;
+  let seen: { state: string; response: unknown } | null = null;
+  ctx.bus.on<StoreActionRequiredChangedPayload>("store_action_required_changed", (e) => {
+    if (e.payload.changeKind !== "expired") return;
+    const item = ctx.store.getById(e.payload.id_hash)!;
+    seen = { state: item.state, response: item.response };
+  });
+  ctx.timeouts.fireAll();
+  assert.deepEqual(kinds(ctx, before), ["removed:ar1", "expired:ar2", "removed:ar2", "activated:ar3"]);
+  assert.deepEqual(seen, { state: "expired", response: "no" }, "filed with its default");
+  assert.equal(late.expires_at, null);
+  assert.deepEqual(ctx.store.list().map(i => i.id_hash), ["ar3"]);
+  assert.equal(ctx.store.getById("ar3")!.expires_at, 1_000_000 + 120_000);
+  assert.equal(ctx.timers.pending(), 1, "only ar3 counts down");
+});
+
+test("bd7f0fd7: a queued card one millisecond before its deadline still activates", async () => {
+  const ctx = setup({ now: 1_000_000 });
+  twoCards(ctx);
+  await ctx.store.respondAndAwait("ar1", "yes");
+  ctx.setNow(1_059_999);
+  ctx.timeouts.fireAll();
+  assert.equal(ctx.store.getById("ar2")!.expires_at, 1_060_000);
+});
+
+test("bd7f0fd7: the deadline is judged on the server clock", async () => {
+  const ctx = setup({ now: 1_000_000 });
+  twoCards(ctx);
+  await ctx.store.respondAndAwait("ar1", "yes");
+  ctx.bus.emit({ type: "sys_time_update", payload: { serverTime: 1_060_000 }, source: "test", ts: 0 });
+  ctx.timeouts.fireAll();
+  assert.deepEqual(ctx.store.list(), [], "the local clock says 60 s left; the server's says none");
+});
+
+test("bd7f0fd7: a card arriving with no time left is retired at once and is never announced as added", () => {
+  const ctx = setup({ now: 1_000_000 });
+  emitArPrompt(ctx.bus, { id_hash: "ar1", response_requested: true, timeout_seconds: 0 });
+  assert.deepEqual(kinds(ctx, 0), ["expired:ar1", "removed:ar1"]);
+  assert.deepEqual(ctx.store.list(), []);
+  assert.equal(ctx.timers.pending(), 0);
 });
 
 // ===========================================================================
@@ -1226,4 +1288,82 @@ test("respondAndAwait sends the input route beside the answer, and nothing when 
     { notification_id: "ar1", response_value: "yes", input_route: "click" },
     { notification_id: "ar2", response_value: "no" },
   ]);
+});
+
+// ===========================================================================
+// Row 431fa814 — typed-but-unsent text is submitted when an open-ended card expires
+// ===========================================================================
+
+function typedCard(response_type: "open_ended" | "yes_no" = "open_ended") {
+  const ctx = setup({ now: 1_000_000 });
+  emitArPrompt(ctx.bus, { id_hash: "t1", message: "Name?", response_requested: true, response_type, timeout_seconds: 30 });
+  const expire = (): void => ctx.bus.emit({ type: "notification_expired", payload: { notification_id: "t1" }, source: "test", ts: 0 });
+  const sent   = (): unknown[] => ctx.postCalls.map((c) => (c.body as { response_value?: unknown }).response_value);
+  return { ...ctx, expire, sent };
+}
+
+test("431fa814: the local countdown submits the typed text once, and the server event adds no second POST", () => {
+  const ctx = typedCard();
+  ctx.store.recordTypedText("t1", " Ada ");
+  ctx.setNow(1_000_000 + 30_000);
+  ctx.timers.fireAll();
+  ctx.expire();
+  assert.deepEqual(ctx.sent(), ["Ada"]);
+  assert.equal(ctx.store.getById("t1")!.response, "Ada");
+  assert.equal(ctx.store.typedDefault("t1"), "Ada", "kept for the sender card, which may expire later");
+});
+
+test("431fa814: blank text, another card type and an unknown id submit nothing", () => {
+  const blank = typedCard();
+  blank.store.recordTypedText("t1", "   ");
+  blank.store.recordTypedText("nope", "x");
+  blank.expire();
+  assert.deepEqual(blank.sent(), []);
+  assert.equal(blank.store.typedDefault("nope"), null);
+  const yesNo = typedCard("yes_no");
+  yesNo.store.recordTypedText("t1", "maybe");
+  yesNo.expire();
+  assert.deepEqual(yesNo.sent(), []);
+});
+
+test("431fa814: a sent answer, or an answer elsewhere, forgets the typed text", async () => {
+  const own = typedCard();
+  own.store.recordTypedText("t1", "Ada");
+  await own.store.respondAndAwait("t1", "Ada");
+  assert.equal(own.store.typedDefault("t1"), null);
+  const other = typedCard();
+  other.store.recordTypedText("t1", "Ada");
+  other.bus.emit({ type: "notification_responded", payload: { notification_id: "t1" }, source: "test", ts: 0 });
+  assert.equal(other.store.typedDefault("t1"), null);
+});
+
+test("431fa814: an expiry while the answer is in flight posts nothing more; a failed answer is submitted again", async () => {
+  const flying = typedCard();
+  flying.store.recordTypedText("t1", "Ada");
+  const release = flying.holdPosts();
+  const answer  = flying.store.respondAndAwait("t1", "Ada");
+  flying.expire();
+  release();
+  await answer;
+  assert.equal(flying.postCalls.length, 1);
+  const failed = typedCard();
+  failed.store.recordTypedText("t1", "Ada");
+  failed.setPostRejects(true);
+  await assert.rejects(failed.store.respondAndAwait("t1", "Ada"));
+  failed.expire();
+  assert.deepEqual(failed.sent(), ["Ada", "Ada"]);
+});
+
+test("431fa814: a refused late submission is warned about and does not throw", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const ctx  = typedCard();
+  ctx.store.recordTypedText("t1", "Ada");
+  ctx.setPostRejects(true);
+  const refused: unknown[] = [];
+  ctx.bus.on("store_typed_default_refused", (e) => refused.push(e.payload));
+  ctx.expire();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(warn.mock.callCount(), 1);
+  assert.deepEqual(refused, [ { id_hash: "t1", text: "Ada" } ]);
+  assert.equal(ctx.store.typedDefault("t1"), null);
 });

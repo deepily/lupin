@@ -16,6 +16,7 @@ import sys
 
 from cosa.repo import code_health_settings as chs
 from cosa.rest import job_registry
+from cosa.utils.csv_text import split_csv
 from lupin_mcp import reuse_ledger as rl
 
 CREATED   = "created"
@@ -111,11 +112,15 @@ def repo_name_of( root ):
 
     Ensures:
         - returns lupin for a directory with the Lupin source layout, whatever its folder is called
-        - otherwise returns the name of the checkout's fleet data folder, so a worktree answers with its main repo's name
+        - otherwise returns what checkout_repo_name finds among the names in `external repos`, so a worktree answers with
+          its main repo's name and a clone in a renamed folder is found by its origin remote
+        - the data folder, and so the ledger, stays named after the checkout's folder
+        - reads `external repos` from the INI file on disk, as the shadow audit reads its keys; never raises
     """
     from cosa.repo.symindex.spec import is_lupin_tree
-    from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
-    return chs.DEFAULT_REPO if is_lupin_tree( root ) else fleet_data_root( root ).name
+    if is_lupin_tree( root ): return chs.DEFAULT_REPO
+    from cosa.repo.symindex.librarian_tick import read_stripped
+    return chs.checkout_repo_name( root, split_csv( read_stripped( "external repos" ) ) )
 
 
 def check_repo( config, name, path=None ):

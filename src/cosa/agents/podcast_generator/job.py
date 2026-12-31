@@ -26,7 +26,7 @@ from typing import Optional, List
 import cosa.utils.util as cu
 from cosa.agents.agentic_job_base import AgenticJobBase
 from cosa.agents.podcast_generator.length import validate_length
-from cosa.agents.podcast_generator.script_types import apply_script_type, get_profile, validate_review
+from cosa.agents.podcast_generator.script_types import REVIEW_ONE_SHOT, apply_script_type, get_profile, validate_review
 from cosa.rest.job_state import JobState
 
 
@@ -132,6 +132,19 @@ class PodcastGeneratorJob( AgenticJobBase ):
         self.audio_path    = None
         self.script_path   = None
         self.cost_summary  = None
+
+    def effective_review_request( self ) -> Optional[ str ]:
+        """
+        The review mode this run asks for: one_shot when the job may not ask anyone, else its own.
+
+        Requires:
+            - self.interactive is a bool (the base class sets it; the factory stamps it from the submit)
+
+        Ensures:
+            - returns REVIEW_ONE_SHOT when self.interactive is False, whatever review was requested
+            - returns self.review otherwise, None meaning the script type's own default
+        """
+        return self.review if self.interactive else REVIEW_ONE_SHOT
 
     @property
     def last_question_asked( self ) -> str:
@@ -268,7 +281,7 @@ class PodcastGeneratorJob( AgenticJobBase ):
                 config,
                 config_mgr,
                 script_type      = self.script_type,
-                review           = self.review,
+                review           = self.effective_review_request(),
                 audience         = self.audience,
                 audience_context = self.audience_context,
                 length           = self.length,

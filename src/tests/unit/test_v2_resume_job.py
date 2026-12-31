@@ -264,10 +264,10 @@ async def test_overrides_reach_the_factory_and_none_ones_are_dropped():
 @pytest.mark.asyncio
 async def test_all_three_overrides_are_forwarded_together():
     with patch( FACTORY, return_value=_job() ) as factory:
-        await _call( "bfe-1a2b3c4d", lead_model_override="claude-opus-4-7",
-                     worker_model_override="claude-sonnet-4-6", thinking_effort="max" )
+        await _call( "bfe-1a2b3c4d", lead_model_override="stub-opus-a",
+                     worker_model_override="stub-sonnet-a", thinking_effort="max" )
     assert factory.call_args.kwargs[ "args_overrides" ] == {
-        "lead_model_override": "claude-opus-4-7", "worker_model_override": "claude-sonnet-4-6",
+        "lead_model_override": "stub-opus-a", "worker_model_override": "stub-sonnet-a",
         "thinking_effort": "max" }
 
 

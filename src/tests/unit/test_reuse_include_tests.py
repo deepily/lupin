@@ -3,11 +3,13 @@ The include_tests argument of the reuse search: off by default, sweep-only when 
 """
 import asyncio
 import json
+import types
 
 import pytest
 
 from cosa.repo.symindex import build as bd
 from lupin_mcp import cosa_voice_mcp as cvm
+from lupin_mcp import reuse_ledger as rl
 from lupin_mcp import reuse_tools as rt
 from tests.unit.include_tests_helpers import AllReuse, HELPER_ID, ctx_of, tests_env      # noqa: F401  (tests_env is a fixture)
 from tests.unit.test_reuse_pack_route import no_jev_key, receipt_of                              # noqa: F401
@@ -98,19 +100,27 @@ def test_an_include_tests_call_sizes_the_live_attempt_limit_by_the_searchable_pl
     monkeypatch.setattr( rt.jev_transport, "has_key", lambda: True )
     monkeypatch.setattr( rt, "LiveJevTransport", lambda budget, transient: ( budgets.append( budget.limit ), Recorder() )[ 1 ] )
     monkeypatch.setattr( rt, "call_budget_cap_for", lambda n: ( sizes.append( n ), 77777 )[ 1 ] )
+    monkeypatch.setattr( rt, "_live_budget", lambda ctx, attempts=None: types.SimpleNamespace( limit=ctx.call_budget if attempts is None else attempts ) )
     ctx = ctx_of( tests_env, None )
+    ctx.sweeper = rt.sweep                                                             # only a packed context builds a live transport
     rt.prepare( ctx )
     assert sizes == [] and budgets == [ ctx.call_budget ]                              # default: the context's own budget, the cap function never asked
     ctx = ctx_of( tests_env, None )
+    ctx.sweeper = rt.sweep
     rt.prepare( ctx, include_tests=True )
     main  = bd.read_header( bd.current_generation( tests_env[ 2 ] ) )[ "counts" ][ "searchable" ]
     tests = bd.read_header( bd.current_generation( tests_env[ 2 ] / "tests" ) )[ "counts" ][ "searchable" ]
     assert tests == 1 and sizes == [ main + tests ] and budgets[ -1 ] == 77777
 
 
-def test_a_live_budget_takes_the_attempts_it_is_given_on_both_paths( tests_env ):
+def test_a_live_budget_takes_the_attempts_it_is_given( tests_env, tmp_path ):
     ctx = ctx_of( tests_env, None )
-    assert rt._live_budget( ctx ).limit == ctx.call_budget and rt._live_budget( ctx, 12 ).limit == 12
+    ctx.sweeper, ctx.token_ceiling = rt.sweep, 1_000
+    ctx.ledger = rl.AccountLedger.create( tmp_path / "ledger.jsonl", limit_tokens=10_000, by="test", why="fixture" )
+    ctx.run_name = "own"
+    assert rt._live_budget( ctx ).limit == ctx.call_budget
+    ctx.run_name = "given"
+    assert rt._live_budget( ctx, 12 ).limit == 12
 
 
 def test_a_failed_tests_build_leaves_the_index_stale( tests_env, monkeypatch ):

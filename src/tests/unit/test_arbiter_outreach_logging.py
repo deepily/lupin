@@ -74,6 +74,8 @@ def _job( gw=None, log=None, notify=None, **overrides ):
 # ── module helpers: default log fn + EDT/minutes formatters ──────────────────
 
 def test_default_log_fn_emits_one_json_line( capsys ):
+    _default_log_fn( "warm_up" )        # the first call may load the configuration, which prints its own banner
+    capsys.readouterr()
     _default_log_fn( "arbiter_outreach", kind="stuck_poke", recipients=[ "P" ] )
     line = json.loads( capsys.readouterr().out.strip() )
     assert line[ "service" ] == "heartbeat-arbiter" and line[ "event" ] == "arbiter_outreach"

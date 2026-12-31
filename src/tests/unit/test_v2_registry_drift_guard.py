@@ -215,6 +215,37 @@ INITIAL_DETECTION_EXEMPTIONS = {
             "absent from CARD_LABELS, so no confirmation card offers it either. Hence it waives "
             "'prompt', 'training' and 'card'.",
     },
+    "agent router go to demo narration": {
+        "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
+        "reason":
+            "Never reached by initial router detection; it buys text-to-speech, so Rick ruled that "
+            "only the Narrate click starts it (row 98243a56, decision 1). The click posts to "
+            "/api/demo-videos/{video_id}/narrate, which submits the command by name. There is no "
+            "utterance to route and no confirmation card. Hence it waives 'prompt', 'training' and 'card'.",
+    },
+    "agent router go to demo builder": {
+        "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
+        "reason":
+            "Never reached by initial router detection; it reads a feature on bounded Claude Code and "
+            "sends a clarification card, so only an admin person's submit by name builds it (row "
+            "e33d7c42, slice 3 of the demo builder plan). A spoken brief is a later slice. There is no "
+            "utterance to route and no confirmation card. Hence it waives 'prompt', 'training' and 'card'.",
+    },
+    "agent router go to process explainer": {
+        "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
+        "reason":
+            "Never reached by initial router detection; a Claude session starts it through the request card or "
+            "by name (row 9993fe2e, step 5.1 of the process explainer plan). Rick adds it to the voice router "
+            "himself, once it works end to end. There is no utterance to route and no confirmation card. Hence "
+            "it waives 'prompt', 'training' and 'card'.",
+    },
+    "agent router go to host run follower": {
+        "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
+        "reason":
+            "Never reached by initial router detection; it starts a run on the VM host, so only an admin person's "
+            "submit or click on a request card builds it (row a38f4c8b). There is no utterance to route and no "
+            "confirmation card. Hence it waives 'prompt', 'training' and 'card'.",
+    },
     "agent router go to principle extractor": {
         "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
         "reason":

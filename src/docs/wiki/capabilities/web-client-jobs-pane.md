@@ -2,7 +2,7 @@
 capability: web-client-jobs-pane
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - src.lupin_app.static.js.multiplexer.render.BackgroundJobsRenderer.BackgroundJobsRendererImpl@7a0338432f
+  - src.lupin_app.static.js.multiplexer.render.BackgroundJobsRenderer.BackgroundJobsRendererImpl@3d9acc36d5
   - src.lupin_app.static.js.multiplexer.render.BackgroundJobsRenderer.createBackgroundJobsRenderer@5fb9926bb5
   - src.lupin_app.static.js.multiplexer.render.BackgroundJobsRenderer.runNowPath@911df302b4
   - src.lupin_app.static.js.multiplexer.render.BackgroundJobsRenderer.runNowFailureText@52db6c247f
@@ -23,7 +23,7 @@ The collapsible section in the multiplexer that shows the one jobs list. The Sch
 - A refresh that returns after `unmount` is dropped.
 - `unmount` stops the poll, then calls `teardownScaffold` ([[web-client-render-dom-and-doc-links]]) to remove the collapse listener and clear the root. Calling it twice is safe.
 - The pane works out no health itself. The server's summary decides the states, and the operator flag decides whether Run now shows.
-- `runNowPath` is `/api/jobs/<job>/run`, with `?target=` for a target. The Run now action posts there and reports the start time and process id.
+- `runNowPath` is `/api/jobs/<job>/run`, with `?target=` for a target. The Run now action posts there and reports the start time and process id. A `sent_to_host` reply reads as sent to the host. When the summary carries `run_now_off`, that sentence replaces each Run now button.
 - `runNowFailureText` turns 403, 404, 409 and 422 into plain sentences and shows the status for anything else.
 - `publishOnWindow` copies the approve-link helpers onto `LUPIN_APPROVE_LINK` on a window, because the notification script is a classic script that cannot import. It runs once at load on the global object.
 

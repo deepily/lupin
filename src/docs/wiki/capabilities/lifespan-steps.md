@@ -15,8 +15,8 @@ pins:
   - lupin_app.lifespan_steps.init_commons@09de028eab
   - lupin_app.lifespan_steps.start_websocket_maintenance_tasks@c5a6fbd19e
   - lupin_app.lifespan_steps.start_notification_sweep_task@d9254f3b5e
-  - lupin_app.lifespan_steps.schedule_all_clear@4ea46590f4
-  - lupin_app.lifespan_steps.print_all_clear_receipt@e433965323
+  - lupin_app.lifespan_steps.schedule_all_clear@ba76982fad
+  - lupin_app.lifespan_steps.print_all_clear_receipt@f4cc82677d
   - lupin_app.lifespan_steps.record_clean_shutdown@688f951127
   - lupin_app.lifespan_steps.cancel_background_task@ac52604348
   - lupin_app.lifespan_steps.shutdown_fcm_wake@38f5890955

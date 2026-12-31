@@ -2,7 +2,7 @@
 capability: rest-routers-job-control-and-history
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.rest.routers.queues.cancel_job@0b35accfde
+  - cosa.rest.routers.queues.cancel_job@7bcbfd2114
   - cosa.rest.routers.queues.send_job_message@5d42595342
   - cosa.rest.routers.queues.get_job_interactions@612b661ae2
   - cosa.rest.routers.queues.get_job_history@8965d63c4c
@@ -33,4 +33,5 @@ The per-job doors of `routers/queues.py`, plus the five retired doors that now a
 
 ## Invariants
 - Cancelling a queued job also marks its history row cancelled, so a restart does not run it.
+- When that write fails, the job goes back to its place and `cancel_job` answers 500 naming it.
 - `get_job_history` refuses a `user_filter` you may not use with 403, and does not narrow it.

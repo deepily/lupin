@@ -5,7 +5,7 @@ pins:
   - scripts.arm_forecast_pairs.add_missing_columns@81c1da4734
   - scripts.arm_forecast_pairs.archive_ids@f0114b6c7e
   - scripts.arm_forecast_pairs.eligible_without_meaning@0e60805269
-  - scripts.arm_forecast_pairs.forecast_all@e2326739a0
+  - scripts.arm_forecast_pairs.forecast_all@e0a138878e
   - scripts.arm_forecast_pairs.full_sample@5ae9b16224
   - scripts.arm_forecast_pairs.import_live@6a5c9a71c1
   - scripts.arm_forecast_pairs.main@71b6fd13c1
@@ -22,7 +22,7 @@ pins:
 `src/scripts/arm_forecast_pairs.py` runs every forecasting arm on a scratch copy of the archive, for [[judge-validation]]. The live database is only read. The third stage is [[forecast-pairs-output-stage]].
 
 ## What it does
-- `forecast` (`run_forecast`): `prepare_work` copies the run 2 database and vector cache. `add_missing_columns` and `import_live` bring the copy up to date. `forecast_all` runs each missing forecast.
+- `forecast` (`run_forecast`): `prepare_work` copies the run 2 database and vector cache. `add_missing_columns` and `import_live` bring the copy up to date. `forecast_all` runs each missing forecast. Both principles arms take their version suffix from `principles_forecast.version_suffix()`, and a progress line prints after every hundredth card and after the last.
 - The cards are `archive_ids` and `sample_open_ids`. `matched_budget` measures the evidence budget the principles arm uses.
 - `full` (`run_full`): two full-reply arms on a seeded sample from `full_sample`. `record_sample` writes the sample down before any model call.
 - `store_of` builds the answer history arm's case store. `eligible_without_meaning` replaces its eligibility rule.

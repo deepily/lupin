@@ -38,7 +38,7 @@ from cosa.agents.tfe_to_cc.prompts.output_contract import (
 
 
 CONTAINER        = "lupin-rest-test"
-MODEL            = "claude-sonnet-4-6"      # testing mode per user note; real runs default to opus-4-7
+MODEL            = "claude-sonnet-4-6"      # testing mode per user note; real runs default to opus-4-7  # model-literal: measured live-run harness pinned to one model
 MAX_TURNS        = 20
 WALL_CLOCK_LIMIT = 300                        # seconds
 EXECUTION_LOG    = (

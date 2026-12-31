@@ -85,7 +85,7 @@ def ask_for_a_job(
           so an outage also answers 404 and writes no card
         - 409 waiting_card, with card_id beside the code, while a card of this kind for this file and these bytes waits
         - otherwise inserts one card addressed to the recipient, whose payload is approved_card_payload( ... ), whose default
-          answer is yes after the ask timeout, and returns { card_id, expires_at }
+          answer and timeout are the kind's: yes after the ask timeout, or no for a kind only a click starts, and returns { card_id, expires_at }
         - never looks up an operator: the recipient is the address the session sent
         - the card is pushed only after the insert has committed; a failed push still returns the card id
     """
@@ -118,7 +118,7 @@ def ask_for_a_job(
         if waiting is not None:
             raise HTTPException( status_code=409, detail={ **proxy.refusal_detail( "waiting_card", f"A {kind.name} card for this file is already waiting for an answer: {waiting.id}. Use it, or let it expire." ), "card_id": str( waiting.id ) } )
         sender_id  = seat.get( "sender_id" ) or promotion_gate.promotion_ask_sender_id( session_id )
-        expires_at = now + timedelta( seconds=proxy.ASK_TIMEOUT_SECONDS )
+        expires_at = now + timedelta( seconds=kind.answer_seconds )
         card = cards.create_notification(
             sender_id          = sender_id,
             sender_persona     = persona.get( "name" ) if persona is not None else None,
@@ -131,8 +131,8 @@ def ask_for_a_job(
             abstract           = abstract,
             response_requested = True,
             response_type      = "yes_no",
-            response_default   = proxy.RESPONSE_DEFAULT,
-            timeout_seconds    = proxy.ASK_TIMEOUT_SECONDS,
+            response_default   = kind.card_default,
+            timeout_seconds    = kind.answer_seconds,
             expires_at         = expires_at,
             payload            = ask_payload,
         )
@@ -151,8 +151,8 @@ def ask_for_a_job(
             title              = kind.title,
             response_requested = True,
             response_type      = "yes_no",
-            response_default   = proxy.RESPONSE_DEFAULT,
-            timeout_seconds    = proxy.ASK_TIMEOUT_SECONDS,
+            response_default   = kind.card_default,
+            timeout_seconds    = kind.answer_seconds,
             human_only         = True,
             sender_id          = sender_id,
             voice_persona      = persona,

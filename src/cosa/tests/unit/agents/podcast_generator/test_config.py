@@ -16,6 +16,7 @@ import re
 import pytest
 
 import cosa.utils.util as cu
+from cosa.utils.model_spec import tier_model_id
 
 from cosa.agents.shared.config_loader import load_kwargs_from_ini
 from cosa.agents.podcast_generator.config import (
@@ -202,7 +203,7 @@ class TestPodcastConfigBasics:
 
     def test_defaults_and_host_names( self ):
         cfg = PodcastConfig()
-        assert cfg.script_model            == "claude-opus-5"      # read from the INI, not from code
+        assert cfg.script_model            == tier_model_id( "opus" )  # the INI key holds the tier name; the tier key holds the id
         assert cfg.length                  == "medium"
         assert cfg.audience                == "academic"
         assert cfg.target_languages        == [ "en" ]

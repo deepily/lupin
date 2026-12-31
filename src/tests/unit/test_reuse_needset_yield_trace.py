@@ -121,7 +121,7 @@ def test_trace_needs_keeps_the_head_when_the_stage_budget_ends_it_and_raises_any
 def charged( count ):
     """Return a work function that makes count counted model calls, as the trace does."""
     async def work():
-        for _ in range( count ): model_transport.CHARGE_HOOK( "claude-opus-5-5" )
+        for _ in range( count ): model_transport.CHARGE_HOOK( "stub-opus-a" )
         return { "ok": True }
     return work
 
@@ -219,7 +219,7 @@ def test_a_live_run_traces_the_needs_under_the_cap_and_closes_the_spend_run( tmp
     record, binary = quiet
     answers = { s: need( i ) for i, s in enumerate( record[ "yield" ][ "order" ] ) }
     async def trace( needs ):
-        for _ in needs[ :2 ]: model_transport.CHARGE_HOOK( "claude-opus-5-5" )
+        for _ in needs[ :2 ]: model_transport.CHARGE_HOOK( "stub-opus-a" )
         return [ trace_record( i, loss_trace.FOUND if i % 2 else loss_trace.NOT_RETRIEVED ) for i in range( len( needs ) ) ]
     out = yt.main( argv( tmp_path, "--cli-path", binary, "--live" ), deps_for( tmp_path, fake_parts( answers, trace ), close_run=lambda ctx: "run-y" ) )
     report = out[ "report" ]

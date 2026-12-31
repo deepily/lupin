@@ -18,8 +18,8 @@ from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock
 from cosa.repo.doc_lint import harness_cli
 from cosa.repo.doc_lint import model_transport as mt
 
-FABLE = "claude-fable-5-1"
-SONNET = "claude-sonnet-5-5"
+FABLE = "stub-fable-a"
+SONNET = "stub-sonnet-a"
 
 
 @pytest.fixture( autouse=True )
@@ -68,15 +68,15 @@ def test_a_restart_with_a_ledger_holding_n_rows_refuses_at_once_and_a_counter_in
 
 def test_each_model_id_has_its_own_count_and_an_uncapped_model_is_never_charged( tmp_path ):
     path = tmp_path / "calls.jsonl"
-    mt.set_budget( str( path ), { FABLE: 1, "claude-opus-5-5": 1 } )
+    mt.set_budget( str( path ), { FABLE: 1, "stub-opus-a": 1 } )
     transport = Transport()
     call( FABLE, transport )
-    call( "claude-opus-5-5", transport )
+    call( "stub-opus-a", transport )
     for _ in range( 3 ): call( SONNET, transport )
     with pytest.raises( mt.CallBudgetExceeded ): call( FABLE, transport )
-    with pytest.raises( mt.CallBudgetExceeded ): call( "claude-opus-5-5", transport )
-    assert transport.seen == [ FABLE, "claude-opus-5-5", SONNET, SONNET, SONNET ]
-    assert [ json.loads( l )[ "model" ] for l in path.read_text().splitlines() ] == [ FABLE, "claude-opus-5-5" ]
+    with pytest.raises( mt.CallBudgetExceeded ): call( "stub-opus-a", transport )
+    assert transport.seen == [ FABLE, "stub-opus-a", SONNET, SONNET, SONNET ]
+    assert [ json.loads( l )[ "model" ] for l in path.read_text().splitlines() ] == [ FABLE, "stub-opus-a" ]
 
 
 def test_a_call_that_fails_still_counts_because_it_was_charged_before_the_model_was_contacted( tmp_path ):

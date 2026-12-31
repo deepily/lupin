@@ -41,13 +41,14 @@ def scanned_lines( text ):
     return out
 
 
-def judge( text, receipts, searches, exclusions, rulings, root ):
+def judge( text, receipts, searches, exclusions, rulings, root, paid=None ):
     """
     Judge every scanned line of a document.
 
     Requires:
         - receipts, searches, exclusions and rulings are what receipts_by_id, searches_by_receipt, exclusions_by_symbol and parse_rulings return
         - root is a repository root
+        - paid is { receipt id: rulings already spent } by outcome lines outside text, or None for none
     Ensures:
         - returns { n, line, status, reasons, pairs } per scanned line; status is `accepted` or `refused`
         - a line that does not match the shape is refused with that reason and no pairs
@@ -56,7 +57,7 @@ def judge( text, receipts, searches, exclusions, rulings, root ):
         - each ruling on a receipt pays for one outcome line: once as many lines on the receipt have passed every check
           as there are rulings citing it, a later line on it that would pass is refused
     """
-    out, claimed = [], {}
+    out, claimed = [], dict( paid or {} )
     for s in scanned_lines( text ):
         o = s[ "outcome" ]
         if o is None: reasons, pairs = [ "the line does not match the REUSE-OUTCOME shape" ], []

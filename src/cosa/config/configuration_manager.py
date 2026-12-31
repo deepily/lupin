@@ -309,8 +309,9 @@ class ConfigurationManager():
             - 'default' section exists in configuration
             
         Ensures:
-            - All keys from 'default' section are added to current block
-            - Existing keys in current block are not overwritten
+            - A 'default' key is added when the block neither sets it nor inherits it
+            - A value the block sets or inherits is kept
+            - An immutable 'default' key (starting with '@_') replaces the block's value
             - Nothing happens if current block is 'default'
             
         Raises:
@@ -323,6 +324,9 @@ class ConfigurationManager():
         if self.config_block_id != "default":
 
             for key in self.config.options( "default" ):
+
+                # Inheritance has already run, so the block holds its own and its inherited values. Only an immutable key may replace one.
+                if self.config.has_option( self.config_block_id, key ) and not key.startswith( "@_" ): continue
 
                 if self.debug and self.verbose: print( "Inserting default key [{0}] = [{1}] into [{2}]".format( key, self.config.get( "default", key ), self.config_block_id ) )
                 self.config.set( self.config_block_id, key, self.config.get( "default", key ) )

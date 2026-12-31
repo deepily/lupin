@@ -2379,3 +2379,38 @@ class TestPreflightAssertGrantsOnTestDb:
     def test_a_cloud_backed_deployment_is_skipped_before_any_query( self, job, capsys ):
         self._run( job, report=self._report( [ ( "missing", "lupin_test", "gadgets", "SELECT" ) ] ), cloud=True )
         assert "cloud-backed" in capsys.readouterr().out
+
+
+@_stub_preflight
+@patch( "cosa.agents.test_suite.job.TestSuiteJob._run_suite" )
+@patch( "cosa.agents.test_suite.voice_io" )
+def test_two_runs_finishing_in_one_minute_each_keep_their_report( mock_voice_io, mock_run_suite, tmp_path, monkeypatch ):
+    """The report name carries the run id, so a later green run cannot replace a red one."""
+    from datetime import datetime
+    import cosa.agents.test_suite.job as job_module
+
+    class OneMinute( datetime ):
+        @classmethod
+        def now( cls, tz=None ):
+            return datetime( 2026, 12, 8, 12, 26, 5, tzinfo=tz )
+
+    monkeypatch.setattr( job_module, "datetime", OneMinute )
+    jobs = [ TestSuiteJob( user_id="u", user_email="u@example.com", session_id="s", test_types=[ "e2e" ] ) for _ in range( 2 ) ]
+    # Redirected only now: building a job reads the settings file under the real root.
+    monkeypatch.setattr( job_module.cu, "get_project_root", lambda: str( tmp_path ) )
+    mock_voice_io.notify = AsyncMock()
+    failure = { "classname": "m.C", "name": "test_x", "type": "FAILED", "message": "mock", "traceback": "" }
+    counts  = { "skipped": 0, "errors": 0, "log_path": "/tmp/test.log", "duration": 1.0, "failure_details": [ failure ] }
+
+    for job, passed in zip( jobs, ( 68, 50 ) ):
+        mock_run_suite.return_value = { **counts, "passed": passed, "failed": 1, "exit_code": 1 }
+        job.do_all()
+
+    assert len( list( ( tmp_path / "io" / "test-suite" ).glob( "*-remediation.json" ) ) ) == 2
+    reports = sorted( ( tmp_path / "io" / "test-suite" ).glob( "*-results.md" ) )
+    assert len( reports ) == 2, [ r.name for r in reports ]
+    for job, passed in zip( jobs, ( 68, 50 ) ):
+        report = tmp_path / "io" / job.artifacts[ "report_path" ]
+        assert job.id_hash.split( "::" )[ 0 ] in report.name
+        assert f"**Total**: {passed} passed" in report.read_text()
+

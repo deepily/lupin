@@ -123,8 +123,8 @@ fi
 # Row d7c018d6. The container keeps its own Claude Code login. Once it expires every Claude Code job
 # in the container fails, and the only cause the SDK reports is the word "success" (measured 2026-10-07:
 # the file was last written 2026-08-26 and its token ran out 2026-08-27). Section 5 above checks that the
-# file exists and nothing more. This reads the expiry field and nothing else: the one-line python in the
-# container prints that number, never a token. A lapsed expiry gets one renewing `claude -p` call and a second
+# file exists and nothing more. This reads the expiry and the refresh token's length: the one-line python in
+# the container prints those two numbers, never a token. A lapsed expiry gets one renewing `claude -p` call and a second
 # read before it is called expired (see lib/claude-login-probe.sh).
 # shellcheck source=lib/claude-login-probe.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/claude-login-probe.sh"
@@ -134,6 +134,7 @@ probe_claude_login "${CONTAINER}"
 # shellcheck source=lib/claude-cli-parity-probe.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/claude-cli-parity-probe.sh"
 probe_claude_cli_parity "${CONTAINER}" || true
+probe_image_sdk_pin "${CONTAINER}" "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )/../.." && pwd )"
 
 # ── 5c. Session bridge mount resolves a live persona ─────────────────────
 # The task request door resolves a requester's persona from the host's session bridges
@@ -247,6 +248,22 @@ esac
 # shellcheck source=lib/check-container-logs.sh
 source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/check-container-logs.sh"
 probe_container_logs "${CONTAINER}"
+
+# ── 12. The container still matches its compose files ───────────────────
+# A restart keeps the old mounts; see lib/preflight-compose-drift-probe.sh.
+# shellcheck source=lib/preflight-compose-drift-probe.sh
+source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-compose-drift-probe.sh"
+probe_compose_drift "${CONTAINER}"
+
+# ── 13. The dev venv's SDK is the pinned one (WARN-only) ────────────────
+# shellcheck source=lib/preflight-dev-sdk-probe.sh
+source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-dev-sdk-probe.sh"
+probe_dev_sdk "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )/../.." && pwd )"
+
+# ── 14. Every switched-on job has a crontab line (WARN-only) ────────────
+# shellcheck source=lib/preflight-cron-lines-probe.sh
+source "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" && pwd )/lib/preflight-cron-lines-probe.sh"
+probe_cron_lines "$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )/../.." && pwd )"
 
 # ── Summary ──────────────────────────────────────────────────────────────
 echo

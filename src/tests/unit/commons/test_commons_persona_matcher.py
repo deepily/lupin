@@ -150,3 +150,65 @@ def test_disambiguate_via_llm_converts_names_to_persona_info():
     assert all( isinstance( p, PersonaInfo ) for p in personas )
     assert [ p.name for p in personas ] == [ "Mr. Radio", "Tiberius" ]
     assert ambiguous_ref == "the radio guy"
+
+
+# ── Host-qualified addresses never reach the guesser (row 3529bce2) ─────────────
+
+class _RecordingGuesser:
+    """Records every call and always answers "maria", the misroute the backstop prevents."""
+
+    def __init__( self ):
+        """
+        Start with no calls.
+
+        Ensures:
+            - self.calls is an empty list
+        """
+        self.calls = []
+
+    def disambiguate( self, personas, reference ):
+        """
+        Record the call and pick "maria".
+
+        Ensures:
+            - appends reference to self.calls and returns "maria"
+        """
+        self.calls.append( reference )
+        return "maria"
+
+
+def test_match_persona_never_guesses_for_a_host_qualified_address():
+    """Leak 1 backstop: "maria@test-vm" misses mechanically and never goes to the guesser."""
+    guesser = _RecordingGuesser()
+    configure_llm_disambiguator( guesser )
+    assert match_persona( "maria@test-vm", [ "maria" ] ) is None
+    assert guesser.calls == []
+
+
+def test_match_persona_still_guesses_for_a_bare_miss():
+    """The backstop is keyed on "@" alone: a bare miss still reaches the guesser."""
+    guesser = _RecordingGuesser()
+    configure_llm_disambiguator( guesser )
+    assert match_persona( "mariah", [ "maria" ] ) == "maria"
+    assert guesser.calls == [ "mariah" ]
+
+
+def test_match_persona_exact_never_guesses():
+    """`match_persona_exact` is normalized equality only, with or without a guesser installed."""
+    from lupin_mcp.commons_persona_matcher import match_persona_exact
+    guesser = _RecordingGuesser()
+    configure_llm_disambiguator( guesser )
+    assert match_persona_exact( "Mr Radio", CANDIDATES ) == "Mr. Radio"
+    assert match_persona_exact( "mariah", [ "maria" ] ) is None
+    assert match_persona_exact( "", [ "maria" ] ) is None
+    assert match_persona_exact( "maria", [ ] ) is None
+    assert match_persona_exact( "...", [ "maria" ] ) is None
+    assert guesser.calls == []
+
+
+def test_match_persona_all_punctuation_input_does_not_guess():
+    """An all-punctuation input normalizes to nothing and returns None before the guesser."""
+    guesser = _RecordingGuesser()
+    configure_llm_disambiguator( guesser )
+    assert match_persona( "...", [ "maria" ] ) is None
+    assert guesser.calls == []

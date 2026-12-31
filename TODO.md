@@ -16,6 +16,97 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-12-17 (Mr. Radio 🦉 `a030b3aa`, manager; in-session helpers only, skeleton crew from about 18:40; times Eastern)
+
+- **Process explainer to video** (P0 `9993fe2e`): Rick made 13 rulings in the walkthrough and on cards. They are kept in `src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-implementation-plan.md`. The 13th lets him accept a sentence the judge refused or could not check, with his own click, one sentence at a time. A false quote can never be accepted. He approved the 47 rows at about 14:54.
+- **Voice start** (row `1199039d`): "Yes, after the first video". The command stays out of the router until it works end to end (about 15:00).
+- **Built from Maria's new voice skill** (about 15:06): Rick and Mr. Radio finish the prototype first, then wire it end to end by voice. Maria compares the build with her skill.
+- **The judge's order control** (row `6d633ce9`): ruled by Mr. Radio. A chart label that shows viewers an instruction the document does not contain must be refused, so the control now expects that refusal.
+- **AGY inbox listener's account** (row `134d270f`): Rick named `claude.code@lupin.deepily.ai` by card at about 18:25, correcting his first answer.
+- **Archives** (about 19:05): Rick chose "Next session" for history.md (projected 18.3k tokens) and "No" for TODO.md (1,206 lines). Both are in the backlog below.
+- **No helper agents as workers** (about 19:45): Rick ruled that a manager runs no work in invisible in-session helpers. Every builder and reviewer is a spawned Claude Code seat; under skeleton crew, the manager does the work.
+- **Leftover worktrees** (about 20:00): with 7% of the week's tokens left, Rick ordered every leftover worktree merged. He then said not to merge Clayton's 5-week-old tree, and to delete it.
+- **Rick's documents** (about 22:20): tagged with front matter and committed on his yes. The third take of his build plan is the explainer's design and the PR postmortem its spec. The architecture-diagrams addendum is the design of row `a71c0ab3`, which Rick will raise to P0. The pictures moved out of `src/rnd`.
+
+## 📚 Decisions log 2026-12-17 (Cheech 🌿 `27704a69`, reuse pilot setup on the test VM; crew Rio, Chloé, Sam, all reaped with verified mementos; times Eastern)
+
+- **Pilot VM steps** (row `69ac92fb`): Rick said yes at about 11:00, so the seat account `lupin-seat` was set up and checked on the test VM.
+- **Principle learner** (13:07): the 9 learner tasks were dropped, and the Haiku forecast and the daily judge check were switched off. The code stays for possible reuse. The judge's cron job and its entry in the background jobs list were removed at Rick's request. The 8 Dec adjudication packet is no longer needed.
+- **Audit limit**: raised to 150 million.
+- **Mobile wiki** (rows `41c7cd98`, `4be0e847`): Rick ran the merge of `f642c16`, because the auto-mode check refuses it to seats. The lint re-run is clean.
+- **Duplicate rulings** (row `fc99cb34`): on Rick's word, all eight were recorded as distinct.
+- **First real pilot run** (row `c9000a20`): held until Monday 21 Dec, because Rick's weekly token budget is nearly spent. Ask again at 10:30.
+- **Rulings 11 and 12 on the seat account**:
+  - The harness never looks into the seat's home, which stays closed.
+  - An unknown-skill error counts as "not reached" for the reviewer only.
+- **Open**: four held duplicate-check rows (`2ea1f961`, `cadfec85`, `38d59720`, `439eadad`) wait for Rick's approval.
+
+## 📚 Decisions log 2026-12-16 (Mr. Radio 🦉 `290a7310`, build manager; times Eastern)
+
+Narrated demo videos of UI fixes as a standing capability, row `98243a56`. Rick ruled by card, one decision at a time; his words are on the row.
+
+- 2026-12-16 — **When is a video made?** → **two phases** (Rick, about 10:30). Every P0 and P1 UI fix gets a silent video by default. A runtime switch turns it on in dev and off on the test server. A Narrate link on the row adds TTS, captions and the join on demand. Why: the video costs almost nothing, and TTS is the paid step, worth running only when he wants to watch.
+- 2026-12-16 — **Who writes the narration?** → **the fixing seat, one voice, before merge** (about 11:15). He overrode my recommendation of a separate Claude Code job writing a Maria and Mr. Radio dialogue.
+- 2026-12-16 — **Where does a finished video go?** → **all four: the row, a ready card, the PR and a gallery** (about 11:35). The PR carries links before they can be served. They stay dead until publishing is built, so that work stays visibly owed. Why: the capability grows into feature demos, so the videos are kept as assets.
+- 2026-12-16 — **Which job does the work?** → **split** (about 11:57). Recording is a step of the test-suite job. Narration is a new approved-job kind, like podcast, on CJ Flow, built to `src/workflow/agentic-voice-workflow.md`. It makes no model call; it runs TTS, captions and the ffmpeg join.
+- 2026-12-16 — **The held last frame** → **write to fit, and trim the tail** (about 12:00). His future direction, judged feasible: ffmpeg inserts pauses at Playwright's action timestamps, each held as long as its narration sentence needs.
+- 2026-12-16 — **Retention** → **tiered on the host** (about 12:01). Silent videos are kept 30 days; narrated or PR-listed ones are kept indefinitely. No video files go in git, and publishing is its own row.
+
+Demo builder agent, row `06fe81cf` (P0). Rick ruled seven decisions by card, 18:28 to 18:42; his words are on the row. Plan: `src/rnd/v0.2.6/2026.12.16-demo-builder-agent-plan.md`.
+
+- 2026-12-16 — **Starting point** → **a plain-language brief**, followed by a clarification round to include, exclude or amplify facets (Rick's addition).
+- 2026-12-16 — **Clarification** → **one checklist card with suggestions**: facets keep or drop, two or three extras, free text, audience and length.
+- 2026-12-16 — **Script authoring** → **explore live, record a replay**. The agent finds the clicks in a live browser and saves them as named steps; the recorder performs them. Why: live clicking puts the model's thinking pauses on screen and is not repeatable.
+- 2026-12-16 — **Review gate** → **one script card before recording**, with still frames and the editable talk track. Speech stays bought only on Rick's Narrate click.
+- 2026-12-16 — **Venue** → **a per-demo setting** (Rick's own option). The default is the dev server as Rick. The test server with seeded data serves when he is busy or the setup needs it.
+- 2026-12-16 — **Where it lands** → **all four**: the gallery as a feature demo, a done card and the feature's row. A shareable page follows once publishing (row `c707a5a0`) is built.
+- 2026-12-16 — **Shape** → **title card, scenes, closing card**, with card and pause durations as INI settings. Rick also ordered the same cards for bug-fix videos (row `8535be51`, P1).
+- 2026-12-16 — **Demo login on the dev server** → **like the podcast generator** (Rick, by card, about 22:20). The job acts as its submitter with a short-lived login passed only to the recorder, never written to a file, video or git (row `a96646b5`).
+- 2026-12-16 — **Hiding private panels** → **no default hiding** (about 22:20). Each demo's script opens or closes panels as its story needs.
+- 2026-12-16 — **Answer-sheet guard judge** → **at most 2 in 56 everyday asks wrongly held, plus a fresh unseen set** (by card). It qualified at 0 of 132 risky passed and 0 of 25 unseen (row `ffeddf7b`).
+
+## 📚 Decisions log 2026-12-14 (Mr. Radio 🦉 `e3ff66f6`, build manager; times Eastern)
+
+- 2026-12-14 — **Trust-gate repo (`unified-headless-wrapper-trust-gate-builder`) in the reuse services: registration** → **its own registration** (Rick, by card, 11:56). Why: it has its own package and checkout, so its index and spend ledger stay separate from the kernel builder's.
+- 2026-12-14 — **Trust-gate repo: ownership** → **Mr. Radio on both sides** (Rick, by card). The VM's trust-gate seat owns the jobs; the dev Mr. Radio is the accountable manager. Why: one name answers for it on both machines.
+- 2026-12-14 — **Trust-gate repo: settings** → **copy the kernel builder clone's values, with the reuse second-check audit on from the start** (Rick, by card). He overrode my recommendation to start the audit off. Why: a proven setup from day one. Every reuse decision is second-checked from the first commit.
+- 2026-12-14 — **Turn off agy's self-updates on the test VM? (row `e2b47d41`)** → **no; add a runtime check instead** (Rick, by card, about 19:50). He asked that a failure from a new version leave a clear debugging message in the error logs. His exact words are on row `44d9c75d`. Merged as `bba7b487e`: one tagged message per caller. The fix steps are in `src/docs/agy-accept-a-new-version.md`.
+- 2026-12-14 — **Should a podcast from an approved request card skip script review?** → **widened into an interactive flag** (Rick, by card, about 20:30). The default is `interactive = true`. Jobs a seat starts from a request card Rick approved run with `false`. Jobs Rick starts by voice stay interactive and use the expediter for his preferences. Why: a second approval card can expire while queued. That is how tonight's P0 `097dd6b7` arose. The prototype is row `ae40d7a0`, awaiting his approval.
+- 2026-12-14 — **Trust-gate jobs on**: Rick flipped duplicate-check, vector-refresh and shadow-audit on in the dev accordion (committed `d0e617066`). He installed their 8 VM cron lines (backup `crontab-20261215-010456_3.txt`). Why the dev flip: the cron lines read the Development block, which takes switches from Baseline. A flip on the VM writes only Testing-GCS.
+
+## 📚 Decisions log 2026-12-12 (Cheech 🌿 `7722ee7b`, reuse experiment; crew Clayton, Krishna, John, all reaped with mementos; times Eastern)
+
+- 2026-12-12 — **Reuse experiment, the arms** → **four arms, two first** (Rick, card and voice). The first pair is do everything (plan review, team, reuse tools) against do nothing. Planning with reuse tools and team with reuse tools follow later. The reuse tools always travel with the review and the team; only the do-nothing arm lacks them, `record_search` included.
+- 2026-12-12 — **How the roles run** → **real fleet seats** (Rick, by card). Runs can therefore message Rick and write to the board, and they use fleet seats.
+- 2026-12-12 — **What is scored** → **only `test_notifications.py`** (Rick, by card). The host tests must still pass. The Logout button belongs to the host, and the plan author may read the host's four pages and the files they load.
+- 2026-12-12 — **Run rules** → Cheech's rulings. The do-nothing arm is a real seat that cannot spawn or use the review and team skills. `Agent`, `Task` and `Workflow` are denied in every arm. There is no steward, and a pair interrupted by skeleton crew is void and repeated before scoring.
+- **Open for Rick, next ask 14 Dec 10:30** (row c9000a20; three cards timed out on 12 Dec):
+  - What a win decides, and what happens to the checker without one.
+  - How runs get through the night: leave the machine on, or build a resume.
+  - Whether a guard and a transcript check are enough isolation.
+  - Not yet asked: the fleet cap during a pair, who answers review decisions in a run, and how the two later arms are judged.
+
+## 📚 Decisions log 2026-12-07 (Cheech 🌿 `19288caf`, model tiers, answer judge, reuse ledger, experiment wording; crew Krishna, Tiffany, Tiberius, Sam, Chloé, all reaped with verified mementos; times Eastern)
+
+- 2026-12-07 — **Self-respin model** → **log only** (Rick, by card). A self-restarted manager reports its running model beside the INI's manager model. It never writes `~/.claude/settings.json`. Landed d7e4dbddf.
+- 2026-12-07 — **Shadow-audit limits** → **cap 10 rows, 10M tokens per drain** this week (Rick, by card). Landed da0475585.
+- 2026-12-07 — **Groq** → **remove `ConfirmationDialogue`**; **OpenAI** → **keep, guard the test server** (Rick, by card). Landed fbaed2e75.
+- 2026-12-07 — **Answer judge** → **adopt it for yes answers on a post-hoc line of 0.85**, after Rick's five walkthrough rulings. One gold label changed (`8733a836` to error). Measured: 34 of 40 real errors caught, 98 of 114 fine forecasts passed. Any report citing the judge says the line was set after the result. Rows d05b85be and bcaf9569 closed.
+- 2026-12-07 — **Reuse detection gates** → **drop all four** (Rick, by card). The 512 known answers of 23 November replaced the 400-case packet.
+- 2026-12-07 — **Jev ledger** → **record the unledgered spend and raise the limit to 3,330,000,000** (Rick, by card). Rick ran all three recordings himself, because auto mode refuses a seat's ledger write: 122,473,859 and 1,427,437,850 (both 20:36 to 20:54), then 141,139,965 (21:48). Spent 3,141,568,909 at 21:50. A live lookup with no pack size now refuses (be4acfcac).
+- 2026-12-07 — **Jev limit put-back mistake**: the 1.43B put-back sat below the 1.45B already spent, refusing every lookup from about 12:30 to 13:00. Rick restored 1.9B (45129f217), later raised to 3.33B.
+- 2026-12-07 — **Reuse experiment, the build-task phase** → **still wanted; no freeze yet; iterate on the plan**. Sign-in plus the notifications page, with both optional features. Wording comes from the legacy notifications client, keeping three stand-ins. The answer buttons copy legacy, Neither included, and the list is grouped by sender. A fresh Fable 5.2 session writes plan round 1, and the deadline is set after the pilot (Rick, cards, row c9000a20). Landed 264a15ef1.
+- 2026-12-07 — **Dart candidate stage** → **count verdict changes only**, recorded as post hoc. It gets the same treatment as Lupin, and Dart performance becomes its own later initiative (Rick, by card). Plan landed in 809819eea.
+- 2026-12-07 — **Job formatter** → **helpers may be shared** under the 2 August shared-code ruling (row 87812328) (Rick, by card).
+- **Open for Rick on 8 Dec**:
+  - The fourth re-score arm needs 21 cards ruled: 1 re-spin card and 20 principle cards, with ids in `io/write-ups/online-preference-learning/2026.12.07-retrospective-rescore/report.md`.
+  - The answer model family for any new validation draw.
+- **Owed on 8 Dec**:
+  - Mobile green days after the librarian's morning run (`0e41bfde`).
+  - Rows ba183a79 and d9058afa go to a fresh seat whose tool server has the refusal fix.
+  - Reuse gate's last pre-existing failure (`98aa75bb`).
+  - Plan round 1 for the experiment's build task (a fresh Fable 5.2 session).
+
 ## 📚 Decisions log 2026-12-02 (Cheech 🌿 `7dcf31d3`, answer judge and code health second repo; crew Rio, Clayton, Chloé, Krishna, John, all reaped with mementos; times Eastern)
 
 - 2026-12-02 — **Answer judge's next step** → **split the job**: a tagger labels the condition and code applies the rule (Rick, by card, morning). The full split then caught only 37 of 45, under the bar of 41.
@@ -799,6 +890,25 @@ last -x reboot | head -20      # then read the morning boot times yourself
 
 > ⚠️ **Re-seeded 2026-08-26.** This section was carried out of the live file by TODO archival and never re-created — **67 entries, newest 2026-07-07, now live only in `todo-history/2026-04-15-to-2026-06-16-todo.md`**. Every ruling between then and today went unlogged here. Look there for anything older than this heading.
 
+- 2026-12-30 — **Evening rulings** (Rick, by voice and card).
+  - Workbench sync → **no schedule; it runs only when he presses Run now** (row `603954f4`).
+  - A config block's own value → **overrides `[default]`** (row `63027606`).
+  - Cloud model server → **on for a build if it was off, then off again; left as it was if on** (row `c5b09156`).
+  - Full PR pyramid → **tonight, after Cheech's queue work merges and the evening push and backup**; the machine stays on (row `bb6aa4c9`).
+- 2026-12-30 — **Process explainer, first video** (Rick, by voice and card).
+  - Default narrator → **Mr. Radio** for explainers; demo videos keep Maria (row `54475a23`).
+  - First video → **approved** at 79 seconds, 2 under the plan's minimum (row `7c0cc2d5`).
+  - Workbench copy of Lupin on the test VM → **keep it in sync** (row `603954f4`).
+- 2026-12-17 — **Process explainer to video (row `9993fe2e`): eight decisions** (Rick, by card, 13:05 to 13:25 EST). Why each: `src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-implementation-plan.md`.
+  - Preview → **a dedicated viewer with the words in editable boxes**; the gallery is for playback. Chart notes go in the viewer too.
+  - Scope → **any process**; the morph only with two states.
+  - Outside judge → **an element-named Gemini model through a bounded AGY job**. He signs AGY in on the server once.
+  - AGY pictures → **a separate P0 ticket** (`568465e3`), so the judge can see the charts.
+  - Files → **code and skill in Lupin**; outputs in any repo Lupin serves.
+  - First video → **the cascaded review**; the PR explainer waits for his narrative version.
+  - Hosting outside Lupin → **decide after the first video**.
+- 2026-12-17 — **Accepting a sentence the explainer's judge refused or could not check** → **yes, with Rick's click** (by card, 14:58 EST, `e8122bc5`). Why: he knows the subject, and the judge can be wrong or offline. The click is recorded beside the judge's reason, and a false quote can never be accepted.
+- 2026-12-17 — **Open, for the planning workflows:** the cascaded review has no rule for a manager who must also write the plan. That happens when the seat cap refuses an author. It happened on row `9993fe2e`.
 - 2026-12-04 — **Packaging and plugin work for the code-health abstraction: wait for 14 green days?** → **Go now** (Rick, about 13:00, voice). Why: the cron failures behind his 9 Nov ruling were fixed. Every job now runs through the shared launcher with a switch on the Jobs page. The package, onboarding command and port 8000 job landed, then the reuse server and the plugin.
 - 2026-12-04 — **How a new repo enforces its merge checks** → **Both** (Rick, card). Git hooks run the quick checks, and a port 8000 job runs the full gate list before a PR to main. The four packaging design questions went to the recommended options. The package lives inside Lupin, and the installer prints a line for a repo with its own hooks. Refusals go to the run folder, and the plugin server runs from Lupin's checkout.
 - 2026-12-04 — **Green-day gates (rows `0e41bfde`, `ff41ff91`, `e1778814`)** → **14 days becomes 7** (Rick, card relayed by Maria). The plan text was changed to match in `d39fd60c2`.
@@ -869,6 +979,8 @@ last -x reboot | head -20      # then read the morning boot times yourself
 
 ---
 
+- **P0 requests: a spoken card or the approve link** (row `e8266bd1`, 14 Dec).
+  Rio's fix `7124fbe77` sends a seat's P0 petition card under the seat's own sender id. That ends the second notification panel. Open: should `task_create( priority="P0" )` instead return the ⏫ P0 approve line for the seat to send, as every other approval does? Cost: it changes `routers/tasks.py`, the `task_create` description, the petition state in `task-create.js` and two petition test files. Rick also loses the spoken yes/no. Mr. Radio recommends keeping the spoken card. Asked 20:41 EST; it timed out, so no ruling.
 - **Borrowed-identity refusal on ten tools (row `0c21fc5d`, `not_approved`)**: the guard marks ten tools RULING OWED (`set_session_topic`, `dm_list`, `enable_speakerphone`, `disable_speakerphone`, `request_persona`, `spawn_sessions`, `commons_post`, `commons_ask_async`, `commons_ask_sync`, `dm_respond`; counted at `eca5c09a0`). The row itself names three that write under a resolved session id and persona with no `_refuse_borrowed_identity` call: `dm_respond`, `commons_post`, `set_session_topic`. John called `set_session_topic` under a borrowed-identity setting against a throwaway bridge file at about 15:35, and the tool wrote it with no refusal. Wanted from Rick: wire the refusal per tool, or write an exemption with a reason.
 - **Env keys run (row `80513825`)**: Rick runs the one command himself after a quiet window, adds an allow rule for the script, or holds.
 
@@ -1000,6 +1112,8 @@ book above · Mr Radio's DM 16:51 EDT.
 - [ ] **[LUPIN] Full-REMOVAL of the legacy commons-DM path (revisit-later)** — note-to-revisit per Rick's 2026-06-15 ruling (comment-out now, full-delete deferred). After the dm_send cutover has soaked and telemetry shows zero legacy-path hits, DELETE the commented-out machinery: `commons_send_to`, `ask_async`/`ask_sync` DM-mode, `register-question` + `CommonsQuestionWatcher` + main.py lifespan, the 2 legacy listener handlers. KEEP polling-mode + broadcasts + presence + `_handle_broadcast_received`. Prereq already handled at comment-out time: arbiter `make_dm_push_fn` migrated to `/api/notify-peer`. Design: `src/rnd/v0.1.8/2026.06.13-cosa-voice-token-reduction/03-phase4-legacy-commons-dm-retirement-proposal.md`.
 
 ## Pending
+
+- [ ] **Archive history.md and TODO.md, next session** (deferred by Rick on 17 Dec 2026, about 19:05). After the 17 Dec entries, history.md projects to 18.3k tokens. The warning line is 17k and the critical line 19k: `/plan-history-management`. TODO.md is 1,206 lines: `/plan-todo archive`, dry run first. Check that no other session is writing either file.
 
 ### 🔎 Sweep finding, NOT filed as a row (Rick's 2026-08-19 no-new-bugs-until-zero order)
 

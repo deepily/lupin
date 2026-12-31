@@ -239,7 +239,7 @@ class TestPersistCreated( _PersistBase ):
         self.session.add.side_effect = RuntimeError( "boom" )
         with patch( "builtins.print" ) as mp:
             jp.persist_job_created_from_metadata( "j1", "u1", {} )
-        self.assertTrue( any( "persist_job_created" in str( c ) for c in mp.call_args_list ) )
+        self.assertTrue( any( "j1 is queued and will run, but its row was not saved" in str( c ) for c in mp.call_args_list ) )
 
 
 class TestPersistStarted( _PersistBase ):
@@ -362,7 +362,7 @@ class TestMarkInterruptedJobs( _PersistBase ):
         update_result = MagicMock(); update_result.rowcount = 0
         select_result = MagicMock()
         select_result.scalars.return_value.all.return_value = []
-        self.session.execute.side_effect = [ update_result, select_result ]
+        self.session.execute.side_effect = [ update_result, select_result, select_result, select_result ]   # the last two are the re-attach and the cut-off narration lookups
         with patch.object( jp, "get_last_available", return_value=None ), \
              patch( "builtins.print" ) as mp:
             counts = jp.mark_interrupted_jobs()

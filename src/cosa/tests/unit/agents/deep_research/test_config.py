@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import Mock
 
 from cosa.agents.deep_research.config import ResearchConfig
+from cosa.utils.model_spec import tier_model_id
 
 
 class TestGetMaxSubagents( unittest.TestCase ):
@@ -41,8 +42,8 @@ class TestDefaults( unittest.TestCase ):
 
     def test_default_models_and_audience( self ):
         cfg = ResearchConfig()
-        self.assertEqual( cfg.lead_model, "claude-opus-5" )      # read from the INI, not from code
-        self.assertEqual( cfg.subagent_model, "claude-sonnet-4-6" )
+        self.assertEqual( cfg.lead_model, tier_model_id( "opus" ) )      # the INI key names the tier; `model tier opus` holds the id
+        self.assertEqual( cfg.subagent_model, tier_model_id( "sonnet" ) )
         self.assertEqual( cfg.audience, "academic" )
         self.assertIsNone( cfg.audience_context )
 

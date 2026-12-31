@@ -67,6 +67,7 @@ NEED_WRITER_MODEL_KEY = "symindex need writer model"
 SECOND_MODEL_KEY  = "reuse need second model"
 DAILY_BUDGET_KEY  = "duplicate check daily call budget"
 PURPOSE_AGY_MODEL_KEY = "symindex purpose writer agy model"
+AGY_JUDGE_MODEL_KEY   = "duplicate check agy judge model"
 
 
 class CodeHealthSettingError( ValueError ):
@@ -557,7 +558,7 @@ def daily_call_budget( config, model ):
     Read the most judge calls the duplicate check may start in one calendar day on one model.
 
     Requires:
-        - the key holds comma-separated <model id>=<calls> pairs, such as `claude-opus-5-5=2400, claude-sonnet-5-5=2400`
+        - the key holds comma-separated <model id>=<calls> pairs, such as `<opus id>=2400, <sonnet id>=2400`
         - config has a ConfigurationManager `get` method; model is the model id the run will send its calls to
 
     Ensures:

@@ -703,7 +703,7 @@ def test_row_cells_and_disclosed_fields_follow_the_row_schema( page ):
     order = _classes( _row( page, "t1" ).locator( "td" ) )
     assert order == _EXPECTED_COL_ORDER, f"row cell order drifted: { order }"
 
-    # The other seven fields, in schema order, inside the controls row. `_classes` takes
+    # The other eight fields, in schema order, inside the controls row. `_classes` takes
     # the first class token, which for a disclosed field is `task-disclosed-field`, so
     # read the field's own column class instead.
     controls = _controls( page, "t1" )

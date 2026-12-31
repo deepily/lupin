@@ -7,7 +7,6 @@ pins:
   - cosa.agents.calendaring_agent.CalendaringAgent@9436d441ba
   - cosa.agents.date_and_time_agent.DateAndTimeAgent@f1c18cab5e
   - cosa.agents.todo_list_agent.TodoListAgent@061888918c
-  - cosa.agents.confirmation_dialog.ConfirmationDialogue@4ea86e3503
   - cosa.agents.receptionist_agent.fit_fragments_to_budget@d6aadcd96d
   - cosa.agents.two_word_id_generator.singleton@2da640dc1e
   - cosa.agents.two_word_id_generator.TwoWordIdGenerator@dab1864739
@@ -22,7 +21,6 @@ The code-generating agents share a base that runs generated code. These are the 
 - `CalendaringAgent` answers event questions. Its prompt carries the events table's column names, event types and the first and last two rows.
 - `DateAndTimeAgent` answers date and time questions by generating code. Its prompt names the configured app time zone, so the code reads the right clock.
 - `TodoListAgent` answers todo questions. Its prompt carries the column names, list names and the first and last two rows as CSV.
-- `ConfirmationDialogue` asks a model whether an utterance means yes or no. Ambiguous answers return the given default, or raise `ValueError` when none was given.
 - `fit_fragments_to_budget` joins the newest fragments that fit a token budget and returns them oldest first. It uses a binary search over the count.
 - `TwoWordIdGenerator` returns a random adjective and noun name that has not been issued before. When the pool is used up it appends letters to the noun.
 - `singleton` is the decorator that makes `TwoWordIdGenerator` a single shared instance.

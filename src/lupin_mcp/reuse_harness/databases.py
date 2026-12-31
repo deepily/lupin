@@ -140,17 +140,18 @@ class Databases:
             engine.dispose()
         return all( count == 0 for count in counts )
 
-    def provision_sender_key( self, name, key ):
+    def provision_sender_key( self, name, key, password=None ):
         """
         Give the database an account that owns the sender key; only the key's hash is stored.
 
         Requires:
             - the server has migrated the database
             - key is the plaintext key the tests send in X-API-Key
+            - password, when given, is the account's sign-in password for this run; None leaves the account with a hash nobody can sign in with
 
         Ensures:
             - one service account and one active api_keys row exist, so the server accepts the key
-            - the plaintext key is not stored
+            - the plaintext key and password are not stored; the password's bcrypt hash is
             - the account is created after the freshness check, so it never counts against it
 
         Raises:
@@ -160,7 +161,7 @@ class Databases:
         engine = self.engine_factory( make_url( self.server_url ).set( database=name ).render_as_string( hide_password=False ) )
         try:
             with self.session_class( engine ) as session:
-                owner = User( email=SENDER_EMAIL, password_hash="!", roles=SENDER_ROLES, is_active=True, email_verified=True )
+                owner = User( email=SENDER_EMAIL, password_hash=( "!" if password is None else bcrypt.hashpw( password.encode( "utf-8" ), bcrypt.gensalt( rounds=BCRYPT_ROUNDS ) ).decode( "utf-8" ) ), roles=SENDER_ROLES, is_active=True, email_verified=True )
                 session.add( owner )
                 session.flush()
                 session.add( ApiKey( user_id=owner.id, key_hash=bcrypt.hashpw( key.encode( "utf-8" ), bcrypt.gensalt( rounds=BCRYPT_ROUNDS ) ).decode( "utf-8" ),

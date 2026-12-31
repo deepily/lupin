@@ -115,3 +115,17 @@ class TestLauncherForwardsDevEmail:
 
 if __name__ == "__main__":
     raise SystemExit( pytest.main( [ __file__, "-v" ] ) )
+
+
+@pytest.mark.parametrize( "headless", [ True, False ] )
+def test_the_browsers_folder_reaches_the_seat_when_it_is_set( tmp_path, headless ):
+    env = { **_base_env( tmp_path ), "PLAYWRIGHT_BROWSERS_PATH": "/data/browsers" }
+    result = _dry_run( env, headless=headless )
+    assert result.returncode == 0, result.stderr
+    assert "export PLAYWRIGHT_BROWSERS_PATH=/data/browsers" in result.stdout, result.stdout
+
+
+def test_no_browsers_folder_is_exported_when_none_is_set( tmp_path ):
+    result = _dry_run( _base_env( tmp_path ) )
+    assert result.returncode == 0, result.stderr
+    assert "PLAYWRIGHT_BROWSERS_PATH" not in result.stdout, result.stdout

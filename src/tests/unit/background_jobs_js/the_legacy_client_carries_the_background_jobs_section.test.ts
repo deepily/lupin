@@ -8,8 +8,9 @@
 // actual notifications.html. It has no c8 number, because c8 cannot see a vm-run string. These
 // behavioural assertions are its gate. The data is the committed 23-job fixture.
 //
-// The two clients share no runtime code (ruling 87812328). The last test compares what each draws
-// for every fixture job: two independent copies that agree on 23 jobs, not one copy twice.
+// The two clients share no renderer, store, model or template (ruling 87812328). Pure helpers may be
+// shared (Rick, 7 Dec), and the text rules are one module, js/shared/job-format.js. The last test
+// compares what each renderer draws for every fixture job.
 //
 // Run via: npx tsx --test src/tests/unit/background_jobs_js/the_legacy_client_carries_the_background_jobs_section.test.ts
 
@@ -26,6 +27,7 @@ import { renderAccordion as muxRender } from "../../../lupin_app/static/js/multi
 import { mergeJobs as muxMerge } from "../../../lupin_app/static/js/multiplexer/jobs/mergedRows";
 import { abstractMarkdown as muxAbstract } from "../../../lupin_app/static/js/multiplexer/jobs/abstractText";
 import { lastRunText as muxLastRun } from "../../../lupin_app/static/js/multiplexer/jobs/jobsFormat";
+import { publishOnWindow as publishJobFormat } from "../../../lupin_app/static/js/shared/job-format.js";
 import type { JobsSummary } from "../../../lupin_app/static/js/multiplexer/jobs/types";
 
 const HERE      = dirname( fileURLToPath( import.meta.url ) );
@@ -82,6 +84,7 @@ beforeEach( () => {
 async function load(): Promise<G> {
   delete g.window.backgroundJobs;
   delete g.window.cronJobs;
+  publishJobFormat( g.window );                                       // the module tag runs before the deferred list script
   vm.runInThisContext( CRON_SRC, { filename : CRON_PATH } );        // the switch module loads first, as on the page
   vm.runInThisContext( JS_SRC, { filename : JS_PATH } );
   await flush();
@@ -348,7 +351,7 @@ test( "the legacy copy and the multiplexer's copy DRAW THE SAME THING for all 23
   const mux    = document.createElement( "div" );
   document.body.appendChild( mux );
   const merged = muxMerge( FIXTURE.jobs, clone( CRON_ROWS ) as never );
-  muxRender( document, mux, { ...clone( FIXTURE ), jobs : merged }, { canRun : true, runNow : async () => "", canFlip : true, cronRows : clone( CRON_ROWS ) as never, requestFlip : () => {}, open : new Set() } );
+  muxRender( document, mux, { ...clone( FIXTURE ), jobs : merged }, { canRun : true, runOff : null, runNow : async () => "", canFlip : true, cronRows : clone( CRON_ROWS ) as never, requestFlip : () => {}, open : new Set() } );
   // Heading levels differ (h2 in the multiplexer, h4 here), so compare text and test ids.
   const shape = ( root: Element ) => [ ...root.querySelectorAll( "[data-testid]" ) ].map( ( e ) => `${ e.getAttribute( "data-testid" ) }|${ e.textContent }` );
   const a = shape( legacy ), b = shape( mux );
@@ -363,6 +366,15 @@ test( "the legacy copy and the multiplexer's copy DRAW THE SAME THING for all 23
   assert.equal( api.formatWhen( "2026-11-07T19:31:02-05:00", FIXTURE.generated_at ), "19:31" );
   assert.equal( api.formatWhen( null, "" ), "not reported" );
   assert.equal( api.formatWhen( "soon", "" ), "soon" );
+} );
+
+test( "on a host with no Run now the legacy panel shows the reason and no button", async () => {
+  net.reply = () => ( { ok : true, status : 200, json : async () => ( { ...clone( FIXTURE ), caller_is_operator : true, run_now_off : "No Run now here." } ) } );
+  await load();
+  const root = byId( "background-jobs-container" );
+  assert.equal( root.querySelectorAll( "[data-testid=jobs-run-now]" ).length, 0 );
+  const shown = [ ...root.querySelectorAll( "[data-testid=jobs-run-off]" ) ];
+  assert.ok( shown.length > 0 && shown.every( ( n ) => n.textContent === "No Run now here." ) );
 } );
 
 test( "the legacy toolbar button and section header both carry 🔁, and no other toolbar button does (row 288165d6)", () => {

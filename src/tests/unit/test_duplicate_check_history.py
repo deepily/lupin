@@ -181,7 +181,7 @@ def stamped( day, calls, model ): return hist.line_of( { "status": "ok", "trigge
 
 
 def test_a_line_copies_the_model_its_calls_went_to_and_none_when_the_run_never_named_one():
-    assert hist.line_of( { **ok_doc(), "judge_model": "claude-opus-5-5" }, "f.json" )[ "judge_model" ] == "claude-opus-5-5"
+    assert hist.line_of( { **ok_doc(), "judge_model": "stub-opus-a" }, "f.json" )[ "judge_model" ] == "stub-opus-a"
     assert hist.line_of( ok_doc(), "f.json" )[ "judge_model" ] is None
 
 

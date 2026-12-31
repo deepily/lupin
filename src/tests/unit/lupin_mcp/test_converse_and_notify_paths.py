@@ -127,6 +127,16 @@ class TestNotifyImplFallbacks:
         got = cv._notify_impl( "hello" )                    # must not raise
         assert got == "Notification sent (delivered)"
 
+    def test_a_message_its_seat_will_not_receive_is_not_called_sent( self, monkeypatch ):
+        class _Taken:
+            success = True
+            status  = "no_listener"
+            message = "No listener is connected for 0a1b2c3d."
+
+        monkeypatch.setattr( cv, "_outbox_has_backlog", lambda: False )
+        monkeypatch.setattr( cv, "notify_user_async", lambda request, debug: _Taken() )
+        assert cv._notify_impl( "hello" ) == "Not received (no_listener): No listener is connected for 0a1b2c3d."
+
     def test_a_send_failure_is_spooled_for_durable_retry_rather_than_lost( self, monkeypatch ):
         # A notification that cannot be delivered right now is still owed. The
         # spool is what stops "the server blinked" from becoming "nobody was told".

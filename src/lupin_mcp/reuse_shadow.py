@@ -380,6 +380,7 @@ def main( argv=None, environ=None, now=None, out=None, err=None, crontab_cmd=Non
 
     Ensures:
         - with no mode flag, drains the queue once under the INI ceiling and returns its exit code
+        - the drain returns EXIT_FAILED when it audited nothing and some failed item is still queued; an item dropped for naming a definition the index no longer holds failed as planned, so a run whose only failures were drops returns EXIT_OK
         - every key read is the one of the repo --root belongs to (reuse_ledger_sync.repo_name_of), and so is every cron tag
         - a switched-off job logs one line and returns EXIT_DISABLED before anything is read or swept
         - a missing ceiling, budgets switch, weekly cap or lifetime limit, or a drain that would pass the lifetime limit, prints the named error as JSON and returns EXIT_NAMED, before any sweep
@@ -443,7 +444,7 @@ def main( argv=None, environ=None, now=None, out=None, err=None, crontab_cmd=Non
     summary = { key: result[ key ] for key in ( "audited", "failed", "corrupt", "dropped", "spent_tokens", "stopped_by" ) }
     log( f"drain done: {json.dumps( summary, sort_keys=True )}" )
     print( json.dumps( summary, sort_keys=True ), file=out )
-    return EXIT_FAILED if result[ "failed" ] and not result[ "audited" ] else EXIT_OK
+    return EXIT_FAILED if result[ "failed" ] > result[ "dropped" ] and not result[ "audited" ] else EXIT_OK   # a dropped item also counts as failed, but its drop is the planned end
 
 
 if __name__ == "__main__":  # pragma: no cover - process entry point

@@ -69,7 +69,7 @@ function open(
   wireTtsPlayback(bus, store, { post: (_url: string, body: unknown) => {
     posts.push((body as { text: string }).text);
     return Promise.resolve(undefined as never);
-  } }, "audio-session", { ttsMode: () => "instant" });
+  } }, () => "audio-session", { ttsMode: () => "instant" });
   return { bus, store, posts };
 }
 

@@ -58,6 +58,7 @@ class Row:
         self.job_id           = None
         self.sender_id        = "claude.code@x#abcd1234"
         self.sender_persona   = "tiberius"
+        self.message          = "Q"
         self.response_options = None
         self.response_value   = None
         self.payload          = None   # the answer door reads the card's kind from it

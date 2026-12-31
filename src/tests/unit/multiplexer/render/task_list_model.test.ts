@@ -8,7 +8,6 @@ import {
   activeReassignTargets,
   deriveTaskActor,
   EDITABLE_PRIORITIES,
-  formatChaseTime,
   formatTaskBlockedBy,
   groupTasksByOwner,
   isOpenStatus,
@@ -228,45 +227,6 @@ test("taskPriorityClass: P0/P1 high, P2 mid, P3+ low; non-P / non-string → ''"
   assert.equal(taskPriorityClass("urgent"), "");
   assert.equal(taskPriorityClass(null), "");
   assert.equal(taskPriorityClass(undefined), "");
-});
-
-// ---------------------------------------------------------------------------
-// formatChaseTime
-// ---------------------------------------------------------------------------
-
-test("formatChaseTime: null/absent → em-dash", () => {
-  assert.equal(formatChaseTime(null, "America/New_York"), "—");
-  assert.equal(formatChaseTime(undefined, "America/New_York"), "—");
-  assert.equal(formatChaseTime("", "America/New_York"), "—");
-});
-
-test("formatChaseTime: unparseable → em-dash", () => {
-  assert.equal(formatChaseTime("not-a-date", "America/New_York"), "—");
-});
-
-test("formatChaseTime: valid ISO with zone → MM-DD HH:MM string (non-empty, not dash)", () => {
-  const out = formatChaseTime("2026-06-16T14:30:00-04:00", "America/New_York");
-  assert.notEqual(out, "—");
-  assert.match(out, /\d/);
-});
-
-test("formatChaseTime: no zone → labelled UTC, whatever the browser zone is", () => {
-  const saved = process.env.TZ;
-  process.env.TZ = "Asia/Tokyo";
-  try {
-    assert.match(formatChaseTime("2026-06-16T14:30:00Z", undefined), /^06.16.? 14:30 UTC$/);
-  } finally {
-    if (saved === undefined) delete process.env.TZ; else process.env.TZ = saved;
-  }
-});
-
-test("formatChaseTime: invalid IANA zone → degrades to labelled UTC (no throw)", () => {
-  assert.match(formatChaseTime("2026-06-16T14:30:00Z", "Not/AZone"), /^06.16.? 14:30 UTC$/);
-});
-
-test("formatChaseTime: a valid zone is honoured and carries no UTC label", () => {
-  const out = formatChaseTime("2026-06-16T14:30:00Z", "Asia/Tokyo");
-  assert.match(out, /^06.16.? 23:30$/);
 });
 
 // ---------------------------------------------------------------------------

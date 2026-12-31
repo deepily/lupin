@@ -12,7 +12,7 @@ pins:
   - lupin_mcp.reuse_seeded_miss_e2e.build_sandbox@225e655136
   - lupin_mcp.reuse_seeded_miss_e2e.write_index@024eeb26fd
   - lupin_mcp.reuse_seeded_miss_e2e.write_docstring@7714c8020c
-  - lupin_mcp.reuse_seeded_miss_e2e.StandInStage@1f2c9cb776
+  - lupin_mcp.reuse_seeded_miss_e2e.StandInStage@af2186ae4f
   - lupin_mcp.reuse_seeded_miss_e2e.make_context@24a0dfd766
   - lupin_mcp.reuse_seeded_miss_e2e.seed_cache@51dcd629e6
 ---

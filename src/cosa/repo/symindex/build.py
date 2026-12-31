@@ -71,6 +71,16 @@ def logic_on_disk():
 EXTRACTOR_LOGIC = logic_on_disk()                   # the logic this process loaded; logic_on_disk() moves on when the code does
 
 
+def id_prefix( spec ):
+    """
+    Give the prefix that every id of spec's index starts with.
+
+    Ensures:
+        - returns "" for a lupin tree and "<repo>:" for every other tree
+    """
+    return "" if is_lupin_tree( spec.root ) else f"{spec.name}:"
+
+
 def _assign_ids( spec, records ):
     """
     Give every record a unique id.
@@ -79,10 +89,10 @@ def _assign_ids( spec, records ):
         - records are sorted by ( file, line )
     Ensures:
         - id is "<module>.<name>" for Python and "<file stem, dots for slashes>.<name>" otherwise,
-          prefixed "<repo>:" for every tree that is not lupin
+          after id_prefix( spec )
         - a repeated id gets "#2", "#3" in encounter order, so every id is unique
     """
-    prefix = "" if is_lupin_tree( spec.root ) else f"{spec.name}:"
+    prefix = id_prefix( spec )
     seen   = {}
     for r in records:
         base = r[ "module" ] if r[ "lang" ] == "py" else pathlib.PurePosixPath( r[ "file" ] ).with_suffix( "" ).as_posix().replace( "/", "." )
@@ -392,14 +402,14 @@ def attach_purposes( records, purposes ):
 
     Requires:
         - records are index records with a pin
-        - purposes is { pin: purpose line }, or None
+        - purposes is { pin: purpose line } as search.read_purposes gives, or { pin: stored row } as purpose_lines.load_lines gives, or None
 
     Ensures:
-        - returns a new list; a record whose pin has a line is a copy carrying it as `purpose`, any other record is the same object
+        - returns a new list; a record whose pin has a line is a copy carrying its text as `purpose`, never the stored row, and any other record is the same object
         - no record is changed in place
     """
     if not purposes: return list( records )
-    return [ { **r, "purpose": purposes[ r[ "pin" ] ] } if r[ "pin" ] in purposes else r for r in records ]
+    return [ { **r, "purpose": p[ "purpose" ] if isinstance( p := purposes[ r[ "pin" ] ], dict ) else p } if r[ "pin" ] in purposes else r for r in records ]
 
 
 def searchable_jsonl( gen, tests=False, purposes=None ):

@@ -122,11 +122,23 @@ class TestSingletonInitAndOwner( unittest.TestCase ):
     def test_lazy_openai_engine( self ):
         """_get_openai_engine lazy-loads once and caches."""
         provider = _build_provider()
-        with patch( "cosa.memory.embedding_manager.EmbeddingManager", return_value=Mock() ) as mock_em:
+        with patch( "cosa.memory.embedding_provider.in_testing_server", return_value=False ), \
+             patch( "cosa.memory.embedding_manager.EmbeddingManager", return_value=Mock() ) as mock_em:
             e1 = provider._get_openai_engine()
             e2 = provider._get_openai_engine()
         self.assertIs( e1, e2 )
         mock_em.assert_called_once()
+
+    def test_the_testing_server_refuses_both_openai_routes( self ):
+        """On the testing server neither embedding call builds an OpenAI engine."""
+        provider = _build_provider( provider_value="openai" )
+        with patch( "cosa.memory.embedding_provider.in_testing_server", return_value=True ), \
+             patch( "cosa.memory.embedding_manager.EmbeddingManager" ) as mock_em:
+            with self.assertRaisesRegex( RuntimeError, "OPENAI_REFUSED_ON_TESTING_SERVER" ):
+                provider.generate_embedding( "hello" )
+            with self.assertRaisesRegex( RuntimeError, "OPENAI_REFUSED_ON_TESTING_SERVER" ):
+                provider.generate_embeddings_batch( [ "hello" ] )
+        mock_em.assert_not_called()
 
     def test_lazy_code_engine( self ):
         """_get_code_engine lazy-loads via get_code_engine once."""

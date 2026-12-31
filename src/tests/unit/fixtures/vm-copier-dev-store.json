@@ -1,0 +1,73 @@
+{
+  "captured": "dev :7999, 2026-12-07",
+  "origin_ref_page": {
+    "tasks": [],
+    "count": 0,
+    "total": 0,
+    "has_more": false,
+    "truncated": false,
+    "warnings": []
+  },
+  "events": {
+    "events": [
+      {
+        "id": 36902,
+        "item_id": "22318a0c-e462-45ba-a845-68f59400ece2",
+        "ts": "2026-12-06T03:01:53.300459+00:00",
+        "actor": "mr radio 649af6b8",
+        "transition": "->not_approved",
+        "receipt_refs": null,
+        "authority": "standing",
+        "reason": null,
+        "title": "[LUPIN] Match the pane title under the action-required card in the legacy client and the multiplexer"
+      },
+      {
+        "id": 36966,
+        "item_id": "22318a0c-e462-45ba-a845-68f59400ece2",
+        "ts": "2026-12-06T23:53:46.132716+00:00",
+        "actor": "rick (operator foolish goat)",
+        "transition": "not_approved->queued",
+        "receipt_refs": null,
+        "authority": "user_direct",
+        "reason": "rick-approved (his own promotion, no ask fired)",
+        "title": "[LUPIN] Match the pane title under the action-required card in the legacy client and the multiplexer"
+      },
+      {
+        "id": 37034,
+        "item_id": "22318a0c-e462-45ba-a845-68f59400ece2",
+        "ts": "2026-12-07T16:16:33.380855+00:00",
+        "actor": "Rachel f55ec858",
+        "transition": "queued->in_progress",
+        "receipt_refs": null,
+        "authority": "standing",
+        "reason": null,
+        "title": "[LUPIN] Match the pane title under the action-required card in the legacy client and the multiplexer"
+      },
+      {
+        "id": 37054,
+        "item_id": "22318a0c-e462-45ba-a845-68f59400ece2",
+        "ts": "2026-12-07T16:39:23.053398+00:00",
+        "actor": "Rachel f55ec858",
+        "transition": "amended",
+        "receipt_refs": null,
+        "authority": "standing",
+        "reason": "body amended (+939 chars)",
+        "title": "[LUPIN] Match the pane title under the action-required card in the legacy client and the multiplexer"
+      },
+      {
+        "id": 37064,
+        "item_id": "22318a0c-e462-45ba-a845-68f59400ece2",
+        "ts": "2026-12-07T16:57:34.067765+00:00",
+        "actor": "Rachel f55ec858",
+        "transition": "in_progress->done",
+        "receipt_refs": {
+          "commit": "9e6a2b632"
+        },
+        "authority": "standing",
+        "reason": "Merged by Mr. Radio as 9e6a2b632; both E2E files passed 6 of 6 on the test server at 173f0240f (main checkout io/test-suite, 11:51 EST report).",
+        "title": "[LUPIN] Match the pane title under the action-required card in the legacy client and the multiplexer"
+      }
+    ],
+    "count": 5
+  }
+}

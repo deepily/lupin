@@ -13,8 +13,8 @@
 // Emits:
 //   - store_notifications_changed { changeKind, id_hash?, source? }
 // Persists:
-//   - lupin:notifications:unread-count envelope (schemaVersion=1)
-//     payload shape: {count: number, lastSeenTs: number}
+//   - lupin:notifications:unread-count envelope (schemaVersion=2)
+//     payload shape: {ids: string[], lastSeenTs: number}; the count is ids.length, 500 at most
 //     250ms tail debounce on writes (per Pass 1 F5).
 //
 // Spec drift recorded in execution log § "Spec drifts re-audited at execute
@@ -49,6 +49,7 @@ import type {
 // against the server's by test_broadcast_ack_type_spellings_agree.py. Never inline it.
 import { COMMONS_BROADCAST_ACK_TYPE } from "../shared/types";
 import { parseResponseQuestions } from "./responseQuestions";
+import { formatReplyText } from "../../shared/reply-format.js";
 import { firstPlayHereLink, playHereTitle } from "../shared/podcastAutoplayLink";
 // Cold-load hydration (2026-06-11): type-only import of the ONE canonical
 // senders-visible row shape (SessionStripStore owns the definition — WP9
@@ -66,13 +67,15 @@ import {
 // Persisted envelope shape (StorageService prepends `lupin:` prefix; key is
 // `notifications:unread-count`).
 interface UnreadCountEnvelope {
-  count       : number;
+  ids         : string[];
   lastSeenTs  : number;
 }
 
 const STORAGE_KEY            = "notifications:unread-count";
-const STORAGE_SCHEMA_VERSION = 1;
+const STORAGE_SCHEMA_VERSION = 2;   // 1 held a bare count, which no row could lower
 const PERSIST_DEBOUNCE_MS    = 250;
+// A row outside the reloaded history window can never be removed, so the oldest ids are dropped past this.
+const MAX_UNREAD_IDS         = 500;
 
 // Row 98305d96 (Rick 2026-09-10 ~15:57, "port legacy user filter"): the Mine switch is
 // legacy's ADMIN filter over whose JOBS a notification came from, and the SERVER applies
@@ -287,6 +290,10 @@ export interface NotificationStoreOptions {
    * arrives after the stores are constructed.
    */
   isAdmin : () => boolean;
+  /** Unsent text an expiry submits for this ask, or null. Omitted, the ask's default applies. */
+  typedDefault ?: (idHash: string) => string | null;
+  /** True when an expiry here submitted this ask's unsent text. Omitted, no expiry did. */
+  submittedAtExpiry ?: (idHash: string) => boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -358,12 +365,15 @@ interface ServerNotificationFields {
 interface ResponsePayload {
   id_hash         ?: string;
   notification_id ?: string;            // legacy alt
-  response        ?: string;
+  response_value  ?: unknown;           // the answer as posted: a string, or { value }
+  responded_at    ?: string;            // sent only when no asker was waiting
+  timestamp       ?: string;
 }
 
 interface ExpiredPayload {
   id_hash         ?: string;
   notification_id ?: string;
+  dismissed       ?: boolean;   // the user dismissed the card, so no default was taken
 }
 
 /**
@@ -389,13 +399,15 @@ class NotificationStoreImpl implements NotificationStore {
   // B-3 F3 — resolved on each call, not captured: admin-ness arrives with the auth
   // payload, after the stores are built.
   private readonly isAdmin        : () => boolean;
+  private readonly typedDefault   : (idHash: string) => string | null;
+  private readonly submittedAtExpiry : (idHash: string) => boolean;
 
   private active   : Notification[]                = [];
   private archived : Notification[]                = [];
   private byId     : Map<string, Notification>     = new Map();
-  // Tracks read state per id_hash so unread_count is recomputed deterministically.
-  private readSet  : Set<string>                   = new Set();
-  private unread   : number                        = 0;
+  // The unread ids, saved across page loads; the count is their number. Only a live arrival adds one (row 550855ec).
+  private unreadIds : Set<string>                  = new Set();
+  private readonly refusedText = new Map<string, string>();   // unsent text the server refused, by ask id
   // Row 98305d96 — the admin Mine switch mode (legacy's raw key, via `shared`).
   private filterModeState : NotificationFilterMode = DEFAULT_FILTER_MODE;
 
@@ -428,6 +440,8 @@ class NotificationStoreImpl implements NotificationStore {
     /* c8 ignore next */ // production-default fallback: Date.now() is the runtime clock; tests always inject a deterministic nowFn().
     this.nowFn          = opts.nowFn          ?? (() => Date.now());
     this.isAdmin        = opts.isAdmin;
+    this.typedDefault   = opts.typedDefault   ?? (() => null);
+    this.submittedAtExpiry = opts.submittedAtExpiry ?? (() => false);
     /* c8 ignore next */ // production-default fallback: the browser's localStorage; tests inject sharedStorage.
     this.shared         = opts.sharedStorage !== undefined ? opts.sharedStorage : ( globalThis.localStorage ?? null );
     this.windowState    = parseStoredHistoryWindow(this.shared !== null ? this.shared.getItem(HISTORY_WINDOW_KEY) : null);
@@ -455,19 +469,17 @@ class NotificationStoreImpl implements NotificationStore {
    * Returns how many notifications the user has not yet marked as read.
    */
   unreadCount(): number {
-    return this.unread;
+    return this.unreadIds.size;
   }
 
   /**
    * Marks one notification as read and lowers the unread count.
    *
-   * Unknown or already-read IDs are ignored. Otherwise it schedules a save and emits an update.
+   * An ID that is unknown or not counted as unread is ignored. Otherwise it schedules a save and emits an update.
    */
   markRead(idHash: string): void {
-    if (this.readSet.has(idHash)) return;
-    if (!this.byId.has(idHash))   return;
-    this.readSet.add(idHash);
-    if (this.unread > 0) this.unread--;
+    if (!this.byId.has(idHash))          return;
+    if (!this.unreadIds.delete(idHash))  return;
     this.schedulePersist();
     this.emit("updated", idHash);
   }
@@ -478,11 +490,8 @@ class NotificationStoreImpl implements NotificationStore {
    * It does nothing when none are unread, and emits one bulk update event.
    */
   markAllRead(): void {
-    if (this.unread === 0) return;
-    for (const n of this.active) {
-      this.readSet.add(n.id_hash);
-    }
-    this.unread = 0;
+    if (this.unreadIds.size === 0) return;
+    this.unreadIds.clear();
     this.schedulePersist();
     // Single emission for the bulk operation; payload omits id_hash.
     this.bus.emit<StoreNotificationsChangedPayload>({
@@ -544,7 +553,7 @@ class NotificationStoreImpl implements NotificationStore {
   }
 
   /**
-   * Removes the given notifications from the active list and read bookkeeping.
+   * Removes the given notifications from the active list and unread bookkeeping.
    *
    * Unknown IDs are skipped. It emits and saves only when something was removed.
    */
@@ -555,9 +564,7 @@ class NotificationStoreImpl implements NotificationStore {
       if (idx < 0) continue;   // unknown / already-gone id — skip (partial-failure safe)
       this.active.splice(idx, 1);
       this.byId.delete(idHash);
-      // Unread bookkeeping: a removed item that was never read stops counting.
-      if (!this.readSet.has(idHash) && this.unread > 0) this.unread--;
-      this.readSet.delete(idHash);
+      this.unreadIds.delete(idHash);   // a removed item stops counting
       removedAny = true;
     }
     if (!removedAny) return;   // nothing matched — no persist, no emit
@@ -790,8 +797,8 @@ class NotificationStoreImpl implements NotificationStore {
 
   private hydrate(): void {
     const env = this.storage.getJSON<UnreadCountEnvelope>(STORAGE_KEY, STORAGE_SCHEMA_VERSION);
-    if (env !== null && typeof env.count === "number" && env.count >= 0) {
-      this.unread = env.count;
+    if (env !== null && Array.isArray(env.ids)) {
+      this.unreadIds = new Set(env.ids);
     }
     // Emit a "hydrated" change so renderers can paint the unread badge from
     // localStorage immediately, without waiting for the first WS frame.
@@ -819,6 +826,7 @@ class NotificationStoreImpl implements NotificationStore {
     );
     this.unsubscribers.push(
       this.bus.on<ExpiredPayload>("notification_expired", (e) => this.onExpired(e)),
+      this.bus.on<{ id_hash: string; text: string }>("store_typed_default_refused", (e) => this.onTypedDefaultRefused(e.payload.id_hash, e.payload.text)),
     );
     this.unsubscribers.push(
       this.bus.on<{ ts?: number }>("sys_time_update", () => this.sweepExpired()),
@@ -834,7 +842,7 @@ class NotificationStoreImpl implements NotificationStore {
     if (!env.notification) {
       // Resync-only update — server reports queue_size + unplayed_count but
       // no new notification. We do NOT trust the server's unplayed_count over
-      // our local readSet bookkeeping (different semantics: server-side
+      // our local unread bookkeeping (different semantics: server-side
       // "played" vs client-side "user acknowledged"). No-op.
       return;
     }
@@ -896,7 +904,9 @@ class NotificationStoreImpl implements NotificationStore {
     this.byId.set(norm.id_hash, norm);
     // Per Pass 1 F3: every arrival bumps unread (no addressed-to-self
     // discrimination is feasible client-side without an addressee field).
-    this.unread++;
+    this.unreadIds.add(norm.id_hash);
+    // A Set iterates in insertion order, so the first id is the oldest.
+    if (this.unreadIds.size > MAX_UNREAD_IDS) this.unreadIds.delete(this.unreadIds.values().next().value as string);
     this.schedulePersist();
     this.emit("added", norm.id_hash);
 
@@ -966,6 +976,7 @@ class NotificationStoreImpl implements NotificationStore {
     }
   }
 
+  // An answered ask stays on its sender card as a prompt and a reply, the shape a reload draws (row d0fbb53e).
   private onResponded(e: LupinEvent<ResponsePayload>): void {
     const id = e.payload.id_hash ?? e.payload.notification_id;
     if (!id) return;
@@ -976,40 +987,114 @@ class NotificationStoreImpl implements NotificationStore {
     const updated: Notification = { ...n, responded: true };
     this.byId.set(id, updated);
     const idx = this.active.findIndex(x => x.id_hash === id);
-    if (idx >= 0) this.active[idx] = updated;
-    this.emit("updated", id);
+    if (idx < 0) {
+      this.emit("updated", id);
+      return;
+    }
+    this.active[idx] = updated;
+
+    const raw   = e.payload.response_value;
+    const value = typeof raw === "string" ? raw : (raw as { value?: unknown } | null | undefined)?.value;
+    // Unsent text posted by an expiry is filed by the expiry, as the default that applied.
+    if (typeof value !== "string" || value === "" || this.byId.has(`${id}-response`) || this.submittedAtExpiry(id)) {
+      this.emit("updated", id);
+      return;
+    }
+    const prompt: Notification = { ...updated, action_required: false };
+    delete prompt.expires_at;
+    const answeredAt = Date.parse(e.payload.responded_at ?? e.payload.timestamp ?? "");
+    const reply: Notification = {
+      id_hash         : `${id}-response`,
+      ts              : Number.isNaN(answeredAt) ? this.nowFn() : answeredAt,
+      sender_id       : n.sender_id,
+      message         : formatReplyText(value),
+      action_required : false,
+      direction       : "outgoing",
+    };
+    this.active.splice(idx, 1, prompt, reply);
+    this.byId.set(id, prompt);
+    this.byId.set(reply.id_hash, reply);
+    if (this.unreadIds.delete(id)) this.schedulePersist();
+    this.emit("added", reply.id_hash);
   }
 
   private onExpired(e: LupinEvent<ExpiredPayload>): void {
     const id = e.payload.id_hash ?? e.payload.notification_id;
     if (!id) return;
-    this.expireToHistory(id, undefined);
+    this.expireToHistory(id, undefined, e.payload.dismissed !== true);
+  }
+
+  // The server applied the ask's own default, so the reply and the history entry say that one.
+  private onTypedDefaultRefused(idHash: string, text: string): void {
+    this.refusedText.set(idHash, text);   // the reply may not be filed yet
+    const idx = this.active.findIndex(n => n.id_hash === `${idHash}-response`);
+    if (idx < 0) return;
+    const applied = (this.byId.get(idHash) as Notification).default_value || "none";
+    const reply: Notification = { ...(this.active[idx] as Notification), message: this.expiredReplyText(idHash, applied) };
+    this.active[idx] = reply;
+    this.byId.set(reply.id_hash, reply);
+    const filed = this.archived.findIndex(n => n.id_hash === idHash);
+    this.archived[filed] = { ...(this.archived[filed] as Notification), expired_default: formatReplyText(applied) };
+    this.emit("updated", reply.id_hash);
+  }
+
+  private expiredReplyText(idHash: string, applied: string): string {
+    const refused = this.refusedText.get(idHash);
+    const note    = refused === undefined || refused === applied ? "" : ` (typed text not delivered: ${refused})`;
+    return `[Default: ${formatReplyText(applied)}]${note}`;
   }
 
   private sweepExpired(): void {
     const now = this.nowFn();
     for (const n of [...this.active]) {   // snapshot — expireToHistory mutates active
       if (n.expires_at !== undefined && n.expires_at < now) {
-        this.expireToHistory(n.id_hash, "local-sweep");
+        this.expireToHistory(n.id_hash, "local-sweep", true);
       }
     }
   }
 
-  private expireToHistory(idHash: string, source: "local-sweep" | undefined): void {
+  // An unanswered action-required entry is archived as expired, with the default that applied:
+  // legacy notifications.js files `[Default: <response_default || 'none'>]` marked expired.
+  // It also stays on its sender card as a prompt and a reply, the shape a reload draws (row 431fa814).
+  private expireToHistory(idHash: string, source: "local-sweep" | undefined, tookDefault: boolean): void {
     if (!this.byId.has(idHash)) return;
     // Was it already in history? Idempotent if the active array doesn't
     // contain it any more.
     const idx = this.active.findIndex(n => n.id_hash === idHash);
     if (idx < 0) return;
-    const n = this.active[idx] as Notification;
-    this.active.splice(idx, 1);
+    let n = this.active[idx] as Notification;
+    // The prompt kept on the card is still in `active`, so a second expiry finds it here.
+    if (this.archived.some(a => a.id_hash === idHash)) return;
+    // An ask already filed with its answer stays on the card.
+    if (this.byId.has(`${idHash}-response`)) return;
+    // The typed text makes the server call the ask answered, possibly before this expiry arrives.
+    const typed = this.typedDefault(idHash);
+    if (tookDefault && n.action_required && (n.responded !== true || typed !== null)) {
+      const applied = typed ?? (n.default_value || "none");
+      const prompt: Notification = { ...n, action_required: false };
+      delete prompt.expires_at;
+      const reply: Notification = {
+        id_hash         : `${idHash}-response`,
+        ts              : this.nowFn(),
+        sender_id       : n.sender_id,
+        message         : this.expiredReplyText(idHash, applied),
+        action_required : false,
+        direction       : "outgoing",
+        was_expired     : true,
+      };
+      n = { ...n, was_expired: true, expired_default: formatReplyText(applied) };
+      this.active.splice(idx, 1, prompt, reply);
+      this.byId.set(idHash, prompt);
+      this.byId.set(reply.id_hash, reply);
+    } else {
+      this.active.splice(idx, 1);
+    }
     this.archived.push(n);
     // The byId map retains the entry — history queries can still look up by id.
 
     // Unread bookkeeping: an item moving to history shouldn't keep counting
-    // toward unread. If it wasn't in readSet, decrement unread.
-    if (!this.readSet.has(idHash) && this.unread > 0) {
-      this.unread--;
+    // toward unread.
+    if (this.unreadIds.delete(idHash)) {
       this.schedulePersist();
     }
 
@@ -1093,23 +1178,30 @@ class NotificationStoreImpl implements NotificationStore {
   // `response_value.value` becomes a `{id}-response` outgoing bubble timestamped
   // at `responded_at` (falls back to the prompt's ts). Returns null for the
   // common prompt-only case (no/empty response value), so non-responded rows are
-  // untouched. `incoming` is the already-normalized prompt (supplies sender_id +
+  // untouched. An ask that expired
+  // with no default gets a `[Default: none]` bubble. `incoming` is the already-normalized prompt (supplies sender_id +
   // the id_hash stem + the ts fallback).
   private buildOutgoingResponse(raw: ServerHistoryRow, incoming: Notification): Notification | null {
     const rv = raw.response_value;
     const value = rv !== null && typeof rv === "object" && typeof (rv as { value?: unknown }).value === "string"
       ? (rv as { value: string }).value
       : "";
-    if (value === "") return null;
+    // An ask that expired with nothing stored took no default. A dismissed one stores its source, so it is not this.
+    const noDefault = raw.state === "expired" && raw.response_requested === true && (rv === null || rv === undefined);
+    if (value === "" && !noDefault) return null;
+    // The server stamps source "timeout_default" on a default it applied at expiry.
+    const timedOut = noDefault || (rv as { source?: unknown }).source === "timeout_default";
     const respondedAt = typeof raw.responded_at === "string" ? Date.parse(raw.responded_at) : Number.NaN;
-    return {
+    const reply: Notification = {
       id_hash         : `${incoming.id_hash}-response`,
       ts              : Number.isNaN(respondedAt) ? incoming.ts : respondedAt,
       sender_id       : incoming.sender_id,
-      message         : value,
+      message         : timedOut ? `[Default: ${formatReplyText(value) || "none"}]` : formatReplyText(value),
       action_required : false,
       direction       : "outgoing",
     };
+    if (timedOut) reply.was_expired = true;
+    return reply;
   }
 
   private normalize(raw: ServerNotificationFields): Notification | null {
@@ -1163,7 +1255,7 @@ class NotificationStoreImpl implements NotificationStore {
 
   private persistNow(): void {
     const env: UnreadCountEnvelope = {
-      count      : this.unread,
+      ids        : [ ...this.unreadIds ],
       lastSeenTs : this.nowFn(),
     };
     this.storage.setJSON<UnreadCountEnvelope>(STORAGE_KEY, env, STORAGE_SCHEMA_VERSION);

@@ -896,3 +896,65 @@ def test_post_query_returns_the_error_status_and_body_when_the_server_refuses( s
 def test_post_query_returns_zero_and_the_reason_when_nothing_answers():
     status, text = hlt.post_query( "http://127.0.0.1:9", "k", "/api/notify", { "message": "m" } )
     assert status == 0 and text.strip(), "any transport failure, refused or timed out, is status 0 with its reason"
+
+
+# ── onboarded repositories ──────────────────────────────────────────────────
+
+def _registry( root, rows ):
+    """Write a job registry under root holding one row per ( repo, checkout )."""
+    path = root / "src" / "conf" / "job-registry.json"
+    path.parent.mkdir( parents=True, exist_ok=True )
+    with open( f"{ROOT}/src/conf/job-registry.json" ) as handle: real = json.load( handle )
+    template = next( job for job in real[ "jobs" ] if job.get( "repo" ) == "lupin-mobile" )
+    real[ "jobs" ] = [ { **template, "job": f"{template[ 'job' ]}-{n}", "repo": repo, "repo_root": str( checkout ) } for n, ( repo, checkout ) in enumerate( rows ) ]
+    path.write_text( json.dumps( real ) )
+
+
+def _onboarded( tmp_path, name, target ):
+    """A scratch repository whose two hooks are links to `<target>/<script>`."""
+    repo = tmp_path / name
+    subprocess.run( [ "git", "init", "-q", str( repo ) ], check=True )
+    for hook, script in HOOKS: os.symlink( f"{target}/{script}", repo / ".git" / "hooks" / hook )
+    return repo
+
+
+def test_a_dangling_code_health_link_in_a_registered_repo_is_a_finding( tmp_path ):
+    gone = _onboarded( tmp_path, "gone", tmp_path / "moved" / "src" / "code_health" / "hooks" )
+    alive = tmp_path / "lupin" / "src" / "code_health" / "hooks"
+    alive.mkdir( parents=True )
+    for _, script in HOOKS: ( alive / script ).write_text( "x\n" )
+    fine   = _onboarded( tmp_path, "fine", alive )
+    theirs = _onboarded( tmp_path, "theirs", tmp_path / "nowhere" )
+    plain  = tmp_path / "plain"
+    plain.mkdir()
+    _registry( tmp_path / "root", [ ( "gone", gone ), ( "fine", fine ), ( "theirs", theirs ), ( "plain", plain ), ( "away", tmp_path / "away" ), ( "lupin", gone ) ] )
+    found = hlt.onboarded_findings( str( tmp_path / "root" ) )
+    assert [ ( f[ "hook" ], f[ "word" ] ) for f in found ] == [ ( "gone:pre-commit", "DANGLING" ), ( "gone:pre-push", "DANGLING" ) ]
+    assert found[ 0 ][ "lands" ] == f"{tmp_path}/moved/src/code_health/hooks/pre-commit-chain.sh" and found[ 0 ][ "folder" ] == f"{gone}/.git/hooks"
+
+
+def test_a_root_with_no_registry_has_no_onboarded_findings( tmp_path ):
+    assert hlt.onboarded_findings( str( tmp_path ) ) == []
+
+
+def test_the_remedy_fits_the_findings_it_is_printed_under():
+    own, theirs = _f( hook="pre-push" ), _f( hook="demo:pre-push" )
+    assert hlt.remedy_of( [ own ] ) == hlt.REMEDY and hlt.remedy_of( [ theirs ] ) == hlt.ONBOARDED_REMEDY
+    assert hlt.remedy_of( [ own, theirs ] ) == f"{hlt.REMEDY}; {hlt.ONBOARDED_REMEDY}"
+    assert all( hlt.ONBOARDED_REMEDY in part for part in hlt.build_payload( [ theirs ], "why", False )[ 1: ] )
+
+
+def test_the_tick_reports_a_dangling_onboarded_hook_while_its_own_hooks_are_fine( tmp_path ):
+    repo = _repo( tmp_path )
+    _registry( repo, [ ( "gone", _onboarded( tmp_path, "gone", tmp_path / "moved" / "src" / "code_health" / "hooks" ) ) ] )
+    r = _tick( tmp_path, repo )
+    assert r.returncode == hlt.EXIT_SWITCHED_OFF, r.stdout + r.stderr
+    assert "hook gone:pre-commit is a dangling link" in r.stdout and "--chain-dir <lupin>/src/code_health/hooks" in r.stdout
+
+
+def test_an_unreadable_registry_is_a_check_that_could_not_run( tmp_path ):
+    repo = _repo( tmp_path )
+    ( repo / "src" / "conf" ).mkdir()
+    ( repo / "src" / "conf" / "job-registry.json" ).write_text( "not json" )
+    r = _tick( tmp_path, repo )
+    assert r.returncode == hlt.EXIT_CANNOT_LOOK and "could not be read" in r.stderr

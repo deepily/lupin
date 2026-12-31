@@ -430,7 +430,7 @@ MUTANTS = [
     ( "words = ( w[ :-1 ] if len( w ) > 3 and w.endswith( \"s\" ) else w for w in WORD_REGEX.findall( item.lower() ) )", "words = WORD_REGEX.findall( item.lower() )", "test_tokens_and_overlap_ignore_case_punctuation_order_stopwords_and_a_plural_s" ),
     ( "return { w for w in words if w not in STOPWORDS }", "return set( words )", "test_tokens_and_overlap_ignore_case_punctuation_order_stopwords_and_a_plural_s" ),
     ( "( \" (class)\" if isinstance( child, ast.ClassDef ) else \"\" )", "\"\"", "test_definition_sections_track_classes_and_same_name_defs" ),
-    ( "name = base if seen[ base ] == 1 else f\"{base}#{seen[ base ]}\"", "name = base", "test_definition_sections_track_classes_and_same_name_defs" ),
+    ( "found[ base if seen[ base ] == 1 else f\"{base}#{seen[ base ]}\" ] = child", "found[ base ] = child", "test_definition_sections_track_classes_and_same_name_defs" ),
     ( "(?:[-*\\u2022]|\\d+[.)])", "(?:[-])", "test_parse_sections_reads_flush_star_numbered_and_continued_items" ),
     ( "elif name is not None and bullet and len( bullet.group( 1 ) ) >= header_indent:", "elif name is not None and bullet and len( bullet.group( 1 ) ) > header_indent:", "test_parse_sections_reads_flush_star_numbered_and_continued_items" ),
     ( "sections[ name ][ -1 ] += \" \" + line", "pass", "test_parse_sections_reads_flush_star_numbered_and_continued_items" ),

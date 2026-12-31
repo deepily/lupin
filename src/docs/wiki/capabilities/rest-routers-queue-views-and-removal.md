@@ -9,9 +9,9 @@ pins:
   - cosa.rest.routers.queues.get_notification_queue@419a0b0054
   - cosa.rest.routers.queues.get_pool_status@b2d3b51239
   - cosa.rest.routers.queues.get_queue@4841811c76
-  - cosa.rest.routers.queues.reset_queues@97ba5b8b89
-  - cosa.rest.routers.queues.delete_all_queue_jobs@482669c82e
-  - cosa.rest.routers.queues.delete_queue_job@88ffe92290
+  - cosa.rest.routers.queues.reset_queues@c17b8a62b2
+  - cosa.rest.routers.queues.delete_all_queue_jobs@494a957a14
+  - cosa.rest.routers.queues.delete_queue_job@d6a0166db4
   - cosa.rest.routers.queues.pause_job@a1e917052a
   - cosa.rest.routers.queues.resume_job@45c90a952e
 ---
@@ -34,4 +34,5 @@ The queue-reading and queue-clearing doors under `/api` in `routers/queues.py`. 
 
 ## Invariants
 - `get_queue` never ignores a filter you may not use. It refuses with 403.
-- Deleting from `todo` marks the job's history row cancelled when one exists, so a restart does not bring it back.
+- Deleting, clearing or resetting `todo` marks each job's history row cancelled, so a restart does not bring it back.
+- A job whose row cannot be written goes back to its place, and the door answers 500 naming it.

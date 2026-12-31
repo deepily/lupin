@@ -423,8 +423,8 @@ def test_the_episode_carries_the_cards_message_type_default_and_timeout( factory
     assert ( ep[ "message" ], ep[ "response_type" ], ep[ "default" ], ep[ "timeout_seconds" ] ) == ( "Should the worker ship?", "yes_no", "no", 120 )
 
 
-# Rick ruled on 21 Nov 2026 at about 12:35 EST: the forecast runs on live asks for measurement, and is not displayed
-@pytest.mark.parametrize( "key, shipped", [ ( cb.SWITCH_KEY, "true" ), ( cb.DISPLAY_KEY, "false" ) ] )
+# Rick ruled on 17 Dec 2026 at about 13:07 EST: the forecast is switched off and its code stays. It was never displayed (21 Nov 2026).
+@pytest.mark.parametrize( "key, shipped", [ ( cb.SWITCH_KEY, "false" ), ( cb.DISPLAY_KEY, "false" ) ] )
 def test_each_switch_ships_as_ruled_in_the_ini_and_has_an_explainer( key, shipped ):
     import os
     root = os.environ[ "LUPIN_ROOT" ]

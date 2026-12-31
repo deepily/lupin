@@ -13,6 +13,7 @@ An answer given after a reveal with no draft is marked possibly influenced.
 
 import re
 
+from cosa.agents.answer_meaning.rules import is_cancelled
 from cosa.agents.prediction_engine.ask_family import PROJECT_PATTERN, UNKNOWN_PROJECT
 from cosa.agents.prediction_engine.episode_view import card_text as episode_card_text
 from cosa.agents.prediction_engine.exposure import revealed_before_answer
@@ -47,21 +48,58 @@ def card_text( episode ):
 
 OWNER_SOURCE = "ui"
 
+# The prompts a machine repeats word for word. Rick ruled on 14 Dec (row 9e69ec44) that an old answer with no recorded answerer
+# counts as his, but not an answer to one of these. Each pattern is one wording, searched in the message, ignoring case.
+REPEATED_PROMPTS = {
+    "stop_hook_anything_else"   : ( r"is there anything else you(?: want|'d like) me to do\?", ),
+    "respin_at_context_ceiling" : ( r"at their context ceiling\. re-spin", r"at your context ceiling\. self-re-spin", r"crossed my own context ceiling\. re-spin me" ),
+    "promote_from_holding_area" : ( r"wants to promote a row out of the holding area\. allow it\?", ),
+    "job_confirm_or_review_gate": ( r"here's what i have for your .{1,60} job\. does this look right\?",
+                                    r"how does this narrative arc look for your presentation\?", r"how does this slide outline look\?",
+                                    r"how does the elaborated content look\?", r"visuals rendered\. approve\?",
+                                    r"podcast script is ready\. how would you like to proceed\?",
+                                    r"how would you like to proceed with the .{1,40} script\?" ),
+}
 
-def owners_own_answer( row ):
+
+def repeated_prompt_family( message ):
+    """
+    Name the repeated-prompt family a message belongs to.
+
+    Requires:
+        - message is a string or None
+
+    Ensures:
+        - returns the first family of REPEATED_PROMPTS with a pattern found in the message, ignoring case
+        - returns None when no pattern is found, or message is None
+    """
+    for family, patterns in REPEATED_PROMPTS.items():
+        if any( re.search( pattern, message or "", re.IGNORECASE ) for pattern in patterns ): return family
+    return None
+
+
+def owners_own_answer( row, actorless_ui=False ):
     """
     Say whether the stored answer is the owner's own word, from their own screen.
 
     Requires:
         - row is an answered Notification
+        - actorless_ui is the state of the actor-less answers switch
 
     Ensures:
-        - returns True only when the answering user is the recipient and the source is the screen
-        - a timeout default, a proxy answer, an answer with no user and another account's answer are all False
+        - returns True when the answering user is the recipient and the source is the screen
+        - with actorless_ui on, also returns True for a screen answer that names no user, unless its message is a repeated prompt or the
+          answer is cancelled (is_cancelled), which holds no words
+        - a timeout default, a proxy answer and another account's answer are False either way
+        - with actorless_ui off, an answer with no user is False
     """
     value = row.response_value
-    raw   = { "recipient_id": str( row.recipient_id ), "response_value": value }
-    return attribution_tier( raw ) == "recipient" and isinstance( value, dict ) and value.get( "source" ) == OWNER_SOURCE
+    if not isinstance( value, dict ) or value.get( "source" ) != OWNER_SOURCE: return False
+    tier  = attribution_tier( { "recipient_id": str( row.recipient_id ), "response_value": value } )
+    if tier == "recipient": return True
+    if not actorless_ui or tier != "unknown_actor" or repeated_prompt_family( row.message ) is not None: return False
+    typed = value.get( "value" )
+    return not ( isinstance( typed, str ) and is_cancelled( typed ) )
 
 
 def project_names( sender_ids ):

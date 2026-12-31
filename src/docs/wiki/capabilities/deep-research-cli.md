@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.deep_research.cli.check_prerequisites@2d40de3f5f
   - cosa.agents.deep_research.cli.main@edd62ebf2e
-  - cosa.agents.deep_research.cli.parse_args@63469df063
+  - cosa.agents.deep_research.cli.parse_args@1f72f70871
   - cosa.agents.deep_research.cli.print_header@0418ab18e9
 ---
 # Deep research command line

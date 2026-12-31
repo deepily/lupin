@@ -10,6 +10,7 @@ Venue: :7999-eligible. No server, no network, every write under tmp_path.
 import importlib
 import io
 import os
+import shutil
 import subprocess
 import sys
 
@@ -177,19 +178,65 @@ def test_the_installed_pre_push_hook_says_there_is_no_gate_yet( tmp_path ):
     assert r.returncode == 0 and "no pre-push gate for this repository yet" in r.stderr
 
 
-def test_a_gate_that_gives_no_verdict_lets_the_commit_through_loudly( tmp_path ):
-    repo = _repo( tmp_path )
-    assert _install( repo ).returncode == 0
-    ( repo / "lib" ).mkdir()
-    ( repo / "lib" / "a.dart" ).write_text( BAD_DART )
-    _git( repo, "add", "lib/a.dart" )
-    env = { **os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ[ 'PATH' ]}" }
-    ( tmp_path / "bin" ).mkdir()
-    ( tmp_path / "bin" / "python3" ).write_text( "#!/bin/sh\nexit 9\n" )
-    ( tmp_path / "bin" / "python3" ).chmod( 0o755 )
-    r = subprocess.run( [ "git", "-C", str( repo ), "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "x" ],
-                        capture_output=True, text=True, env=env )
-    assert r.returncode == 0 and "exited 9 without a verdict" in r.stderr
+def _lupin_copy( tmp_path ):
+    """A Lupin checkout with its own hook copy and no .venv; the rest of src is the real one."""
+    lupin = tmp_path / "lupin"
+    hooks = lupin / "src" / "code_health" / "hooks"
+    hooks.mkdir( parents=True )
+    for entry in os.listdir( f"{ROOT}/src" ):
+        if entry != "code_health": os.symlink( f"{ROOT}/src/{entry}", lupin / "src" / entry )
+    for entry in os.listdir( f"{ROOT}/src/code_health" ):
+        if entry != "hooks": os.symlink( f"{ROOT}/src/code_health/{entry}", lupin / "src" / "code_health" / entry )
+    shutil.copy( f"{CHAINS}/pre-commit-chain.sh", hooks / "pre-commit-chain.sh" )
+    return lupin
+
+
+def _script( path, text ):
+    path.parent.mkdir( parents=True, exist_ok=True )
+    path.write_text( f"#!/bin/sh\n{text}\n" )
+    path.chmod( 0o755 )
+
+
+BARE = f'exec "{sys.executable}" -S "$@"'     # a real Python with no site-packages, so the gate's modules are missing
+FULL = f'exec "{sys.executable}" "$@"'
+
+
+def _commit_through_copy( tmp_path, source, path_python, checkout_python=None, voice_python=None ):
+    """Commit one staged Dart file through the copied hook, with only the interpreters given."""
+    lupin = _lupin_copy( tmp_path )
+    repo  = _repo( tmp_path, { "lib/a.dart": source } )
+    os.symlink( lupin / "src/code_health/hooks/pre-commit-chain.sh", repo / ".git" / "hooks" / "pre-commit" )
+    _script( tmp_path / "bin" / "python3", path_python )
+    if checkout_python: _script( lupin / ".venv/bin/python", checkout_python )
+    if voice_python:    _script( tmp_path / "home/.venv-lupin-mcp/bin/python", voice_python )
+    env = { "PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "HOME": str( tmp_path / "home" ) }
+    return subprocess.run( [ "git", "-C", str( repo ), "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "x" ],
+                           capture_output=True, text=True, env=env )
+
+
+def test_a_python_that_cannot_load_the_gate_refuses_the_commit_and_says_why( tmp_path ):
+    r = _commit_through_copy( tmp_path, GOOD_DART, BARE )
+    assert r.returncode == 1 and "nothing was checked, because no Python here can load the gate" in r.stderr
+    assert f"{tmp_path / 'bin' / 'python3'}: ModuleNotFoundError" in r.stderr and "install-cosa-voice.sh" in r.stderr
+
+
+@pytest.mark.parametrize( "which", [ "checkout_python", "voice_python" ] )
+def test_a_venv_that_can_load_the_gate_is_used_over_python3_on_path( tmp_path, which ):
+    r = _commit_through_copy( tmp_path, BAD_DART, "exit 9", **{ which: FULL } )     # running python3 at all would show as exit 9
+    assert r.returncode == 1 and "lib/a.dart:1: caps:" in r.stdout + r.stderr and "fix each finding" in r.stderr
+
+
+def test_python3_on_path_is_used_when_no_venv_exists( tmp_path ):
+    assert _commit_through_copy( tmp_path, GOOD_DART, FULL ).returncode == 0
+
+
+def test_a_venv_that_cannot_load_the_gate_is_passed_over( tmp_path ):
+    assert _commit_through_copy( tmp_path, GOOD_DART, FULL, checkout_python=BARE ).returncode == 0
+
+
+def test_a_gate_that_gives_no_verdict_refuses_the_commit( tmp_path ):
+    r = _commit_through_copy( tmp_path, GOOD_DART, '[ "$1" = "-c" ] && exit 0\nexit 9' )
+    assert r.returncode == 1 and "nothing was checked, because the gate exited 9" in r.stderr
 
 
 # ── the markdown scope file ──────────────────────────────────────────────────
@@ -290,3 +337,95 @@ def test_a_clone_in_a_folder_with_another_name_still_finds_its_scope_file( tmp_p
     assert gate.scope_file_of( str( clone ), str( lupin ) ) == SCOPE_REL
     rc, out, err = _gate( clone, lupin )
     assert rc == gate.EXIT_OK and "0 findings in 2 files" in out, out + err
+
+
+# ── staged Python ────────────────────────────────────────────────────────────
+
+BARE_DEF = "def bare():\n    return 1\n"
+DOCUMENTED = 'def told():\n    """Return one."""\n    return 1\n'
+
+
+def _python_lupin( tmp_path, keys="" ):
+    """A scratch Lupin root with the real word list and the given keys for the repo named `repo`."""
+    lupin = _lupin_with_ini( tmp_path, f"[Lupin: Baseline]\nexternal repos = lupin, repo\n{keys}" )
+    ( lupin / WORD_LIST_REL.lstrip( "/" ) ).write_bytes( open( f"{ROOT}{WORD_LIST_REL}", "rb" ).read() )
+    return lupin
+
+
+def test_a_new_python_function_with_no_docstring_refuses_the_commit( tmp_path ):
+    rc, out, _ = _gate( _repo( tmp_path, { "pkg/a.py": BARE_DEF } ), _python_lupin( tmp_path ) )
+    assert rc == gate.EXIT_REFUSED and "pkg/a.py:1: bare has no docstring" in out and "1 missing docstrings in 1 new definitions" in out
+
+
+def test_a_documented_python_function_passes_both_checks( tmp_path ):
+    rc, out, _ = _gate( _repo( tmp_path, { "pkg/a.py": DOCUMENTED } ), _python_lupin( tmp_path ) )
+    assert rc == gate.EXIT_OK and "0 findings in 1 files" in out and "0 missing docstrings in 1 new definitions" in out
+
+
+def test_a_staged_docstring_line_is_linted_and_a_reasoned_waiver_drops_it( tmp_path ):
+    bad  = 'def told():\n    """This is VERY important."""\n'
+    repo = _repo( tmp_path, { "pkg/a.py": bad } )
+    rc, out, _ = _gate( repo, _python_lupin( tmp_path ) )
+    assert rc == gate.EXIT_REFUSED and "pkg/a.py:2: caps:" in out and "0 missing docstrings" in out
+    ( repo / "pkg" / "a.py" ).write_text( bad.rstrip( "\n" ) + "  # doc-lint: waive caps -- quoted vendor text\n" )
+    _git( repo, "add", "pkg/a.py" )
+    assert _gate( repo, tmp_path / "lupin" )[ 0 ] == gate.EXIT_OK
+
+
+def test_an_old_undocumented_function_in_an_edited_file_is_not_reported( tmp_path ):
+    repo = _repo( tmp_path, { "pkg/a.py": BARE_DEF } )
+    _git( repo, "commit", "-qm", "add" )
+    ( repo / "pkg" / "a.py" ).write_text( BARE_DEF + "\n\n" + DOCUMENTED )
+    _git( repo, "add", "pkg/a.py" )
+    rc, out, _ = _gate( repo, _python_lupin( tmp_path ) )
+    assert rc == gate.EXIT_OK and "in 1 new definitions" in out, out
+
+
+def test_the_staged_bytes_are_judged_not_the_working_tree( tmp_path ):
+    repo = _repo( tmp_path, { "pkg/a.py": BARE_DEF } )
+    ( repo / "pkg" / "a.py" ).write_text( DOCUMENTED )
+    assert _gate( repo, _python_lupin( tmp_path ) )[ 0 ] == gate.EXIT_REFUSED
+
+
+def test_the_first_commit_of_a_repository_is_checked_too( tmp_path ):
+    repo = tmp_path / "repo"
+    subprocess.run( [ "git", "init", "-q", str( repo ) ], check=True )
+    ( repo / "a.py" ).write_text( BARE_DEF )
+    _git( repo, "add", "a.py" )
+    rc, out, err = _gate( repo, _python_lupin( tmp_path ) )
+    assert rc == gate.EXIT_REFUSED and "a.py:1: bare has no docstring" in out, out + err
+
+
+@pytest.mark.parametrize( "keys, path", [
+    ( "external repo repo index source dirs = src\n", "tools/a.py" ),
+    ( "external repo repo index test dirs = checks\n", "checks/a.py" ),
+    ( "external repo repo index exclude = vendored\n", "vendored/a.py" ),
+    ( "external repo repo index exclude files = tool/gen_*.py\n", "tool/gen_a.py" ),
+    ( "", "pkg/test_a.py" ),
+    ( "", "tests/a.py" ),
+] )
+def test_a_python_file_the_repos_settings_leave_out_is_not_checked( tmp_path, keys, path ):
+    rc, out, err = _gate( _repo( tmp_path, { path: BARE_DEF } ), _python_lupin( tmp_path, keys ) )
+    assert rc == gate.EXIT_OK and out == "", out + err
+
+
+@pytest.mark.parametrize( "dirs", [ "src", "src/", "." ] )
+def test_a_file_under_the_configured_source_dirs_is_checked( tmp_path, dirs ):
+    lupin = _python_lupin( tmp_path, f"external repo repo index source dirs = {dirs}\n" )
+    rc, out, err = _gate( _repo( tmp_path, { "src/a.py": BARE_DEF } ), lupin )
+    assert rc == gate.EXIT_REFUSED and "src/a.py:1: bare has no docstring" in out, out + err
+
+
+def test_a_bad_index_setting_gives_no_verdict( tmp_path ):
+    lupin = _python_lupin( tmp_path, "external repo repo index source dirs = ../up\n" )
+    rc, _, err = _gate( _repo( tmp_path, { "src/a.py": DOCUMENTED } ), lupin )
+    assert rc == gate.EXIT_UNCHECKED and "index source dirs" in err
+
+
+def test_the_installed_hook_refuses_an_undocumented_python_function( tmp_path ):
+    repo = _repo( tmp_path )
+    assert _install( repo ).returncode == 0
+    ( repo / "a.py" ).write_text( BARE_DEF )
+    _git( repo, "add", "a.py" )
+    refused = _git( repo, "commit", "-qm", "bad" )
+    assert refused.returncode == 1 and "a.py:1: bare has no docstring" in refused.stdout + refused.stderr and "REFUSED" in refused.stderr

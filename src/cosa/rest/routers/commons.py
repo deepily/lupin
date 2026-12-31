@@ -40,7 +40,7 @@ from lupin_cli.claude_code.hooks.lib.session_bridge import (
     build_sender_id_for_cc,
     find_active_voice_persona_sessions,
 )
-from lupin_mcp.commons_persona_matcher import match_persona
+from lupin_mcp.commons_persona_matcher import match_persona, match_persona_exact
 from lupin_mcp.commons_store import CommonsStore
 from cosa.utils.csv_text import split_csv
 
@@ -464,6 +464,7 @@ def execute_broadcast(
     build_sender_id                    : Callable[ [ str ], Optional[ str ] ],
     now_epoch_fn                       : Callable[ [ ], float ] = time.time,
     mtime_fn                           : Callable[ [ Any ], float ] = lambda p: p.stat().st_mtime,
+    only_session_ids                   : Optional[ List[ str ] ]    = None,
 ) -> Dict[ str, Any ]:
     """
     Run the full broadcast pipeline, the pure-logic core of the POST endpoint.
@@ -483,6 +484,9 @@ def execute_broadcast(
 
     Raises nothing. All error states are returned as dicts for the route handler to
     translate into FastAPI responses.
+
+    only_session_ids, when given, narrows the recipients to those sessions. Every other
+    live session is listed in `filtered_out` with the reason `not_targeted`.
 
     """
     # AC1: body validation
@@ -517,6 +521,9 @@ def execute_broadcast(
         include_originator               = body.include_originator,
         mtime_fn                         = mtime_fn,
     )
+    if only_session_ids is not None:
+        filtered_out += [ { "session_id": s[ "session_id" ], "reason": "not_targeted" } for s in sessions if s[ "session_id" ] not in only_session_ids ]
+        sessions      = [ s for s in sessions if s[ "session_id" ] in only_session_ids ]
 
     # AC2 / Q14: zero recipients
     if not sessions:
@@ -870,6 +877,7 @@ def _resolve_dm_recipient(
     active_session_threshold_seconds : float,
     now_epoch_fn          : Callable[ [ ], float ] = time.time,
     mtime_fn              : Callable[ [ Any ], float ] = lambda p: p.stat().st_mtime,
+    allow_guess           : bool = True,
 ) -> Dict[ str, Any ]:
     """
     Resolve an inter-session DM recipient to a concrete session_id and persona_name.
@@ -952,7 +960,10 @@ def _resolve_dm_recipient(
         # exception as "could not resolve" and fall through to the 422 path so
         # the AI caller gets a clean error contract instead of a 500.
         try:
-            matched_persona = match_persona( recipient_persona, candidate_personas )
+            # allow_guess=False is exact normalized matching only, never the LLM guesser. The DM route
+            # passes it for an address naming this host ("maria@dev" on dev), row 3529bce2.
+            matcher         = match_persona if allow_guess else match_persona_exact
+            matched_persona = matcher( recipient_persona, candidate_personas )
         except Exception:
             matched_persona = None
         if matched_persona is None:

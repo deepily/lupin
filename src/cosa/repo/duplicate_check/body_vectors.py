@@ -9,6 +9,7 @@ import uuid
 from cosa.repo.symindex.candidates import vector_build as vb
 from cosa.repo.symindex.candidates import vector_store as vs
 from cosa.repo.symindex.candidates.errors import CandidateError, EMBEDDING_SHAPE
+from cosa.repo.symindex.model_server_power import ServerOff
 from cosa.utils import secret_drift
 
 CONTENT_TYPE = "code"
@@ -90,6 +91,38 @@ def _write( folder, sha, vector ):
     os.replace( tmp, folder / f"{sha}.json" )
 
 
+def _folder_holding( cache_dir, shas ):
+    """
+    Find an engine folder that already holds every vector, newest first.
+
+    Ensures:
+        - returns the folder, or None when no folder holds a usable vector for every sha
+    """
+    cache = pathlib.Path( cache_dir )
+    if not cache.is_dir(): return None
+    folders = sorted( ( f for f in cache.iterdir() if f.is_dir() ), key=lambda f: f.stat().st_mtime, reverse=True )
+    return next( ( f for f in folders if all( _read( f, sha ) is not None for sha in shas ) ), None )
+
+
+def _engine_folder( cache_dir, client, shas ):
+    """
+    Name the cache folder for this run.
+
+    Ensures:
+        - returns the folder of the engine that answers
+        - with the model server switched off and every vector cached, returns the folder that holds them and switches
+          nothing on, so those vectors' engine goes unchecked until a run has a text to embed
+        - with the model server switched off and a vector missing, switches it on and asks
+    """
+    try:
+        return pathlib.Path( cache_dir ) / engine_tag( client )
+    except ServerOff:
+        held = _folder_holding( cache_dir, shas )
+        if held is not None: return held
+        client.switch_on()
+        return pathlib.Path( cache_dir ) / engine_tag( client )
+
+
 def ensure_vectors( defs, client, cache_dir, body_chars, sleep=time.sleep ):
     """
     Embed the body text of every definition, reading from the cache what was embedded before.
@@ -114,8 +147,6 @@ def ensure_vectors( defs, client, cache_dir, body_chars, sleep=time.sleep ):
         - CandidateError SERVICE_SATURATED once the embeddings service has refused more than REFUSAL_LIMIT calls; the batches already
           returned stay cached
     """
-    folder = pathlib.Path( cache_dir ) / engine_tag( client )
-    folder.mkdir( parents=True, exist_ok=True )
     texts, truncated, sha_of = {}, [], {}
     for d in defs:
         text, cut = body_text( d, body_chars )
@@ -123,6 +154,8 @@ def ensure_vectors( defs, client, cache_dir, body_chars, sleep=time.sleep ):
         texts[ sha ] = text
         sha_of[ d[ "id" ] ] = sha
         if cut: truncated.append( d[ "id" ] )
+    folder  = _engine_folder( cache_dir, client, list( texts ) )
+    folder.mkdir( parents=True, exist_ok=True )
     found   = { sha: _read( folder, sha ) for sha in texts }
     missing = sorted( sha for sha, vector in found.items() if vector is None )
     if missing:

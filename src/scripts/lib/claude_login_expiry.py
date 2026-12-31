@@ -3,11 +3,11 @@
 Say whether a Claude Code login has expired, from its expiry field alone.
 
 The test container keeps its own Claude Code login. When it expires every Claude Code job there fails.
-The preflight reads one number from the credentials file, the expiry in milliseconds since the epoch.
-That number is the only part of the file this module sees, so no token is ever read.
+The preflight reads two numbers from the credentials file: the expiry in milliseconds since the epoch and
+the length of the refresh token. This module sees nothing else of the file, so no token is ever read.
 
 Usage:
-    claude_login_expiry.py <expiresAt>
+    claude_login_expiry.py <expiresAt> [<refresh token length>]
 
 It prints one line, the verdict then a detail, and exits 0 for valid and 1 otherwise.
 """
@@ -31,20 +31,27 @@ def _iso( milliseconds ):
     return datetime.datetime.fromtimestamp( milliseconds / 1000, datetime.timezone.utc ).isoformat()
 
 
-def classify( raw, now_ms ):
+def classify( raw, now_ms, refresh_len="" ):
     """
-    Classify an expiry value as expired, valid or unreadable.
+    Classify a login as expired, valid, signed out or unreadable.
 
     Requires:
         - raw is the text read from the credentials file
         - now_ms is the current time in milliseconds since the epoch
+        - refresh_len is the refresh token's length as text, or "" when it was not read
 
     Ensures:
+        - returns ( "signed-out", reason ) for an expiry of 0 with a refresh token length of 0
+        - returns ( "expired", reason ) for an expiry of 0 with a longer refresh token, because the CLI renews that
         - returns ( "expired", iso ) when the expiry is at or before now_ms
         - returns ( "valid", iso ) when the expiry is after now_ms
-        - returns ( "unreadable", reason ) unless raw is a positive whole number after trimming
+        - returns ( "unreadable", reason ) otherwise, unless raw is a positive whole number after trimming
     """
-    text = raw.strip() if isinstance( raw, str ) else ""
+    text   = raw.strip() if isinstance( raw, str ) else ""
+    length = refresh_len.strip()
+    if text == "0" and length.isdigit():
+        if int( length ) == 0: return "signed-out", "the stored tokens are blank, as the CLI leaves them after its refresh token is rejected"
+        return "expired", "with an expiry of 0 and a refresh token still stored"
     if not text.isdigit() or int( text ) <= 0:
         return "unreadable", f"expiry field is not a positive whole number: {text[ :40 ]!r}"
     expires_ms = int( text )
@@ -91,17 +98,17 @@ def refresh_main( argv ):
 
 def main( argv ):
     """
-    Print the verdict for the expiry given as the first argument.
+    Print the verdict for the expiry and refresh token length given as arguments.
 
     Requires:
-        - argv[ 1 ], when present, is the raw expiry text
+        - argv[ 1 ], when present, is the raw expiry text; argv[ 2 ], when present, the refresh token's length
 
     Ensures:
         - prints exactly one line
-        - returns 0 for valid and 1 for expired or unreadable
+        - returns 0 for valid and 1 for any other verdict
     """
     raw             = argv[ 1 ] if len( argv ) > 1 else ""
-    status, detail  = classify( raw, int( time.time() * 1000 ) )
+    status, detail  = classify( raw, int( time.time() * 1000 ), argv[ 2 ] if len( argv ) > 2 else "" )
     print( f"{status} {detail}" )
     return 0 if status == "valid" else 1
 

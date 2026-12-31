@@ -70,6 +70,7 @@ export class AudioTransportImpl extends BaseTransportImpl implements AudioTransp
   protected readonly transportName    : string                = TRANSPORT_NAME;
   protected readonly endpointPath     : string                = "/ws/audio";
   protected readonly subscribedEvents : ReadonlyArray<string> = AUDIO_SUBSCRIBED_EVENTS;
+  protected override readonly signsInAgain : boolean          = true;
 
   private boundBinaryHandler: (data: Blob | ArrayBuffer) => void = defaultBinaryHandler;
 

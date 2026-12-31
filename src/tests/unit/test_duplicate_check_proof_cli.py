@@ -7,6 +7,7 @@ Only jscpd, the model and the real tree are stood in for.
 import json
 import pathlib
 import shutil
+import types
 
 import pytest
 
@@ -411,6 +412,30 @@ def test_daily_ledger_still_refuses_another_binary_and_a_file_of_rulings_with_no
     with pytest.raises( pc.harness_runner.LedgerBindingError ): pc.daily_ledger( str( tmp_path ), "/new/claude", jd.MaxPlanBackend(), pr.PROOF_FOLDER )
     path.write_text( json.dumps( { "key": "k", "value": { "rulings": [] } } ) + "\n", encoding="utf-8" )
     with pytest.raises( pc.harness_runner.LedgerBindingError ): pc.daily_ledger( str( tmp_path ), "/bin/claude", jd.MaxPlanBackend(), pr.PROOF_FOLDER )
+
+
+def agy_daily( tmp_path, monkeypatch, label ):
+    """Make the daily ledger as an agy backend with this server label would; returns the ledger."""
+    monkeypatch.setattr( pc.model_transport, "cli_version", lambda path: "2.1.339" )
+    backend = types.SimpleNamespace( name="agy", server_label=label )
+    return pc.daily_ledger( str( tmp_path ), "/bin/claude", backend, pr.PROOF_FOLDER )
+
+
+def test_daily_ledger_survives_an_agy_update_and_keeps_every_ruling( tmp_path, monkeypatch ):
+    agy_daily( tmp_path, monkeypatch, "agy:1.5.25:opus-5.5-medium" ).put( "k1", { "rulings": [ 1 ] } )
+    again = agy_daily( tmp_path, monkeypatch, "agy:1.5.26:opus-5.5-medium" )
+    assert again.get( "k1" ) == { "rulings": [ 1 ] } and again.recorded == "claude_cli=/bin/claude|agy|agy:1.5.26:opus-5.5-medium"
+    assert agy_daily( tmp_path, monkeypatch, "agy:1.5.26:opus-5.5-medium" ).entries.keys() == { "k1" }
+
+
+def test_daily_ledger_with_rulings_still_refuses_another_agy_model( tmp_path, monkeypatch ):
+    agy_daily( tmp_path, monkeypatch, "agy:1.5.26:opus-5.5-medium" ).put( "k1", { "rulings": [] } )
+    with pytest.raises( pc.harness_runner.LedgerBindingError ): agy_daily( tmp_path, monkeypatch, "agy:1.5.26:opus-5.5-high" )
+
+
+def test_daily_ledger_with_no_rulings_takes_a_new_server_on_the_same_binary_and_backend( tmp_path, monkeypatch ):
+    agy_daily( tmp_path, monkeypatch, "agy:1.5.26" )       # the test VM's file: one binding line, written before the model was named
+    assert agy_daily( tmp_path, monkeypatch, "agy:1.5.26:opus-5.5-medium" ).recorded.endswith( "|agy:1.5.26:opus-5.5-medium" )
 
 
 # ---- main ---------------------------------------------------------------------------------------------------------

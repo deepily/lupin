@@ -3,6 +3,7 @@
 The merge-pyramid reuse gate: do the outcome lines a branch adds hold up?
 
 It reads the lines a branch adds to Markdown files and judges each `REUSE-OUTCOME` line.
+A line may pair with a ruling the same document held before the branch's window.
 The checks are the reviewer's: shape, call log, token and kind pairing. Every line is recorded in refusals.jsonl.
 Every new definition the branch adds must also have an outcome line. The list comes from git (the daily check's window and
 changed files), or from a symbol index diff when one is given with --diff.
@@ -28,17 +29,21 @@ The summary block (Total Tests, Passed, Failed, Errors) is the one the test-suit
 Its unit is checks: one for the scan itself, one per outcome line, one per new definition in the diff.
 """
 import argparse
+import collections
 import json
+import os
 import pathlib
 import re
 import subprocess
 import sys
 
 from cosa.repo.duplicate_check import errors as dc_errors
+from cosa.repo.doc_lint.page_pairs import read_at
 from cosa.repo.duplicate_check import extract
 from cosa.repo.symindex import build, js_index, py_index, paths as sym_paths, spec as sp
 from cosa.repo.symindex.candidates import errors as cand_errors, storage_paths
 from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
+from lupin_cli.claude_code.hooks.lib.session_bridge import _pid_confirmed_dead
 from lupin_mcp import duplicate_check_daily as daily
 from lupin_mcp import fleet_cap_ini_io
 from lupin_mcp import reuse_exit_gate as eg
@@ -49,9 +54,10 @@ from lupin_mcp.reuse_needset import errors as needset_errors
 from lupin_mcp.reuse_needset import source_at
 
 WORKTREE_PREFIX  = "reuse-gate-"                                    # the detached worktrees of this gate, beside the daily check's
+WORKTREE_NAME    = re.compile( rf"{WORKTREE_PREFIX}[0-9a-f]{{9}}-([1-9][0-9]*)(-base)?" )     # the commit, then the process id of the run that made it
 UNREADABLE       = ( OSError, ValueError, RuntimeError, SyntaxError, needset_errors.NeedsetError, dc_errors.DuplicateCheckError )     # what makes a run "could not check"
 BASE_CANDIDATES  = ( "main", "origin/main" )                    # the branches a branch is merged into, when --base and the key `reuse merge gate base` are both absent
-LOCALS_MARK      = "<locals>"                                # the index's mark of a function nested in a function; the gate does not count such a definition
+LOCALS_MARK      = ro.LOCALS_MARK                            # the gate does not count a definition nested in a function
 SINCE_KEY        = "reuse merge gate since"                  # a commit; only definitions and lines added after it are checked
 SEARCHED_SINCE_KEY = "reuse searched since"                     # a commit; only rulings added after it need a `SEARCHED` line
 SHORTLIST_SINCE_KEY = "reuse shortlist since"                   # a commit; only rulings added after it need a `SEARCHED` line per shortlisted candidate
@@ -186,6 +192,47 @@ def added_text_by_file( root, base_sha ):
     return { path: "\n".join( rows.get( n, "" ) for n in range( 1, max( rows ) + 1 ) ) for path, rows in files.items() }
 
 
+def document_context( root, path, added ):
+    """
+    Read what a document at HEAD already holds beside the lines a branch adds to it.
+
+    Requires:
+        - added is the text added_text_by_file returns for path
+    Ensures:
+        - returns ( rulings, paid ): the ruling lines of the whole document, so a ruling committed before the window still pairs
+        - paid is { receipt id: count } of the outcome lines the document held outside the added ones, each having spent a ruling
+        - when git cannot show the document, returns the added lines' own rulings and nothing paid, which refuses more and never less
+    """
+    whole = read_at( root, "HEAD", path )
+    if whole is None: return eg.parse_rulings( added ), {}
+    new  = { s[ "n" ] for s in rr.scanned_lines( added ) }
+    paid = collections.Counter( s[ "outcome" ][ "receipt" ] for s in rr.scanned_lines( whole ) if s[ "outcome" ] and s[ "n" ] not in new )
+    return eg.parse_rulings( whole ), paid
+
+
+
+def remove_dead_runs_trees( root ):
+    """
+    Remove the detached worktrees that killed gate runs left behind.
+
+    Requires:
+        - root is a git working tree
+
+    Ensures:
+        - a tree named by this gate for a process that no longer exists is unlocked and removed
+        - a tree whose process exists is left, this process's own included; one left behind by a reused id waits for a later run
+        - any other name under the worktrees folder is left alone
+        - returns the names removed, sorted; a folder git could not remove is left and not named
+    """
+    removed = []
+    for tree in sorted( ( pathlib.Path( root ) / source_at.WORKTREES ).glob( f"{WORKTREE_PREFIX}*" ) ):
+        named = WORKTREE_NAME.fullmatch( tree.name )
+        if named is None or not _pid_confirmed_dead( int( named.group( 1 ) ) ): continue
+        daily.release( root, tree )
+        removed.append( tree )
+    return [ tree.name for tree in removed if not tree.exists() ]
+
+
 def added_definition_ids( root, base_sha ):
     """
     List the symbol ids of the definitions HEAD adds since base_sha.
@@ -201,6 +248,8 @@ def added_definition_ids( root, base_sha ):
         - a renamed file is read against the path it had at base_sha, so a function counts as new only when it is absent under the old path
         - ids follow the symbol index's rule (module and name, the repository prefix, `#2` for a repeat), so they match a ruling's symbol
         - the two detached worktrees are removed whether the call ends or fails
+        - their names carry this process's id, so two runs on one commit never share or remove each other's tree
+        - the worktrees a killed run left are removed first, by remove_dead_runs_trees
         - returns the ids sorted
 
     Raises:
@@ -209,8 +258,9 @@ def added_definition_ids( root, base_sha ):
     """
     window = daily.window_of( root, { "commit": base_sha }, None, "HEAD" )
     files  = [ f for f in daily.changed_files( root, window ) if ro.is_indexed( f, root ) ]
+    remove_dead_runs_trees( root )
     if not files: return []
-    stem   = pathlib.Path( root ) / source_at.WORKTREES / f"{WORKTREE_PREFIX}{window[ 'end' ][ :9 ]}"
+    stem   = pathlib.Path( root ) / source_at.WORKTREES / f"{WORKTREE_PREFIX}{window[ 'end' ][ :9 ]}-{os.getpid()}"
     tree   = source_at.ensure_worktree( root, window[ "end" ], stem )
     try:
         held = daily.definitions_held_at_start( root, window, files, base_sha, stem.with_name( f"{stem.name}-base" ), lambda f, d: ( f, d[ "name" ] ) )
@@ -301,6 +351,8 @@ def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_
         - base is a branch name, a list of names, or None
         - diff_path is a symbol index diff file, or None for the definitions added_definition_ids finds
     Ensures:
+        - an outcome line pairs with a ruling anywhere in its own document at HEAD, so a ruling committed before the window counts
+        - a ruling already spent by an older outcome line of that document pays for no added one
         - a ruling on a definition with no `SEARCHED` line for it, in any added document, is one more entry of "missing"
         - for a ruling added after `shortlist_since` (inside the `searched_since` stretch), so is each shortlisted candidate of a cited receipt with no `SEARCHED` line,
           and each `SEARCHED` candidate that is neither shortlisted nor recorded by its search; with shortlist_since None no ruling is judged on its shortlist
@@ -330,8 +382,8 @@ def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_
     receipts, searches, exclusions = eg.receipts_by_id( records ), eg.searches_by_receipt( records, data_dir ), eg.exclusions_by_symbol( records )
     refusals, outcomes, rulings, lines, appended = [], [], {}, 0, 0
     for path, text in files.items():
-        file_rulings = eg.parse_rulings( text )
-        verdicts     = rr.judge( text, receipts, searches, exclusions, file_rulings, root )
+        file_rulings, paid = document_context( root, path, text )
+        verdicts     = rr.judge( text, receipts, searches, exclusions, file_rulings, root, paid )
         name_foreign_receipts( verdicts, receipts, foreign, root )
         lines       += len( verdicts )
         try:
@@ -354,8 +406,8 @@ def run( root, base, diff_path, data_dir, log_dir, gating, since=None, searched_
     shortlists = { row[ "receipt" ]: eg.receipt_shortlist( data_dir, row[ "receipt" ] ) for rows in l_rulings.values() for row in rows }
     candidates = { sid: found for grouped in ( eg.searches_by_symbol( records, data_dir ), searches ) for by_search in grouped.values() for sid, found in by_search.items() }   # by symbol finds an entry search, by receipt a check_exists one
     missing    = ro.missing_outcome_refusals( diff.get( "added", [] ), outcomes, rulings )
-    missing   += ro.missing_searched_refusals( { sym: rows for sym, rows in s_rulings.items() if sym not in l_rulings }, searched, {}, {} )
-    missing   += ro.missing_searched_refusals( l_rulings, searched, shortlists, candidates )
+    missing   += ro.missing_searched_refusals( { sym: rows for sym, rows in s_rulings.items() if sym not in l_rulings }, searched, {}, {}, root )
+    missing   += ro.missing_searched_refusals( l_rulings, searched, shortlists, candidates, root )
     return { "refusals": refusals, "missing": missing, "lines": lines, "definitions": len( diff.get( "added", [] ) ), "appended": appended }
 
 

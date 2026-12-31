@@ -129,6 +129,7 @@ function buildShell(): HTMLElement {
         <button id="content-pane-close" type="button">×</button>
       </div>
       <div id="content-pane-action-slot" hidden></div>
+      <div id="content-pane-card-splitter"></div>
       <div id="content-pane-body"></div>
     </aside>`;
   document.body.appendChild(shell);

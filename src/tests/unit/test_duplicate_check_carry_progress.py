@@ -179,3 +179,19 @@ def test_the_continuity_refusal_names_the_carry_command_and_keeps_the_other_two_
     spoken, abstract = dd.refusal_message( refusal, None )
     assert f"python -m lupin_mcp.duplicate_check_daily --carry-progress --branch {NEW} --to-commit <commit>" in abstract
     assert f"--branch {OLD}" in abstract and "delete last-success.json and baseline.json" in abstract
+
+
+def test_a_second_carry_after_a_squash_is_not_refused_for_the_baseline_end_the_first_carry_already_moved( squashed ):
+    repo, tmp_path, folder, ( c1, c3, target ) = squashed
+    assert dd.carry_progress( repo, folder, NEW, target, NOW )[ "carried" ] is True
+    git( repo, "branch", "wip-next", target )
+    answer = dd.carry_progress( repo, folder, "wip-next", target, NOW )
+    assert ( answer[ "carried" ], answer.get( "overridden" ) ) == ( True, [] ), "the baseline's end stays on the pre-squash lineage by design, so it cannot be asked again"
+
+
+def test_a_carried_baseline_that_records_another_branch_than_the_judged_commit_is_still_checked( squashed ):
+    repo, tmp_path, folder, ( c1, c3, target ) = squashed
+    record( tmp_path, c3, "1" * 40 )
+    held = dd.read_baseline( folder )
+    dd.write_json( folder / dd.BASELINE, { **held, "branch": "wip-other", "carried_from": { "branch": OLD, "commit": c1 } } )
+    assert dd.carry_progress( repo, folder, NEW, target, NOW )[ "refusal" ] == dd.CARRY_LINEAGE

@@ -63,45 +63,13 @@ fi
 echo ""
 echo "── Server WebSocket Sessions (localhost:7999) ──"
 
-python3 - "$HOME/.lupin/config" << 'PYEOF'
-import configparser, json, sys
-try:
-    import requests
-except ImportError:
-    print( "  (requests not installed — pip install requests)" )
-    sys.exit( 0 )
-
-cred_file = sys.argv[1]
-config    = configparser.ConfigParser()
-if not config.read( cred_file ):
-    print( f"  No credentials file at {cred_file}" )
-    sys.exit( 0 )
-
-try:
-    email    = config[ "lupin" ][ "email" ]
-    password = config[ "lupin" ][ "password" ]
-except KeyError:
-    print( f"  Missing [lupin] section in {cred_file}" )
-    sys.exit( 0 )
-
-try:
-    login = requests.post( "http://localhost:7999/auth/login",
-        json={ "email": email, "password": password }, timeout=5 )
-    token = login.json()[ "tokens" ][ "access_token" ]
-except Exception:
-    print( "  Could not authenticate — is the server running?" )
-    sys.exit( 0 )
-
-try:
-    resp = requests.get( "http://localhost:7999/api/websocket-sessions",
-        headers={ "Authorization": f"Bearer {token}" }, timeout=5 )
-    data = resp.json()
-    for s in data[ "sessions" ]:
-        tag = " << LISTENER" if "cc-listener" in s[ "session_id" ] else ""
-        print( f'  {s[ "session_id" ]:28s}  connected={s[ "connected" ]}{tag}' )
-    print( f'\n  Total: {data[ "total_sessions" ]} sessions, {data[ "unique_users" ]} unique users' )
-except Exception as e:
-    print( f"  Could not fetch sessions: {e}" )
-PYEOF
+CREDENTIALS="$HOME/.lupin/config"
+if ! python3 -c "import requests" 2>/dev/null; then
+    echo "  (requests not installed — pip install requests)"
+elif [[ ! -r "$CREDENTIALS" ]]; then
+    echo "  No credentials file at $CREDENTIALS"
+else
+    python3 "$( dirname "${BASH_SOURCE[0]}" )/cc_listener_sessions.py" "$CREDENTIALS"
+fi
 
 echo ""

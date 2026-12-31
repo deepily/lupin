@@ -10,7 +10,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.render.SectionToolbarRenderer.SectionToolbarRendererImpl@982af9c41e
   - src.lupin_app.static.js.multiplexer.render.SectionToolbarRenderer.createSectionToolbarRenderer@1f4acd3ff0
   - src.lupin_app.static.js.multiplexer.render.SystemStatusRenderer.statusRow@12ed402bc5
-  - src.lupin_app.static.js.multiplexer.render.SystemStatusRenderer.SystemStatusRendererImpl@b17778653b
+  - src.lupin_app.static.js.multiplexer.render.SystemStatusRenderer.SystemStatusRendererImpl@d2639a9776
   - src.lupin_app.static.js.multiplexer.render.SystemStatusRenderer.createSystemStatusRenderer@5f3c4f5db4
 ---
 # Multiplexer chrome and settings renderers

@@ -189,7 +189,7 @@ class ModelRegistry:
         
         # Anthropic models
         self.register_model( ModelConfig(
-            name                      = "claude-3-sonnet-20240229",
+            name                      = "claude-3-sonnet-20240229",  # model-literal: registry of one specific model's limits and price
             provider                  = LlmProvider.ANTHROPIC,
             client_class              = "cosa.agents.anthropic_client.AnthropicClient",
             max_tokens                = 4096,
@@ -198,7 +198,7 @@ class ModelRegistry:
         ) )
         
         self.register_model( ModelConfig(
-            name                      = "claude-3-haiku-20240307",
+            name                      = "claude-3-haiku-20240307",  # model-literal: registry of one specific model's limits and price
             provider                  = LlmProvider.ANTHROPIC,
             client_class              = "cosa.agents.anthropic_client.AnthropicClient",
             max_tokens                = 4096,

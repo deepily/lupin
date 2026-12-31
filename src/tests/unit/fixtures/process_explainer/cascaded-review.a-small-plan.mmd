@@ -1,0 +1,19 @@
+flowchart LR
+    %% scene a-small-plan
+    %% e1 = plan (group, column 3, row 1, 12 x 2)
+    subgraph e1["The Snooze plan"]
+        %% e2 = section-a (section, column 3, row 2, 3 x 1)
+        e2["A. Data model"]
+        %% e3 = section-b (section, column 6, row 2, 3 x 1)
+        e3["B. API"]
+        %% e4 = section-c (section, column 9, row 2, 3 x 1)
+        e4["C. Scheduler"]
+        %% e5 = section-d (section, column 12, row 2, 3 x 1)
+        e5["D. Tests"]
+    end
+    %% e7 = reuse-reviewer (reviewer, column 1, row 4, 2 x 1)
+    e7["Reuse"]
+    %% e8 = viability-reviewer (reviewer, column 1, row 5, 2 x 1)
+    e8["Viability"]
+    %% e9 = ownership-reviewer (reviewer, column 1, row 6, 2 x 1)
+    e9["Ownership"]

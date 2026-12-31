@@ -32,8 +32,20 @@ def _payload( **options ):
 # ---- the registry (AC 1-1, AC 1-1b) ----
 
 def test_the_podcast_entry_allows_exactly_its_four_options():
-    assert set( aj.REGISTRY ) == { "podcast" }
+    assert set( aj.REGISTRY ) == { "podcast", "process_explainer", "host_run" }
     assert set( aj.REGISTRY[ "podcast" ].options ) == { "script_type", "languages", "review", "length" }
+    assert aj.REGISTRY[ "podcast" ].source_argument is None
+
+
+def test_the_host_run_entry_takes_no_option_and_only_a_click_starts_it():
+    kind = aj.REGISTRY[ "host_run" ]
+    assert ( kind.options, kind.bound_argument(), kind.silence_starts, kind.card_default, kind.answer_seconds ) == ( { }, "order", False, "no", 600 )
+    assert ( aj.REGISTRY[ "podcast" ].card_default, aj.REGISTRY[ "podcast" ].answer_seconds ) == ( "yes", 60 )
+
+
+def test_the_process_explainer_entry_allows_only_the_run_it_answers():
+    kind = aj.REGISTRY[ "process_explainer" ]
+    assert ( set( kind.options ), kind.source_argument, kind.bound_argument() ) == ( { "answers" }, "source", "scene_file" )
 
 
 def test_every_option_of_every_entry_is_known_to_its_commands_contract():
@@ -44,7 +56,7 @@ def test_every_option_of_every_entry_is_known_to_its_commands_contract():
         for option in kind.options:
             names.append( option )
             assert option in known, f"{kind.name}.{option} is not in {kind.command}'s arg_mapping or fallback_questions"
-    assert len( names ) == 4
+    assert len( names ) == 5
 
 
 def test_the_bound_document_argument_comes_from_the_commands_file_args():
@@ -144,10 +156,12 @@ def test_the_card_names_the_options_chosen_and_the_review_flow():
     assert "an explainer podcast" in question
 
 
-def test_the_default_script_type_is_not_listed_and_a_review_card_is_announced():
+def test_the_default_script_type_is_not_listed_and_review_ask_still_announces_no_review_card():
+    # Row ae40d7a0: a job started from an approved card runs with interactive False, which
+    # overrides review "ask", so the card must not promise a Script Review card that never comes.
     _, abstract = aj.approved_card_text( _payload( script_type=pp.DEFAULT_SCRIPT_TYPE, review="ask" ), PERSON )
     assert "script_type" not in abstract and "- review: ask\n" in abstract
-    assert "a Script Review card follows" in abstract
+    assert "no Script Review card follows" in abstract and "a Script Review card follows" not in abstract
 
 
 # ---- the state words (AC 1-2b, the function) ----
