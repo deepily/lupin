@@ -159,6 +159,8 @@ class Watcher:
         run_id = request[ "run_id" ]
         if files.is_expired( request, self.now() ): return f"the request is older than {files.START_SECONDS} seconds"
         if files.read_answer( self.status, run_id, files.STOP ) is not None: return "this run was cancelled"
+        before = files.read_answer( self.status, run_id, files.START )
+        if before is not None and before[ "outcome" ] == files.ACCEPTED: return "this run id was used before"
         if files.read_status( self.status, run_id ) is not None or files.read_end( self.status, run_id ) is not None: return "this run id was used before"
         if request[ "model_id" ] not in self.config[ "models" ]: return f"the model {request[ 'model_id' ]} is not allowed on this host"
         if request[ "start_reds" ] not in self.start_reds(): return f"there is no start-reds list named {request[ 'start_reds' ]}"
