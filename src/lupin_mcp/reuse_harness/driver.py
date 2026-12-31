@@ -8,7 +8,6 @@ That folder holds the log, the junit reports
 and result.json, which is the file the semantic scorer reads. The run id is chosen by the caller and must not name the arm.
 """
 import argparse
-import functools
 import json
 import os
 import secrets
@@ -38,6 +37,7 @@ from lupin_mcp.reuse_harness import session
 from lupin_mcp.reuse_harness import sheet_config
 from lupin_mcp.reuse_harness import start_reds
 from lupin_mcp.reuse_harness import status as run_status
+from lupin_mcp.reuse_harness import stopping
 from lupin_mcp.reuse_harness import worktree
 
 COMPOSE_FILE   = "docker-compose.yml"
@@ -55,6 +55,7 @@ KEY_BYTES      = 48
 TEST_ROOT      = "/mnt/lupin-data/reuse-experiment/test-trees"
 EXIT_DONE      = 0
 EXIT_REFUSED   = 2
+EXIT_STOPPED   = 3
 
 
 def image_of( compose_text, service=SERVER_SERVICE ):
@@ -242,6 +243,7 @@ def parse( argv ):
     parser.add_argument( "--mcp-config" )
     parser.add_argument( "--status-dir", help="keep <run id>.json there, saying how the run is doing; it must exist" )
     parser.add_argument( "--hold-dir", help=f"keep a hold file there while the run or dry run lasts; on the test VM it is {hold.VM_FOLDER}" )
+    parser.add_argument( "--keep-hold-on-failure", action="store_true", help="leave the hold file of a run that failed or was stopped, for the cleanup that harness-run starts after it" )
     parser.add_argument( "--workflow-stamp", help="the file push-repo wrote beside the workflow documents; its commit is recorded at each verdict" )
     parser.add_argument( "--sheet-config", help="the answer sheet settings both arms of a pair share; without it the run answers from no sheet" )
     parser.add_argument( "--sheet-freeze", help="the answer sheet freeze point of this run; it replaces any the sheet config names" )
@@ -263,6 +265,7 @@ def main( argv, factory=build_ports, environ=None ):
 
     Ensures:
         - returns 0 for a run that reached a stop or a dry run that proved the arm, and 2 for a refusal, printing its code
+        - returns 3 for a run stopped by SIGINT or SIGTERM, after its own cleanup has run; a second signal does not cut that cleanup short
         - a dry run prints the answers per surface and whether a container on the run's network reaches the VM's metadata server; a run prints its result
         - a scored run needs its commit on main; a pilot or a dry run needs it on the clone's own HEAD, and a clone with no main is refused with NOT_FROZEN
         - the run's profile, records and result name the model route; vertex is refused with exit 2 before anything is made
@@ -270,7 +273,7 @@ def main( argv, factory=build_ports, environ=None ):
         - without --mcp-config the sessions get the file mcp_config.write_config puts in the data root, whichever the arm
         - with --workflow-stamp the run's records hold the stamped commit; with --sheet-config the run profile holds the answer_sheet key
         - a stamp with no commit, or a sheet config sheet_config.load refuses, exits 2 before anything is made
-        - with --hold-dir a hold file named by the run id is there from before the ports are built until the run or dry run ends
+        - with --hold-dir a hold file named by the run id is there from before the ports are built until the run or dry run ends; with --keep-hold-on-failure it stays after one that failed or was stopped
         - with --status-dir the run writes its status file there; a dry run writes none
 
     Raises:
@@ -296,7 +299,7 @@ def main( argv, factory=build_ports, environ=None ):
             label = arms.build_session_config( args.arm, args.model_id )[ "arm_label" ]
             spec[ "answer_sheet" ] = sheet_config.load( args.sheet_config, args.repo_root, label, freeze=args.sheet_freeze )
         servers = args.mcp_config or mcp_config.write_config( args.repo_root, args.data_root, environ )
-        with hold.held( args.hold_dir, args.run_id ):
+        with stopping.stops_once(), hold.held( args.hold_dir, args.run_id, keep_on_failure=args.keep_hold_on_failure ):
             options = {}
             if args.local_seats: options[ "local_seats" ] = True
             if args.status_dir and not args.dry_run: options[ "status_dir" ] = args.status_dir
@@ -310,5 +313,8 @@ def main( argv, factory=build_ports, environ=None ):
     except err.HarnessError as error:
         print( f"REFUSED {error}" )
         return EXIT_REFUSED
+    except KeyboardInterrupt as stop:
+        print( f"STOPPED by {stop or 'SIGINT'}" )
+        return EXIT_STOPPED
     print( json.dumps( outcome, sort_keys=True ) )
     return EXIT_DONE

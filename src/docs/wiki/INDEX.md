@@ -331,6 +331,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[reuse-run-harness-seat-fleet-client]] — the harness side of the seat verbs and the driver's session port for them. `lupin_mcp.reuse_harness` (seat_fleet_client, driver)
 - [[reuse-run-harness-seat-wrapper]] — the one program the harness runs as the seat account, and its six verbs. `lupin_mcp.reuse_harness` (seat_wrapper)
 - [[reuse-run-harness-seat-wrapper-checks]] — the checks and clean-up behind those verbs. `lupin_mcp.reuse_harness` (seat_wrapper)
+- [[reuse-run-harness-stop]] — stop a reuse-experiment run cleanly, remove what a failed one left, and read how it ended. `lupin_mcp.reuse_harness` (stopping, cleanup, hold)
 - [[reuse-run-harness-options]] — the run command's options that are off unless given: hold file, workflow stamp, answer sheet, model route. `lupin_mcp.reuse_harness` (hold, sheet_config)
 - [[reuse-run-harness-measure]] — what a run records (working days, CPU, peak memory, seats) and the pilot with its 10-working-day guard. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-live-check]] — the one-off live check: real CLI probes of both arms and one real server boot, printed as a plan until --execute. `lupin_mcp.reuse_harness`

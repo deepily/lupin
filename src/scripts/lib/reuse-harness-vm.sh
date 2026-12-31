@@ -1,4 +1,4 @@
-# The harness-run, harness-setup and harness-provision verbs of lupin-vm.sh, which sources this file. It is not run on its own.
+# The harness-run, harness-cleanup, harness-setup and harness-provision verbs of lupin-vm.sh, which sources this file. It is not run on its own.
 # It uses lupin-vm.sh's log, die, require_project, refuse_while_held, do_push_bundle, remote_script, VM_ names
 # and TEST_SECRETS_DIR.
 
@@ -6,6 +6,21 @@
 VM_EXPERIMENT_DIR="${LUPIN_VM_EXPERIMENT_DIR:-/mnt/lupin-data/reuse-experiment}"
 # The answer sheet freeze point harness-run names, the same for both arms of a pair.
 VM_SHEET_FREEZE="${LUPIN_VM_SHEET_FREEZE:-F1}"
+# Seconds a stopped run gets for its own cleanup before it is killed. The cleanup after it gets as long again.
+VM_STOP_SECONDS="${LUPIN_VM_STOP_SECONDS:-900}"
+# How each run is doing, as <run id>.json, and how it ended, as <run id>.end.json.
+VM_STATUS_DIR="$VM_EXPERIMENT_DIR/status"
+
+# Read the run id from $1 into HR_ID, and set what harness-run and harness-cleanup share. $2 = the verb.
+# The id's pattern is the seat wrapper's, which would refuse a wider one only after the run's server is up.
+harness_run_words() {
+    HR_ID="$1"
+    [[ "$HR_ID" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "$2 needs a run id of 1 to 40 lowercase letters, digits or '-' first, got '$HR_ID'"
+    [[ "$VM_STOP_SECONDS" =~ ^[1-9][0-9]{0,4}$ ]] || die "LUPIN_VM_STOP_SECONDS is not a number of seconds: '$VM_STOP_SECONDS'"
+    HR_CLONE="$VM_EXPERIMENT_DIR/lupin"
+    HR_UNIT="--property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --property=EnvironmentFile=$VM_EXPERIMENT_DIR/run-container.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src"
+    HR_CLEANUP="$HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness.cleanup --run-id $HR_ID --hold-dir $VM_HOLD_DIR --status-dir $VM_STATUS_DIR"
+}
 
 # Gigabytes that must be free before anything is built or run. The venv alone is about 7 GB, and the database and
 # the runs grow beside it. The system root gets only Chromium's libraries, and it holds the live server.
@@ -26,16 +41,32 @@ case "$SUBCMD" in
         # caller's arguments, so the driver takes these values and a run cannot be started without them.
         #   harness-run <run-id> --arm <arm> --model-id <id> --frozen-sha <sha> (--pilot | --cap-working-days N) --start-reds <file>
         [[ "$VM_SHEET_FREEZE" =~ ^F[0-9]+$ ]] || die "LUPIN_VM_SHEET_FREEZE is not a freeze point name such as F1: '$VM_SHEET_FREEZE'"
-        HR_ID="${1:-}"
-        [[ "$HR_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || die "harness-run needs a run id of 1 to 64 letters, digits, '.', '_' or '-' first, got '$HR_ID'"
+        # `systemctl --user stop reuse-run-<run-id>` on the VM stops it. SIGINT goes to the harness alone, so the programs
+        # its cleanup is using stay alive. Whatever ended the run, the cleanup step then removes what is left.
+        harness_run_words "${1:-}" harness-run
         shift
-        HR_CLONE="$VM_EXPERIMENT_DIR/lupin"
         HR_ARGS=""
         [ "$#" -gt 0 ] && HR_ARGS="$( printf '%q ' "$@" )"
         # The disks are looked at again here: a run can follow provisioning by days.
         remote_script "harness-run $HR_ID" "$VM_SPACE_CHECK
+# All runs share one seat account, and a second run's cleanup would stop the first one's seats.
+if [ -e $VM_HOLD_DIR ]; then
+    held=\$( find $VM_HOLD_DIR -mindepth 1 ) || { echo 'could not look for hold files in $VM_HOLD_DIR' >&2; exit 3; }
+    [ -z \"\$held\" ] || { echo \"a run holds the VM, so nothing was started: \$held\" >&2; exit 3; }
+fi
+mkdir -p $VM_STATUS_DIR || exit 3
 export XDG_RUNTIME_DIR=/run/user/\$(id -u)
-systemd-run --user --collect --unit=reuse-run-$HR_ID --property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --property=EnvironmentFile=$VM_EXPERIMENT_DIR/run-container.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json --sheet-freeze $VM_SHEET_FREEZE --require-metadata-blocked"
+systemd-run --user --collect --unit=reuse-run-$HR_ID $HR_UNIT --property=KillSignal=SIGINT --property=KillMode=mixed --property=TimeoutStopSec=$VM_STOP_SECONDS '--property=ExecStopPost=$HR_CLEANUP' $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --keep-hold-on-failure --status-dir $VM_STATUS_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json --sheet-freeze $VM_SHEET_FREEZE --require-metadata-blocked"
+        ;;
+
+    harness-cleanup)
+        # Remove what a run left when its own cleanup step could not, such as after a reboot of the VM. It refuses
+        # while the run is alive, and does nothing for a run that left no hold file.
+        #   harness-cleanup <run-id>
+        [ $# -eq 1 ] || die "harness-cleanup needs:  lupin-vm.sh harness-cleanup <run-id>"
+        harness_run_words "$1" harness-cleanup
+        remote_script "harness-cleanup $HR_ID" "export XDG_RUNTIME_DIR=/run/user/\$(id -u)
+systemd-run --user --wait --pipe --collect --unit=reuse-cleanup-$HR_ID $HR_UNIT --property=RuntimeMaxSec=$VM_STOP_SECONDS $HR_CLEANUP"
         ;;
 
     harness-setup)

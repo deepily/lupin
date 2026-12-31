@@ -8,8 +8,8 @@ pins:
   - lupin_mcp.reuse_harness.driver.build_ports@2a837e0f91
   - lupin_mcp.reuse_harness.driver.execute@3390406653
   - lupin_mcp.reuse_harness.driver.dry_run@57e0a0189d
-  - lupin_mcp.reuse_harness.driver.parse@35980d8625
-  - lupin_mcp.reuse_harness.driver.main@23045bb0f4
+  - lupin_mcp.reuse_harness.driver.parse@ea16b32c55
+  - lupin_mcp.reuse_harness.driver.main@d60423823c
   - lupin_mcp.reuse_harness.log.RunLog@bed612fd92
   - lupin_mcp.reuse_harness.log.RunLog.write@d15f7ea029
 ---
@@ -19,7 +19,7 @@ This page covers the command and the files of a run. The run itself is described
 
 ## The command
 - `python -m lupin_mcp.reuse_harness` takes the repo, a data root, a run id, the arm, the model and the frozen sha. It also takes `--cap-working-days` or `--pilot`, never both. The cap counts working days of the clock, so a crew and a lone seat reach it at the same moment.
-- `main` builds the spec from the frozen commit. It then runs the arm, or with `--dry-run` it only proves the arm.
+- `main` builds the spec from the frozen commit. It then runs the arm, or with `--dry-run` it only proves the arm. It exits 0 when done, 2 for a refusal and 3 when stopped by a signal ([[reuse-run-harness-stop]]).
 - A run needs `--start-reds`, the list of unit tests the starting state reddens, measured at the frozen sha ([[reuse-run-harness-start-reds]]). `main` refuses a run without it, or with a list measured at another commit, with `NO_START_REDS`. It puts the list's ids in the spec as `deselect`. A dry run needs no list.
 - `--pilot` is the unscored first pair: no cap, stopped by the 10-working-day guard. See [[reuse-run-harness-measure]].
 - A dry run cuts the tree and its start commit, probes the four surfaces and removes the tree. It starts no server and no database. With seats of the seat account it makes that account's tree before the probes, then stops its processes and moves its leftovers aside. It removes the run profile the probes needed. When stopping fails, the refusal also says what the proof gave. A scored run needs its commit on `main`. A pilot or dry run needs it on `HEAD`.
