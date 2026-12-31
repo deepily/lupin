@@ -32,6 +32,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from cosa.rest.postgres_models import Notification
+
 
 # Mark all tests in this module as requiring integration test setup
 pytestmark = pytest.mark.integration
@@ -57,20 +59,30 @@ ITEST_USER_ID  = "0f3c9a52-7b1e-4c6d-8a21-5d9e4b7f6a10"
 ITEST_STRANGER = "9d2b7e41-3c58-4f06-b1a9-6e8d0c4a2f73"
 
 
-class _FakeNotification:
-    """Stand-in for the Notification ORM row the repository returns."""
-    def __init__( self, state="delivered", expires_at=None, job_id=None,
-                  sender_id=None, sender_persona=None, recipient_id=None, payload=None ):
-        self.id             = _uuid.uuid4()
-        self.state          = state
-        self.expires_at     = expires_at
-        self.job_id         = job_id
-        self.sender_id      = sender_id
-        self.sender_persona = sender_persona
-        self.recipient_id   = recipient_id or _uuid.UUID( ITEST_USER_ID )
-        self.response_value = None      # an unanswered row; the router reads it to refuse a dismissed card
-        self.response_options = None    # the card's stored options; the router reads them after the answer is accepted
-        self.payload          = payload  # the card's stored payload; the router reads its "kind" to start an approved job (8c69bab9c)
+def _notification_row( state="delivered", expires_at=None, job_id=None,
+                       sender_id=None, sender_persona=None, recipient_id=None, payload=None ):
+    """
+    An unsaved `Notification` row, standing in for what the repository returns.
+
+    It is the real ORM class, so every column the router reads exists on it.
+
+    Requires:
+        - the arguments are values for the columns of the same names
+
+    Ensures:
+        - a transient row with an id and a message; columns not given here are None
+    """
+    return Notification(
+        id             = _uuid.uuid4(),
+        state          = state,
+        expires_at     = expires_at,
+        job_id         = job_id,
+        sender_id      = sender_id,
+        sender_persona = sender_persona,
+        recipient_id   = recipient_id or _uuid.UUID( ITEST_USER_ID ),
+        message        = "Do you want to proceed?",
+        payload        = payload,
+    )
 
 
 class _FakeNotificationRepository:
@@ -205,7 +217,7 @@ def notification_harness( request ):
     if params.get( "expired_seconds_ago" ) is not None:
         expires_at = datetime.now( timezone.utc ) - timedelta( seconds=params[ "expired_seconds_ago" ] )
 
-    notification = _FakeNotification(
+    notification = _notification_row(
         state      = params.get( "state", "delivered" ),
         expires_at = expires_at,
         job_id     = params.get( "job_id" ),
