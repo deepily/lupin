@@ -116,7 +116,10 @@ v0.2.6 ran from 6 to 31 December 2026. Lupin can now show its work: an important
 
 Human attention before and after Lupin AF, in 3 minutes 35 seconds. Humans moved from blocking every step, into planning and using. Lupin drew, checked and narrated this video itself.
 
-**Also worth a look:** [How a cascaded plan review works](https://drive.google.com/file/d/1jr66gDvEuAmYrWB8C8NwnEw0A2gMn51W/view?usp=drivesdk), 79 seconds on the step that attacks a plan before anything is built.
+**Also worth a look:**
+
+- ▶ [How a cascaded plan review works](https://drive.google.com/file/d/1jr66gDvEuAmYrWB8C8NwnEw0A2gMn51W/view?usp=drivesdk), 79 seconds on the step that attacks a plan before anything is built.
+- ▶ [How the code reuse check works](https://drive.google.com/file/d/1_deSRF2EwT_ZnCAXR5Wr-w02yLWAo1xT/view?usp=drivesdk), 3 minutes 26 seconds on how Lupin avoids writing the same function twice. The [document behind it](src/docs/explainers/2026.12.31-how-the-code-reuse-check-works-explainer.md) says what the check cannot promise.
 
 Full highlights: [WHATS-NEW.md](WHATS-NEW.md) · per-version summaries: [VERSION-HISTORY.md](VERSION-HISTORY.md) · older per-feature detail, up to v0.1.5: [CHANGELOG.md](CHANGELOG.md)
 
