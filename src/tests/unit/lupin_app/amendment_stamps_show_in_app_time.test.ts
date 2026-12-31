@@ -77,9 +77,9 @@ async function viewPage( config: () => Promise<unknown>, readyState: string, onP
   Object.defineProperty( document, "readyState", { configurable: true, get: () => readyState } );
   vm.runInThisContext( html.slice( html.indexOf( "<script>" ) + 8, html.indexOf( "</script>" ) ) );
   for ( let i = 0; i < 10; i++ ) await new Promise( ( r ) => setTimeout( r, 0 ) );
-  if ( readyState === "loading" ) {
+  if ( readyState !== "complete" ) {
     onParsed();
-    document.dispatchEvent( new Event( "DOMContentLoaded" ) );
+    window.dispatchEvent( new Event( "load" ) );
     for ( let i = 0; i < 10; i++ ) await new Promise( ( r ) => setTimeout( r, 0 ) );
   }
   delete ( document as unknown as { readyState?: string } ).readyState;
@@ -92,6 +92,8 @@ test( "the view page asks for the server zone and shows the converted divider", 
   const helper = window.LUPIN_ROW_STAMP;
   delete window.LUPIN_ROW_STAMP;
   assert.equal( await viewPage( config, "loading", () => { window.LUPIN_ROW_STAMP = helper; } ), ADDENDUM.replace( ISO, SHOWN ), "waits for the module" );
+  delete window.LUPIN_ROW_STAMP;
+  assert.equal( await viewPage( config, "interactive", () => { window.LUPIN_ROW_STAMP = helper; } ), ADDENDUM.replace( ISO, SHOWN ), "a parsed page whose module has not run yet waits too" );
 } );
 
 test( "the view page shows the stored text when the formatter never loaded", async () => {

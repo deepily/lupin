@@ -113,10 +113,11 @@
                 } catch ( e ) { console.error( "Failed to fetch client config, so times show in UTC:", e ); }
             }
 
-            // row-stamp.js is a module, so it has run once the document is parsed; if it failed, show the stored text.
+            // row-stamp.js is a module: it has run by the window's load event, though not always when parsing ends.
+            // If it failed to load, show the stored text.
             async function shownBody( body ) {
-                if ( !window.LUPIN_ROW_STAMP && document.readyState === "loading" ) {
-                    await new Promise( ( done ) => document.addEventListener( "DOMContentLoaded", done, { once: true } ) );
+                if ( !window.LUPIN_ROW_STAMP && document.readyState !== "complete" ) {
+                    await new Promise( ( done ) => window.addEventListener( "load", done, { once: true } ) );
                 }
                 if ( !window.LUPIN_ROW_STAMP ) return body;
                 await loadZone();
