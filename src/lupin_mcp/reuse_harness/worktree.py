@@ -12,6 +12,7 @@ The live app is not changed, so the copy gets that one line changed here.
 The tree is cut at the frozen sha, never at the tip of main.
 
 The tree's starting state is a commit of its own, the start commit (section 13.10, the third and fourth build rows).
+The start commit has no parent. A run's seat is sent its history, which must not reach the client the arm is to build.
 It holds the host, the arm's removals and scrubbed pages, the clean build plan and an empty notes folder.
 A crew seat's tree is cut from the run's head, so it starts from the same state, never from the frozen commit.
 The start commit is named by a ref only this worktree sees, so the tamper check compares the run's work with it.
@@ -52,8 +53,8 @@ LIBRARY_FILES = ( "js/multiplexer/api/ApiClient.ts",
                   "js/multiplexer/transport/QueueTransport.ts", "js/multiplexer/transport/index.ts", "js/multiplexer/transport/ws-channel.ts",
                   "js/shared/approve-link.d.ts", "js/shared/approve-link.js", "js/shared/operator-message.js", "js/shared/tts-preview.js" )
 
-# Everything a run's client folder holds when the run starts, sorted.
-HOST_FILES    = tuple( sorted( PAGE_FILES + LIBRARY_FILES ) )
+# Everything a run's client folder holds when the run starts, sorted. start_tree.GIVE_LIBRARY switches the library on.
+HOST_FILES    = tuple( sorted( PAGE_FILES + ( LIBRARY_FILES if start_tree.GIVE_LIBRARY else () ) ) )
 
 # The one line the run's copy of the host changes: the login page's fallback when the redirect is missing or unsafe.
 LOGIN_FILE  = "html/auth/js/auth.js"
@@ -69,6 +70,7 @@ SWITCH_TO     = "cj flow persistence keep mock jobs = true"
 
 # The start commit: who makes it, what it says, the ref that names it and the lock that keeps the janitor off the tree.
 START_REF      = "refs/worktree/start"
+FROZEN_REF     = "refs/worktree/frozen"
 START_IDENTITY = ( "-c", "user.name=Lupin", "-c", "user.email=lupin@localhost" )
 START_MESSAGE  = "Starting state"
 LOCK_PREFIX    = "lupin-run:"
@@ -109,8 +111,8 @@ class Worktrees:
             - start is the arm's { spared, scrub, checks }, as arms.start_of gives it
 
         Ensures:
-            - returns the absolute path of a detached worktree whose head is the start commit, a child of commit made with START_MESSAGE
-            - START_REF names the start commit in that worktree alone
+            - returns the absolute path of a detached worktree whose head is the start commit, a commit with no parent, made with START_MESSAGE
+            - START_REF names the start commit, and FROZEN_REF the commit it was made from, in that worktree alone
             - CLIENT_ROOT holds exactly HOST_FILES, each with the commit's content, except LOGIN_FILE, whose fallback is LOGIN_TO
             - SETTINGS_FILE is the commit's, except the one line SWITCH_FROM, which reads SWITCH_TO
             - every remove path and every tracked path a remove pattern matches is gone, except the spared paths
@@ -132,7 +134,7 @@ class Worktrees:
         def finish( path ):
             """Make the arm's starting state and commit it."""
             self._prepare( path, remove_paths, start )
-            self._commit( path, run_id, start )
+            self._commit( path, commit, run_id, start )
 
         return self._cut( run_id, commit, finish )
 
@@ -203,9 +205,9 @@ class Worktrees:
         if cleaned != text:
             with open( target, "w", encoding="utf-8" ) as f: f.write( cleaned )
 
-    def _commit( self, path, run_id, start ):
+    def _commit( self, path, commit, run_id, start ):
         """
-        Stage the starting state, commit it, name it and lock the tree.
+        Stage the starting state, commit it with no parent, name it and lock the tree.
 
         Raises:
             - HarnessError START_LEAKS when a check's words are named outside its keep entries; nothing is committed
@@ -213,8 +215,11 @@ class Worktrees:
         pool_builder.run_git( path, [ "add", "-A" ] )
         leaks = sorted( { leak for check in start[ "checks" ] for leak in start_tree.leaks( self._search( path, check[ "search" ] ), check[ "keep" ] ) } )
         if leaks: raise err.HarnessError( err.START_LEAKS, f"{len( leaks )} files would name a search word: {leaks[ :20 ]}" )
-        pool_builder.run_git( path, [ *START_IDENTITY, "commit", "--no-verify", "-q", "-m", START_MESSAGE ] )
-        pool_builder.run_git( path, [ "update-ref", START_REF, "HEAD" ] )
+        tree = pool_builder.run_git( path, [ "write-tree" ] ).decode( "ascii" ).strip()
+        made = pool_builder.run_git( path, [ *START_IDENTITY, "commit-tree", tree, "-m", START_MESSAGE ] ).decode( "ascii" ).strip()
+        pool_builder.run_git( path, [ "update-ref", "HEAD", made ] )
+        pool_builder.run_git( path, [ "update-ref", START_REF, made ] )
+        pool_builder.run_git( path, [ "update-ref", FROZEN_REF, commit ] )
         pool_builder.run_git( self.repo_root, [ "worktree", "lock", "--reason", f"{LOCK_PREFIX}{run_id}", path ] )
 
     def _search( self, path, words ):

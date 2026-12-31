@@ -458,6 +458,19 @@ def test_the_real_settings_file_holds_the_switch_line_once_under_the_key_the_ser
     assert worktree.SWITCH_LINE.findall( text ) == [ worktree.SWITCH_FROM ] and worktree.SWITCH_FROM.startswith( f"{MOCK_JOB_HISTORY_KEY} =" )
 
 
-def test_the_builders_plan_states_the_count_of_files_the_run_tree_holds():
-    stated = re.search( r"holds (\d+) files at the start: those nine, and (\d+) other files", clean_plan.clean( PLAN ) )
-    assert stated.groups() == ( str( len( worktree.HOST_FILES ) ), str( len( worktree.LIBRARY_FILES ) ) ) and len( worktree.PAGE_FILES ) == 9
+@pytest.mark.parametrize( "given, sentence", [ ( False, "holds nine files at the start: those nine." ),
+                                               ( True, "holds 36 files at the start: those nine, and 27 other files." ) ] )
+def test_the_builders_plan_states_the_count_of_files_the_run_tree_holds( monkeypatch, given, sentence ):
+    monkeypatch.setattr( start_tree, "GIVE_LIBRARY", given )
+    assert sentence in clean_plan.clean( PLAN )
+    assert ( len( worktree.PAGE_FILES ), len( worktree.LIBRARY_FILES ) ) == ( 9, 27 )
+
+
+def test_the_run_tree_holds_the_count_the_plan_states_for_the_switch_as_it_stands():
+    assert len( worktree.HOST_FILES ) == ( 36 if start_tree.GIVE_LIBRARY else 9 )
+
+
+def test_the_start_commit_has_no_parent_and_the_frozen_commit_is_named_beside_it( repo ):
+    path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
+    assert git_in( path, "rev-list", "--parents", "-n", "1", "HEAD" ).split() == [ git_in( path, "rev-parse", worktree.START_REF ) ]
+    assert git_in( path, "rev-parse", worktree.FROZEN_REF ) == repo[ "frozen" ]
