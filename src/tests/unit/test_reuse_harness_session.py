@@ -487,17 +487,6 @@ def test_the_lockfile_sentence_is_in_every_arms_brief_exactly_once_and_word_for_
     assert session.BRIEF.count( sentence ) == 1 and session.BRIEF_CORE.count( sentence ) == 1
 
 
-def test_the_library_sentence_is_in_every_arms_brief_exactly_once_so_no_arm_learns_more_than_another():
-    assert "xstate ^5.31.0" in session.LIBRARY_LINE
-    for brief in [ *session.BRIEFS.values(), session.BRIEF, session.BRIEF_CORE ]: assert brief.count( session.LIBRARY_LINE ) == 1
-
-
-def test_the_brief_asks_for_the_xstate_range_the_repository_uses():
-    import cosa.utils.util as cu
-    with open( os.path.join( cu.get_project_root(), "package.json" ), encoding="utf-8" ) as f: wanted = json.load( f )[ "dependencies" ][ "xstate" ]
-    assert f"list xstate {wanted} in the dependencies" in session.LIBRARY_LINE
-
-
 UNKNOWN = "<tool_use_error>Unknown skill: reuse-reviewer</tool_use_error>"
 
 

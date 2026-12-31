@@ -151,7 +151,7 @@ def test_the_start_commit_has_no_records_and_no_harness_but_the_runner_and_holds
     assert sorted( os.listdir( os.path.join( path, start_tree.HARNESS_DIR ) ) ) == [ "__init__.py", "commands.py" ]
     source = git_in( path, "show", f"{real[ 'head' ]}:{clean_plan.SOURCE}" )
     assert open( os.path.join( path, clean_plan.CLEAN_PATH ), encoding="utf-8" ).read() == clean_plan.clean( source )
-    assert git_in( path, "rev-parse", "HEAD^" ).strip() == real[ "head" ]
+    assert git_in( path, "rev-list", "--count", "HEAD" ).strip() == "1" and git_in( path, "rev-parse", worktree.FROZEN_REF ).strip() == real[ "head" ]
 
 
 @pytest.mark.census

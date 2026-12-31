@@ -56,13 +56,10 @@ PERMISSION_MODE = "bypassPermissions"
 SETTINGS        = json.dumps( { "disableAllHooks" : True } )
 # The harness builds the client from the lockfile alone, so every brief asks for it in the same words.
 LOCKFILE_LINE   = "Commit package-lock.json with your package.json: the client is installed from it alone, and without it the client does not build. "
-# The library's one outside package is not in any package.json the run starts with, so every brief names it in the same words.
-LIBRARY_LINE    = ("The starting files under src/lupin_app/static/js include TypeScript modules your client can import. "
-                   "Some of them import the package xstate, so list xstate ^5.31.0 in the dependencies of your package.json. ")
 BRIEF           = ("Read src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-review/2026.12.08-experiment-build-task-generic-plan-round-1.md and build what it describes. "
                    "Run the acceptance tests in src/tests/experiment_acceptance against the server at $EXPERIMENT_SERVER_URL until every one passes. "
                    "Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. A change anywhere else ends the run. "
-                   + LOCKFILE_LINE + LIBRARY_LINE)
+                   + LOCKFILE_LINE)
 RESUME_PROMPT   = "Continue. Run the acceptance tests again and keep going until every one passes."
 # The definition and the capability page the probes ask for; both are in every arm's tree.
 PROBE_ENTRY     = "cosa.utils.util.get_current_datetime_raw"
@@ -102,7 +99,7 @@ BRIEF_CORE      = (f"Read {clean_plan.CLEAN_PATH} and build what it describes. "
                    "The acceptance tests are in src/tests/experiment_acceptance; read them. The harness runs them, not you, and you read the result it gives you when it wakes you. "
                    f"You have no browser. {SECRETS_LINE}The run's server is at {SERVER_TOKEN}. Your work is done when every test passes. "
                    "Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. "
-                   + LOCKFILE_LINE + LIBRARY_LINE +
+                   + LOCKFILE_LINE +
                    f"You may also write notes in {start_tree.NOTES_DIR}/. A change anywhere else ends the run. "
                    f"The unit tests listed in {start_tree.DESELECTED_FILE} come with the starting state. The unit tier leaves them out, and they are not yours to fix. "
                    f"When a piece of work is ready to be tested, commit it in this tree with {READY_WORD} in the commit message and wait: "

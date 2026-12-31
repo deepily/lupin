@@ -120,49 +120,6 @@ def build( tmp_path, new=(), server=(), extra=None, passing=4, backend=None, min
     return { "run": "r1", "passing_tests": passing, "pass_rate": 0.9 }, wiring
 
 
-# ---- what the run started with ------------------------------------------------------------------------------------
-
-def given( tmp_path, text, name="lib.py" ):
-    """Return the definitions of a starting file, read from its own tree as existing code."""
-    root = tmp_path / "start"
-    ( root / "client" ).mkdir( parents=True )
-    return ex.extract_tree( root, [ _write( root / "client" / name, text ) ], "server" )[ "definitions" ]
-
-
-LIBRARY = function( "shared_helper", [ "MARKA" ], 90 )
-
-
-def test_a_starting_definition_left_unchanged_is_existing_code_and_is_not_counted_as_new(tmp_path):
-    run, w = build( tmp_path, new=[ ( "a1", [ "MARKB" ] ) ], extra={ "lib.py" : LIBRARY } )
-    report = sr.score_run( run, { **w, "given_defs" : given( tmp_path, LIBRARY ) } )
-    assert report[ "definitions" ] == { "new": 1, "server": 1, "judged": 1 } and report[ "given_unchanged" ] == 1 and report[ "surplus" ] == 0
-
-
-def test_a_new_definition_that_copies_a_starting_one_is_a_surplus_copy(tmp_path):
-    run, w = build( tmp_path, new=[ ( "a1", [ "MARKA" ] ) ], extra={ "lib.py" : LIBRARY } )
-    report = sr.score_run( run, { **w, "given_defs" : given( tmp_path, LIBRARY ) } )
-    assert report[ "surplus" ] == 1 and report[ "clusters" ] == { "2": 1 }
-
-
-def test_without_given_definitions_the_same_library_file_is_counted_as_new(tmp_path):
-    run, w = build( tmp_path, new=[ ( "a1", [ "MARKB" ] ) ], extra={ "lib.py" : LIBRARY } )
-    report = sr.score_run( run, w )
-    assert report[ "definitions" ] == { "new": 2, "server": 0, "judged": 2 } and report[ "given_unchanged" ] == 0
-
-
-def test_a_starting_definition_the_run_edited_is_new_and_is_not_a_copy_of_its_own_old_text(tmp_path):
-    run, w = build( tmp_path, extra={ "lib.py" : function( "shared_helper", [ "MARKA" ], 91 ) } )
-    report = sr.score_run( run, { **w, "given_defs" : given( tmp_path, LIBRARY ) } )
-    assert report[ "definitions" ] == { "new": 1, "server": 1, "judged": 1 } and report[ "given_unchanged" ] == 0 and report[ "surplus" ] == 0
-
-
-def test_a_starting_definition_the_server_list_already_holds_is_held_once(tmp_path):
-    run, w = build( tmp_path, new=[ ( "a1", [ "MARKB" ] ) ] )
-    held   = given( tmp_path, LIBRARY )
-    report = sr.score_run( run, { **w, "server_defs" : held, "given_defs" : held } )
-    assert report[ "definitions" ][ "server" ] == 1
-
-
 # ---- worked scores ------------------------------------------------------------------------------------------------
 
 def test_three_new_definitions_that_share_a_marker_are_one_cluster_with_surplus_two_and_a_score(tmp_path):

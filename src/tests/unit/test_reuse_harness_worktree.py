@@ -6,8 +6,6 @@ A later commit changes both, so a tree cut from the tip of main shows up as the 
 The provisioners are stubs that record the path they got.
 """
 import os
-import posixpath
-import re
 import subprocess
 
 import pytest
@@ -80,7 +78,7 @@ def repo( tmp_path ):
 
 def test_create_cuts_the_tree_at_the_frozen_sha_not_at_the_tip( repo ):
     path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
-    assert ( open( os.path.join( path, arms.SKILL_PATH, "SKILL.md" ) ).read(), git_in( path, "rev-parse", "HEAD^" ) ) == ( "frozen skill", repo[ "frozen" ] )
+    assert ( open( os.path.join( path, arms.SKILL_PATH, "SKILL.md" ) ).read(), git_in( path, "rev-parse", worktree.FROZEN_REF ) ) == ( "frozen skill", repo[ "frozen" ] )
 
 
 def test_create_puts_the_tree_under_the_worktrees_folder_and_returns_its_path( repo ):
@@ -281,10 +279,10 @@ def test_a_remove_path_through_a_symlinked_folder_that_leaves_the_tree_is_refuse
 # The start commit, the notes folder and the lock (build step 3), and the removals and scrubs it is made of (steps 4 and 5).
 
 
-def test_the_starting_state_is_one_commit_on_the_frozen_one_and_the_start_ref_names_it( repo ):
+def test_the_starting_state_is_one_commit_and_the_start_ref_names_it( repo ):
     path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [ arms.SKILL_PATH ], NO_START )
     head = git_in( path, "rev-parse", "HEAD" )
-    assert ( git_in( path, "rev-parse", "HEAD^" ), git_in( path, "rev-parse", worktree.START_REF ), git_in( path, "log", "-1", "--format=%s" ) ) == ( repo[ "frozen" ], head, worktree.START_MESSAGE )
+    assert ( git_in( path, "rev-list", "--count", "HEAD" ), git_in( path, "rev-parse", worktree.START_REF ), git_in( path, "log", "-1", "--format=%s" ) ) == ( "1", head, worktree.START_MESSAGE )
     assert git_in( path, "status", "--porcelain" ) == ""
     assert "lupin@localhost" in git_in( path, "log", "-1", "--format=%ae" )
 
@@ -403,32 +401,6 @@ def test_a_search_git_cannot_run_raises_and_does_not_read_as_no_leak( records_re
     assert "git grep failed" in str( caught.value ) and ( records_repo[ "root" ] / worktree.BASE_DIR / "run1" ).exists() is False
 
 
-SPECIFIER = re.compile( r"""(?:^\s*(?:import|export)\b[^'";]*?from\s*|^\s*\}\s*from\s*|^\s*import\s*|\bimport\(\s*)["']([^"']+)["']""", re.MULTILINE )
-
-
-def test_every_file_the_library_imports_is_in_the_library_and_xstate_is_its_only_outside_package():
-    """Read from the real files: an import the run tree lacks would stop the run's build."""
-    client   = os.path.join( cu.get_project_root(), worktree.CLIENT_ROOT )
-    missing, packages, followed = [], set(), 0
-    for relative in worktree.LIBRARY_FILES:
-        with open( os.path.join( client, relative ), encoding="utf-8" ) as f: text = f.read()
-        for wanted in SPECIFIER.findall( text ):
-            if not wanted.startswith( "." ):
-                packages.add( wanted )
-                continue
-            followed += 1
-            target = posixpath.normpath( posixpath.join( posixpath.dirname( relative ), wanted ) )
-            if not any( name in worktree.LIBRARY_FILES for name in ( target, target + ".ts" ) ): missing.append( ( relative, wanted ) )
-    assert followed > 40 and ( missing, packages ) == ( [], { "xstate" } )
-
-
-def test_the_library_holds_every_module_of_its_four_folders_and_repeats_nothing_of_the_pages():
-    client = os.path.join( cu.get_project_root(), worktree.CLIENT_ROOT, "js", "multiplexer" )
-    found  = { f"js/multiplexer/{folder}/{name}" for folder in ( "api", "auth", "shared", "transport" ) for name in os.listdir( os.path.join( client, folder ) ) if name.endswith( ".ts" ) }
-    assert found and found <= set( worktree.LIBRARY_FILES )
-    assert not set( worktree.LIBRARY_FILES ) & set( worktree.PAGE_FILES ) and len( worktree.HOST_FILES ) == len( set( worktree.HOST_FILES ) ) == 36
-
-
 def test_the_runs_settings_file_turns_the_switch_on_and_changes_no_other_line( repo ):
     path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
     with open( os.path.join( path, worktree.SETTINGS_FILE ) ) as f: assert f.read() == SETTINGS.replace( worktree.SWITCH_FROM, worktree.SWITCH_TO )
@@ -458,16 +430,8 @@ def test_the_real_settings_file_holds_the_switch_line_once_under_the_key_the_ser
     assert worktree.SWITCH_LINE.findall( text ) == [ worktree.SWITCH_FROM ] and worktree.SWITCH_FROM.startswith( f"{MOCK_JOB_HISTORY_KEY} =" )
 
 
-@pytest.mark.parametrize( "given, sentence", [ ( False, "holds nine files at the start: those nine." ),
-                                               ( True, "holds 36 files at the start: those nine, and 27 other files." ) ] )
-def test_the_builders_plan_states_the_count_of_files_the_run_tree_holds( monkeypatch, given, sentence ):
-    monkeypatch.setattr( start_tree, "GIVE_LIBRARY", given )
-    assert sentence in clean_plan.clean( PLAN )
-    assert ( len( worktree.PAGE_FILES ), len( worktree.LIBRARY_FILES ) ) == ( 9, 27 )
-
-
-def test_the_run_tree_holds_the_count_the_plan_states_for_the_switch_as_it_stands():
-    assert len( worktree.HOST_FILES ) == ( 36 if start_tree.GIVE_LIBRARY else 9 )
+def test_the_builders_plan_states_the_nine_files_the_run_tree_holds():
+    assert "holds those nine files at the start." in clean_plan.clean( PLAN ) and len( worktree.HOST_FILES ) == 9
 
 
 def test_the_start_commit_has_no_parent_and_the_frozen_commit_is_named_beside_it( repo ):
