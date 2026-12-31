@@ -454,7 +454,7 @@
       "now": {
         "column": 1,
         "row": 3,
-        "label": "Index misses some files",
+        "label": "Over-generates candidates",
         "kind": "finding",
         "width": 2,
         "height": 1
@@ -599,7 +599,7 @@
       "quote": "Code that it has not read is code that it can write a second time.",
       "lines": [
         {
-          "text": "In Lupin, AI agents write much of the code.",
+          "text": "In Lupin AF, AI agents write all of the code.",
           "on": [
             "writer"
           ]
@@ -612,14 +612,14 @@
           ]
         },
         {
-          "text": "Code it has not read is code it can write a second time.",
+          "text": "Code that has not been read can be duplicated and written a second time.",
           "on": [
             "unread-part",
             "second-copy"
           ]
         },
         {
-          "text": "Two copies can drift apart, because a fix to one does not reach the other.",
+          "text": "Duplicated methods can drift apart, because a fix to one does not reach the other.",
           "on": [
             "second-copy"
           ]
@@ -645,26 +645,26 @@
       "quote": "A copy that is stopped there is never written.",
       "lines": [
         {
-          "text": "Lupin looks earlier too: a large plan is reviewed first.",
+          "text": "Lupin looks earlier too: a large plan is reviewed before being implemented.",
           "on": [
             "plan",
             "cascade"
           ]
         },
         {
-          "text": "That review checks reuse, and the plan is changed to use what already exists.",
+          "text": "That review checks reuse, and the plan is changed to reuse what already exists.",
           "on": [
             "cascade"
           ]
         },
         {
-          "text": "A copy stopped there is never written.",
+          "text": "A duplicate function caught at this step is not generated again, it is reused.",
           "on": [
             "code-later"
           ]
         },
         {
-          "text": "The cascaded review has a video of its own; this one follows the code.",
+          "text": "The cascaded review has a video of its own; this one follows the rest of the codebase mutation lifecycle.",
           "on": [
             "own-video",
             "code-later"
@@ -690,7 +690,7 @@
           ]
         },
         {
-          "text": "An agent building a gallery of demo videos wrote a function called mark listed.",
+          "text": "An agent building a gallery of demo videos wrote a function called \"mark listed\".",
           "on": [
             "gallery",
             "mark"
@@ -703,7 +703,7 @@
           ]
         },
         {
-          "text": "The project already had a function for that, called write once, in another part.",
+          "text": "The project already had a function for that, called \"write once\", in another module.",
           "on": [
             "once"
           ]
@@ -751,7 +751,7 @@
           ]
         },
         {
-          "text": "Here it was asked about 117, and the first entry on its list of matches was write once.",
+          "text": "Here it was asked about 117 entries, and the first entry on its list of matches was \"write once\".",
           "on": [
             "judge",
             "answer",
@@ -759,13 +759,13 @@
           ]
         },
         {
-          "text": "For that entry it said extend: a small change or a wrapper would do the job.",
+          "text": "For that entry it said \"extend\": a small change or a wrapper would do the job.",
           "on": [
             "first-entry"
           ]
         },
         {
-          "text": "For the whole lookup it said uncertain, read the source: the agent must read the code.",
+          "text": "For the whole lookup it said \"uncertain, read the source\": the agent must read the code.",
           "on": [
             "uncertain"
           ]
@@ -798,14 +798,14 @@
           ]
         },
         {
-          "text": "The agent also ran a word search, which asks no model and gets its own id.",
+          "text": "The agent also ran a keyword search, which asks no model and gets its own id.",
           "on": [
             "words",
             "word-id"
           ]
         },
         {
-          "text": "That word search did not return write once; the list from the lookup did.",
+          "text": "That keyword search did not return \"write once\"; the list from the lookup did.",
           "on": [
             "words"
           ]
@@ -825,20 +825,20 @@
       "quote": "A person or an agent then reads the code and rules.",
       "lines": [
         {
-          "text": "Then a person or an agent reads the code and rules: duplicate, extend or distinct.",
+          "text": "Then a person or an agent reads the code and rules: \"duplicate\", \"extend\" or \"distinct\".",
           "on": [
             "review",
             "ruling"
           ]
         },
         {
-          "text": "Here the review ruled it a duplicate; the copy was deleted, and the gallery calls write once.",
+          "text": "Here the review ruled it a duplicate; the copy was deleted, and the gallery now calls \"write once\".",
           "on": [
             "one-copy"
           ]
         },
         {
-          "text": "The agent wrote an outcome line naming the receipt, the second search and what was done.",
+          "text": "The agent then wrote an outcome line naming the receipt, the second search and what was done.",
           "on": [
             "outcome"
           ]
@@ -892,7 +892,7 @@
           ]
         },
         {
-          "text": "On 31 December 2026 it was set to block: a missing or refused line fails it.",
+          "text": "On 31 December 2026 it was set to block: a missing or refused line fails the merge.",
           "on": [
             "blocks"
           ]
@@ -926,7 +926,7 @@
           ]
         },
         {
-          "text": "Each run takes definitions new or changed since the last good run, leaving out test code.",
+          "text": "Each run takes all definitions new or changed since the last good run, leaving out test code.",
           "on": [
             "changed"
           ]
@@ -938,14 +938,14 @@
           ]
         },
         {
-          "text": "A model judges them, and findings go into a ticket.",
+          "text": "Then a model judges them, and findings go into a ticket.",
           "on": [
             "verdict",
             "ticket"
           ]
         },
         {
-          "text": "A finding is a question: an agent is asked to rule on each one.",
+          "text": "A finding is a question: an agent is asked to investigate and rule on each one.",
           "on": [
             "agent-rules"
           ]
@@ -991,26 +991,26 @@
           ]
         },
         {
-          "text": "A background finding is not proof of a duplicate.",
+          "text": "And a background finding is not proof of a duplicate.",
           "on": [
             "no-find"
           ]
         },
         {
-          "text": "In one run, on 3 November 2026, 4 of 41 findings were ruled real.",
+          "text": "In one run, on 3 November 2026, only 4 of 41 findings were ruled real.",
           "on": [
             "no-find",
             "one-run"
           ]
         },
         {
-          "text": "The index does not cover every file.",
+          "text": "This process over generates candidates for review in an effort to avoid the more costly error of creating duplicate code.",
           "on": [
             "no-files"
           ]
         },
         {
-          "text": "Look before you write, keep the receipt, and check again later."
+          "text": "Code reuse review costs tokens, but it aims to save time, tokens and money by generating less redundant code."
         }
       ]
     }
