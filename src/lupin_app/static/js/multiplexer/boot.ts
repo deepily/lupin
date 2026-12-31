@@ -576,6 +576,7 @@ function bootMultiplexer(): void {
     eventBus,
     stores      : { jobs: stores.jobs },
     api         : apiClient,
+    appTimezoneFn,
     // W5 — the WS/session id sent as `websocket_id` in the per-job retry POST so
     // the server routes the re-queued job's events back to this client.
     websocketId : () => sessionIds.queueSessionId,

@@ -119,6 +119,8 @@ export interface JobsPaneRendererOptions {
    * browser-local TZ when undefined (matches the existing time.ts contract).
    */
   appTimezone? : string;
+  /** The server zone, read when a card is opened. Without it, `appTimezone` is used. */
+  appTimezoneFn? : () => string | undefined;
   /**
    * W5 — the mux WebSocket/session id (boot's `storage.getSessionId()`, the id
    * `transports.queue.start(sessionId)` registers). Sent as `websocket_id` in the
@@ -189,6 +191,7 @@ class JobsPaneRendererImpl implements JobsPaneRenderer {
   private readonly stores        : JobsPaneRendererStores;
   private readonly api           : JobsPaneApiClient;
   private readonly appTimezone   : string | undefined;
+  private readonly appTimezoneFn : () => string | undefined;
   private readonly websocketId   : (() => string) | undefined;
   private readonly filterStore         : JobsPaneFilterStoreLike | undefined;
   private readonly isAdmin             : () => boolean;
@@ -249,6 +252,7 @@ class JobsPaneRendererImpl implements JobsPaneRenderer {
     this.stores      = opts.stores;
     this.api         = opts.api;
     this.appTimezone = opts.appTimezone;
+    this.appTimezoneFn = opts.appTimezoneFn ?? (() => opts.appTimezone);
     this.websocketId = opts.websocketId;
     this.filterStore         = opts.filterStore;
     this.isAdmin             = opts.isAdmin ?? ((): boolean => false);
@@ -657,7 +661,7 @@ class JobsPaneRendererImpl implements JobsPaneRenderer {
       const details = card.querySelector(".job-card-details") as HTMLElement;
       details.classList.remove("collapsed");
       /* c8 ignore next */ // defensive: this card was painted from this store in the same renderAll, so getById finds it.
-      populateJobMetaIfNeeded(card, this.stores.jobs.getById(idHash)?.meta ?? {});
+      populateJobMetaIfNeeded(card, this.stores.jobs.getById(idHash)?.meta ?? {}, this.appTimezoneFn());
     }
   }
 
@@ -736,7 +740,7 @@ class JobsPaneRendererImpl implements JobsPaneRenderer {
       const idHash = card.getAttribute("data-id-hash");
       if (idHash !== null) {
         const job = this.stores.jobs.getById(idHash);
-        populateJobMetaIfNeeded(card, job?.meta ?? {});
+        populateJobMetaIfNeeded(card, job?.meta ?? {}, this.appTimezoneFn());
       }
 
       const nowCollapsed = details.classList.toggle("collapsed");
