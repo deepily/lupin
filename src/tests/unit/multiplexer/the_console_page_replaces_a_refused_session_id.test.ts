@@ -29,11 +29,17 @@ function onlyMatch( pattern: RegExp ): RegExpMatchArray {
   return matches[ 0 ] as RegExpMatchArray;
 }
 
+// Both places name one function, so this pins the function and then each place that must use it.
+const DRAWS_FROM_MATH_RANDOM = /const newConsoleSessionId = \(\) => generateConsoleSessionId\( Math\.random \);/;
+
 test( "the queue transport is given a replacement id", () => {
+  onlyMatch( DRAWS_FROM_MATH_RANDOM );
   const call = onlyMatch( /createQueueTransport\( \{(.*?)\} \)/ );
-  assert.match( call[ 1 ] ?? "", /replaceSessionId : \(\) => generateConsoleSessionId\( Math\.random \)/ );
+  assert.match( call[ 1 ] ?? "", /replaceSessionId : newConsoleSessionId,/ );
 } );
 
 test( "the replacement is drawn the way the page's first id is", () => {
-  onlyMatch( /newSessionId : \(\) => generateConsoleSessionId\( Math\.random \)/ );
+  onlyMatch( DRAWS_FROM_MATH_RANDOM );
+  onlyMatch( /newSessionId : newConsoleSessionId,/ );
+  onlyMatch( /replaceSessionId : newConsoleSessionId,/ );
 } );

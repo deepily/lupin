@@ -19,7 +19,11 @@
 
 import { ApiError } from "../api/ApiClient";
 import type { ApiClient } from "../api/ApiClient";
+import { ownLookup } from "../shared/ownLookup";
+import { formatShortStamp } from "../../shared/row-stamp.js";
 
+/** The client settings, read for the server's time zone. */
+const CONFIG_URL = "/api/config/client";
 /** The view door: what the page reads of one run. */
 export const VIEW_URL   = "/api/explainers/preview";
 /** The Redraw door: saves the boxes and queues a new preview. */
@@ -183,7 +187,7 @@ export function stageText( view: RunView ): string {
   if ( view.stage === "failed" ) return `This run failed: ${view.stopped_because ?? "no reason was recorded"}.`;
   if ( view.busy && ![ "queued", "checking", "drawing", "narrating" ].includes( view.stage ) ) return "Another job is working on this run now, so the words cannot change.";
   if ( view.claim_lost && !view.busy ) return `This run lost its hold on the folder and stopped. ${view.claim_lost.because}`;
-  return STAGE_WORDS[ view.stage ] ?? view.stage;
+  return ownLookup( STAGE_WORDS, view.stage, view.stage );
 }
 
 /**
@@ -232,7 +236,7 @@ export function verdictText( line: LineView, formatTime: ( iso: string ) => stri
   if ( line.accepted && line.acceptance ) return `Accepted by ${line.acceptance.by} at ${formatTime( line.acceptance.at )}.`;
   if ( line.result === "refused" ) {
     const fault = line.fault ?? "";
-    return `The judge refused this sentence: ${FAULT_WORDS[ fault ] ?? fault}. ${line.reason ?? ""}`.trim();
+    return `The judge refused this sentence: ${ownLookup( FAULT_WORDS, fault, fault )}. ${line.reason ?? ""}`.trim();
   }
   if ( line.result === "could not check" ) return `The judge could not check this sentence.${line.reason ? ` ${line.reason}` : ""}`;
   return line.result === "pass" ? "Passed the checks." : "";
@@ -373,6 +377,25 @@ export interface ExplainerPreview {
   narrate   : () => Promise<void>;
   isDirty   : () => boolean;
   view      : () => RunView | null;
+}
+
+/**
+ * Build the page's time formatter in the server's zone.
+ *
+ * Ensures:
+ *   - asks the server once for app_timezone and returns a formatter that shows the short date and time in it
+ *   - with no zone, or a failed request, logs an error and the formatter shows labelled UTC
+ *   - the browser's own zone is never used
+ */
+export async function loadTimeFormatter( api: ApiClient ): Promise<( iso: string ) => string> {
+  let zone: string | undefined = undefined;
+  try {
+    zone = ( await api.get<{ app_timezone?: string }>( CONFIG_URL ) ).app_timezone;
+    if ( !zone ) console.error( "explainer preview: the client config carries no app_timezone, so times show in UTC" );
+  } catch ( error ) {
+    console.error( "explainer preview: the client config fetch failed, so times show in UTC", error );
+  }
+  return ( iso ) => formatShortStamp( iso, zone, Date.now() );
 }
 
 /**
@@ -523,7 +546,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       for ( const line of scene.lines ) section.append( lineRow( scene, line ) );
       const place         = element( "div", "explainer-notes", "" );
       const note          = element( "textarea", "explainer-note", "" );
-      note.value          = view.notes?.texts[ scene.name ] ?? "";
+      note.value          = ownLookup<string>( view.notes?.texts ?? {}, scene.name, "" );
       note.dataset.saved  = note.value;
       note.dataset.scene  = scene.name;
       note.rows           = 2;
