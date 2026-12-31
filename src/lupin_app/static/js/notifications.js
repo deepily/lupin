@@ -17611,7 +17611,7 @@ class NotificationsUI {
 
         const pre = document.createElement( "pre" );
         pre.className = "task-body-overlay-body";
-        pre.textContent = bodyText;   // textContent → no HTML injection from body
+        pre.textContent = window.LUPIN_ROW_STAMP.formatAmendmentStamps( bodyText, this.appTimezone );   // textContent → no HTML injection from body
 
         panel.appendChild( header );
         panel.appendChild( pre );

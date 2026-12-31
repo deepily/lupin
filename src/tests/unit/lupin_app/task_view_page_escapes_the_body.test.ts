@@ -15,12 +15,17 @@ import vm from "node:vm";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
+import { publishOnWindow } from "../../../lupin_app/static/js/shared/row-stamp.js";
+
 const HERE = dirname( fileURLToPath( import.meta.url ) );
 const PAGE = resolve( HERE, "../../../lupin_app/static/html/task-view.html" );
 const ROW  = "a3975cf4-c640-4659-9247-0a99fa8a5f4a";
 const EVIL = '<img src=x onerror="window.__pwned=1">';
 
-before( () => { if ( typeof globalThis.document === "undefined" ) GlobalRegistrator.register(); } );
+before( () => {
+  if ( typeof globalThis.document === "undefined" ) GlobalRegistrator.register();
+  publishOnWindow( window );
+} );
 
 /** Load the page for one row and run its script against a fetch that answers with `row`. */
 async function loadPage( row: Record<string, unknown> ): Promise<void> {
