@@ -1,7 +1,7 @@
 {
   "title": "Your PR is a postmortem",
   "explainer": "lupin/src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-the-pr-is-a-postmortem.md",
-  "target_seconds": 150,
+  "target_seconds": 185,
   "grid": {
     "columns": 7,
     "rows": 4,
@@ -17,17 +17,15 @@
     ]
   },
   "closing_card": {
-    "heading": "The human moved to the two ends",
-    "lines": [
-      "The plan, and the use"
-    ]
+    "heading": "Humans moved from blocking every step, into planning and using"
   },
   "misreadings": [
     "the gate is gone",
     "the human is out of the loop",
     "using the software is testing under another name",
     "the second pipeline is proven to produce better code",
-    "new features cost nothing at all"
+    "new features cost nothing at all",
+    "passing tests alone are enough to merge"
   ],
   "states": [
     "before",
@@ -442,6 +440,76 @@
         "height": 1
       }
     },
+    "team-box": {
+      "after": {
+        "column": 2,
+        "row": 1,
+        "label": "Inside the build: an adversarial team",
+        "kind": "group",
+        "width": 4,
+        "height": 4
+      }
+    },
+    "spec": {
+      "after": {
+        "column": 2,
+        "row": 3,
+        "label": "The original spec",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "builders": {
+      "after": {
+        "column": 3,
+        "row": 2,
+        "label": "Agents who build",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "testers": {
+      "after": {
+        "column": 3,
+        "row": 4,
+        "label": "Agents who test",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "the-code": {
+      "after": {
+        "column": 4,
+        "row": 2,
+        "label": "The code",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "the-tests": {
+      "after": {
+        "column": 4,
+        "row": 4,
+        "label": "The tests",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "checkers": {
+      "after": {
+        "column": 5,
+        "row": 3,
+        "label": "Review agents",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
     "idea": {
       "after": {
         "column": 1,
@@ -592,6 +660,41 @@
         "name": "r3-j",
         "from": "rev-3",
         "to": "judges"
+      },
+      {
+        "name": "s-b",
+        "from": "spec",
+        "to": "builders"
+      },
+      {
+        "name": "s-t",
+        "from": "spec",
+        "to": "testers"
+      },
+      {
+        "name": "b-k",
+        "from": "builders",
+        "to": "the-code"
+      },
+      {
+        "name": "t-k",
+        "from": "testers",
+        "to": "the-tests"
+      },
+      {
+        "name": "k-r",
+        "from": "the-code",
+        "to": "checkers"
+      },
+      {
+        "name": "x-r",
+        "from": "the-tests",
+        "to": "checkers"
+      },
+      {
+        "name": "s-r",
+        "from": "spec",
+        "to": "checkers"
       },
       {
         "name": "i-a",
@@ -780,10 +883,10 @@
         "tester",
         "use-slot"
       ],
-      "quote": "the human moved from the middle of the pipeline to its two ends",
+      "quote": "Humans moved from blocking every step, into planning and using.",
       "lines": [
         {
-          "text": "In the new way, the human moves from the middle to the two ends.",
+          "text": "In the new way, humans move from blocking every step, into planning and using.",
           "on": [
             "developer",
             "tester"
@@ -835,7 +938,7 @@
           ]
         },
         {
-          "text": "A team of agents builds it, and has to prove every claim it makes.",
+          "text": "A team of agents builds what the plan asks for.",
           "on": [
             "build"
           ]
@@ -845,7 +948,99 @@
           "on": [
             "tests"
           ]
+        }
+      ],
+      "route": [
+        "plan",
+        "cascade",
+        "build",
+        "tests"
+      ]
+    },
+    {
+      "name": "the-adversarial-build",
+      "motion": "build",
+      "state": "after",
+      "shows": [
+        "team-box",
+        "spec",
+        "builders",
+        "testers",
+        "the-code",
+        "the-tests",
+        "checkers"
+      ],
+      "quote": "Reviewers then compare both the code and the tests with the original spec",
+      "lines": [
+        {
+          "text": "That build is adversarial: the members of the team check each other.",
+          "on": [
+            "team-box"
+          ]
         },
+        {
+          "text": "They all work from the original spec, which is the reviewed plan.",
+          "on": [
+            "spec"
+          ]
+        },
+        {
+          "text": "Some agents write the code, and others write and run the tests.",
+          "on": [
+            "builders",
+            "the-code",
+            "testers",
+            "the-tests"
+          ]
+        },
+        {
+          "text": "Reviewers then compare both the code and the tests with that spec.",
+          "on": [
+            "checkers"
+          ]
+        },
+        {
+          "text": "Passing tests are not enough, because a test can agree with the code and still miss what the plan asked for.",
+          "on": [
+            "the-tests"
+          ]
+        },
+        {
+          "text": "When either one drifts from the spec, it goes back to be fixed.",
+          "on": [
+            "the-code",
+            "the-tests"
+          ]
+        },
+        {
+          "text": "Every claim needs a receipt that somebody else can verify.",
+          "on": [
+            "checkers"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the-gate-and-the-use",
+      "motion": "trace",
+      "state": "after",
+      "shows": [
+        "plan",
+        "developer",
+        "cascade",
+        "build",
+        "tests",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot",
+        "att-plan",
+        "att-use",
+        "att-small"
+      ],
+      "quote": "A manager agent reviews the result and merges it into the local repo.",
+      "lines": [
         {
           "text": "The manager agent reviews the result and merges it.",
           "on": [
@@ -869,10 +1064,6 @@
         }
       ],
       "route": [
-        "plan",
-        "cascade",
-        "build",
-        "tests",
         "gate",
         "deploy",
         "use-slot"
