@@ -2228,8 +2228,9 @@ export LUPIN_CONFIG_MGR_CLI_ARGS
 [ -r \"\$HOME/.lupin/reuse-vector-refresh.env\" ] || echo \"WARN: \$HOME/.lupin/reuse-vector-refresh.env is missing, so the refresh cannot log in; run lupin-vm.sh push-test-mock-login $IR_WHERE\"
 cd '$IR_ROOT'
 $IR_PREP
-# cron_generate writes the one job's lines (--only leaves every other crontab line alone). The VM has no .venv.
-CGPY=\"\$LUPIN_ROOT/.venv/bin/python\"; [ -x \"\$CGPY\" ] || CGPY=\"\$HOME/.venv-lupin-mcp/bin/python\"
+# cron_generate writes the one job's lines (--only leaves every other crontab line alone). cron-job.sh picks the
+# interpreter: the VM's checkout has a .venv that cannot import requests, so an executable check is not enough (2026-12-30).
+CGPY=\"\$( src/scripts/cron-job.sh --which-python )\"
 $IR_BACKUP
 PYTHONPATH=\"\$LUPIN_ROOT/src\" \"\$CGPY\" -m lupin_mcp.cron_generate --only vector-refresh-lupin --install
 bash src/scripts/reuse-vector-refresh.sh --status"
