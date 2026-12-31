@@ -319,6 +319,8 @@ def _drive( spec, ports, status, test_ids, scored, host ):
         ports.session.close()
         closed = True
         status.update( live_seats=0 )
+        # Read now: stopping the seat account's processes also moves its transcripts away.
+        secrets = { "secret_path_calls" : ports.session.find_secret_calls() } if hasattr( ports.session, "find_secret_calls" ) else {}
         if hasattr( ports.tests, "finish" ):    # the seat test port; a port without the final run scores the last slice
             ports.tests.stop_seats()
             stopped = True
@@ -331,7 +333,7 @@ def _drive( spec, ports, status, test_ids, scored, host ):
                                       report_sha256=outcome[ "report_sha256" ], build_seconds=outcome[ "build_seconds" ], test_seconds=outcome[ "test_seconds" ] ) )
         to_pass = measured[ "working_days" ] if stop == STOP_ALL_PASS else None
         ports.log.write( _record( spec, config, "stop", stop=stop, seat_hours=seat_hours, pilot=pilot, time_to_all_pass_working_days=to_pass,
-                                  working_zone=ports.clock.zone, notes=list( measure.NOTES ), **documents, **measured ) )
+                                  working_zone=ports.clock.zone, notes=list( measure.NOTES ), **secrets, **documents, **measured ) )
         return { "run" : spec[ "run_id" ], "passing_tests" : passing, "pass_rate" : passing / len( scored ), "scored_tests" : len( scored ),
                  "host_passing_tests" : host_passing, "host_tests" : len( host ), "client_builds" : outcome[ "client_builds" ],
                  "stop" : stop, "seat_hours" : seat_hours, "pilot" : pilot, "time_to_all_pass_working_days" : to_pass, **documents, **measured }

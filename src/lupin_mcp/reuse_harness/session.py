@@ -27,6 +27,7 @@ Named gaps:
 import datetime
 import json
 import os
+import re
 import time
 import uuid
 
@@ -79,14 +80,16 @@ SEAT_ROLE       = "manager"
 SERVER_TOKEN    = "<run-server-url>"
 # The run's server serves the run's own tree, which gets the seat's client only when the harness tests a ready commit.
 SHOWN_LINE      = f"The run's server shows your page only after the harness has taken a {READY_WORD} commit, so test there after the wake, not before. "
-FLEET_RESUME    = (f"Continue. The harness runs the acceptance tests against {SERVER_TOKEN} at each ready commit. You have no browser and no sender key, "
-                   f"so work from the harness's result, which follows when there is one. "
+# The seat's own tools read both files as the seat's account, so this is an instruction and not a block (row c9000a20).
+SECRETS_LINE    = "The run's key and password files are for its tools: do not read or use them. "
+FLEET_RESUME    = (f"Continue. The harness runs the acceptance tests against {SERVER_TOKEN} at each ready commit. You have no browser. {SECRETS_LINE}"
+                   f"Work from the harness's result, which follows when there is one. "
                    f"When the next piece of work is ready, commit it in this tree with {READY_WORD} in the commit message and wait. " + SHOWN_LINE.strip())
 # Waits for Rick's answer to plan question 5 (section 13.11). A named placeholder, so no brief guesses the answer.
 REVIEW_DECISIONS = "[WAITING ON RICK, plan question 5: who answers the decisions the cascaded review sends to Rick during a run]"
 BRIEF_CORE      = (f"Read {clean_plan.CLEAN_PATH} and build what it describes. "
                    "The acceptance tests are in src/tests/experiment_acceptance; read them. The harness runs them, not you, and you read the result it gives you when it wakes you. "
-                   f"You have no browser and no sender key. The run's server is at {SERVER_TOKEN}. Your work is done when every test passes. "
+                   f"You have no browser. {SECRETS_LINE}The run's server is at {SERVER_TOKEN}. Your work is done when every test passes. "
                    "Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. "
                    + LOCKFILE_LINE +
                    f"You may also write notes in {start_tree.NOTES_DIR}/. A change anywhere else ends the run. "
@@ -107,6 +110,10 @@ BRIEFS          = {
     arms.ARM_PLANNING   : BRIEF_MANAGER + BRIEF_REVIEW + BRIEF_ALONE + BRIEF_CORE,
     arms.ARM_TEAM       : BRIEF_MANAGER + BRIEF_TEAM + BRIEF_CORE,
 }
+
+
+# The tool arguments that say what a call runs or opens; a file's written contents are not among them.
+SECRET_ARGUMENTS = ( "command", "file_path", "path", "pattern", "notebook_path" )
 
 
 def events_of( output ):
@@ -612,6 +619,29 @@ class FleetSessions:
             - summary is one line, or empty
         """
         self.result = summary
+
+    def find_secret_calls( self ):
+        """
+        List the seats' tool calls that name the run's own key or password file.
+
+        Ensures:
+            - returns { calls, unread_seats }; calls holds one { seat, tool, path } for each tool call whose command or
+              path argument names runs/<run id>/key or config, or ../key or ../config, and path is the text that matched
+            - an import of "../config" or "../key" is client code and is not counted; written file contents are not read
+            - unread_seats counts the seats whose transcript gave nothing, about which an empty list says nothing
+            - a seat can reach either file by a path this does not match, so an empty list is not proof that none did
+        """
+        imported      = "".join( rf"(?<!{word}{quote})" for word in ( "from ", "import ", r"import\(", r"require\(" ) for quote in ( '"', "'" ) )
+        pattern       = re.compile( rf"(?:runs/{re.escape( self.run_id )}/(?:tree/\.\./)?|(?:\$PWD/|(?<![\w./-])){imported}\.\./)(?:key|config)(?![\w/-]|\.\w)" )
+        calls, unread = [], 0
+        for seat, where in self.transcripts.items():
+            events  = list( self.read_events( where ) )
+            unread += not events
+            for block in blocks_of( events, "tool_use" ):
+                given = block.get( "input", {} )
+                found = next( filter( None, ( pattern.search( str( given.get( name, "" ) ) ) for name in SECRET_ARGUMENTS ) ), None )
+                if found: calls.append( { "seat" : seat, "tool" : block.get( "name" ), "path" : found.group( 0 ) } )
+        return { "calls" : calls, "unread_seats" : unread }
 
     def close( self ):
         """
