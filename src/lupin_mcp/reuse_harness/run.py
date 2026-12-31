@@ -8,7 +8,7 @@ The cap counts working days of the clock, not seat-hours (plan 3, section 13.2).
 The pilot has no cap (its cap is None); it stops when every test passes or at the 10-working-day guard.
 Each verdict records the working days used, the seat-hours, the CPU, the peak memory and the seats (see measure).
 
-Only the tests of SCORED_FILE are scored (Rick, 12 December 2026). The host tests must still pass for a run to reach all_pass,
+Only the tests of SCORED_FILES are scored (Rick, 12 December 2026; the queue file since 31 December 2026). The host tests must still pass for a run to reach all_pass,
 and their count is kept in fields of its own.
 
 Everything outside the process comes in through five ports, so the harness is proven with stubs:
@@ -49,7 +49,7 @@ STOP_SESSION_ENDED = "session_ended"
 STOP_FINAL_NOT_ALL_PASS = "final_not_all_pass"
 
 SPEC_KEYS   = ( "run_id", "arm", "model_id", "server_commit", "cap_working_days", "test_ids" )
-SCORED_FILE = "src/tests/experiment_acceptance/test_notifications.py"
+SCORED_FILES = ( "src/tests/experiment_acceptance/test_notifications.py", "src/tests/experiment_acceptance/test_queue.py" )
 
 
 def db_name( run_id ):
@@ -105,7 +105,7 @@ def check_spec( spec ):
 
     Ensures:
         - returns None when spec holds every key of SPEC_KEYS, a positive cap in working days or None (the pilot) and a non-empty list of distinct test ids
-        - a spec with no test of SCORED_FILE passes, since the host check runs the host tests alone; run_one refuses it
+        - a spec with no test of SCORED_FILES passes, since the host check runs the host tests alone; run_one refuses it
 
     Raises:
         - HarnessError BAD_ARM if the arm is neither the with arm nor the without arm
@@ -162,11 +162,11 @@ def split_tests( test_ids ):
         - test_ids are "<file>::<function>" ids
 
     Ensures:
-        - returns ( scored, host ): scored holds the ids whose file is SCORED_FILE, host holds the rest, each in the order given
+        - returns ( scored, host ): scored holds the ids whose file is in SCORED_FILES, host holds the rest, each in the order given
         - every id lands in exactly one of the two
     """
-    scored = [ test_id for test_id in test_ids if test_id.split( "::", 1 )[ 0 ] == SCORED_FILE ]
-    host   = [ test_id for test_id in test_ids if test_id.split( "::", 1 )[ 0 ] != SCORED_FILE ]
+    scored = [ test_id for test_id in test_ids if test_id.split( "::", 1 )[ 0 ] in SCORED_FILES ]
+    host   = [ test_id for test_id in test_ids if test_id.split( "::", 1 )[ 0 ] not in SCORED_FILES ]
     return scored, host
 
 
@@ -214,7 +214,7 @@ def run_one( spec, ports ):
     Run one arm of the experiment from a fresh worktree and database to its stop.
 
     Requires:
-        - spec holds run_id, arm, model_id, server_commit, cap_working_days (a positive number, or None for the pilot) and test_ids (the distinct acceptance tests of the frozen build, among them the tests of SCORED_FILE)
+        - spec holds run_id, arm, model_id, server_commit, cap_working_days (a positive number, or None for the pilot) and test_ids (the distinct acceptance tests of the frozen build, among them tests of SCORED_FILES)
         - ports has worktree, server, session, tests, meter, clock and log as described in the module docstring
 
     Ensures:
@@ -227,7 +227,7 @@ def run_one( spec, ports ):
         - the session port's seats are closed, then the server and its database are stopped, on every exit, including a failure
         - ports.status, when there, is told each phase from preparing to closing, then finished with the stop, or failed with the error's code or type
         - returns { run, passing_tests, pass_rate, scored_tests, host_passing_tests, host_tests, client_builds, stop, seat_hours, pilot, working_days, time_to_all_pass_working_days, wall_hours, cpu_seconds, peak_rss_bytes, server_peak_rss_bytes, server_peak_cpu_percent, server_hit_memory_limit, peak_seats }
-          the first three and client_builds being what the scorer reads; passing_tests and pass_rate count only the tests of SCORED_FILE, and the host count is host_passing_tests of host_tests
+          the first three and client_builds being what the scorer reads; passing_tests and pass_rate count only the tests of SCORED_FILES, and the host count is host_passing_tests of host_tests
         - time_to_all_pass_working_days is None unless the stop is all_pass
         - when the spec names workflow_stamp, each verdict, the stop record and the result hold workflow_sha as the file said at that verdict, or None
         - server_hit_memory_limit is True once any reading says so, False when readings say not, and None when none could be read
@@ -236,12 +236,12 @@ def run_one( spec, ports ):
 
     Raises:
         - HarnessError for each cause named in errors, including NO_PROGRESS when a slice reports no seat hours and has not finished
-        - HarnessError BAD_SPEC, before anything is made, when the spec holds no test of SCORED_FILE
+        - HarnessError BAD_SPEC, before anything is made, when the spec holds no test of SCORED_FILES
     """
     check_spec( spec )
     test_ids     = list( spec[ "test_ids" ] )
     scored, host = split_tests( test_ids )
-    if not scored: raise err.HarnessError( err.BAD_SPEC, f"run {spec[ 'run_id' ]}: the spec holds no test of {SCORED_FILE}, so nothing would be scored" )
+    if not scored: raise err.HarnessError( err.BAD_SPEC, f"run {spec[ 'run_id' ]}: the spec holds no test of {' or '.join( SCORED_FILES )}, so nothing would be scored" )
     status   = ports.status if hasattr( ports, "status" ) else run_status.NoStatus()
     try:
         result = _drive( spec, ports, status, test_ids, scored, host )

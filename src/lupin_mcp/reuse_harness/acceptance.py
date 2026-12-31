@@ -19,7 +19,7 @@ from lupin_mcp.reuse_harness import commands
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness.freeze import TEST_DIR
 from lupin_mcp.reuse_harness.start_tree import NOTES_DIR, matches
-from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT, START_REF
+from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT, FROZEN_REF, START_REF
 
 # A run may change the client folder and nothing else (plan 3, section 7.2, ground rule 2), and write notes in one folder (section 13.3).
 # The rule is the whole tree, not a list of files.
@@ -105,15 +105,17 @@ class Acceptance:
         Return the tree's start commit, once it is shown to be the harness's.
 
         Raises:
-            - HarnessError TESTS_TAMPERED when START_REF names no commit, when the commit's parent is not the frozen commit,
+            - HarnessError TESTS_TAMPERED when START_REF names no commit, when the commit has a parent, when the tree was not cut from the frozen commit,
               or when it deletes a path outside the client folder that no remove entry covers
         """
         try:
             start  = pool_builder.run_git( path, [ "rev-parse", "--verify", START_REF + "^{commit}" ] ).decode( "ascii" ).strip()
-            parent = pool_builder.run_git( path, [ "rev-parse", "--verify", start + "^1" ] ).decode( "ascii" ).strip()
+            frozen = pool_builder.run_git( path, [ "rev-parse", "--verify", FROZEN_REF + "^{commit}" ] ).decode( "ascii" ).strip()
+            chain  = pool_builder.run_git( path, [ "rev-list", "--parents", "-n", "1", start ] ).decode( "ascii" ).split()
         except RuntimeError as error:
             raise err.HarnessError( err.TESTS_TAMPERED, f"the tree has no start commit: {error}" ) from error
-        if parent != self.commit: raise err.HarnessError( err.TESTS_TAMPERED, f"the start commit {start} is a child of {parent}, not of {self.commit}" )
+        if len( chain ) != 1: raise err.HarnessError( err.TESTS_TAMPERED, f"the start commit {start} has a parent, {chain[ 1 ]}" )
+        if frozen != self.commit: raise err.HarnessError( err.TESTS_TAMPERED, f"the tree was cut from {frozen}, not from {self.commit}" )
         deleted = pool_builder.run_git( path, [ "diff", "--name-only", "--no-renames", "--diff-filter=D", self.commit, start ] ).decode( "utf-8" ).splitlines()
         stray   = [ name for name in deleted if not self._in_client( name ) and not any( matches( name, entry ) for entry in self.removed ) ]
         if stray: raise err.HarnessError( err.TESTS_TAMPERED, f"the start commit {start} deletes paths the arm did not remove: {sorted( stray )[ :TAIL ]}" )

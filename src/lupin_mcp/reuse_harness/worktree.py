@@ -6,11 +6,13 @@ Rick's ruling of 9 December 2026, "Ready-made host", changes that.
 Both arms are given the same four pages of the current client and the files they load.
 The pages are sign-in, register, profile and change-password. Each arm builds only the notifications client.
 So the run's client folder, CLIENT_ROOT, the folder the server serves pages and assets from, starts holding the host and nothing else.
+Rick ruled on 31 December 2026 that a build starts from zero, so no arm gets any other file of the current client.
 Rick ruled on 11 December 2026 that a login with no usable redirect lands on the notifications page in the run's copy only.
 The live app is not changed, so the copy gets that one line changed here.
 The tree is cut at the frozen sha, never at the tip of main.
 
 The tree's starting state is a commit of its own, the start commit (section 13.10, the third and fourth build rows).
+The start commit has no parent. A run's seat is sent its history, which must not reach the client the arm is to build.
 It holds the host, the arm's removals and scrubbed pages, the clean build plan and an empty notes folder.
 A crew seat's tree is cut from the run's head, so it starts from the same state, never from the frozen commit.
 The start commit is named by a ref only this worktree sees, so the tamper check compares the run's work with it.
@@ -18,6 +20,7 @@ The tree is locked with a reason that is neither a seat's nor a job's, so the ar
 It is not removed when the run ends, because the scorer reads the client the run built.
 """
 import os
+import re
 import shutil
 import subprocess
 
@@ -42,8 +45,16 @@ LOGIN_FILE  = "html/auth/js/auth.js"
 LOGIN_FROM  = "return '/app';"
 LOGIN_TO    = "return '/app/notifications';"
 
+# The one setting the run's copy turns on: mock jobs are kept in job history, which the queue tests read. The server a run
+# starts reads this file from the run's tree, which it mounts. The line must be the only one that sets the key.
+SETTINGS_FILE = "src/conf/lupin-app.ini"
+SWITCH_LINE   = re.compile( r"^cj flow persistence keep mock jobs[ \t]*[=:].*$", re.MULTILINE | re.IGNORECASE )
+SWITCH_FROM   = "cj flow persistence keep mock jobs = false"
+SWITCH_TO     = "cj flow persistence keep mock jobs = true"
+
 # The start commit: who makes it, what it says, the ref that names it and the lock that keeps the janitor off the tree.
 START_REF      = "refs/worktree/start"
+FROZEN_REF     = "refs/worktree/frozen"
 START_IDENTITY = ( "-c", "user.name=Lupin", "-c", "user.email=lupin@localhost" )
 START_MESSAGE  = "Starting state"
 LOCK_PREFIX    = "lupin-run:"
@@ -84,9 +95,10 @@ class Worktrees:
             - start is the arm's { spared, scrub, checks }, as arms.start_of gives it
 
         Ensures:
-            - returns the absolute path of a detached worktree whose head is the start commit, a child of commit made with START_MESSAGE
-            - START_REF names the start commit in that worktree alone
+            - returns the absolute path of a detached worktree whose head is the start commit, a commit with no parent, made with START_MESSAGE
+            - START_REF names the start commit, and FROZEN_REF the commit it was made from, in that worktree alone
             - CLIENT_ROOT holds exactly HOST_FILES, each with the commit's content, except LOGIN_FILE, whose fallback is LOGIN_TO
+            - SETTINGS_FILE is the commit's, except the one line SWITCH_FROM, which reads SWITCH_TO
             - every remove path and every tracked path a remove pattern matches is gone, except the spared paths
             - every markdown file left drops the blocks that name a scrub word or a removed wiki page
             - clean_plan.CLEAN_PATH holds the clean copy of the build plan, and start_tree.NOTES_README the notes folder's one file
@@ -97,7 +109,7 @@ class Worktrees:
         Raises:
             - HarnessError WORKTREE_EXISTS if the path is taken
             - HarnessError WORKTREE_NOT_READY if a provisioner did not report ok, the commit lacks a host file or the build plan,
-              the login fallback is not found exactly once, or a remove path leaves the tree
+              the login fallback or the switch line is not found exactly once, or a remove path leaves the tree
             - HarnessError PLAN_NOT_CLEAN if the build plan no longer fits the rules of its clean copy
             - HarnessError START_LEAKS naming the files that would name a search word
             - in every case above the tree is removed first, so a retry finds the path free
@@ -106,7 +118,7 @@ class Worktrees:
         def finish( path ):
             """Make the arm's starting state and commit it."""
             self._prepare( path, remove_paths, start )
-            self._commit( path, run_id, start )
+            self._commit( path, commit, run_id, start )
 
         return self._cut( run_id, commit, finish )
 
@@ -116,6 +128,7 @@ class Worktrees:
 
         Ensures:
             - only the host is left as client; the arm's paths are removed and its words scrubbed; the plan and the notes folder are added
+            - the settings file has the mock-job history switch on
         """
         self._provision( path )
         plan   = self.clean( self._read_plan( path ) )
@@ -133,6 +146,7 @@ class Worktrees:
             if relative.endswith( start_tree.MARKDOWN ): self._scrub( path, relative, words )
         self._write( path, clean_plan.CLEAN_PATH, plan.encode( "utf-8" ) )
         self._write( path, start_tree.NOTES_README, start_tree.NOTES_TEXT.encode( "utf-8" ) )
+        self._turn_on_switch( path )
         if start.get( "deselect" ): self._write( path, start_tree.DESELECTED_FILE, "".join( f"{name}\n" for name in start[ "deselect" ] ).encode( "utf-8" ) )
 
     def _read_plan( self, path ):
@@ -145,6 +159,20 @@ class Worktrees:
         source = os.path.join( path, clean_plan.SOURCE )
         if not os.path.isfile( source ): raise err.HarnessError( err.WORKTREE_NOT_READY, f"the commit lacks the build plan {clean_plan.SOURCE}" )
         with open( source, encoding="utf-8" ) as f: return f.read()
+
+    def _turn_on_switch( self, path ):
+        """
+        Set the mock-job history switch to true in the tree's own settings file.
+
+        Raises:
+            - HarnessError WORKTREE_NOT_READY when the commit lacks the file, or the key is not set by SWITCH_FROM exactly once
+        """
+        source = os.path.join( path, SETTINGS_FILE )
+        if not os.path.isfile( source ): raise err.HarnessError( err.WORKTREE_NOT_READY, f"the commit lacks the settings file {SETTINGS_FILE}" )
+        with open( source, "rb" ) as f: text = f.read().decode( "utf-8" )
+        found = SWITCH_LINE.findall( text )
+        if found != [ SWITCH_FROM ]: raise err.HarnessError( err.WORKTREE_NOT_READY, f"{SETTINGS_FILE} sets the switch by {found}, not once by {SWITCH_FROM!r}" )
+        self._write( path, SETTINGS_FILE, SWITCH_LINE.sub( SWITCH_TO, text ).encode( "utf-8" ) )
 
     def _write( self, path, relative, data ):
         """Write bytes to a path of the tree, making its folders."""
@@ -161,9 +189,9 @@ class Worktrees:
         if cleaned != text:
             with open( target, "w", encoding="utf-8" ) as f: f.write( cleaned )
 
-    def _commit( self, path, run_id, start ):
+    def _commit( self, path, commit, run_id, start ):
         """
-        Stage the starting state, commit it, name it and lock the tree.
+        Stage the starting state, commit it with no parent, name it and lock the tree.
 
         Raises:
             - HarnessError START_LEAKS when a check's words are named outside its keep entries; nothing is committed
@@ -171,8 +199,11 @@ class Worktrees:
         pool_builder.run_git( path, [ "add", "-A" ] )
         leaks = sorted( { leak for check in start[ "checks" ] for leak in start_tree.leaks( self._search( path, check[ "search" ] ), check[ "keep" ] ) } )
         if leaks: raise err.HarnessError( err.START_LEAKS, f"{len( leaks )} files would name a search word: {leaks[ :20 ]}" )
-        pool_builder.run_git( path, [ *START_IDENTITY, "commit", "--no-verify", "-q", "-m", START_MESSAGE ] )
-        pool_builder.run_git( path, [ "update-ref", START_REF, "HEAD" ] )
+        tree = pool_builder.run_git( path, [ "write-tree" ] ).decode( "ascii" ).strip()
+        made = pool_builder.run_git( path, [ *START_IDENTITY, "commit-tree", tree, "-m", START_MESSAGE ] ).decode( "ascii" ).strip()
+        pool_builder.run_git( path, [ "update-ref", "HEAD", made ] )
+        pool_builder.run_git( path, [ "update-ref", START_REF, made ] )
+        pool_builder.run_git( path, [ "update-ref", FROZEN_REF, commit ] )
         pool_builder.run_git( self.repo_root, [ "worktree", "lock", "--reason", f"{LOCK_PREFIX}{run_id}", path ] )
 
     def _search( self, path, words ):

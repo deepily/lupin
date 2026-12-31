@@ -49,7 +49,7 @@ REPLACEMENTS = (
     ( "## The host and what each arm builds", "## The host and what you build" ),
     ( "given to every arm as they are", "given as they are" ),
     ( "No arm builds, changes or is measured on any of it.", "You do not build or change any of it.\n\n"
-      "**The tests.** `test_accounts.py` and `test_session.py` test the host and must keep passing. `test_notifications.py` tests what you build." ),
+      "**The tests.** `test_accounts.py` and `test_session.py` test the host and must keep passing. `test_notifications.py` and `test_queue.py` test what you build." ),
     ( "**What each arm builds.**", "**What you build.**" ),
     ( "so no arm builds the button. Rick ruled on 12 December that an arm's part of F08 is the rule on its own page:",
       "so you do not build it. Your part of F08 is the rule on the notifications page:" ),

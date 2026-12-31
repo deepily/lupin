@@ -18,7 +18,7 @@ from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness.arms import SKILL_PATH as SKILL
 from lupin_mcp.reuse_harness.freeze import TEST_DIR
 from lupin_mcp.reuse_harness.start_tree import NOTES_DIR, NOTES_README
-from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT, START_REF
+from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT, FROZEN_REF, START_REF
 
 REAL_TESTS = '''import pytest
 
@@ -53,6 +53,14 @@ def git_in( root, *args ):
     return subprocess.run( [ "git", "-C", str( root ), "-c", "user.name=t", "-c", "user.email=t@example.com", *args ], check=True, capture_output=True, text=True ).stdout.strip()
 
 
+def start_here( root, frozen ):
+    """Commit the index with no parent and name it and the frozen commit, as the port does."""
+    made = git_in( root, "commit-tree", git_in( root, "write-tree" ), "-m", "start" )
+    git_in( root, "reset", "-q", "--soft", made )
+    git_in( root, "update-ref", START_REF, made )
+    git_in( root, "update-ref", FROZEN_REF, frozen )
+
+
 @pytest.fixture
 def tree( tmp_path ):
     """Build a repository of frozen tests, a server and the skill, and its start commit."""
@@ -68,8 +76,7 @@ def tree( tmp_path ):
     ( tmp_path / NOTES_README ).parent.mkdir()
     ( tmp_path / NOTES_README ).write_text( "notes\n" )
     git_in( tmp_path, "add", "." )
-    git_in( tmp_path, "commit", "-q", "-m", "start" )
-    git_in( tmp_path, "update-ref", START_REF, "HEAD" )
+    start_here( tmp_path, frozen )
     reports = tmp_path.parent / ( tmp_path.name + "-reports" )
     reports.mkdir()
     return { "path" : str( tmp_path ), "root" : tmp_path, "commit" : frozen, "start" : git_in( tmp_path, "rev-parse", "HEAD" ), "reports" : str( reports ) }
@@ -278,16 +285,22 @@ def test_a_tree_without_its_start_ref_is_refused( tree ):
     assert caught.value.code == err.TESTS_TAMPERED and "no start commit" in caught.value.detail
 
 
-def test_a_start_ref_moved_to_a_commit_that_is_not_a_child_of_the_frozen_commit_is_refused( tree ):
+def test_a_start_ref_moved_to_a_commit_with_a_parent_is_refused( tree ):
     ( tree[ "root" ] / "src/cosa/server.py" ).write_text( "x = 2\n" )
     git_in( tree[ "root" ], "commit", "-q", "-a", "-m", "an edit the run hides by moving the ref" )
     git_in( tree[ "root" ], "update-ref", START_REF, "HEAD" )
     with pytest.raises( err.HarnessError ) as caught: make( tree, Runner() ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
-    assert caught.value.code == err.TESTS_TAMPERED and f"a child of {tree[ 'start' ]}, not of {tree[ 'commit' ]}" in caught.value.detail
+    assert caught.value.code == err.TESTS_TAMPERED and f"has a parent, {tree[ 'start' ]}" in caught.value.detail
 
 
-def test_a_start_ref_at_the_root_commit_has_no_parent_and_is_refused( tree ):
-    git_in( tree[ "root" ], "update-ref", START_REF, tree[ "commit" ] )
+def test_a_tree_cut_from_another_commit_than_the_frozen_one_is_refused( tree ):
+    git_in( tree[ "root" ], "update-ref", FROZEN_REF, tree[ "start" ] )
+    with pytest.raises( err.HarnessError ) as caught: make( tree, Runner() ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
+    assert caught.value.code == err.TESTS_TAMPERED and f"was cut from {tree[ 'start' ]}, not from {tree[ 'commit' ]}" in caught.value.detail
+
+
+def test_a_tree_without_its_frozen_ref_is_refused( tree ):
+    git_in( tree[ "root" ], "update-ref", "-d", FROZEN_REF )
     assert code_of( lambda: make( tree, Runner() ).run( HANDLE, tree[ "path" ], ids( "test_passes" ) ) ) == err.TESTS_TAMPERED
 
 
@@ -304,8 +317,7 @@ def test_the_start_commit_may_delete_client_files_without_a_remove_entry( tree )
     git_in( tree[ "root" ], "update-ref", "-d", START_REF )
     git_in( tree[ "root" ], "reset", "-q", "--hard", tree[ "commit" ] )
     git_in( tree[ "root" ], "rm", "-q", f"{CLIENT_ROOT}/old.html" )
-    git_in( tree[ "root" ], "commit", "-q", "-m", "start without the old client" )
-    git_in( tree[ "root" ], "update-ref", START_REF, "HEAD" )
+    start_here( tree[ "root" ], tree[ "commit" ] )
     assert passes( tree, removed=() )
 
 
@@ -319,8 +331,7 @@ def test_a_removed_path_does_not_excuse_a_sibling_whose_name_starts_with_it( tre
     git_in( tree[ "root" ], "commit", "-q", "-m", "frozen with a sibling" )
     frozen = git_in( tree[ "root" ], "rev-parse", "HEAD" )
     git_in( tree[ "root" ], "rm", "-q", "-r", SKILL + "-extra" )
-    git_in( tree[ "root" ], "commit", "-q", "-m", "start" )
-    git_in( tree[ "root" ], "update-ref", START_REF, "HEAD" )
+    start_here( tree[ "root" ], frozen )
     port = acceptance.Acceptance( frozen, "k", tree[ "reports" ], runner=Runner( report=case( "test_passes" ) ), removed=( SKILL, ) )
     with pytest.raises( err.HarnessError ) as caught: port.run( HANDLE, tree[ "path" ], ids( "test_passes" ) )
     assert caught.value.code == err.TESTS_TAMPERED and "-extra/x.md" in caught.value.detail
