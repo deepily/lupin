@@ -156,7 +156,7 @@ def build_ports( spec, repo_root, data_root, image, mcp_config=None, environ=Non
         server   = server.Servers( databases.Databases( databases.maintenance_url() ), image, key, sender_password=password, environ=environ, model_route=spec.get( "model_route" ) ),
         session  = ( local_sessions( spec, key, run_dir, repo_root, mcp_config, environ, status ) if local_seats else seat_sessions( spec, key, password, client, run_dir, status ) ),
         tests    = seat_acceptance.SeatAcceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), client, spec[ "run_id" ], TEST_ROOT,
-                                                   removed=removed ),
+                                                   removed=removed, keep_records=arms.SHAPES[ spec[ "arm" ] ][ "tools" ] ),
         boot_tests = acceptance.Acceptance( spec[ "server_commit" ], key, os.path.join( run_dir, "reports" ), environ=environ, removed=removed ),
         meter    = measure.Meter(),
         clock    = clock,

@@ -466,3 +466,27 @@ def test_the_save_point_keeps_the_tested_commit_in_a_bundle_that_a_clone_can_che
     clone = tmp_path / "saved"
     git_in( tmp_path, "clone", "-q", "-b", "run", str( world[ "reports" ] / seat_acceptance.SAVE_BUNDLE ), str( clone ) )
     assert text( clone, "rev-parse", "HEAD" ) == sha
+
+
+@pytest.mark.parametrize( "held", [ b"a tar", b"" ] )
+def test_the_runs_records_are_copied_to_the_reports_and_only_then_removed( world, tmp_path, held ):
+    seat  = FakeSeat( seat_commit( world ) )
+    seat.records      = lambda run_id : held
+    seat.drop_records = lambda run_id : seat.calls.append( ( "drop_records", run_id, ( tmp_path / seat_acceptance.RECORDS_FILE ).read_bytes() ) )
+    tests = port( world, seat )
+    tests.keep_records, tests.report_dir = True, str( tmp_path )
+    tests.stop_seats()
+    kept = tmp_path / seat_acceptance.RECORDS_FILE
+    assert ( kept.read_bytes() == held and seat.calls[ -1 ][ 2 ] == held ) if held else ( not kept.exists() and seat.calls[ -1 ][ 0 ] == "stop_all" )
+
+
+def test_a_second_stop_after_a_failed_removal_keeps_the_first_copy( world, tmp_path ):
+    seat    = FakeSeat( seat_commit( world ) )
+    answers = [ b"all of it", b"part of it" ]
+    seat.records      = lambda run_id : answers.pop( 0 )
+    seat.drop_records = lambda run_id : None
+    tests = port( world, seat )
+    tests.keep_records, tests.report_dir = True, str( tmp_path )
+    tests.stop_seats()
+    tests.stop_seats()
+    assert ( tmp_path / seat_acceptance.RECORDS_FILE ).read_bytes() == b"all of it"

@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from lupin_mcp import reuse_tools
 from lupin_mcp.reuse_harness import seat_wrapper as wrapper
 
 SESSION = "0af9981b-a884-4f7f-8a14-7d40a4146aa3"
@@ -57,18 +58,21 @@ def test_a_run_gets_one_tree_and_a_bad_bundle_is_refused( tmp_path, capsys ):
     assert "already has a tree" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize( "place", [ "seat", "shared" ] )
+@pytest.mark.parametrize( "place", [ "seat", "shared", "earlier run" ] )
 def test_a_run_is_refused_while_earlier_lookup_records_can_be_read( tmp_path, capsys, monkeypatch, place ):
     shared = tmp_path / "shared"
     monkeypatch.setattr( wrapper, "SHARED_DATA", shared )
     root   = tmp_path / "home" / "runs" / "projects-data" if place == "seat" else shared
     folder = root / "tree" / "reuse-review"
+    if place == "earlier run": folder = tmp_path / "home" / "runs" / "run0" / "tree" / ".git" / "reuse-run"
     ( folder / "snapshots" ).mkdir( parents=True )
-    ( root / "tree" / "jev-spend-ledger.jsonl" ).write_text( "{}\n" )
+    root.mkdir( parents=True, exist_ok=True )
+    ( root / "jev-spend-ledger.jsonl" ).write_text( "{}\n" )
     wrapper.check_no_records( tmp_path / "home" )                      # empty folders and a ledger are not records
     ( folder / "snapshots" / "one.json" ).write_text( "{}" )
     assert call( tmp_path / "home", "put-start", "run1" )[ 0 ] == 2
-    assert f"move them away first: {folder}" in capsys.readouterr().err
+    said = capsys.readouterr().err
+    assert "run reuse-seat-lockout.sh first" in said and str( folder ) in said
     assert not ( tmp_path / "home" / "runs" / "run1" ).exists()
 
 
@@ -644,3 +648,30 @@ seat_wrapper.usage( Path( {str( tmp_path )!r} ), "run-1", {SESSION!r}, None, Stu
 def test_the_records_folder_is_the_one_the_settings_name():
     settings = ( Path( __file__ ).resolve().parents[ 2 ] / "conf" / "lupin-app.ini" ).read_text()
     assert re.search( r"^reuse review data subdir\s*=\s*(\S+)$", settings, re.M ).group( 1 ) == wrapper.RECORDS_FOLDER
+
+
+def test_a_runs_records_are_handed_over_as_a_tar_and_then_removed( tmp_path, capsys ):
+    home   = tmp_path / "home"
+    folder = home / "runs" / "run1" / "tree" / wrapper.RUN_RECORDS
+    assert call( home, "records", "run1" ) == ( 0, b"" ) and call( home, "drop-records", "run1" )[ 0 ] == 0
+    ( folder / "receipts" ).mkdir( parents=True )
+    ( folder / "receipts" / "one.json" ).write_text( "{}" )
+    code, held = call( home, "records", "run1" )
+    assert code == 0 and "lookup-records/receipts/one.json" in tarfile.open( fileobj=io.BytesIO( held ) ).getnames()
+    assert call( home, "drop-records", "run1" )[ 0 ] == 0 and not folder.exists()
+
+
+def test_records_that_are_a_link_are_neither_read_nor_removed( tmp_path, capsys ):
+    home   = tmp_path / "home"
+    folder = home / "runs" / "run1" / "tree" / wrapper.RUN_RECORDS
+    other  = tmp_path / "other"
+    other.mkdir()
+    ( other / "kept" ).write_text( "x" )
+    folder.parent.mkdir( parents=True )
+    folder.symlink_to( other )
+    assert call( home, "records", "run1" )[ 0 ] == 2 and call( home, "drop-records", "run1" )[ 0 ] == 2
+    assert ( other / "kept" ).read_text() == "x" and "could not be removed" in capsys.readouterr().err
+
+
+def test_the_records_folder_of_a_run_is_the_one_the_lookups_write():
+    assert wrapper.RUN_RECORDS == f".git/{reuse_tools.RUN_RECORDS_FOLDER}"

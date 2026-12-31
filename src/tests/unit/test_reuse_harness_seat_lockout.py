@@ -23,12 +23,14 @@ EXP     = ( "secrets", "variables.env", "mcp.json", ".hidden", "token-watch", "r
 OPEN    = ( "browsers", "uv-python", "uv-cache", "profiles", "test-trees", "lupin", "lupin/.venv", "lupin/src", "lupin/src/lupin_mcp",
             "lupin/.venv/logo.png", "lupin/src/docs/node_modules/logo.png" )
 CLOSED  = EXP
+SETFACL = 'echo "$@" >> "$STUB_ACL_LOG"; exit "${STUB_ACL_RC:-0}"'
+PGREP   = 'if [ "$1" = -u ]; then exit "${STUB_SEAT_ALIVE:-1}"; fi; exit "${STUB_HARNESS_ALIVE:-1}"'
 
 
 @pytest.fixture
 def vm( tmp_path ):
     """Lay out the experiment folder and the seat's home, with stub id and getent."""
-    for name, body in ( ( "id", 'echo "${STUB_UID:-0}"' ), ( "getent", 'echo "lupin-seat:x:2001:2001::${STUB_SEAT_HOME}:/bin/bash"' ) ):
+    for name, body in ( ( "id", 'echo "${STUB_UID:-0}"' ), ( "getent", 'echo "lupin-seat:x:2001:2001::${STUB_SEAT_HOME}:/bin/bash"' ), ( "pgrep", PGREP ), ( "setfacl", SETFACL ) ):
         ( tmp_path / name ).write_text( f"#!/bin/bash\n{body}\n" ); ( tmp_path / name ).chmod( 0o755 )
     for folder in ( "secrets", "answer-sheet", "browsers", "uv-python", "uv-cache", "profiles", "lupin/.git", "lupin/io", "lupin/.claude", "lupin/src/lupin_app/static",
                     "lupin/src/tests", "lupin/src/lupin_mcp", "lupin/src/docs/node_modules", "lupin/.venv", "test-trees/old-1" ):
@@ -38,7 +40,8 @@ def vm( tmp_path ):
         ( tmp_path / name ).write_text( "x" )
     for name in ( "seat/rights-clone", "seat/runs/pilot-a/tree" ): ( tmp_path / name ).mkdir( parents=True )
     env = { "PATH" : f"{tmp_path}:{os.environ[ 'PATH' ]}", "LUPIN_VM_EXPERIMENT_DIR" : str( tmp_path ), "STUB_SEAT_HOME" : str( tmp_path / "seat" ),
-            "LUPIN_SEAT_KEPT_DIR" : str( tmp_path / "kept" ), "LUPIN_VM_BUNDLE" : str( tmp_path / "lupin-wip.bundle" ) }
+            "LUPIN_SEAT_KEPT_DIR" : str( tmp_path / "kept" ), "LUPIN_VM_BUNDLE" : str( tmp_path / "lupin-wip.bundle" ),
+            "LUPIN_SEAT_SHARED_DATA" : str( tmp_path / "browsers" / "shared" ), "STUB_ACL_LOG" : str( tmp_path / "acl.log" ) }
 
     def run( **extra ):
         return subprocess.run( [ "bash", str( LOCKOUT ) ], capture_output=True, text=True, env={ **env, **extra }, timeout=60 )
@@ -167,3 +170,15 @@ def test_the_client_accepts_only_the_locked_answer():
         with pytest.raises( err.HarnessError ) as caught:
             client( script ).locked( "run1" )
         assert caught.value.code == err.SEAT_WRAPPER
+
+
+def test_the_shared_projects_data_folder_is_closed_to_the_seat_account_alone( vm ):
+    assert vm().returncode == 0 and not ( vm.tmp / "acl.log" ).exists()      # no folder, nothing to close
+    shared = vm.tmp / "browsers" / "shared"                                # a folder the script otherwise leaves alone
+    shared.mkdir()
+    shared.chmod( 0o755 )                                                  # whatever the umask
+    assert vm().returncode == 0
+    assert ( vm.tmp / "acl.log" ).read_text() == f"-m u:lupin-seat:--- {shared}\n"
+    assert others( shared ) == 5                                  # the servers that write there keep their access
+    done = vm( STUB_ACL_RC="1" )
+    assert done.returncode != 0 and "SEAT_LOCKED_OUT" not in done.stdout

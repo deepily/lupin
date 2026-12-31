@@ -5,7 +5,7 @@
 # the first list below, and every entry of the harness's checkout but its .venv and src. In src it closes the web client and
 # the tests, and every picture, and outside that folder the pushed git bundle. It moves earlier runs and the old full
 # checkout out of the seat's home, to a folder only root can enter. It deletes nothing. Run it again before each build:
-# files made after a run are readable until then. The wrapper's "locked" verb has the last word, at every run's start.
+# files made after a run are readable until then. It refuses while a build runs. The wrapper's "locked" verb has the last word, at every run's start.
 set -euo pipefail
 
 die() { echo "$*" >&2; exit 3; }
@@ -15,11 +15,14 @@ EXPERIMENT_DIR="${LUPIN_VM_EXPERIMENT_DIR:-/mnt/lupin-data/reuse-experiment}"
 CHECKOUT="$EXPERIMENT_DIR/lupin"
 KEPT="${LUPIN_SEAT_KEPT_DIR:-/var/lib/lupin-kept}"
 BUNDLE="${LUPIN_VM_BUNDLE:-/mnt/lupin-data/lupin-wip.bundle}"
+SHARED="${LUPIN_SEAT_SHARED_DATA:-/mnt/lupin-data/projects-data}"
 
 [ "$( id -u )" = 0 ] || die "run this as root"
 SEAT_HOME="$( getent passwd "$SEAT_USER" | cut -d: -f6 )"
 [ -n "$SEAT_HOME" ] && [ -d "$SEAT_HOME" ] || die "no home of $SEAT_USER"
 [ -d "$CHECKOUT/src" ] || die "no checkout at $CHECKOUT"
+. "$( dirname "${BASH_SOURCE[0]}" )/reuse-seat-idle.sh"
+refuse_while_running "$SEAT_USER"
 
 # Made now if missing, so that what the harness writes there later is already behind a closed folder.
 for folder in "$EXPERIMENT_DIR/runs" "$EXPERIMENT_DIR/status" "$EXPERIMENT_DIR/token-watch"; do
@@ -44,6 +47,10 @@ for path in "$CHECKOUT/src/lupin_app/static" "$CHECKOUT/src/tests" "$BUNDLE" "$E
 done
 find "$CHECKOUT" \( -name .venv -o -name node_modules \) -prune -o -type f \
     \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.gif' -o -iname '*.webp' -o -iname '*.mp4' \) -exec chmod o-rwx {} +
+
+# Other repos' servers write lookup records in the shared projects-data folder, so it stays where it is and open to
+# them; an access list entry closes it to the seat account alone. Undo: setfacl -x u:lupin-seat <folder>.
+if [ -d "$SHARED" ]; then setfacl -m "u:$SEAT_USER:---" "$SHARED"; fi
 
 # The seat owns its runs, so a mode would not hold: they leave its home. A move across disks would copy and delete.
 [ ! -L "$SEAT_HOME/runs" ] || die "$SEAT_HOME/runs is a link"

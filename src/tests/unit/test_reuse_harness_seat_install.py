@@ -34,6 +34,9 @@ SETTINGS = { "LUPIN_PROXY_ADDRESS" : "172.30.0.1", "LUPIN_PROXY_PORT" : "17999",
              "LUPIN_PROXY_KEY_NAME" : "model-key" }
 
 
+PGREP = 'if [ "$1" = -u ]; then exit "${STUB_SEAT_ALIVE:-1}"; fi; exit "${STUB_HARNESS_ALIVE:-1}"'
+
+
 def write_settings( tmp_path, **changed ):
     ( tmp_path / "experiment/proxy.env" ).write_text( "".join( f'{name}="{value}"\n' for name, value in { **SETTINGS, **changed }.items() ) )
 
@@ -41,7 +44,7 @@ def write_settings( tmp_path, **changed ):
 @pytest.fixture
 def host( tmp_path ):
     """Stub commands and folders in place of the system's."""
-    for name, body in STUBS.items():
+    for name, body in { **STUBS, "pgrep" : PGREP, "setfacl" : "exit 0" }.items():
         ( tmp_path / name ).write_text( f"#!/bin/bash\n{body}\n" ); ( tmp_path / name ).chmod( 0o755 )
     ( tmp_path / "experiment/lupin/src/tests" ).mkdir( parents=True )
     write_settings( tmp_path )
@@ -58,7 +61,8 @@ def host( tmp_path ):
             "LUPIN_VM_EXPERIMENT_DIR": str( tmp_path / "experiment" ), "LUPIN_SEAT_LIB_DIR": str( tmp_path / "lib" ),
             "LUPIN_SEAT_SUDOERS": str( tmp_path / "sudoers" ), "LUPIN_PROXY_DIR": str( tmp_path / "proxy" ),
             "LUPIN_PROXY_UNIT": str( tmp_path / "proxy.service" ), "LUPIN_JEV_UNIT": str( tmp_path / "jev.service" ), "STUB_SEAT_HOME": str( tmp_path / "seat-home" ), "LUPIN_SEAT_SLICE_DIR": str( tmp_path / "slices" ), "LUPIN_VM_ROOT": str( tmp_path / "checkout" ),
-            "LUPIN_SEAT_KEPT_DIR": str( tmp_path / "kept" ), "LUPIN_VM_BUNDLE": str( tmp_path / "wip.bundle" ) }
+            "LUPIN_SEAT_KEPT_DIR": str( tmp_path / "kept" ), "LUPIN_VM_BUNDLE": str( tmp_path / "wip.bundle" ),
+            "LUPIN_SEAT_SHARED_DATA": str( tmp_path / "shared" ) }
 
     def run( *args, **extra ):
         if len( args ) == 1: args = ( *args, str( tmp_path / "trusted/claude" ), CLAUDE_SHA )

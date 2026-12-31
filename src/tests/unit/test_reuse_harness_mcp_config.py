@@ -15,7 +15,7 @@ def test_it_names_one_cosa_voice_server_run_from_the_harness_checkout_with_no_ot
     server = json.loads( open( path ).read() )[ "mcpServers" ]
     assert path == str( tmp_path / "data" / "mcp.json" ) and list( server ) == [ "cosa-voice" ]
     assert server[ "cosa-voice" ] == { "type" : "stdio", "command" : "/srv/lupin/.venv/bin/python", "args" : [ "/srv/lupin/src/lupin_mcp/cosa_voice_mcp.py" ],
-        "env" : { "LUPIN_ROOT" : "/srv/lupin", "PYTHONPATH" : "/srv/lupin/src", "LUPIN_REUSE_ONLY_FOLDER" : "src/lupin_app/static", "LUPIN_CONFIG_MGR_CLI_ARGS" : "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Development",
+        "env" : { "LUPIN_ROOT" : "/srv/lupin", "PYTHONPATH" : "/srv/lupin/src", "LUPIN_REUSE_ONLY_FOLDER" : "src/lupin_app/static", "LUPIN_REUSE_RUN_RECORDS" : "1", "LUPIN_CONFIG_MGR_CLI_ARGS" : "config_path=/src/conf/lupin-app.ini splainer_path=/src/conf/lupin-app-splainer.ini config_block_id=Lupin:+Development",
                   "LUPIN_REUSE_JEV_PACK_SIZE" : "50", "LUPIN_REUSE_JEV_TOKEN_CEILING" : "1000" } }
     assert os.listdir( tmp_path / "data" ) == [ "mcp.json" ]
 

@@ -22,7 +22,7 @@ The test VM has a separate account for a run's seats, `lupin-seat`. This page co
 `SeatAcceptance` is the `tests` port of a run.
 - `prepare` sends the start commit to the seat account as a git bundle, which makes the seat's tree. It first asks that the account is locked out, on [[reuse-seat-lockout]].
 - `run` fetches the seat's commits, checks the bundle, and makes a tree the seat cannot write. The seat account builds the client on a copy, and that client folder replaces the one the run's server reads. The tests then run. Each call is one slice's verdict and a one-line summary for the seat, never holding the sender key. Its junit report is kept and hashed, and failed build output goes to `build-<n>.txt`. A link in the client folder is `TESTS_TAMPERED`. Git runs through `run_seat_git`, with no settings or hook.
-- `stop_seats` returns only when no process of the account is left.
+- `stop_seats` returns only when no process of the account is left. In an arm with the tools it then copies `.git/reuse-run` (records and spend ledger) to the reports. The account's copy is then removed.
 - `finish` tests the last commit once the seats are gone. Only this run can name a run's score, and its tree is kept.
 
 ## The client

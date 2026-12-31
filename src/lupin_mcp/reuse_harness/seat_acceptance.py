@@ -22,6 +22,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlparse
 
+from cosa.utils.atomic_json import write_bytes_atomic
 from lupin_mcp.reuse_harness import built_files
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness.acceptance import TAIL, Acceptance
@@ -31,6 +32,7 @@ from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT
 BRANCH         = "refs/heads/run"
 LOCAL_REF      = "refs/seat/run"
 SAVE_BUNDLE    = "before-final-review.bundle"    # the run's branch as it stood before the final review
+RECORDS_FILE   = "lookup-records.tar"          # the run's lookup records and spend ledger
 GIT_SECONDS    = 900
 TREE_MAX_BYTES = 2 * 1024 * 1024 * 1024
 # The result typed to the seat: one reason's length and the whole text's length, in characters.
@@ -61,7 +63,7 @@ def run_seat_git( tree, *args ):
 class SeatAcceptance( Acceptance ):
     """Runs the acceptance tests of one run on its seat's commits, as the seat account."""
 
-    def __init__( self, commit, notify_api_key, report_dir, seat, run_id, test_root, removed=(), clock=time.monotonic ):
+    def __init__( self, commit, notify_api_key, report_dir, seat, run_id, test_root, removed=(), clock=time.monotonic, keep_records=False ):
         """
         Remember what a seat test run needs.
 
@@ -70,6 +72,7 @@ class SeatAcceptance( Acceptance ):
             - seat answers commits( run_id ), build( run_id, number ), test( run_id, number, port, key ) and stop_all( run_id ), as SeatClient does
             - test_root is the folder the wrapper reads the harness's trees from; the seat account cannot write it
             - clock returns seconds as time.monotonic does
+            - with keep_records, seat also answers records( run_id ) and drop_records( run_id )
 
         Ensures:
             - nothing is run yet
@@ -79,6 +82,7 @@ class SeatAcceptance( Acceptance ):
         self.run_id    = run_id
         self.test_root = Path( test_root )
         self.clock     = clock
+        self.keep_records = keep_records
 
     def run( self, handle, path, test_ids ):
         """
@@ -150,10 +154,19 @@ class SeatAcceptance( Acceptance ):
         """
         Stop every process of the seat account, and return only when none is left.
 
+        Ensures:
+            - with keep_records, the run's lookup records are then copied into the reports folder and removed from the account
+
         Raises:
             - HarnessError SEATS_NOT_STOPPED or SEAT_WRAPPER when the wrapper says otherwise
         """
         self.seat.stop_all( self.run_id )
+        if not self.keep_records: return
+        held = self.seat.records( self.run_id )
+        if not held: return
+        kept = os.path.join( self.report_dir, RECORDS_FILE )
+        if not os.path.exists( kept ): write_bytes_atomic( kept, held )    # a second call must not lose the whole first copy
+        self.seat.drop_records( self.run_id )    # only after the copy is written
 
     def _once( self, handle, path, test_ids, name, number, keep ):
         """Fetch the seat's commit, check it, have it built and tested, and read the report."""

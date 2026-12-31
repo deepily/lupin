@@ -667,6 +667,9 @@ def test_the_real_ports_test_the_seats_commits_through_the_seat_client_and_keep_
     assert isinstance( ports.tests, seat_acceptance.SeatAcceptance ) and isinstance( ports.tests.seat, seat_client.SeatClient )
     assert type( ports.boot_tests ) is acceptance.Acceptance and ports.tests.test_root == type( ports.tests.test_root )( driver.TEST_ROOT )
     assert ports.tests.removed == ports.boot_tests.removed and ports.tests.notify_api_key == ports.boot_tests.notify_api_key
+    assert ports.tests.keep_records
+    without = driver.build_ports( { **spec, "arm" : arms.ARM_NOTHING, "run_id" : "r2" }, str( tmp_path ), str( tmp_path / "data" ), "img", environ={ "JWT_SECRET_KEY" : "s" }, zone="America/New_York" )
+    assert not without.tests.keep_records
 
 
 def test_build_ports_starts_every_seat_as_the_seat_account_unless_asked_not_to( repo, monkeypatch ):
