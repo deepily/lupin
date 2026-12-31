@@ -6,7 +6,6 @@ questions on cards, and writes the explainer and the scene file. It commits noth
 scene file, the job queues the ordinary preview job for it. No speech is bought.
 """
 
-import json
 import re
 from pathlib import Path
 
@@ -14,6 +13,7 @@ import cosa.utils.util as cu
 from cosa.agents.agentic_job_base import AgenticJobBase
 from cosa.agents.shared.config_loader import required_positive_int
 from cosa.agents.video_explainer import cosa_interface
+from cosa.utils.atomic_json import load_json_dict
 
 SKILL_PATH      = ".claude/skills/process-explainer-video/SKILL.md"
 RUNS_FOLDER     = "io/video-explainer"
@@ -72,12 +72,10 @@ def read_result( path ):
     Raises:
         - RuntimeError when the file is missing, is not a JSON object, or holds neither value
     """
-    try:
-        data = json.loads( Path( path ).read_text( encoding="utf-8" ) )
-    except ( OSError, ValueError ) as error:
-        raise RuntimeError( f"the session left no readable result: {error}" ) from error
+    data = load_json_dict( path, default=None )
+    if data is None: raise RuntimeError( f"the session left no readable result at {path}" )
     for key in ( "scene_file", "stopped" ):
-        value = data.get( key ) if isinstance( data, dict ) else None
+        value = data.get( key )
         if isinstance( value, str ) and value.strip():
             return ( value.strip(), None ) if key == "scene_file" else ( None, value.strip() )
     raise RuntimeError( "the session's result names no scene file and no reason for stopping" )
