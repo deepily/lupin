@@ -12,6 +12,7 @@ Every test drives the real script against a stand-in docker command. No test tou
 """
 
 import datetime
+import zoneinfo
 import glob
 import os
 import stat
@@ -32,8 +33,11 @@ EXPIRED   = 1_787_808_859_236     # 2026-08-27T05:34:19Z, the value seen in the 
 FAR_AHEAD = 4_102_444_800_000     # 2100-01-01T00:00:00Z
 
 
+ZONE_STAMP = "%Y.%m.%d at %H:%M:%S"
+
+
 def _iso( ms ):
-    return datetime.datetime.fromtimestamp( ms / 1000, datetime.timezone.utc ).isoformat()
+    return datetime.datetime.fromtimestamp( ms / 1000, zoneinfo.ZoneInfo( "America/New_York" ) ).strftime( ZONE_STAMP )
 
 
 def _fake_docker( bin_dir ):
@@ -166,7 +170,9 @@ def test_a_healthy_bounce_with_an_expired_login_warns_with_the_remedy_and_still_
     done = _bounce( tmp_path, expires=EXPIRED )
     assert done.returncode == 0, done.stdout + done.stderr
     assert "bounced lupin-rest-dev" in done.stdout
-    assert "claude login in lupin-rest-dev expired" in done.stderr and _iso( EXPIRED ) in done.stderr
+    # The bounce fixture names a tree with no code in it, so the time is shown in UTC and says so.
+    raw = datetime.datetime.fromtimestamp( EXPIRED / 1000, datetime.timezone.utc ).strftime( "%Y.%m.%d at %H:%M:%S UTC" )
+    assert "claude login in lupin-rest-dev expired" in done.stderr and raw in done.stderr
     assert "docker exec -it lupin-rest-dev claude /login" in done.stderr
 
 

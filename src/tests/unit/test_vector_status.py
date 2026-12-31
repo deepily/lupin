@@ -336,8 +336,13 @@ def test_the_stale_row_has_a_fixed_title_and_a_body_that_names_every_reason_and_
     title, body = vs.stale_row( compute( world ) )
     assert title == vs.STALE_TITLE == "[LUPIN] reuse vector set is stale"
     assert "- the set is 50.0 hours old, over 36.0, and the refresh does not call it fresh: the live set's manifest cannot be read" in body
-    assert "last_error: boom" in body and "pins_without_purpose_line: 2" in body and f"built_at: {utc( 50 )}" in body
+    assert "last_error: boom" in body and "pins_without_purpose_line: 2" in body and "built_at: 2026.10.13 at " in body
     assert "python -m cosa.repo.symindex.vector_refresh --force" in body
+
+
+def test_the_stale_row_shows_its_stamps_to_a_person_and_passes_over_a_missing_one():
+    assert vs._shown( "2026-10-15T16:00:00+00:00" ) == "2026.10.15 at 12:00:00"
+    assert vs._shown( None ) == "None" and vs._shown( "soon" ) == "soon"
 
 
 # ── check ───────────────────────────────────────────────────────────────────

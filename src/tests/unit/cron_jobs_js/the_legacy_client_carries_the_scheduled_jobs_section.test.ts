@@ -19,6 +19,7 @@ import vm from "node:vm";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { publishOnWindow as publishJobFormat } from "../../../lupin_app/static/js/shared/job-format.js";
+import { publishOnWindow as publishRowStamp } from "../../../lupin_app/static/js/shared/row-stamp.js";
 
 const HERE       = dirname( fileURLToPath( import.meta.url ) );
 const STATIC     = resolve( HERE, "../../../lupin_app/static" );
@@ -80,6 +81,7 @@ async function load(): Promise<G> {
   delete g.window.cronJobs;
   delete g.window.backgroundJobs;
   publishJobFormat( g.window );                                       // the module tag runs before the deferred list script
+  publishRowStamp( g.window );
   vm.runInThisContext( CRON_SRC, { filename : CRON_PATH } );
   vm.runInThisContext( JOBS_SRC, { filename : JOBS_PATH } );
   await flush();
@@ -112,7 +114,7 @@ test( "on load the list asks both doors, draws a switch on each job's second lin
   assert.equal( byId( "background-jobs-count" ).textContent, "23 (1 off)" );
   assert.equal( item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-schedule]" )!.textContent, "cron 0 10-22 * * *" );
   assert.equal( item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-changed]" )!.textContent, "not reported" );
-  assert.equal( item( "wiki-librarian-lupin" ).querySelector( "[data-testid=cron-changed]" )!.textContent, "rick@example.com, 2026-11-13 19:30" );
+  assert.equal( item( "wiki-librarian-lupin" ).querySelector( "[data-testid=cron-changed]" )!.textContent, "rick@example.com, 2026.11.14 at 00:30:00 UTC" );
   assert.equal( item( "duplicate-check-lupin" ).parentElement!.getAttribute( "data-testid" ), "jobs-line2", "the switch is on line 2" );
   assert.equal( errorOf().hidden, true );
   assert.equal( timers.length, 1 );
@@ -149,7 +151,7 @@ test( "a click sends PUT with the opposite state and the bearer token, then draw
   assert.equal( put.opts!.headers![ "Content-Type" ], "application/json" );
   assert.equal( stateOf( "duplicate-check-lupin" ), "OFF" );
   assert.equal( byId( "background-jobs-count" ).textContent, "23 (2 off)" );
-  assert.equal( item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-changed]" )!.textContent, "rick@example.com, 2026-11-13 20:00" );
+  assert.equal( item( "duplicate-check-lupin" ).querySelector( "[data-testid=cron-changed]" )!.textContent, "rick@example.com, 2026.11.14 at 01:00:00 UTC" );
   assert.equal( ( item( "duplicate-check-lupin" ).closest( "[data-testid=jobs-panel]" ) as HTMLElement ).hidden, false, "the row flipped from stays open" );
   flipButton( "wiki-librarian-lupin" ).click(); await flush();
   assert.deepEqual( JSON.parse( calls.filter( ( c ) => c.opts?.method === "PUT" )[ 1 ]!.opts!.body as string ), { on : true } );

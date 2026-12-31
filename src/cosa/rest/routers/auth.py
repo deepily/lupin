@@ -10,6 +10,7 @@ from typing import Optional, Dict
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from cosa.config.app_timezone import format_app_time
 from cosa.rest.auth_models import (
     RegisterRequest, RegisterResponse,
     LoginRequest, LoginResponse,
@@ -322,7 +323,7 @@ async def login( login_request: LoginRequest, request: Request ) -> LoginRespons
 
         raise HTTPException(
             status_code = status.HTTP_429_TOO_MANY_REQUESTS,
-            detail      = f"Account locked due to multiple failed attempts. Try again after {unlock_time}"
+            detail      = f"Account locked due to multiple failed attempts. Try again after {format_app_time( unlock_time )}"
         )
 
     # Authenticate user

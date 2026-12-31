@@ -15,11 +15,13 @@ below it also satisfiable — otherwise "returned the explicit id" is indistingu
 from "fell through to a default that happened to match".
 """
 
+import datetime
 import re
 import sys
 import os
 
 import pytest
+from zoneinfo import ZoneInfo
 
 from cosa.config.app_timezone import InvalidAppTimezoneError
 
@@ -169,17 +171,13 @@ class TestGetLocalTimestamp:
 
 class TestGetFormattedTimeDisplay:
 
-    def test_it_renders_the_configured_zones_abbreviation( self, config ):
-        """
-        🔴 THE ABBREVIATION IS WHAT SEPARATES THE BRANCHES. The fallback returns bare
-        "HH:MM" with no zone at all, so asserting a zone token is present is what
-        tells the configured path from the fallback — a "looks like a time" check
-        passes both.
-        """
+    def test_it_renders_the_clock_of_the_configured_zone( self, config ):
+        """The clock of the fixed zone, taken on both sides of the call so a minute turning cannot fail it."""
         config( _FIXED_ZONE )
-        out = notif.get_formatted_time_display()
-        assert re.match( r"^\d{2}:\d{2} \S+$", out ), out
-        assert "IST" in out, out
+        clock  = lambda: datetime.datetime.now( ZoneInfo( _FIXED_ZONE ) ).strftime( "%H:%M" )
+        before = clock()
+        out    = notif.get_formatted_time_display()
+        assert out in ( before, clock() ), out
 
     def test_an_invalid_timezone_raises_instead_of_a_bare_time( self, config ):
         config( "Mars/Olympus_Mons" )

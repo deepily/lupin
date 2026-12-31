@@ -224,7 +224,7 @@ test("S3: the date × confirms, DELETEs that day for this sender and user, and d
   click(inCard(h, CC_ID, '.date-accordion[data-date-key="2026-09-09"] .date-delete-btn'));
   await flush();
 
-  assert.deepEqual(h.confirms, [ "Hide all notifications from 2026-09-09?" ]);
+  assert.deepEqual(h.confirms, [ "Hide all notifications from 2026.09.09?" ]);
   assert.deepEqual(h.calls, [ {
     method : "DELETE",
     path   : `/api/notifications/date/${encodeURIComponent(CC_ID)}/${encodeURIComponent(EMAIL)}/2026-09-09`,
@@ -281,7 +281,7 @@ test("S3: a failed day delete keeps the rows and reports the failure", async () 
   assert.deepEqual(h.removed, []);
   assert.ok(h.cards.querySelector(".date-accordion") !== null);
   assert.equal(h.failures.length, 1);
-  assert.match(h.failures[0]!, /2026-09-10.*HTTP 500/);
+  assert.match(h.failures[0]!, /2026\.09\.10.*HTTP 500/);
   h.renderer.unmount();
 });
 
@@ -297,7 +297,7 @@ test("S3: with no signed-in email the day delete sends nothing and reports why",
   assert.deepEqual(h.calls, []);
   assert.deepEqual(h.removed, []);
   assert.equal(h.failures.length, 1);
-  assert.match(h.failures[0]!, /no signed-in user email/);
+  assert.match(h.failures[0]!, /from \d{4}\.\d\d\.\d\d: no signed-in user email/);
   h.renderer.unmount();
 });
 

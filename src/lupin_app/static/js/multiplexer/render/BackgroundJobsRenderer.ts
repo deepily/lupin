@@ -18,6 +18,7 @@ import { ApiError } from "../api/ApiClient";
 import type { EventBus } from "../shared/EventBus";
 import { CRON_CONFIRM_TEXT, CRON_JOBS_PATH, cronFlipFailureText, cronFlipPath, refusalDetail } from "../jobs/cronFormat";
 import type { CronJobRow, CronJobsSummary } from "../jobs/cronFormat";
+import { formatDateTime } from "../../shared/row-stamp.js";
 import { headerLine } from "../jobs/jobsFormat";
 import { renderAccordion } from "../jobs/jobsRender";
 import type { JobsActions } from "../jobs/jobsRender";
@@ -56,6 +57,7 @@ export interface BackgroundJobsRendererOptions {
   doc?             : Document;
   setIntervalFn?   : ( fn: () => void, ms: number ) => number;
   clearIntervalFn? : ( id: number ) => void;
+  appTimezoneFn?   : () => string | undefined;
 }
 
 /** The path of the Run now door for one job or one target of a job. */
@@ -86,6 +88,7 @@ class BackgroundJobsRendererImpl implements BackgroundJobsRenderer {
   private readonly doc            : Document;
   private readonly setIntervalFn  : ( fn: () => void, ms: number ) => number;
   private readonly clearIntervalFn: ( id: number ) => void;
+  private readonly appTimezoneFn  : () => string | undefined;
 
   private root        : HTMLElement | null = null;
   private header      : SectionHeaderHandle | null = null;
@@ -105,6 +108,7 @@ class BackgroundJobsRendererImpl implements BackgroundJobsRenderer {
     this.doc             = opts.doc ?? document;
     this.setIntervalFn   = opts.setIntervalFn ?? ( ( fn, ms ) => window.setInterval( fn, ms ) );
     this.clearIntervalFn = opts.clearIntervalFn ?? ( ( id ) => window.clearInterval( id ) );
+    this.appTimezoneFn   = opts.appTimezoneFn ?? ( () => undefined );
   }
 
   mount( root: HTMLElement ): void {
@@ -198,11 +202,12 @@ class BackgroundJobsRendererImpl implements BackgroundJobsRenderer {
     return {
       canRun,
       runOff,
+      appTimezone : this.appTimezoneFn(),
       runNow: async ( job ) => {
         try {
           const started = await this.api.post<JobRunStarted>( runNowPath( job ), undefined );
-          if ( started.status === "sent_to_host" ) return `Sent to the host at ${ started.started_at }.`;
-          return `Started at ${ started.started_at } (pid ${ started.pid }).`;
+          if ( started.status === "sent_to_host" ) return `Sent to the host at ${ formatDateTime( started.started_at, this.appTimezoneFn() ) }.`;
+          return `Started at ${ formatDateTime( started.started_at, this.appTimezoneFn() ) } (pid ${ started.pid }).`;
         } catch ( err ) {
           return runNowFailureText( err );
         }

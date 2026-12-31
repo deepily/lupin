@@ -28,6 +28,7 @@
 // it, as legacy notifications.html:481-513 does. This renderer creates the empty
 // slot (#tts-preview-slider-mount); TtsPreviewSliderRenderer mounts into it.
 
+import { formatDateTime } from "../../shared/row-stamp.js";
 import type { EventBus } from "../shared/EventBus";
 import type { Notification, NotificationFilterMode, StoreNotificationsChangedPayload } from "../shared/types";
 import type { HistoryWindow } from "../stores/historyWindow";
@@ -90,6 +91,7 @@ export interface NotificationsHeaderRendererOptions {
   // Row 98305d96 — whether to show the admin-only filter badge and switch. Production
   // passes AuthManager.isCurrentUserAdmin; omitted means hidden, as for every non-admin.
   isAdmin?  : () => boolean;
+  appTimezoneFn?: () => string | undefined;
   // Parity A-2 #11 — clicking the filter badge reveals Queue Filter Settings and scrolls
   // to it (legacy's showAndScrollToFilterPanel). Boot passes one thunk shared with the
   // jobs pane's badge; a test that does not care about the reveal omits it.
@@ -140,6 +142,7 @@ class NotificationsHeaderRendererImpl implements NotificationsHeaderRenderer {
   private readonly bus       : EventBus;
   private readonly store     : NotificationsHeaderStoreLike;
   private readonly api       : NotificationDeleteApiLike;
+  private readonly appTimezoneFn: () => string | undefined;
   private readonly confirmFn : (message: string) => boolean;
   private readonly isAdmin   : () => boolean;
   private readonly fetchFn      : typeof fetch;
@@ -181,6 +184,7 @@ class NotificationsHeaderRendererImpl implements NotificationsHeaderRenderer {
     this.bus       = opts.eventBus;
     this.store     = opts.store;
     this.api       = opts.api;
+    this.appTimezoneFn = opts.appTimezoneFn ?? ((): undefined => undefined);
     /* c8 ignore next */ // production-default fallback: globalThis.confirm is the runtime guard; tests always inject confirmFn.
     this.confirmFn = opts.confirmFn ?? ((m) => globalThis.confirm(m));
     this.isAdmin   = opts.isAdmin ?? ((): boolean => false);
@@ -503,7 +507,7 @@ class NotificationsHeaderRendererImpl implements NotificationsHeaderRenderer {
       row.setAttribute("data-id-hash", n.id_hash);
       const when = document.createElement("span");
       when.className = "notifications-history-time";
-      when.textContent = n.time_display ?? new Date(n.ts).toISOString();
+      when.textContent = n.time_display ?? formatDateTime(n.ts, this.appTimezoneFn());
       const msg = document.createElement("span");
       msg.className = "notifications-history-message";
       msg.textContent = n.message;

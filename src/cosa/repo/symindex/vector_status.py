@@ -19,6 +19,7 @@ import json
 import os
 import sys
 
+from cosa.config.app_timezone import format_app_time
 from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex import librarian_tick as lt
 from cosa.repo.symindex import model_server_power as msp
@@ -143,6 +144,23 @@ def stale_title( other_title_prefix=None ):
     return STALE_TITLE if other_title_prefix is None else f"{other_title_prefix} {STALE_SUBJECT}"
 
 
+def _shown( stamp ):
+    """
+    Render one of the set's own stamps for the ticket a person reads.
+
+    The daily job stamps with its machine's wall clock, so a stamp with no offset is read as that clock.
+
+    Ensures:
+        - returns format_app_time's text for an ISO stamp, and str( stamp ) for anything else
+        - never raises
+    """
+    try:
+        moment = datetime.datetime.fromisoformat( stamp ).astimezone()
+    except ( TypeError, ValueError ):
+        return str( stamp )
+    return format_app_time( moment )
+
+
 def stale_row( status, root=None, other_title_prefix=None ):
     """
     Build the title and body of the store row for a stale set.
@@ -160,10 +178,10 @@ def stale_row( status, root=None, other_title_prefix=None ):
     lines += [ f"- {reason}" for reason in status[ "reasons" ] ]
     title   = stale_title( other_title_prefix )
     target  = "" if other_title_prefix is None else f" --root {root}"
-    lines += [ "", f"built_at: {status[ 'built_at' ]}", f"age_hours: {status[ 'age_hours' ]}",
+    lines += [ "", f"built_at: {_shown( status[ 'built_at' ] )}", f"age_hours: {status[ 'age_hours' ]}",
                f"index_differs: {status[ 'index_differs' ]}", f"pins_without_purpose_line: {status[ 'missing_purpose_lines' ]}",
                f"last_outcome: {status[ 'last_outcome' ]}", f"last_error: {status[ 'last_error' ]}",
-               f"last_attempt_at: {status[ 'last_attempt_at' ]}", f"checked_at: {status[ 'checked_at' ]}", "",
+               f"last_attempt_at: {_shown( status[ 'last_attempt_at' ] )}", f"checked_at: {_shown( status[ 'checked_at' ] )}", "",
                f"Rebuild: python -m cosa.repo.symindex.vector_refresh --force{target}",
                "The librarian tick and the refresh job drop this row once they find the set fresh." ]
     return title, "\n".join( lines )
@@ -200,7 +218,7 @@ def check( root, now, librarian=None, stale_hours=None, config=None, environ=Non
     if not status[ "stale" ] and not status[ "index_differs" ] and closer is not None:
         manifest = fr.read_manifest( sp.candidate_dir( "vectors", data_dir( root ), config, environ ) )
         rows     = None if manifest is None else manifest.get( "rows" )
-        reason   = f"resolved: the set is fresh. built_at {status[ 'built_at' ]}, rows {rows}, checked_at {status[ 'checked_at' ]}"
+        reason   = f"resolved: the set is fresh. built_at {_shown( status[ 'built_at' ] )}, rows {rows}, checked_at {_shown( status[ 'checked_at' ] )}"
         try:
             outcome = closer.close_resolved( stale_title( other_title_prefix ), reason )
         except RuntimeError as error:

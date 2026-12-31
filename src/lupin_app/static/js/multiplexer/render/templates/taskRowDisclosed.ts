@@ -92,7 +92,7 @@ function renderVisibleCell( field: RowField, task: TaskItem, nowMs: number, iana
   }
   // Row 43b5d3d0: the created date and time sit where the class used to, and the class is disclosed.
   if ( field === "created" ) {
-    cell.textContent = formatShortStamp( task.created_ts, ianaZone, nowMs );
+    cell.textContent = formatShortStamp( task.created_ts, ianaZone );
     return cell;
   }
   if ( field === "priority" ) {
@@ -145,7 +145,7 @@ export function disclosedValues(
   return {
     class       : renderClassBadge( task ),
     blocked     : taskCellOrDash( formatTaskBlockedBy( task.blocked_by ) ),
-    chase       : formatShortStamp( task.next_chase_ts, ianaZone, nowMs ),
+    chase       : formatShortStamp( task.next_chase_ts, ianaZone ),
     accountable : taskCellOrDash( task.accountable_manager ),
     filer       : taskFilerLabel( task ),
     project     : taskCellOrDash( task.project ),

@@ -31,9 +31,9 @@ test("displayZone and zoneLabel: a server zone is used unlabelled, anything empt
 test("formatClock: the zone decides the clock, whatever the browser zone is", () => {
   inBrowserZone("America/Los_Angeles", () => {
     const when = new Date(AT);
-    assert.equal(formatClock(when, "Asia/Tokyo", "en-US", { hour: "2-digit", minute: "2-digit", hour12: false }), "08:30");
-    assert.equal(formatClock(when, undefined, "en-US", { hour: "2-digit", minute: "2-digit", hour12: false }), "23:30 UTC");
-    assert.equal(formatClock(when, null, "en-US"), "11:30:00 PM UTC");
+    assert.equal(formatClock(when, "Asia/Tokyo"), "08:30");
+    assert.equal(formatClock(when, undefined), "23:30 UTC");
+    assert.equal(formatClock(when.getTime(), null), "23:30 UTC");
   });
 });
 

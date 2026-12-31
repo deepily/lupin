@@ -16,6 +16,7 @@ silence BY DESIGN (the stall detector requires LIVE owed work). F3 receipts:
 Venue: :7999-eligible / local — pure + mocked.
 Design: src/rnd/v0.1.8/2026.06.11-arbiter-missed-poke-postgame-and-outreach-logging.md §3.3.
 """
+import re
 import datetime
 import os
 import sys
@@ -77,7 +78,7 @@ def test_edge_decay_to_zero_fires_once_with_last_manager_seen():
     darks = [ m for m in escal if "FLEET-DARK" in m ]
     assert len( darks ) == 1
     assert "2→0" in darks[ 0 ] and "Tiberius" in darks[ 0 ]
-    assert "EDT" in darks[ 0 ] or "EST" in darks[ 0 ]                    # EDT-labeled wall time
+    assert re.search( r"\b\d\d:\d\d\b", darks[ 0 ] ) and "EDT" not in darks[ 0 ]   # local wall time, no zone name
     # still dark → silence (once per dark episode)
     assert job._check_fleet_dark( dark, 0, NOW + datetime.timedelta( seconds=120 ) ) == 0
     assert len( [ m for m in escal if "FLEET-DARK" in m ] ) == 1

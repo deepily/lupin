@@ -114,11 +114,11 @@ function scheduleLines( job: JobEntry, todayIso: string ): string[] {
 }
 
 /** What the old Scheduled Jobs row showed: state, schedule, last flip, reads, warnings. */
-function switchLines( row: CronJobRow, cronRows: readonly CronJobRow[] ): string[] {
+function switchLines( row: CronJobRow, cronRows: readonly CronJobRow[], appTimezone?: string ): string[] {
   const lines = [
     `- State: ${ cronStateText( row.enabled ) }`,
     `- Cron schedule: ${ mdText( row.schedule ) }`,
-    `- Last changed: ${ mdText( cronChangedText( row ) ) }`,
+    `- Last changed: ${ mdText( cronChangedText( row, appTimezone ) ) }`,
     `- Reads: ${ cronReadsText( row ) }`,
   ];
   if ( row.drift ) lines.push( `- Check: ${ CRON_DRIFT_TEXT }` );
@@ -171,9 +171,9 @@ function jobSections( job: JobEntry, todayIso: string, level: number, switchPart
  *   - job-writer text is escaped, and only an on-server path becomes a link
  */
 /* c8 ignore next */ // tsx phantom-branch artifact on function declaration line: the never-run CJS export annotation maps onto the last function.
-export function abstractMarkdown( job: JobEntry, todayIso: string, cronRows: readonly CronJobRow[] = [] ): string {
+export function abstractMarkdown( job: JobEntry, todayIso: string, cronRows: readonly CronJobRow[] = [], appTimezone?: string ): string {
   const row = job.cron ?? null;
-  const own = row === null ? null : section( "Switch", switchLines( row, cronRows ) );
+  const own = row === null ? null : section( "Switch", switchLines( row, cronRows, appTimezone ) );
   if ( job.cron_only === true && own !== null ) return [ titleLine( job ), ...descriptionBlock( job ), own, "No run reports for this job: reporting is switched off.\n" ].join( "\n" );
   const parts = [ titleLine( job ), ...descriptionBlock( job ), ...jobSections( job, todayIso, 2, own ) ];
   for ( const target of job.targets ) {

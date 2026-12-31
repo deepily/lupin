@@ -134,7 +134,7 @@ test("empty sessions → 'No active sessions', no toggle, stamp set", () => {
   const msg = root.querySelector(".fleet-status-empty");
   assert.equal(msg?.textContent, "No active sessions.");
   assert.ok( root.querySelector(".fleet-offline-toggle") === null );
-  assert.match(root.querySelector(".fleet-status-updated")!.textContent!, /^updated \d{2}:\d{2}:\d{2}/);
+  assert.match(root.querySelector(".fleet-status-updated")!.textContent!, /^updated \d{2}:\d{2}( UTC)?$/);
 });
 
 test("fleet_arbiter present but sessions undefined → 'No active sessions' (|| [] fallback)", () => {

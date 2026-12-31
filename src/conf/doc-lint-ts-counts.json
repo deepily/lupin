@@ -70,7 +70,7 @@
     "src/lupin_app/static/js/multiplexer/render/epicBoardModel.ts": 46,
     "src/lupin_app/static/js/multiplexer/render/filterSettingsReveal.ts": 18,
     "src/lupin_app/static/js/multiplexer/render/finishedTasksModel.ts": 134,
-    "src/lupin_app/static/js/multiplexer/render/fleetModel.ts": 20,
+    "src/lupin_app/static/js/multiplexer/render/fleetModel.ts": 19,
     "src/lupin_app/static/js/multiplexer/render/flowRatioModel.ts": 15,
     "src/lupin_app/static/js/multiplexer/render/flowRatioPanel.ts": 23,
     "src/lupin_app/static/js/multiplexer/render/historyWindowDropdown.ts": 4,

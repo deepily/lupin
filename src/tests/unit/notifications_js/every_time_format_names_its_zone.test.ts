@@ -99,13 +99,13 @@ test( "the .ts scan reaches a real population of files and calls", () => {
   assert.ok( files.length >= 100, `only ${files.length} .ts files were walked` );
   assert.ok( files.includes( "src/lupin_app/static/js/multiplexer/render/fleetModel.ts" ) && files.includes( "src/lupin_app/static/js/multiplexer/render/taskListModel.ts" ) );
   const checked = files.reduce( ( n, f ) => n + scan( readFileSync( resolve( ROOT, f ), "utf8" ) ).checked, 0 );
-  // 8 until row 10cafac5 moved the row stamp's two calls to shared/row-stamp.js, which the .js scan walks.
-  assert.ok( checked >= 6, `only ${checked} calls were checked in .ts files` );
+  // Row 5cce96c2 moved the clock and date formats into shared/row-stamp.js, which the .js scan walks.
+  assert.ok( checked >= 2, `only ${checked} calls were checked in .ts files` );
 } );
 
 test( "a planted bare call in a real .ts file reddens the guard", () => {
-  const file    = readFileSync( resolve( ROOT, "src/lupin_app/static/js/multiplexer/render/fleetModel.ts" ), "utf8" );
-  const planted = file.replace( "return new Intl.DateTimeFormat( undefined, { ...opts, timeZone: \"UTC\" } ).format( date );", "return new Intl.DateTimeFormat( undefined, opts ).format( date );" );
+  const file    = readFileSync( resolve( ROOT, "src/lupin_app/static/js/multiplexer/render/time.ts" ), "utf8" );
+  const planted = file.replace( "timeZone  : displayZone(appTimezone),\n    hourCycle", "hourCycle" );
   assert.notEqual( planted, file, "the planting anchor must match" );
   assert.equal( scan( planted ).findings.length, 1 );
 } );
@@ -158,7 +158,7 @@ test( "every page that uses LupinAppZone loads app-zone.js first", () => {
 
 test( "the scan reaches a real population of formatting calls", () => {
   const { checked } = scan( SOURCE );
-  assert.ok( checked >= 12,
+  assert.ok( checked >= 4,
      `only ${checked} time-formatting calls were checked` );
 } );
 

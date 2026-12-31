@@ -103,31 +103,27 @@ def _c( color, text ):
     return f"{color}{text}{C.RESET}"
 
 
-def _hhmmss( ts ):
-    """Best-effort HH:MM:SS from the entry's `ts` field.
+def _hhmm( ts ):
+    """
+    Best-effort 24-hour HH:MM from the entry's `ts` field.
 
     Handles ISO timestamps and the project's hook-log format,
-    where `@ 01:45 55,752ms` becomes `01:45:55`.
+    where `@ 01:45 55,752ms` becomes `01:45`. A stamp with an offset is shown in this machine's local time.
     """
     if not ts:
-        return "--:--:--"
+        return "--:--"
     s = str( ts )
     try:
-        return datetime.fromisoformat( s.replace( "Z", "+00:00" ) ).strftime( "%H:%M:%S" )
+        moment = datetime.fromisoformat( s.replace( "Z", "+00:00" ) )
+        if moment.tzinfo is not None: moment = moment.astimezone()
+        return moment.strftime( "%H:%M" )
     except ValueError:
         pass
     # Project format: "<date> @ HH:MM SS,mmmms"
     try:
-        after = s.split( "@", 1 )[ 1 ].strip()          # "01:45 55,752ms"
-        parts = after.split()
-        hm    = parts[ 0 ]                               # "01:45"
-        if ":" in hm:
-            ss = "00"
-            if len( parts ) > 1:
-                digits = "".join( ch for ch in parts[ 1 ] if ch.isdigit() )
-                ss = ( digits[ :2 ] or "00" )
-            return f"{hm}:{ss.zfill( 2 )}"
-    except ( IndexError, ValueError ):
+        hm = s.split( "@", 1 )[ 1 ].split()[ 0 ]
+        if ":" in hm: return hm
+    except IndexError:
         pass
     return s[ :8 ]
 
@@ -146,7 +142,7 @@ def _format_oracle( e ):
     stuck         = _c( C.RED + C.BOLD, "  ← STUCK" ) if outcome == OUTCOME_CAP_REACHED else ""
 
     line = (
-        f"{_c( C.GREY, _hhmmss( e.get( 'ts' ) ) )}  "
+        f"{_c( C.GREY, _hhmm( e.get( 'ts' ) ) )}  "
         f"🫀 {_c( C.BOLD, f'{persona:<14}' )} "
         f"{_c( color, f'{outcome:<12}' )} "
         f"{_c( C.DIM, f'({label})' ):<14} "
@@ -169,7 +165,7 @@ def _format_generic( e ):
         body += f"  {_c( C.RED, 'error=' + str( err ) )}"
     # Heartbeat-family non-oracle lines (errors etc.) get a faint heart.
     marker  = "🫀" if ( phase or "" ).startswith( "heartbeat" ) else " ·"
-    return f"{_c( C.GREY, _hhmmss( e.get( 'ts' ) ) )}  {marker} {_c( C.DIM, body )}"
+    return f"{_c( C.GREY, _hhmm( e.get( 'ts' ) ) )}  {marker} {_c( C.DIM, body )}"
 
 
 def _render( raw_line ):

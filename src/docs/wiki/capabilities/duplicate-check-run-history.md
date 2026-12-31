@@ -10,7 +10,7 @@ pins:
   - lupin_mcp.duplicate_check_history.read_lines@bd01db055b
   - lupin_mcp.duplicate_check_history.backfill@0454cced16
   - lupin_mcp.duplicate_check_history.rising_run@96e35c9a4a
-  - lupin_mcp.duplicate_check_history.table@adf6469d04
+  - lupin_mcp.duplicate_check_history.table@c00d99bfe7
   - lupin_mcp.duplicate_check_history.main@73ec1ad12c
   - lupin_mcp.duplicate_check_history.read_history@db2d71a345
   - lupin_mcp.duplicate_check_history.either@86afab3e55

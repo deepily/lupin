@@ -27,6 +27,7 @@ poke + ONE Rick advisory per episode — with zero stuck workers. Receipts:
 Venue: :7999-eligible / local — pure + mocked, no server, no real wait.
 Design: src/rnd/v0.1.8/2026.06.11-arbiter-missed-poke-postgame-and-outreach-logging.md §3.2.
 """
+import re
 import datetime
 import os
 import sys
@@ -303,7 +304,7 @@ def test_stale_manager_poked_and_rick_advised_same_poll():
     assert len( advisories ) == 1
     assert "Tiberius" in advisories[ 0 ] and "45m" in advisories[ 0 ]
     # EDT-labeled wall time in the Rick-facing body (commons/journal are UTC)
-    assert "EDT" in advisories[ 0 ] or "EST" in advisories[ 0 ]
+    assert re.search( r"\b\d\d:\d\d\b", advisories[ 0 ] ) and "EDT" not in advisories[ 0 ]
     # AC-2 (mini-plan 04): NO peer fan-out. Asserted on the RECIPIENT alone, never
     # as "that (recipient, message) tuple is absent" — a tuple check passes the
     # moment the message TEXT changes while the peer still receives a DM, and a

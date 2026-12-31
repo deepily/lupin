@@ -224,7 +224,7 @@ class DirectoryReportFormatter( BaseReportFormatter ):
         if self.markdown_config.get( 'include_timestamp', True ):
             import datetime
             output.append( f"**Directory**: `{os.path.abspath(directory_path)}`" )
-            output.append( f"**Generated**: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}" )
+            output.append( f"**Generated**: {datetime.datetime.now().strftime('%Y.%m.%d at %H:%M:%S')}" )
             output.append( "" )
 
         # Overall summary

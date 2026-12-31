@@ -28,6 +28,7 @@ import { mergeJobs as muxMerge } from "../../../lupin_app/static/js/multiplexer/
 import { abstractMarkdown as muxAbstract } from "../../../lupin_app/static/js/multiplexer/jobs/abstractText";
 import { lastRunText as muxLastRun } from "../../../lupin_app/static/js/multiplexer/jobs/jobsFormat";
 import { publishOnWindow as publishJobFormat } from "../../../lupin_app/static/js/shared/job-format.js";
+import { publishOnWindow as publishRowStamp } from "../../../lupin_app/static/js/shared/row-stamp.js";
 import type { JobsSummary } from "../../../lupin_app/static/js/multiplexer/jobs/types";
 
 const HERE      = dirname( fileURLToPath( import.meta.url ) );
@@ -85,6 +86,7 @@ async function load(): Promise<G> {
   delete g.window.backgroundJobs;
   delete g.window.cronJobs;
   publishJobFormat( g.window );                                       // the module tag runs before the deferred list script
+  publishRowStamp( g.window );
   vm.runInThisContext( CRON_SRC, { filename : CRON_PATH } );        // the switch module loads first, as on the page
   vm.runInThisContext( JS_SRC, { filename : JS_PATH } );
   await flush();
@@ -192,7 +194,7 @@ test( "Run now posts to the job's own door and prints the outcome beside the but
   assert.equal( btn.disabled, true );
   await flush();
   assert.deepEqual( net.posts, [ "/api/jobs/duplicate-check-lupin/run" ] );
-  assert.equal( ( dup.querySelector( "[data-testid=jobs-run-status]" ) as HTMLElement ).textContent, "Started at 2026-11-07T20:31:00-05:00 (pid 4242)." );
+  assert.equal( ( dup.querySelector( "[data-testid=jobs-run-status]" ) as HTMLElement ).textContent, "Started at 2026.11.08 at 01:31:00 UTC (pid 4242)." );
   assert.equal( btn.disabled, false );
 } );
 
@@ -202,7 +204,7 @@ test( "a run sent to the host says so, with no pid", async () => {
   net.reply = () => ( { ok : true, status : 200, json : async () => ( { status : "sent_to_host", started_at : "2026-11-29T12:00:00-05:00" } ) } );
   ( dup.querySelector( "[data-testid=jobs-run-now]" ) as HTMLButtonElement ).click();
   await flush();
-  assert.equal( ( dup.querySelector( "[data-testid=jobs-run-status]" ) as HTMLElement ).textContent, "Sent to the host at 2026-11-29T12:00:00-05:00." );
+  assert.equal( ( dup.querySelector( "[data-testid=jobs-run-status]" ) as HTMLElement ).textContent, "Sent to the host at 2026.11.29 at 17:00:00 UTC." );
 } );
 
 test( "a 422 with a detail shows the detail on the button's status line; one without falls back", async () => {
@@ -532,7 +534,7 @@ test( "row d514a7e9: the legacy abstract carries the Switch section, one line pe
   const md  = both( api, { ...jobOf( "duplicate-check-lupin" ), cron : sw() }, [ sw() ] );
   assert.match( md, /## Schedule\n[\s\S]*## Switch\n\n- State: ON\n/ );
   assert.ok( md.includes( "- Cron schedule: cron 0 10-22 \\* \\* \\*\n" ) );
-  assert.match( md, /- Last changed: rick, 2026-11-13 21:05\n/ );
+  assert.match( md, /- Last changed: rick, 2026\.11\.14 at 02:05:44 UTC\n/ );
   assert.match( md, /- Reads: reads its switch at each run\n/ );
   for ( const never of [ "changed outside the endpoint", "switch unreadable", "off while" ] ) assert.equal( md.includes( never ), false, never );
   assert.equal( both( api, jobOf( "duplicate-check-lupin" ) ).includes( "## Switch" ), false, "no switch, no section" );

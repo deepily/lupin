@@ -164,7 +164,7 @@ def test_the_create_copies_the_priority_exactly_and_names_its_source():
     assert rules.is_vm_propagation( create[ "created_by" ], create[ "origin_ref" ], create[ "status" ] ), "the door must grant this create its exemption"
     assert create[ "status" ] == "not_approved"
     assert ( create[ "title" ], create[ "project" ], create[ "item_class" ] ) == ( "bug 7", "lupin", "bug" )
-    assert create[ "body" ].startswith( f"Copied from test VM row {row[ 'id' ]} by vm-propagator at 2026-12-05T19:00:00+00:00. VM status queued, VM priority P0." )
+    assert create[ "body" ].startswith( f"Copied from test VM row {row[ 'id' ]} by vm-propagator at 2026.12.05 at 14:00:00. VM status queued, VM priority P0." )
     assert create[ "body" ].endswith( "\n\nbody 7" )
     assert create[ "correlation_key" ] == "epic:kernel"
     assert "owner_persona" not in create and "accountable_manager" not in create

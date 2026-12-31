@@ -13,6 +13,7 @@ import os
 import pathlib
 import statistics
 
+from cosa.config.app_timezone import format_app_time
 from cosa.repo import code_health_settings as chs
 from cosa.rest import job_cron
 from cosa.rest import job_registry
@@ -325,7 +326,7 @@ def zero_text( snap ):
         - returns "stalled" when work is left and the net clearing rate (drain less inflow, an unknown inflow taken as 0) is not above 0
         - otherwise returns "not at the present rates", the case where the backlog or the clearing rate is unknown
     """
-    if snap[ "projected_zero" ]: return snap[ "projected_zero" ]
+    if snap[ "projected_zero" ]: return snap[ "projected_zero" ].replace( "-", "." )
     drain = snap[ "drain" ][ "judged_per_day" ]
     if snap[ "backlog" ][ "total" ] and drain is not None and drain - ( snap[ "backlog" ][ "inflow_per_day" ] or 0 ) <= 0: return "stalled"
     return "not at the present rates"
@@ -364,7 +365,7 @@ def render_html( snap ):
     """
     b, esc = snap[ "backlog" ], html.escape
     head   = "".join( f"<th>{esc( h )}</th>" for h in ( "started", "mode", "trigger", "status", "branch", "left to judge", "backlog total", "judged", "calls", "secs", "calls/h", "limited", "in", "out", "cache write", "cache read" ) )
-    runs   = "".join( "<tr>" + "".join( f"<td>{esc( str( v ) )}</td>" for v in ( ( r[ "started_at" ] or "-" )[ :16 ].replace( "T", " " ), r[ "mode" ], r[ "trigger" ], r[ "failure" ] or STATUS_SHOWN.get( r[ "status" ], r[ "status" ] ), r[ "branch" ] or "-",
+    runs   = "".join( "<tr>" + "".join( f"<td>{esc( str( v ) )}</td>" for v in ( format_app_time( r[ "started_at" ] or "-" ), r[ "mode" ], r[ "trigger" ], r[ "failure" ] or STATUS_SHOWN.get( r[ "status" ], r[ "status" ] ), r[ "branch" ] or "-",
                       number( r[ "left_to_judge" ] ), number( r[ "backlog_total" ] ), number( r[ "judged" ] ), number( r[ "judge_calls" ] ), number( r[ "elapsed_seconds" ], ".0f" ), number( r[ "calls_per_hour" ], ".0f" ),
                       number( r[ "rate_limited" ] ), number( r[ "input_tokens" ] ), number( r[ "output_tokens" ] ), number( r[ "cache_creation_tokens" ] ), number( r[ "cache_read_tokens" ] ) ) ) + "</tr>" for r in snap[ "runs" ] )
     days   = "".join( "<tr>" + "".join( f"<td>{esc( str( v ) )}</td>" for v in ( d[ "day" ], d[ "runs" ], number( d[ "judge_calls" ] ), number( d[ "input_tokens" ] ), number( d[ "output_tokens" ] ),
@@ -378,7 +379,7 @@ def render_html( snap ):
              f"<h2>Recent runs</h2><table><tr>{head}</tr>{runs}</table>"
              f"<h2>By day</h2><table><tr><th>day</th><th>runs</th><th>calls</th><th>in</th><th>out</th><th>cache write</th><th>cache read</th><th>notional USD</th></tr>{days}</table>"
              f"<p>Schedule read from the crontab: {esc( ', '.join( snap[ 'schedule' ][ 'cron' ] ) if snap[ 'schedule' ][ 'verified' ] else 'unknown, so lateness is not judged' )}.</p>"
-             f"<p>As of {esc( snap[ 'as_of' ] )}. Tokens are what the Claude Code SDK reported; USD is its list-price figure, not a charge.</p></body></html>" )
+             f"<p>As of {esc( format_app_time( snap[ 'as_of' ] ) )}. Tokens are what the Claude Code SDK reported; USD is its list-price figure, not a charge.</p></body></html>" )
 
 
 def folder_of( root ):

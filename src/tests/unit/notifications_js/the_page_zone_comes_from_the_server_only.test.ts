@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import vm from "node:vm";
+import { publishOnWindow as publishRowStamp } from "../../../lupin_app/static/js/shared/row-stamp.js";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
@@ -32,6 +33,7 @@ before( () => {
     fullSource.slice( 0, initIdx ) + "\n;globalThis.NotificationsUI = NotificationsUI;",
     { filename: NOTIFICATIONS_JS }
   );
+  publishRowStamp( window );
 } );
 
 type ZoneUI = Record<string, unknown> & {
@@ -105,35 +107,34 @@ test( "formatJobTimestamp shows the server's own text when no zone is configured
 
 test( "formatJobTimestamp renders a no-zone instant in UTC, labelled", () => {
   const out = makeUI( null ).formatJobTimestamp( "2026-01-14T10:30:45Z" );
-  assert.match( out, /10:30 AM UTC$/ );
+  assert.equal( out, "2026.01.14 at 10:30:45 UTC" );
 } );
 
 test( "formatJobTimestamp renders in the configured zone, with no UTC label", () => {
   const tokyo = makeUI( "Asia/Tokyo" ).formatJobTimestamp( "2026-01-14T10:30:45Z" );
   const la    = makeUI( "America/Los_Angeles" ).formatJobTimestamp( "2026-01-14T10:30:45Z" );
-  assert.match( tokyo, /7:30 PM$/ );
-  assert.match( la,    /2:30 AM$/ );
+  assert.equal( tokyo, "2026.01.14 at 19:30:45" );
+  assert.equal( la,    "2026.01.14 at 02:30:45" );
 } );
 
 test( "formatJobTimestamp keeps its empty and unparseable answers", () => {
   const ui = makeUI( "Asia/Tokyo" );
   assert.equal( ui.formatJobTimestamp( "" ), "" );
-  assert.equal( ui.formatJobTimestamp( "not a date" ), "Invalid Date" );
+  assert.equal( ui.formatJobTimestamp( "not a date" ), "not a date" );
 } );
 
-test( "formatJobTimestamp returns the text unchanged when the browser rejects the configured zone", () => {
-  assert.equal( makeUI( "Not/AZone" ).formatJobTimestamp( "2026-01-14T10:30:45Z" ), "2026-01-14T10:30:45Z" );
+test( "formatJobTimestamp shows labelled UTC when the browser rejects the configured zone", () => {
+  assert.equal( makeUI( "Not/AZone" ).formatJobTimestamp( "2026-01-14T10:30:45Z" ), "2026.01.14 at 10:30:45 UTC" );
 } );
 
 test( "the scheduled badge shows a UTC time labelled UTC when no zone is configured", () => {
   const html = makeUI( null ).renderJobCard( { job_id: "j1", question_text: "q", scheduled_at: SCHEDULED_AT }, "todo" );
-  assert.match( html, /🕐 Jan 14 03:30 PM UTC/ );
+  assert.match( html, /🕐 2026\.01\.14 at 15:30:00 UTC</ );
 } );
 
 test( "the scheduled badge honours the configured zone", () => {
   const html = makeUI( "Asia/Tokyo" ).renderJobCard( { job_id: "j1", question_text: "q", scheduled_at: SCHEDULED_AT }, "todo" );
-  assert.match( html, /Jan 15/ );
-  assert.match( html, /12:30 AM(?! UTC)/ );
+  assert.match( html, /🕐 2026\.01\.15 at 00:30:00</ );
 } );
 
 test( "the date helpers use the configured zone, and UTC when none is configured", () => {
@@ -156,8 +157,8 @@ test( "a browser set to Tokyo does not leak its zone into a no-zone display", ()
   try {
     const none = makeUI( null );
     assert.equal( none.getDateString( new Date( NIGHT_UTC ) ), "2026-01-14" );
-    assert.match( none.formatJobTimestamp( "2026-01-14T10:30:45Z" ), /10:30 AM UTC$/ );
-    assert.match( none.renderJobCard( { job_id: "j1", question_text: "q", scheduled_at: SCHEDULED_AT }, "todo" ), /03:30 PM UTC/ );
+    assert.equal( none.formatJobTimestamp( "2026-01-14T10:30:45Z" ), "2026.01.14 at 10:30:45 UTC" );
+    assert.match( none.renderJobCard( { job_id: "j1", question_text: "q", scheduled_at: SCHEDULED_AT }, "todo" ), /15:30:00 UTC/ );
   } finally {
     if ( saved === undefined ) delete process.env.TZ; else process.env.TZ = saved;
   }
@@ -175,8 +176,8 @@ test( "an HTTP 500 from the config fetch logs an error that names app_timezone",
 
 test( "_zonedTime shows the configured zone unlabelled and no-zone UTC labelled", () => {
   const when = new Date( "2026-01-14T10:30:45Z" );
-  assert.match( makeUI( "Asia/Tokyo" )._zonedTime( when, "en-US", { hour: "2-digit", minute: "2-digit" } ), /^07:30 PM$/ );
-  assert.match( makeUI( null )._zonedTime( when, "en-US", { hour: "2-digit", minute: "2-digit" } ), /^10:30 AM UTC$/ );
+  assert.equal( makeUI( "Asia/Tokyo" )._zonedTime( when ), "19:30" );
+  assert.equal( makeUI( null )._zonedTime( when ), "10:30 UTC" );
   assert.match( makeUI( null )._zonedTime( when ), / UTC$/ );
 } );
 
@@ -212,4 +213,10 @@ test( "a commons entry time is shown in the display zone", () => {
   const timeOf = ( ui: ZoneUI ) => { try { return ui._renderCommonsEntry( entry ).querySelector( ".commons-activity-entry-time" )?.textContent; } catch { return "THREW"; } };
   assert.equal( timeOf( tokyo ), "19:30" );
   assert.equal( timeOf( none ), "10:30 UTC" );
+} );
+
+test( "formatJobTimestamp reads the zone letters of a server stamp as its offset", () => {
+  const tokyo = makeUI( "Asia/Tokyo" );
+  assert.equal( tokyo.formatJobTimestamp( "2026-01-14 @ 10:30:45 EST" ), "2026.01.15 at 00:30:45" );
+  assert.equal( tokyo.formatJobTimestamp( "2026-07-14 @ 10:30:45 EDT" ), "2026.07.14 at 23:30:45" );
 } );

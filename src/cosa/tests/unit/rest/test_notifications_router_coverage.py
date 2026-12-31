@@ -219,9 +219,9 @@ class TestTimeDateDisplay( unittest.TestCase ):
         with _patch_fastapi_main( self._main( "Bogus/Zone" ) ), self.assertRaises( InvalidAppTimezoneError ):
             _local_now_text( "%H:%M %Z" )
 
-    def test_time_display_in_zone_carries_the_zone_abbreviation( self ):
+    def test_time_display_is_the_bare_clock_of_the_configured_zone( self ):
         with _patch_fastapi_main( self._main( "UTC" ) ):
-            self.assertRegex( get_formatted_time_display(), r"^\d{2}:\d{2} UTC$" )
+            self.assertRegex( get_formatted_time_display(), r"^\d{2}:\d{2}$" )
 
 
 class TestResolveSenderId( unittest.TestCase ):

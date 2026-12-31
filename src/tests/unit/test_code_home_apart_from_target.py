@@ -342,7 +342,7 @@ def test_a_backoff_set_by_lupin_holds_the_second_repo_and_writes_only_its_own_hi
     parts   = parts_of( tmp_path, data_dir=str( data ) )
     parts[ "config" ] = KeyConfig( { **parts[ "config" ].values, "external repos": f"lupin, {MOBILE}" } )
     doc     = dd.run( repo, NOW, "hand", 10, "/bin/claude", parts )
-    assert doc[ "status" ] == "skipped" and until in doc[ "note" ] and doc[ "judge_calls" ] == 0
+    assert doc[ "status" ] == "skipped" and "until 2026.11.03 at 08:00:00" in doc[ "note" ] and doc[ "judge_calls" ] == 0
     assert ( lupin / "runs.jsonl" ).read_text() == before and ( data / "duplicate-check-daily" / "runs.jsonl" ).is_file()
 
 
@@ -358,7 +358,7 @@ def test_of_two_repos_backoffs_the_later_one_holds_the_run( repo, tmp_path ):
         spent( data / "duplicate-check-daily", 1, backoff_until=own )
         spent( lupin, 1, backoff_until=other )
         doc = dd.run( repo, NOW, "hand", 10, "/bin/claude", parts )
-        assert doc[ "status" ] == "skipped" and later in doc[ "note" ] and sooner not in doc[ "note" ]
+        assert doc[ "status" ] == "skipped" and "until 2026.11.03 at 10:00:00" in doc[ "note" ] and "08:00:00" not in doc[ "note" ]
 
 
 def test_a_run_near_the_cap_cannot_overshoot_it( repo, tmp_path ):
@@ -390,7 +390,7 @@ def test_the_history_and_drift_commands_read_the_repo_named_by_root( places, mob
     assert hist.main( [ "--root", str( mobile ) ], out=out.append ) == 0 and out == [ "no runs recorded" ]
     hist.append_line( folder, hist.line_of( { "status": "ok", "trigger": "hand", "started_at": "2026-11-03T12:00:00+00:00" }, "x" ) )
     out.clear()
-    assert hist.main( [ "--root", str( mobile ) ], out=out.append ) == 0 and "2026-11-03 12:00" in out[ 0 ]
+    assert hist.main( [ "--root", str( mobile ) ], out=out.append ) == 0 and "2026.11.03 at 07:00:00" in out[ 0 ]
     text = io.StringIO()
     ( folder / "verdicts.jsonl" ).write_text( "not json\n" )
     assert drift.main( [ "--baseline-model", "m", "--model", "m", "--root", str( mobile ) ], out=text ) == drift.EXIT_NOT_MADE

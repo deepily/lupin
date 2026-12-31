@@ -2,7 +2,7 @@
 capability: reuse-seat-lockout
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_harness.seat_wrapper.locked@b2358605e9
+  - lupin_mcp.reuse_harness.seat_wrapper.locked@04e53ccf4e
   - lupin_mcp.reuse_harness.seat_wrapper.open_to_seat@20d519a2f6
   - lupin_mcp.reuse_harness.seat_wrapper.readable@f137404c23
   - lupin_mcp.reuse_harness.seat_client.SeatClient.locked@10e3b4f453

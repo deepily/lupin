@@ -53,6 +53,13 @@ SWITCH_LINE   = re.compile( r"^cj flow persistence keep mock jobs[ \t]*[=:].*$",
 SWITCH_FROM   = "cj flow persistence keep mock jobs = false"
 SWITCH_TO     = "cj flow persistence keep mock jobs = true"
 
+# The one setting the run's copy turns off: the prediction engine. It waits on an embedding call before a question card is
+# shown and again before the answer is confirmed, for longer than the acceptance tests wait, and no feature needs a forecast.
+PREDICTION_LINE = re.compile( r"^prediction engine enabled[ \t]*[=:].*$", re.MULTILINE | re.IGNORECASE )
+PREDICTION_FROM = "prediction engine enabled" + " " * 38 + "= true"
+PREDICTION_TO   = "prediction engine enabled" + " " * 38 + "= false"
+RUN_SWITCHES    = ( ( SWITCH_LINE, SWITCH_FROM, SWITCH_TO ), ( PREDICTION_LINE, PREDICTION_FROM, PREDICTION_TO ) )
+
 # The start commit: who makes it, what it says, the ref that names it and the lock that keeps the janitor off the tree.
 START_REF      = "refs/worktree/start"
 FROZEN_REF     = "refs/worktree/frozen"
@@ -102,7 +109,7 @@ class Worktrees:
             - returns the absolute path of a detached worktree whose head is the start commit, a commit with no parent, made with START_MESSAGE
             - START_REF names the start commit, and FROZEN_REF the commit it was made from, in that worktree alone
             - CLIENT_ROOT holds exactly HOST_FILES, each with the commit's content, except LOGIN_FILE, whose fallback is LOGIN_TO
-            - SETTINGS_FILE is the commit's, except the one line SWITCH_FROM, which reads SWITCH_TO
+            - SETTINGS_FILE is the commit's, except the from line of each entry of RUN_SWITCHES, which reads its to line
             - every remove path and every tracked path a remove pattern matches is gone, except the spared paths
             - every markdown file left drops the blocks that name a scrub word, a removed wiki page or a client module outside the host
             - no test and no capability page that start_tree.about_client finds is left, and no file start_tree.media_files names
@@ -135,7 +142,7 @@ class Worktrees:
 
         Ensures:
             - only the host is left as client; the arm's paths are removed and its words scrubbed; the plan and the notes folder are added
-            - the settings file has the mock-job history switch on
+            - the settings file has the mock-job history switch on and the prediction engine off
             - returns start_tree.client_names of the commit
         """
         self._provision( path )
@@ -161,7 +168,7 @@ class Worktrees:
             if relative.endswith( start_tree.MARKDOWN ): self._scrub( path, relative, words, pattern )
         self._write( path, clean_plan.CLEAN_PATH, plan.encode( "utf-8" ) )
         self._write( path, start_tree.NOTES_README, start_tree.NOTES_TEXT.encode( "utf-8" ) )
-        self._turn_on_switch( path )
+        self._set_run_switches( path )
         if start.get( "deselect" ): self._write( path, start_tree.DESELECTED_FILE, "".join( f"{name}\n" for name in start[ "deselect" ] ).encode( "utf-8" ) )
         return names
 
@@ -194,19 +201,21 @@ class Worktrees:
         if not os.path.isfile( source ): raise err.HarnessError( err.WORKTREE_NOT_READY, f"the commit lacks the build plan {clean_plan.SOURCE}" )
         with open( source, encoding="utf-8" ) as f: return f.read()
 
-    def _turn_on_switch( self, path ):
+    def _set_run_switches( self, path ):
         """
-        Set the mock-job history switch to true in the tree's own settings file.
+        Set every run switch in the tree's own settings file.
 
         Raises:
-            - HarnessError WORKTREE_NOT_READY when the commit lacks the file, or the key is not set by SWITCH_FROM exactly once
+            - HarnessError WORKTREE_NOT_READY when the commit lacks the file, or a switch's key is not set by its from line exactly once
         """
         source = os.path.join( path, SETTINGS_FILE )
         if not os.path.isfile( source ): raise err.HarnessError( err.WORKTREE_NOT_READY, f"the commit lacks the settings file {SETTINGS_FILE}" )
         with open( source, "rb" ) as f: text = f.read().decode( "utf-8" )
-        found = SWITCH_LINE.findall( text )
-        if found != [ SWITCH_FROM ]: raise err.HarnessError( err.WORKTREE_NOT_READY, f"{SETTINGS_FILE} sets the switch by {found}, not once by {SWITCH_FROM!r}" )
-        self._write( path, SETTINGS_FILE, SWITCH_LINE.sub( SWITCH_TO, text ).encode( "utf-8" ) )
+        for line, before, after in RUN_SWITCHES:
+            found = line.findall( text )
+            if found != [ before ]: raise err.HarnessError( err.WORKTREE_NOT_READY, f"{SETTINGS_FILE} sets the switch by {found}, not once by {before!r}" )
+            text = line.sub( after, text )
+        self._write( path, SETTINGS_FILE, text.encode( "utf-8" ) )
 
     def _write( self, path, relative, data ):
         """Write bytes to a path of the tree, making its folders."""

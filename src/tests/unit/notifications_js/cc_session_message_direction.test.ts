@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import vm from "node:vm";
 
+import { publishOnWindow } from "../../../lupin_app/static/js/shared/row-stamp.js";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 const HERE = dirname( fileURLToPath( import.meta.url ) );
@@ -30,6 +31,7 @@ const NOTIFICATIONS_JS = resolve( HERE, "../../../lupin_app/static/js/notificati
 before( async () => {
   if ( typeof globalThis.document === "undefined" ) {
     GlobalRegistrator.register();
+    publishOnWindow( window );
   }
   // Imported after the window exists, so the module publishes itself as it does on the page.
   await import( "../../../lupin_app/static/js/shared/operator-message.js" );

@@ -29,7 +29,7 @@ The pure text rules behind the Background Jobs pane. The DOM that uses them is [
 
 ## What it does
 - None of these functions touches the page or the clock. Times are read off the ISO text, so a page in another time zone shows the same wall time as the log. Both jobs lists use these rules from `shared/job-format.js`. `jobsFormat.ts` re-exports them and holds the sort orders. `publishOnWindow` puts them on `window.LUPIN_JOB_FORMAT` for `background-jobs.js`, whose script tag is deferred so that it runs after the module.
-- `formatWhen` shows HH:MM for today and MM-DD HH:MM for any other day. A null gives "not reported"; text that is not a time comes back unchanged. `formatCount` adds thousands commas and also prints "not reported" for null. `trendArrow` gives ▲ grew, ▼ shrank, = held.
+- `formatWhen` shows HH:MM for today and the form "2026.12.31 at 11:20:36" for any other day. A null gives "not reported"; text that is not a time comes back unchanged. `formatCount` adds thousands commas and also prints "not reported" for null. `trendArrow` gives ▲ grew, ▼ shrank, = held.
 - With no pick `sortJobs` uses `defaultCompare`: service name A to Z, then target. The `name` entry of `SORT_ORDERS` is `defaultCompare` itself. A pick uses an entry of `SORT_ORDERS` (`name`, `health`, `last-run`), reversed for "desc".
 - `health` runs by `HEALTH_URGENCY`: healthy, behind, silent, unknown, failing. `last-run` ascending is oldest first. `nextSort` gives the next click: ascend, descend, then default.
 - `headerLine` reads like "5 jobs: 1 healthy, 3 failing" and leaves out empty states. `badgeText` joins the state with any other state a reason names.

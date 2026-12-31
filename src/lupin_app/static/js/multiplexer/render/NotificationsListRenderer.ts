@@ -20,6 +20,7 @@
 // Per F13: renderer.mount() must be called BEFORE transports start; mount()
 // reads notificationStore.list() once for the initial paint.
 
+import { formatDateTime } from "../../shared/row-stamp.js";
 import type { EventBus } from "../shared/EventBus";
 import type {
   ListenerErrorPayload,
@@ -1026,7 +1027,7 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
     const frag = html`
       ${historyItems.map(n => html`
         <div class="progress-history-entry" data-id-hash="${n.id_hash}">
-          <span class="activity-timestamp">${n.time_display ?? new Date(n.ts).toISOString()}</span>
+          <span class="activity-timestamp">${n.time_display ?? formatDateTime(n.ts, this.appTimezone)}</span>
           <span class="activity-message">${n.message}</span>
         </div>
       `)}
@@ -1223,17 +1224,17 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
     const dateKey   = accordion?.dataset["dateKey"];
     const senderId  = card?.dataset["senderId"];
     if (dateKey === undefined || senderId === undefined) return;
-    if (!this.confirmFn(`Hide all notifications from ${dateKey}?`)) return;
+    if (!this.confirmFn(`Hide all notifications from ${dateKey.replaceAll("-", ".")}?`)) return;
 
     const email = this.getUserEmail();
     if (!email) {
-      this.reportFailure(`Could not hide notifications from ${dateKey}: no signed-in user email.`);
+      this.reportFailure(`Could not hide notifications from ${dateKey.replaceAll("-", ".")}: no signed-in user email.`);
       return;
     }
     try {
       await this.api.delete(`/api/notifications/date/${encodeURIComponent(senderId)}/${encodeURIComponent(email)}/${encodeURIComponent(dateKey)}`);
     } catch (err) {
-      this.reportFailure(`Could not hide notifications from ${dateKey}: ${(err as Error).message}`);
+      this.reportFailure(`Could not hide notifications from ${dateKey.replaceAll("-", ".")}: ${(err as Error).message}`);
       return;
     }
     // The same date key the card grouped by, so exactly that accordion's rows go.

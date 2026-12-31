@@ -184,7 +184,7 @@ def test_an_empty_history_gives_a_snapshot_of_nothing_known( tmp_path ):
 def test_the_note_says_what_a_run_did_and_is_none_for_a_quiet_one( tmp_path ):
     snap = snapshot_of( tmp_path )
     busy = row( 8, 11, calls=300, judged=290 )
-    assert st.note_of( busy, snap ) == "Duplicate check daily run on lupin: 290 judged in 300 calls; 700 left to judge; zero by 2026-11-09."
+    assert st.note_of( busy, snap ) == "Duplicate check daily run on lupin: 290 judged in 300 calls; 700 left to judge; zero by 2026.11.09."
     assert st.note_of( row( 8, 12 ), { **snap, "backlog": { **snap[ "backlog" ], "total": 0 } } ) is None, "no calls and nothing left"
     quiet_but_owing = st.note_of( row( 8, 12 ), snap )
     assert quiet_but_owing is not None and "0 judged in 0 calls" in quiet_but_owing
@@ -198,7 +198,7 @@ def test_the_page_shows_the_backlog_by_kind_the_runs_and_the_days_and_escapes_wh
     snap[ "runs" ][ 1 ][ "branch" ] = None
     page = st.render_html( snap )
     assert page.startswith( "<!DOCTYPE html>" ) and "<script>" not in page and "&lt;script&gt;" in page
-    assert "Projected zero: <b>2026-11-09</b>" in page and "<td>700</td>" in page and "baseline remaining" in page and "2026-11-08" in page and "1,500" in page
+    assert "Projected zero: <b>2026.11.09</b>" in page and "<td>700</td>" in page and "baseline remaining" in page and "2026-11-08" in page and "1,500" in page
     none = st.render_html( st.snapshot( tmp_path / "nothing", NOW ) )
     assert "not at the present rates" in none and "<td>-</td>" in none
 
@@ -206,7 +206,7 @@ def test_the_page_shows_the_backlog_by_kind_the_runs_and_the_days_and_escapes_wh
 def test_a_backlog_that_the_runs_do_not_shrink_reads_stalled_not_a_bare_null( tmp_path ):
     snap  = snapshot_of( tmp_path )
     stuck = { **snap, "projected_zero": None, "drain": { "judged_per_day": 100 }, "backlog": { **snap[ "backlog" ], "total": 700, "inflow_per_day": 100 } }
-    assert st.zero_text( snap ) == "2026-11-09" and st.zero_text( stuck ) == "stalled"
+    assert st.zero_text( snap ) == "2026.11.09" and st.zero_text( stuck ) == "stalled"
     assert "Projected zero: <b>stalled</b>" in st.render_html( stuck )
     assert st.note_of( row( 8, 12 ), stuck ).endswith( "700 left to judge; stalled, no zero at the present rates." )
     unknown_drain = { **stuck, "drain": { "judged_per_day": None } }

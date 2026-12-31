@@ -24,6 +24,7 @@ Venue: :7999-eligible / local — pure + fully mocked (tmp events dir, fake cloc
 fake bridges; no server, no real IO).
 Design: src/rnd/v0.1.8/2026.06.11-arbiter-missed-poke-postgame-and-outreach-logging.md §2.4.
 """
+import re
 import datetime
 import os
 import sys
@@ -147,7 +148,7 @@ def test_s1_manager_dark_45m_with_idle_workers_fires_outreach_and_rick_advisory(
     assert len( pokes ) == 1                                          # the outreach
     advisories = [ m for m in notify if "MANAGER-STALE" in m ]
     assert len( advisories ) == 1 and "Tiberius" in advisories[ 0 ]   # the Rick advisory
-    assert "EDT" in advisories[ 0 ] or "EST" in advisories[ 0 ]
+    assert re.search( r"\b\d\d:\d\d\b", advisories[ 0 ] ) and "EDT" not in advisories[ 0 ]
     # and BOTH are journaled (RC-2): a poke outreach + an advisory outreach
     kinds = [ f[ "kind" ] for f in log.of( "arbiter_outreach" ) ]
     assert "manager_stale_poke" in kinds and "manager_stale_advisory" in kinds

@@ -5,12 +5,14 @@ The commit the run is cut from holds the host, an old client beside it and the r
 A later commit changes both, so a tree cut from the tip of main shows up as the wrong file content.
 The provisioners are stubs that record the path they got.
 """
+import configparser
 import os
 import subprocess
 
 import pytest
 
 import cosa.utils.util as cu
+from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import clean_plan
 from lupin_mcp.reuse_harness import errors as err
@@ -20,12 +22,18 @@ from lupin_mcp.reuse_harness import worktree
 # The real build plan, so a port built with the real cleaner (as the driver's tests build one) can cut a tree from these files.
 with open( os.path.join( cu.get_project_root(), clean_plan.SOURCE ), encoding="utf-8" ) as plan_file: PLAN = plan_file.read()
 NO_START = { "spared" : [], "scrub" : [], "checks" : [] }
-SETTINGS = f"[block]\n# a comment\n{worktree.SWITCH_FROM}\nother = 1\n"
+SETTINGS = f"[block]\n# a comment\n{worktree.SWITCH_FROM}\nother = 1\n{worktree.PREDICTION_FROM}\n"
 
 
 def cleaned( text ):
     """A stand-in for the plan's cleaner: it marks the text it was given."""
     return "clean: " + text
+
+
+def switched( text ):
+    """Return the text with every run switch set."""
+    for _, before, after in worktree.RUN_SWITCHES: text = text.replace( before, after )
+    return text
 
 
 def git_in( root, *args ):
@@ -95,7 +103,7 @@ def test_create_leaves_only_the_host_in_the_client_folder_and_keeps_the_server( 
 
 def test_the_host_files_keep_the_commits_content_except_the_login_fallback( repo ):
     path     = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
-    expected = { relative : text.replace( worktree.LOGIN_FROM, worktree.LOGIN_TO ).replace( worktree.SWITCH_FROM, worktree.SWITCH_TO )
+    expected = { relative : switched( text.replace( worktree.LOGIN_FROM, worktree.LOGIN_TO ) )
                  for relative, text in host_files().items() }
     assert { relative : open( os.path.join( path, relative ) ).read() for relative in expected } == expected
     assert open( os.path.join( path, worktree.CLIENT_ROOT, worktree.LOGIN_FILE ) ).read().endswith( "    return '/app/notifications';\n" )
@@ -403,7 +411,7 @@ def test_a_search_git_cannot_run_raises_and_does_not_read_as_no_leak( records_re
 
 def test_the_runs_settings_file_turns_the_switch_on_and_changes_no_other_line( repo ):
     path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
-    with open( os.path.join( path, worktree.SETTINGS_FILE ) ) as f: assert f.read() == SETTINGS.replace( worktree.SWITCH_FROM, worktree.SWITCH_TO )
+    with open( os.path.join( path, worktree.SETTINGS_FILE ) ) as f: assert f.read() == switched( SETTINGS )
     assert git_in( path, "show", f"{worktree.START_REF}:{worktree.SETTINGS_FILE}" ).splitlines()[ 2 ] == worktree.SWITCH_TO
 
 
@@ -414,6 +422,25 @@ def test_create_refuses_a_switch_not_set_by_its_one_line( tmp_path, lines ):
     with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", sha, [], NO_START )
     assert caught.value.code == err.WORKTREE_NOT_READY and "switch" in caught.value.detail
     assert not os.path.exists( os.path.join( str( tmp_path ), worktree.BASE_DIR, "run1" ) )
+
+
+@pytest.mark.parametrize( "lines", [ "", f"{worktree.PREDICTION_TO}\n", f"{worktree.PREDICTION_FROM}\n{worktree.PREDICTION_FROM}\n" ] )
+def test_create_refuses_a_prediction_switch_not_set_by_its_one_line( tmp_path, lines ):
+    trees, sha = make_repo( tmp_path, { **host_files(), worktree.SETTINGS_FILE : f"[block]\n{worktree.SWITCH_FROM}\n{lines}" } )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", sha, [], NO_START )
+    assert caught.value.code == err.WORKTREE_NOT_READY and "prediction engine" in caught.value.detail
+
+
+@pytest.mark.parametrize( "arm", arms.ARMS )
+def test_every_arms_run_server_reads_the_prediction_engine_off( tmp_path, arm ):
+    with open( os.path.join( cu.get_project_root(), worktree.SETTINGS_FILE ), encoding="utf-8" ) as f: real = f.read()
+    trees, sha = make_repo( tmp_path, { **host_files(), worktree.SETTINGS_FILE : real } )
+    config = arms.start_of( arm )
+    path   = trees.create( arm, sha, config[ "remove_paths" ], NO_START )
+    parsed = configparser.RawConfigParser( strict=False, delimiters=( "=", ) )
+    parsed.read( os.path.join( path, worktree.SETTINGS_FILE ), encoding="utf-8" )
+    found = { parsed.get( block, "prediction engine enabled" ) for block in parsed.sections() if parsed.has_option( block, "prediction engine enabled" ) }
+    assert found == { "false" }
 
 
 def test_create_refuses_a_commit_without_the_settings_file( tmp_path ):

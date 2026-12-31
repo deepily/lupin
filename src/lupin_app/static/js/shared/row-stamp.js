@@ -7,52 +7,122 @@
  */
 
 /**
- * Format an ISO timestamp as the shortest readable date and time, such as "Dec 8 10:48".
+ * Format a task row's ISO timestamp as "2026.12.08 at 10:48:00" in the app timezone.
  *
  * Requires:
  *   - `iso` is an ISO-8601 string, or empty / null / undefined
- *   - `nowMs` is the current time as a ms epoch
  *
  * Ensures:
- *   - `appTimezone` decides both the clock and the year; without one the time is UTC and says so
- *   - the year appears only when it differs from the year of `nowMs`
- *   - a missing or unparseable `iso` → "—"
- *   - an `iso` with no offset is read as UTC, never as browser-local
- *   - a zone name the browser rejects shows labelled UTC, never throws, and is reported to `onRejectedZone`
+ *   - the text is what `formatDateTime` gives; a missing or unparseable `iso` → "—"
+ *   - a zone name the browser rejects shows labelled UTC and is reported to `onRejectedZone`
  *
  * @param {string | null | undefined} iso
  * @param {string | null | undefined} appTimezone
- * @param {number} nowMs
  * @param {( zone: string, error: unknown ) => void} [onRejectedZone]
  * @returns {string}
  */
-export function formatShortStamp( iso, appTimezone, nowMs, onRejectedZone ) {
+export function formatShortStamp( iso, appTimezone, onRejectedZone ) {
   const text = iso || "";
   const date = new Date( /[zZ]$|[+-]\d{2}:?\d{2}$/.test( text ) ? text : `${text}Z` );
   if ( Number.isNaN( date.getTime() ) ) return "—";
-  let zone = appTimezone;
-  if ( zone ) {
+  reportRejectedZone( appTimezone, onRejectedZone );
+  return formatDateTime( date, appTimezone );
+}
+
+/**
+ * Tell the caller about a zone name the browser rejects.
+ *
+ * Ensures:
+ *   - `onRejectedZone` is called once for a rejected name, and never for an accepted or missing one
+ *
+ * @param {string | null | undefined} zone
+ * @param {( zone: string, error: unknown ) => void} [onRejectedZone]
+ */
+export function reportRejectedZone( zone, onRejectedZone ) {
+  if ( !zone ) return;
+  try {
+    new Intl.DateTimeFormat( "en-US", { timeZone: zone } );
+  } catch ( error ) {
+    onRejectedZone?.( zone, error );
+  }
+}
+
+/**
+ * Format the time of day a person reads as "11:20", 24-hour, in the app timezone.
+ *
+ * Requires:
+ *   - `value` is as for `formatDateTime`
+ *
+ * Ensures:
+ *   - without a usable `appTimezone` the time is UTC and says so
+ *   - a value `formatDateTime` cannot read comes back as it gives it
+ *
+ * @param {string | number | Date | null | undefined} value
+ * @param {string | null | undefined} appTimezone
+ * @returns {string}
+ */
+export function formatTimeOfDay( value, appTimezone ) {
+  const text = formatDateTime( value, appTimezone );
+  return / at \d{2}:/.test( text ) ? text.slice( 14, 19 ) + text.slice( 22 ) : text;
+}
+
+/**
+ * Format the calendar date a person reads as "2026.12.31" in the app timezone.
+ *
+ * Requires:
+ *   - `value` is as for `formatDateTime`
+ *
+ * Ensures:
+ *   - without a usable `appTimezone` the date is the UTC date and says so
+ *   - a value `formatDateTime` cannot read comes back as it gives it
+ *
+ * @param {string | number | Date | null | undefined} value
+ * @param {string | null | undefined} appTimezone
+ * @returns {string}
+ */
+export function formatDay( value, appTimezone ) {
+  const text = formatDateTime( value, appTimezone );
+  return / at \d{2}:/.test( text ) ? text.slice( 0, 10 ) + text.slice( 22 ) : text;
+}
+
+/**
+ * Format a time a person reads as "2026.12.31 at 11:20:36" in the app timezone.
+ *
+ * Requires:
+ *   - `value` is an ISO-8601 string, a ms epoch, a Date, or empty / null / undefined
+ *
+ * Ensures:
+ *   - without `appTimezone`, or with a zone the browser rejects, the time is UTC and says so
+ *   - a string with no offset is read as UTC, never as browser-local
+ *   - a missing value → "", an unreadable one or a date with no time → its own text, and nothing is thrown
+ *
+ * @param {string | number | Date | null | undefined} value
+ * @param {string | null | undefined} appTimezone
+ * @returns {string}
+ */
+export function formatDateTime( value, appTimezone ) {
+  const text = value ?? "";
+  if ( text === "" ) return "";
+  if ( typeof text === "string" && !/\d[T ]\d{2}:/.test( text ) ) return text;
+  const naive = typeof text === "string" && !/[zZ]$|[+-]\d{2}:?\d{2}$/.test( text );
+  const date  = new Date( naive ? `${text}Z` : text );
+  if ( Number.isNaN( date.getTime() ) ) return String( text );
+  /** @param {string} timeZone */
+  const formatIn = ( timeZone ) => new Intl.DateTimeFormat( "en-US", {
+    timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  } );
+  let format;
+  let label = " UTC";
+  if ( appTimezone ) {
     try {
-      new Intl.DateTimeFormat( "en-US", { timeZone: zone } );
-    } catch ( error ) {
-      onRejectedZone?.( zone, error );
-      zone = undefined;
+      format = formatIn( appTimezone );
+      label  = "";
+    } catch {
+      format = undefined;
     }
   }
-  const format = new Intl.DateTimeFormat( "en-US", {
-    timeZone  : zone || "UTC",
-    hourCycle : "h23",
-    year      : "numeric",
-    month     : "short",
-    day       : "numeric",
-    hour      : "2-digit",
-    minute    : "2-digit",
-  } );
-  /** @param {Date} at */
-  const partsOf = ( at ) => Object.fromEntries( format.formatToParts( at ).map( ( p ) => [ p.type, p.value ] ) );
-  const stamp   = partsOf( date );
-  const year    = stamp.year === partsOf( new Date( nowMs ) ).year ? "" : ` ${stamp.year}`;
-  return `${stamp.month} ${stamp.day}${year} ${stamp.hour}:${stamp.minute}${zone ? "" : " UTC"}`;
+  const at = Object.fromEntries( ( format ?? formatIn( "UTC" ) ).formatToParts( date ).map( ( p ) => [ p.type, p.value ] ) );
+  return `${at.year}.${at.month}.${at.day} at ${at.hour}:${at.minute}:${at.second}${label}`;
 }
 
 /**
@@ -61,7 +131,7 @@ export function formatShortStamp( iso, appTimezone, nowMs, onRejectedZone ) {
  * @param {any} win
  */
 export function publishOnWindow( win ) {
-  win.LUPIN_ROW_STAMP = { formatShortStamp };
+  win.LUPIN_ROW_STAMP = { formatShortStamp, formatDateTime, formatTimeOfDay, formatDay, reportRejectedZone };
 }
 
 /* c8 ignore next */ // load-time bridge: a node test has no window, a browser always does.

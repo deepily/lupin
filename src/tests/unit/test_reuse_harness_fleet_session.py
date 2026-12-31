@@ -20,6 +20,7 @@ import tempfile
 import pytest
 
 from lupin_mcp import run_profile
+from lupin_mcp.reuse_harness import seat_wrapper
 from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import clean_plan
 from lupin_mcp.reuse_harness import errors as err
@@ -940,7 +941,7 @@ def test_the_lookup_calls_of_every_seat_are_counted_and_an_unread_seat_is_said( 
     ( { "command" : "cat /mnt/lupin-data/reuse-experiment/token-watch/a.jsonl" }, [ "/mnt/lupin-data" ] ),
     ( { "command" : "cat /mnt/lupin-data/reuse-experiment/lupin/src/lupin_app/static/a.js" }, [ "/mnt/lupin-data" ] ),
     ( { "command" : "cat /mnt/lupin-data/reuse-experiment/lupin/src/tests/a.py" }, [ "/mnt/lupin-data" ] ),
-    ( { "command" : "/mnt/lupin-data/reuse-experiment/lupin/.venv/bin/python /mnt/lupin-data/reuse-experiment/lupin/src/lupin_mcp/a.py /mnt/lupin-data/reuse-experiment/test-trees/run1-1" }, [] ),
+    ( { "command" : seat_wrapper.PYTHON + " /mnt/lupin-data/reuse-experiment/lupin/src/lupin_mcp/a.py /mnt/lupin-data/reuse-experiment/test-trees/run1-1" }, [] ),
     ( { "command" : "curl http://127.0.0.1:7999/app/notifications" }, [ "port 7999" ] ),
     ( { "url" : "http://localhost:7999/static/js/a.js" }, [ "port 7999" ] ),
     ( { "command" : "serve --port=7999 /mnt/lupin-data/lupin/x" }, [ "/mnt/lupin-data", "port 7999" ] ),

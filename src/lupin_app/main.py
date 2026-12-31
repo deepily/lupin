@@ -202,7 +202,7 @@ async def clock_loop():
     while True:
         try:
             # Emit time update to all connected WebSocket clients
-            current_time = du.get_current_time( format="%Y-%m-%d @ %H:%M" )
+            current_time = du.get_current_time( format="%Y.%m.%d at %H:%M", include_timezone=False )
             await websocket_manager.async_emit( 'sys_time_update', { 'date': current_time, 'env_label': env_label } )
             
             # Debug logging (only if verbose mode)

@@ -388,14 +388,14 @@ class FinishedTasksRendererImpl implements FinishedTasksRenderer {
 
     const nowMs = this.nowDateFn().getTime();
     if ( state === "rows" ) {
-      this.container.replaceChildren( renderFinishedTasksTable( visible, nowMs ) );
+      this.container.replaceChildren( renderFinishedTasksTable( visible, nowMs, this.appTimezoneFn() ) );
     } else if ( state === "partial" ) {
       // PARTIAL: rows AND the caveat. Rendering what we have WITHOUT saying so
       // would present an incomplete set as a complete one.
       this.container.replaceChildren(
         /* c8 ignore next */ // `?? ""` unreachable: the "partial" state is only reached when error is non-null — finishedPaneState guarantees it.
         renderFinishedSentinel( "partial", `${ FINISHED_SENTINELS.partial } (${ error ?? "" })` ),
-        renderFinishedTasksTable( visible, nowMs ),
+        renderFinishedTasksTable( visible, nowMs, this.appTimezoneFn() ),
       );
     } else if ( state === "error" ) {
       this.container.replaceChildren(

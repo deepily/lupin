@@ -54,7 +54,7 @@ before( () => {
 } );
 
 const FIXED_CLOCK = () => new Date( "2026-09-23T20:30:07Z" );
-const STAMP       = FIXED_CLOCK().toLocaleTimeString( undefined, { timeZone: "UTC" } ) + " UTC";
+const STAMP       = FIXED_CLOCK().toISOString().slice( 11, 16 ) + " UTC";
 
 let realLog   : typeof console.log;
 let realError : typeof console.error;
@@ -308,7 +308,7 @@ test( "the timestamp is read PER LINE, not once at mount", () => {
   let tick = 0;
   const root     = document.createElement( "div" );
   const renderer = createDebugPanelRenderer( {
-    nowDateFn : () => new Date( Date.UTC( 2026, 8, 23, 20, 30, tick++ ) ),
+    nowDateFn : () => new Date( Date.UTC( 2026, 8, 23, 20, 30 + tick++ ) ),
   } );
   renderer.mount( root );
   log( "a" );
@@ -335,6 +335,6 @@ test( "a server zone decides the stamp and drops the UTC label", () => {
   renderer.mount( root );
   renderer.addDebugMessage( "hello", "info" );
   const line = texts( root ).find( ( t ) => t.endsWith( "hello" ) )!;
-  assert.match( line, /^\[5:30:07 AM\] hello$/ );
+  assert.match( line, /^\[05:30\] hello$/ );
   renderer.unmount();
 } );

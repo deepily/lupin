@@ -21,6 +21,7 @@ from typing import Optional
 
 import cosa.utils.util as cu
 from cosa.config.app_timezone import get_app_zone
+from cosa.utils.edt_timestamp import format_outreach_ts
 from cosa.config.configuration_manager import ConfigurationManager
 
 
@@ -81,9 +82,9 @@ class ReportWriter:
         report_dir  = os.path.dirname( report_path )
         os.makedirs( report_dir, exist_ok=True )
 
-        ts_iso   = datetime.now( tz=self.tz ).isoformat( timespec="seconds" )
+        generated = format_outreach_ts( datetime.now( tz=self.tz ), self.tz )
         body_md  = body_md or "_(report body was empty — agent produced no structured output)_"
-        content  = f"# {title}\n\n**Generated**: {ts_iso}\n**Agent**: `{agent}`\n\n---\n\n{body_md}\n"
+        content  = f"# {title}\n\n**Generated**: {generated}\n**Agent**: `{agent}`\n\n---\n\n{body_md}\n"
 
         with open( report_path, "w" ) as f:
             f.write( content )
