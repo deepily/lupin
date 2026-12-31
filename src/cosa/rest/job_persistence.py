@@ -106,6 +106,27 @@ AGENTIC_JOB_TYPES = REATTACHABLE_JOB_TYPES | frozenset( {
 } )
 
 
+# The test harness's stand-in job. It is saved only where the key below is true, so an ordinary
+# server's history holds no test jobs. A server that tests job history turns the key on.
+MOCK_JOB_TYPE        = "mock"
+MOCK_JOB_HISTORY_KEY = "cj flow persistence keep mock jobs"
+
+
+def _is_mock_job_kept():
+    """
+    Check if mock jobs are saved to job history, per MOCK_JOB_HISTORY_KEY.
+
+    Ensures:
+        - returns True only when the key is set to true
+        - returns False when the key is missing or the config cannot be read
+    """
+    try:
+        config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+        return config_mgr.get( MOCK_JOB_HISTORY_KEY, default=False, return_type="boolean" )
+    except Exception:
+        return False
+
+
 def is_agentic_job_type( job_type ):
     """
     Check if a job type is an agentic job that should be persisted.
@@ -115,10 +136,13 @@ def is_agentic_job_type( job_type ):
 
     Ensures:
         - Returns True if job_type is in AGENTIC_JOB_TYPES
+        - Returns True for MOCK_JOB_TYPE only where MOCK_JOB_HISTORY_KEY is true
         - Returns False for None or non-agentic types
     """
     if not job_type:
         return False
+    if job_type == MOCK_JOB_TYPE:
+        return _is_mock_job_kept()
     return job_type in AGENTIC_JOB_TYPES
 
 
@@ -898,6 +922,7 @@ def get_restorable_jobs():
     Ensures:
         - Returns list of dicts with job metadata sufficient for reconstruction
         - Only returns jobs with status='pending' (preserved by mark_interrupted_jobs)
+        - a mock job's row is left out where MOCK_JOB_HISTORY_KEY is not true
         - scheduled_at may be None (an immediate job); paused carries the held state
         - Returns empty list on failure
 
@@ -914,6 +939,7 @@ def get_restorable_jobs():
 
             restorable = []
             for row in rows:
+                if row.job_type == MOCK_JOB_TYPE and not _is_mock_job_kept(): continue
                 metadata     = row.metadata_json or {}
                 scheduled_at = metadata.get( "scheduled_at" )
                 # Return EVERY surviving PENDING row (row 2817b0f5), not just the

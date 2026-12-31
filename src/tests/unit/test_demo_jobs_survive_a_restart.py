@@ -34,7 +34,7 @@ EMAIL = "rick@example.com"
 # Job types that are not written to job_history, each with the reason.
 NOT_SAVED = {
     "agentic"                : "the base class; no job of this type is ever queued",
-    "mock"                   : "the test harness's stand-in job; losing one costs nothing",
+    "mock"                   : "the test harness's stand-in job; saved only where the key that keeps mock jobs is true",
     "heartbeat_poker"        : "nothing in the server builds one",
     "heartbeat_arbiter"      : "the server queues a fresh one at each boot, so a restored one would be a second arbiter",
     "principle_extractor"    : "the answer door queues it with no routing_command, so restore cannot rebuild it; whether to save it is not decided",

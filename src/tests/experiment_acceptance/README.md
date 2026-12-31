@@ -9,6 +9,8 @@ Not part of any Lupin tier: the directory is outside `src/tests/e2e_ui/partition
 | `EXPERIMENT_SERVER_URL` | the run's server, e.g. `http://localhost:8123` |
 | `EXPERIMENT_NOTIFY_API_KEY` | API key the sender side uses for `POST /api/notify` |
 
+The run's server must set `cj flow persistence keep mock jobs` to true. Without it the server saves no history for the mock job, and the job history tests in `test_queue.py` cannot pass.
+
 Who owns which file (Rick's ruling of 9 December 2026, "Ready-made host"):
 
 | File | Belongs to | What it is for |
