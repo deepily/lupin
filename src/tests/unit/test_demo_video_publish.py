@@ -43,8 +43,8 @@ def drive( tmp_path ):
     return service, make
 
 
-def _run( argv, root, make, settings=SETTINGS ):
-    return pv.main( argv, settings=settings, make_publisher=make, project_root=str( root ) )
+def _run( argv, root, make, settings=None ):
+    return pv.main( argv, settings=SETTINGS if settings is None else settings, make_publisher=make, project_root=str( root ) )
 
 
 def _never( config ): raise AssertionError( "a publisher was built" )
