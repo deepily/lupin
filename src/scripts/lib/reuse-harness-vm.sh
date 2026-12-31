@@ -8,8 +8,9 @@ VM_EXPERIMENT_DIR="${LUPIN_VM_EXPERIMENT_DIR:-/mnt/lupin-data/reuse-experiment}"
 VM_SHEET_FREEZE="${LUPIN_VM_SHEET_FREEZE:-F1}"
 # Seconds a stopped run gets for its own cleanup before it is killed. The cleanup after it gets as long again.
 VM_STOP_SECONDS="${LUPIN_VM_STOP_SECONDS:-900}"
-# How each run is doing, as <run id>.json, and how it ended, as <run id>.end.json.
-VM_STATUS_DIR="$VM_EXPERIMENT_DIR/status"
+# The folder shared with the server container, which the watcher's installer makes. A run writes its status in its
+# status folder once that is there, and in the experiment's own status folder before then.
+VM_BRIDGE_DIR="${LUPIN_VM_BRIDGE_DIR:-/mnt/lupin-data/projects-data/lupin/reuse-harness}"
 
 # Read the run id from $1 into HR_ID, and set what harness-run and harness-cleanup share. $2 = the verb.
 # The id's pattern is the seat wrapper's, which would refuse a wider one only after the run's server is up.
@@ -18,8 +19,9 @@ harness_run_words() {
     [[ "$HR_ID" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "$2 needs a run id of 1 to 40 lowercase letters, digits or '-' first, got '$HR_ID'"
     [[ "$VM_STOP_SECONDS" =~ ^[1-9][0-9]{0,4}$ ]] || die "LUPIN_VM_STOP_SECONDS is not a number of seconds: '$VM_STOP_SECONDS'"
     HR_CLONE="$VM_EXPERIMENT_DIR/lupin"
-    HR_UNIT="--property=EnvironmentFile=$VM_EXPERIMENT_DIR/variables.env --property=EnvironmentFile=$VM_EXPERIMENT_DIR/run-container.env --working-directory=$HR_CLONE --setenv=LUPIN_ROOT=$HR_CLONE --setenv=PYTHONPATH=$HR_CLONE/src"
-    HR_CLEANUP="$HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness.cleanup --run-id $HR_ID --hold-dir $VM_HOLD_DIR --status-dir $VM_STATUS_DIR"
+    # One command line for a run, whether this verb or the watcher starts it.
+    HR_START="python3 -B $HR_CLONE/src/lupin_mcp/reuse_harness/unit_start.py"
+    HR_PLACES="--run-id $HR_ID --experiment-dir $VM_EXPERIMENT_DIR --hold-dir $VM_HOLD_DIR --bridge-dir $VM_BRIDGE_DIR --stop-seconds $VM_STOP_SECONDS"
 }
 
 # Gigabytes that must be free before anything is built or run. The venv alone is about 7 GB, and the database and
@@ -49,14 +51,7 @@ case "$SUBCMD" in
         [ "$#" -gt 0 ] && HR_ARGS="$( printf '%q ' "$@" )"
         # The disks are looked at again here: a run can follow provisioning by days.
         remote_script "harness-run $HR_ID" "$VM_SPACE_CHECK
-# All runs share one seat account, and a second run's cleanup would stop the first one's seats.
-if [ -e $VM_HOLD_DIR ]; then
-    held=\$( find $VM_HOLD_DIR -mindepth 1 ) || { echo 'could not look for hold files in $VM_HOLD_DIR' >&2; exit 3; }
-    [ -z \"\$held\" ] || { echo \"a run holds the VM, so nothing was started: \$held\" >&2; exit 3; }
-fi
-mkdir -p $VM_STATUS_DIR || exit 3
-export XDG_RUNTIME_DIR=/run/user/\$(id -u)
-systemd-run --user --collect --unit=reuse-run-$HR_ID $HR_UNIT --property=KillSignal=SIGINT --property=KillMode=mixed --property=TimeoutStopSec=$VM_STOP_SECONDS '--property=ExecStopPost=$HR_CLEANUP' $HR_CLONE/.venv/bin/python -m lupin_mcp.reuse_harness $HR_ARGS--run-id $HR_ID --repo-root $HR_CLONE --data-root $VM_EXPERIMENT_DIR/runs --hold-dir $VM_HOLD_DIR --keep-hold-on-failure --status-dir $VM_STATUS_DIR --workflow-stamp $VM_PIP_ROOT.source-ref --sheet-config $VM_EXPERIMENT_DIR/sheet-config.json --sheet-freeze $VM_SHEET_FREEZE --require-metadata-blocked"
+$HR_START start $HR_PLACES --stamp $VM_PIP_ROOT.source-ref --sheet-freeze $VM_SHEET_FREEZE -- $HR_ARGS"
         ;;
 
     harness-cleanup)
@@ -65,8 +60,7 @@ systemd-run --user --collect --unit=reuse-run-$HR_ID $HR_UNIT --property=KillSig
         #   harness-cleanup <run-id>
         [ $# -eq 1 ] || die "harness-cleanup needs:  lupin-vm.sh harness-cleanup <run-id>"
         harness_run_words "$1" harness-cleanup
-        remote_script "harness-cleanup $HR_ID" "export XDG_RUNTIME_DIR=/run/user/\$(id -u)
-systemd-run --user --wait --pipe --collect --unit=reuse-cleanup-$HR_ID $HR_UNIT --property=RuntimeMaxSec=$VM_STOP_SECONDS $HR_CLEANUP"
+        remote_script "harness-cleanup $HR_ID" "$HR_START cleanup $HR_PLACES"
         ;;
 
     harness-setup)
