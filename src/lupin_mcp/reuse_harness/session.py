@@ -24,6 +24,7 @@ Named gaps:
 - the line of the briefs on who answers the decisions a cascaded review sends to Rick waits for his answer to plan question 5
   (REVIEW_DECISIONS).
 """
+import datetime
 import json
 import os
 import time
@@ -42,6 +43,7 @@ from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import measure
 from lupin_mcp.reuse_harness import start_tree
 from lupin_mcp.reuse_harness import status as run_status
+from lupin_mcp.reuse_harness import tokens
 
 PROFILE_MODE   = 0o644
 SLICE_HOURS     = 2.0
@@ -415,7 +417,7 @@ class FleetSessions:
 
     def __init__( self, arm, run_id, profile_path, fleet, probes, head=tree_head, clock=time.monotonic, sleep=time.sleep,
                   read_events=transcript_reader.read_transcript, stamp=transcript_stamp, slice_hours=SLICE_HOURS, poll_seconds=POLL_SECONDS,
-                  quiet_seconds=QUIET_SECONDS, boot_seconds=BOOT_SECONDS, answer_sheet=None, model_route=None, seat=None, run_tree=None, status=None ):
+                  quiet_seconds=QUIET_SECONDS, boot_seconds=BOOT_SECONDS, answer_sheet=None, model_route=None, seat=None, run_tree=None, status=None, usage=None ):
         """
         Remember the run and its ports.
 
@@ -429,6 +431,7 @@ class FleetSessions:
             - seat, when given, holds the settings_file, mcp_file and setting_sources of seats that are another account's; the profile then names
               the run server's address as well. run_tree, when given, is the seat account's own tree, which the profile names instead of the harness's
             - status, when given, is told the live seats and the run's seat hours at each poll
+            - usage, when given, is usage( session_id ) as SeatClient.usage answers for this run; status is then told the token figures too
 
         Ensures:
             - nothing is started; the brief is the arm's
@@ -442,6 +445,7 @@ class FleetSessions:
         self.seat          = seat
         self.run_tree      = run_tree
         self.status        = run_status.NoStatus() if status is None else status
+        self.tokens        = None if usage is None else tokens.TokenLedger( usage, lambda : datetime.datetime.now( datetime.timezone.utc ) )
         self.brief         = BRIEFS[ arm ]
         self.run_id        = run_id
         self.profile_path  = profile_path
@@ -569,7 +573,7 @@ class FleetSessions:
             now  = self.clock()
             crew = self._sample( now )
             peak = max( peak, len( crew ) )
-            self.status.update( live_seats=len( crew ), seat_hours=self.meter.seat_hours )
+            self.status.update( live_seats=len( crew ), seat_hours=self.meter.seat_hours, **self._token_figures( crew ) )
             sha, message = self.head( path )
             if READY_WORD in message and sha != self.last_ready:
                 self.last_ready, self.stops, self.nudged_at, self.wake_pending = sha, 0, None, True
@@ -601,6 +605,7 @@ class FleetSessions:
         Ensures:
             - each seat is dismissed through the manifest of the seat that spawned it; the first seat through the run id's
             - a second call dismisses nothing
+            - with usage, the seats' figures are read once more after they are dismissed, and status is told them
             - nothing is done when no seat was started
 
         Raises:
@@ -612,6 +617,7 @@ class FleetSessions:
         self.closed = True
         for _, record in sorted( measure.run_seats( self.fleet.seats(), self.run_id ), key=lambda pair : -pair[ 0 ] ):
             self.fleet.dismiss( record[ "spawned_by" ], record[ "tmux_session" ] )
+        if self.tokens is not None: self.status.update( **self._token_figures( [] ) )
 
     def _sample( self, now ):
         """
@@ -628,6 +634,12 @@ class FleetSessions:
             if record.get( "transcript_path" ): self.transcripts[ record[ "session_id" ] ] = record[ "transcript_path" ]
         self.meter.sample( now, len( crew ) )
         return crew
+
+    def _token_figures( self, crew ):
+        """Return the seats' token figures for the status file, or nothing if none are read."""
+        if self.tokens is None: return {}
+        self.tokens.read_sessions( { record[ "session_id" ] for _, record in crew if record.get( "session_id" ) } )
+        return { "tokens" : self.tokens.report() }
 
     def _named( self, text ):
         """Put the run server's address in a prompt."""

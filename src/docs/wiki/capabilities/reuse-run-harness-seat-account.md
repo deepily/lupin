@@ -7,7 +7,7 @@ pins:
   - lupin_mcp.reuse_harness.built_files.unpack_built@1849c66381
   - lupin_mcp.reuse_harness.seat_acceptance.SeatAcceptance@83164ffd0d
   - lupin_mcp.reuse_harness.seat_client.NotBuilt@43e0ce11a7
-  - lupin_mcp.reuse_harness.seat_client.SeatClient@bce681683d
+  - lupin_mcp.reuse_harness.seat_client.SeatClient@d518c85f61
   - scripts.lib.reuse_key_proxy.NoRedirect@2a71a2bd3f
   - scripts.lib.reuse_key_proxy.forward@65eb5b904a
   - scripts.lib.reuse_key_proxy.handler_for@2ef2e40739
@@ -27,6 +27,7 @@ The test VM has a separate account for a run's seats, `lupin-seat`. This page co
 ## The client
 - `SeatClient.call` runs one verb through `sudo` and counts only a clean exit. Output has a size limit and each verb a time limit. Past either, the account's processes are stopped.
 - `put_start`, `commits`, `transcript`, `build`, `test` and `stop_all` are its verbs; `stop_all` takes the run id, which `stop_seats` passes. `NotBuilt` means the client did not install or build, which is a result and not a fault.
+- `usage` returns one session's token totals through `read_only`. A failed or slow read raises and never stops the account.
 
 ## Built files
 - `unpack_built` writes the built client files into the fresh tree. The tar is made of seat output, so `check_member` checks every member before any is written. `refuse` raises `TESTS_TAMPERED` for a path outside the client folder, a link, or a tar that is too big.

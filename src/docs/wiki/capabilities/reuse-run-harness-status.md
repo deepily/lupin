@@ -2,6 +2,7 @@
 capability: reuse-run-harness-status
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
+  - lupin_mcp.reuse_harness.tokens.TokenLedger@64c236d8e1
   - lupin_mcp.reuse_harness.status.NoStatus@6fcb6c4334
   - lupin_mcp.reuse_harness.status.NoStatus.phase@afe68a3485
   - lupin_mcp.reuse_harness.status.NoStatus.start_clock@e80c0821aa
@@ -18,12 +19,13 @@ With `--status-dir`, a run keeps `<status dir>/<run id>.json`, which says how it
 ## What it holds
 - The run id, the arm's blind label, the phase and when it began, and when the file was written.
 - The slice number, live seats, seat hours, working days, last test counts, stop reason and error.
-- `tokens` is empty. Nothing fills it yet.
+- `tokens` holds each seat session's figures with `stale` and `read_at`, and their `total`. A failed read keeps the last figures.
+- `TokenLedger` keeps these figures. A dismissed seat stays in the total. Local seats have no token figures.
 
 ## When it is written
 - `RunStatus` replaces the file in one rename, through `write_json_atomic`, at each change of phase and each new figure.
 - The phases are `preparing`, `proving_arm`, `working`, `testing`, `final_testing`, `closing`, then `finished` or `failed`.
-- The fleet port writes the live seats and seat hours at each poll ([[reuse-run-harness-fleet]]). Nothing is written during a test run.
+- The fleet port writes the live seats, seat hours and token figures at each poll ([[reuse-run-harness-fleet]]). Nothing is written during a test run.
 - A run that fails ends `failed` with the harness error code, or the exception's type name.
 
 ## Don't

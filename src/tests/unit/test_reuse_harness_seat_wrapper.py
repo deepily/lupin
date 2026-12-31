@@ -567,6 +567,16 @@ def test_a_count_that_is_not_a_whole_number_of_zero_or_more_is_left_out():
     assert totals == { "input_tokens" : 1, "cache_creation_input_tokens" : 10, "cache_read_input_tokens" : 100, "output_tokens" : 3, "replies" : 2 }
 
 
+def test_the_usage_verb_reads_no_more_than_the_line_cap_at_a_time( tmp_path, monkeypatch ):
+    # A reply one byte over the cap arrives in two pieces, neither of them a reply.
+    line = reply( "a", 5 )
+    seat_transcript( tmp_path, line )
+    monkeypatch.setattr( wrapper, "LINE_BYTES", len( line.rstrip() ) - 1 )
+    sink = io.BytesIO()
+    wrapper.usage( tmp_path, "run-1", SESSION, None, sink )
+    assert json.loads( sink.getvalue() )[ "replies" ] == 0
+
+
 def test_the_usage_verb_writes_the_totals_of_its_session_and_leaves_no_alarm( tmp_path ):
     seat_transcript( tmp_path, reply( "a", 5 ) + reply( "a", 6 ) )
     before = signal.getsignal( signal.SIGALRM )
