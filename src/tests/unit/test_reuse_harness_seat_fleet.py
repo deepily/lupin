@@ -117,6 +117,37 @@ def test_start_reports_a_spawner_that_refuses_or_a_seat_that_did_not_launch( wor
     with pytest.raises( fleet.Refused, match="did not launch: boom\\?" ): start_in( world, f"{KEY}\n{SIGNIN}\nbrief", spawn=spawned( "failed" ) )
 
 
+def test_start_trusts_its_own_tree_and_no_other_before_it_spawns( world ):
+    config = world.home / ".claude.json"
+    config.write_text( json.dumps( { "userID" : "u", "projects" : { "/other" : { "allowedTools" : [ "x" ] }, str( world.tree ) : { "allowedTools" : [ "y" ] } } } ) )
+    os.chmod( config, 0o640 )
+    seen = []
+
+    def spawn( *args, **kwargs ):
+        seen.append( json.loads( config.read_text() ) )
+        return spawned()( *args, **kwargs )
+
+    start_in( world, f"{KEY}\n{SIGNIN}\nbrief", spawn=spawn )
+    assert seen == [ { "userID" : "u", "projects" : { "/other" : { "allowedTools" : [ "x" ] }, str( world.tree ) : { "allowedTools" : [ "y" ], "hasTrustDialogAccepted" : True } } } ]
+    assert oct( config.stat().st_mode & 0o777 ) == "0o640"
+
+
+def test_the_trust_mark_makes_a_private_file_when_there_is_none( tmp_path ):
+    fleet.trust_tree( tmp_path, tmp_path / "tree" )
+    config = tmp_path / ".claude.json"
+    assert json.loads( config.read_text() ) == { "projects" : { str( tmp_path / "tree" ) : { "hasTrustDialogAccepted" : True } } }
+    assert oct( config.stat().st_mode & 0o777 ) == "0o600"
+
+
+@pytest.mark.parametrize( "content", [ "not json", "[]", '{"projects": []}', '{"projects": {"TREE": 3}}' ] )
+def test_the_trust_mark_refuses_a_file_it_cannot_read_and_leaves_it( world, content ):
+    config = world.home / ".claude.json"
+    config.write_text( content.replace( "TREE", str( world.tree ) ) )
+    before = config.read_text()
+    with pytest.raises( fleet.Refused, match="was not trusted" ): start_in( world, f"{KEY}\n{SIGNIN}\nbrief" )
+    assert config.read_text() == before and not ( world.home / "runs" / "run-1" / "key" ).exists()
+
+
 # ---- the files nobody the seat controls may change ----
 
 def test_a_fixed_file_is_a_plain_file_in_a_chain_the_seat_cannot_write( tmp_path, monkeypatch ):

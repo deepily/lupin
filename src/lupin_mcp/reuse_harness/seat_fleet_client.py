@@ -9,6 +9,7 @@ A transcript is a token that only the transcript verb turns into text, so the ha
 """
 import json
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -16,18 +17,20 @@ from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import session
 from lupin_mcp.reuse_harness.seat_acceptance import BRANCH, LOCAL_REF, run_seat_git
 
-TOKEN_PREFIX = "seat:"
+TOKEN_PREFIX    = "seat:"
+SURPLUS_SECONDS = 120
 
 
 class SeatFleet:
     """Starts, lists, wakes and dismisses a run's seats as the seat account."""
 
-    def __init__( self, seat, run_id, key, password ):
+    def __init__( self, seat, run_id, key, password, clock=time.monotonic ):
         """
         Remember how to reach the seat account.
 
         Requires:
             - seat answers start, seats, wake, dismiss, commits and transcript_text as SeatClient does
+            - clock returns seconds that never go backwards
             - key is the run's sender key and password the run's account password; they leave only on the start verb's input
 
         Ensures:
@@ -39,6 +42,8 @@ class SeatFleet:
         self.password = password
         self.port     = None
         self.known    = {}
+        self.clock    = clock
+        self.surplus_since = None
 
     def start( self, run_id, tree, brief, profile_path ):
         """
@@ -60,11 +65,20 @@ class SeatFleet:
         """
         Return the run's live seats, each with a transcript token in place of a path.
 
+        Ensures:
+            - a surplus of processes younger than SURPLUS_SECONDS is let through, and its age starts over once the counts match
+            - no process is stopped here
+
         Raises:
-            - HarnessError SEAT_FAILED if the seat account runs more claude processes than it has records of, which means a seat hides
+            - HarnessError SEAT_FAILED if the seat account has run more claude processes than it has records of for SURPLUS_SECONDS, which means a seat hides
         """
         records, processes = self.seat.seats( self.run_id )
-        if processes > len( records ): raise err.HarnessError( err.SEAT_FAILED, f"run {self.run_id}: the seat account runs {processes} claude processes and reports {len( records )} seats" )
+        if processes <= len( records ):
+            self.surplus_since = None
+        else:
+            now = self.clock()
+            if self.surplus_since is None: self.surplus_since = now
+            if now - self.surplus_since >= SURPLUS_SECONDS: raise err.HarnessError( err.SEAT_FAILED, f"run {self.run_id}: the seat account runs {processes} claude processes and reports {len( records )} seats" )
         self.known = { record[ "session_id" ] : record for record in records }
         return [ dict( record, transcript_path=f"{TOKEN_PREFIX}{record[ 'session_id' ]}" ) for record in records ]
 
