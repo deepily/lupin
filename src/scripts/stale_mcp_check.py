@@ -49,6 +49,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert( 0, os.path.join( os.path.dirname( os.path.abspath( __file__ ) ), "lib" ) )
+from epoch_text import format_epoch
+
 MCP_SCRIPT_NAME = "cosa_voice_mcp.py"
 MCP_MODULE_NAME = "lupin_mcp.cosa_voice_mcp"
 
@@ -419,30 +422,6 @@ def census( proc_root="/proc", self_pid=None, pane_lister=None, clk_tck=None, no
             "stale"         : bool( newer ),
         } )
     return sorted( records, key=lambda r: r[ "pid" ] )
-
-
-def format_epoch( epoch ):
-    """
-    Render an epoch as the time a person reads.
-
-    Requires:
-        - epoch is a number
-    Ensures:
-        - returns "YYYY.MM.DD at HH:MM:SS" in the app timezone when LUPIN_ROOT and the configuration can be read
-        - otherwise returns "YYYY.MM.DD at HH:MM:SS UTC"
-    """
-    moment = datetime.datetime.fromtimestamp( epoch, datetime.timezone.utc )
-    in_utc = moment.strftime( "%Y.%m.%d at %H:%M:%S UTC" )
-    root   = os.environ.get( "LUPIN_ROOT" )
-    if root is None: return in_utc
-    source = os.path.join( root, "src" )
-    if source not in sys.path: sys.path.insert( 0, source )
-    try:
-        from cosa.config.app_timezone import format_app_time
-    except ImportError:
-        return in_utc
-    shown = format_app_time( moment )
-    return in_utc if shown == moment.isoformat() else shown    # the helper gives the ISO form back when it cannot read the zone
 
 
 def render_text( records ):
