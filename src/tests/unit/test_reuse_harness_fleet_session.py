@@ -894,7 +894,9 @@ def test_a_review_that_breaks_a_test_is_woken_with_the_review_and_the_result_unt
     ports.tests.passing[ "fixed" ] = len( TEST_IDS )
     result = harness.run_one( spec(), ports )
     assert result[ "stop" ] == harness.STOP_ALL_PASS and [ run[ "sha" ] for run in ports.tests.runs ] == [ "sha-a", "broken", "fixed" ]
-    assert all( session.FINAL_REVIEW in text for _, _, text in ports.fleet.wakes )
+    texts = [ text for _, _, text in ports.fleet.wakes ]
+    assert [ session.FINAL_REVIEW in text for text in texts ] == [ True, False ]      # a failing result is not led by "every test passes"
+    assert texts[ 1 ].startswith( session.FLEET_RESUME.replace( session.SERVER_TOKEN, URL ) )
 
 
 def test_a_seat_that_commits_nothing_for_the_review_ends_after_two_quiet_stops_on_the_saved_code( make ):

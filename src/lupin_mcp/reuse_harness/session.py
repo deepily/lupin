@@ -733,7 +733,7 @@ class FleetSessions:
 
         Ensures:
             - returns False, changing nothing, when the seats are already dismissed
-            - otherwise the next slice wakes the seat, every later wake carries FINAL_REVIEW too, and the quiet-stop count starts over
+            - otherwise the next slice wakes the seat, later wakes carry FINAL_REVIEW until a test fails, and the quiet-stop count starts over
         """
         if self.closed: return False
         self.review = FINAL_REVIEW

@@ -317,7 +317,9 @@ def _drive( spec, ports, status, test_ids, scored, host ):
                             "server_hit_memory_limit" : peaks[ "limit_hit" ] }
             ports.log.write( _record( spec, config, "verdict", model_id=spec[ "model_id" ], server_commit=spec[ "server_commit" ], seat_hours=seat_hours,
                                       passing_tests=passing, total_tests=len( scored ), host_passing_tests=host_passing, host_tests=len( host ), **slice_times, **documents, **measured ) )
-            if passing == len( scored ) and host_passing == len( host ):
+            all_pass = passing == len( scored ) and host_passing == len( host )
+            if review is not None and not all_pass: ports.session.review = ""    # a failing result must not follow words that say every test passes
+            if all_pass:
                 stop = STOP_ALL_PASS
             elif pilot and measure.guard_reached( started, now, ports.clock.zone ):
                 stop = STOP_GUARD
