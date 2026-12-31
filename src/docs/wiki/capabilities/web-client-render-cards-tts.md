@@ -10,7 +10,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.render.templates.ttsChrome.renderTtsChrome@8b3f948d45
   - src.lupin_app.static.js.multiplexer.render.templates.ttsCardShared.ttsCardIcon@29d2887bde
   - src.lupin_app.static.js.multiplexer.render.templates.ttsCardShared.truncateTtsText@7a76990b12
-  - src.lupin_app.static.js.multiplexer.render.templates.ttsCardShared.ttsCardTime@928d891b1b
+  - src.lupin_app.static.js.multiplexer.render.templates.ttsCardShared.ttsCardTime@7db70c3a41
   - src.lupin_app.static.js.multiplexer.render.templates.ttsActiveCard.renderTtsActiveCard@669d10d239
   - src.lupin_app.static.js.multiplexer.render.templates.ttsMinimizedCard.renderTtsMinimizedCard@8da0911dc7
   - src.lupin_app.static.js.multiplexer.render.templates.ttsPreviewSlider.renderTtsPreviewSlider@96bf9ec810

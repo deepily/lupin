@@ -303,6 +303,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[job-backfill]] — one-time backfill of job-summary.json from existing job records; dry run and force. `lupin_mcp.job_backfill` (job_backfill)
 - [[job-backfill-readers]] — the per-source log and state readers used by the backfill. `lupin_mcp.job_backfill` (job_backfill)
 - [[job-host-snapshot]] — host-side snapshot of crontab, systemd unit state and time zone for the container. `lupin_mcp.host_snapshot` (host_snapshot)
+- [[duplicate-check-build-count]] — counts the duplicate functions in a finished run's client, at saved commits or as is. `lupin_mcp` (duplicate_check_build_count)
 - [[duplicate-check-verdict-lines]] — the fixed verdict line for each finding of a run, and its writer, which amends the triage row and logs the line. `lupin_mcp` (duplicate_check_verdicts)
 - [[duplicate-check-branch-guard]] — the daily check refuses a pinned branch that is stale or gone, exits 3 and alerts with the reinstall command. `lupin_mcp` (duplicate_check_daily)
 - [[duplicate-check-audit]] — queues a known-miss shadow audit for each duplicate the daily check finds, and counts why the rest were not queued. `lupin_mcp` (duplicate_check_audit)

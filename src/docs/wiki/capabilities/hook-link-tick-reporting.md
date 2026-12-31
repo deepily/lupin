@@ -10,7 +10,7 @@ pins:
   - cosa.utils.hook_link_tick.post_json@c9ee83425b
   - cosa.utils.hook_link_tick.post_query@59a641fd22
   - cosa.utils.hook_link_tick.read_findings@a012f52fe0
-  - cosa.utils.hook_link_tick.report_lines@c1bc8ecce5
+  - cosa.utils.hook_link_tick.report_lines@0b46cacc57
   - cosa.utils.hook_link_tick.sentence@bac0d2eb44
   - cosa.utils.hook_link_tick.notify_route@42195f40bf
   - cosa.utils.hook_link_tick.send_notify@0146533d71

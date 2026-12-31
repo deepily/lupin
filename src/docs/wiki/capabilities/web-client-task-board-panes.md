@@ -5,7 +5,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.render.TaskListRenderer.TaskListRendererImpl@1ca7e05b28
   - src.lupin_app.static.js.multiplexer.render.HoldingAreaRenderer.HoldingAreaRendererImpl@aca45b1bcd
   - src.lupin_app.static.js.multiplexer.render.EpicBoardRenderer.EpicBoardRendererImpl@e90326f5ee
-  - src.lupin_app.static.js.multiplexer.render.FinishedTasksRenderer.FinishedTasksRendererImpl@cc016c6fb9
+  - src.lupin_app.static.js.multiplexer.render.FinishedTasksRenderer.FinishedTasksRendererImpl@780b0ff904
   - src.lupin_app.static.js.multiplexer.render.taskVerbs.verbLegality@8816df8745
   - src.lupin_app.static.js.multiplexer.render.taskVerbs.transitionExtras@cbed0f71fd
   - src.lupin_app.static.js.multiplexer.render.epicBoardModel.groupTasksByEpic@0a9a03573f

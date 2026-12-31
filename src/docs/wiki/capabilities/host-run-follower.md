@@ -1,22 +1,16 @@
 ---
 capability: host-run-follower
 pin_algorithm: py3.13.xd4331a/ts5.9.3
-pins:
-  - cosa.agents.host_run_follower.job.HostRunFollowerJob@a5d9fded8f
-  - cosa.agents.host_run_follower.job.HostRunFollowerJob.do_all@287f3c0afa
-  - cosa.agents.host_run_follower.job.HostRunFollowerJob.host@16bb5687a0
-  - cosa.agents.host_run_follower.job.HostRunFollowerJob.last_question_asked@893c1a7cf6
-  - cosa.agents.host_run_follower.job.HostRunFollowerJob.request_cancel@69dd103f98
-  - cosa.agents.host_run_follower.job.HostRunFollowerJob.run_id@64a14146cc
-  - cosa.agents.host_run_follower.job.progress_words@4fcf7263c9
-  - cosa.agents.host_run_follower.job.token_words@2403a324df
-  - cosa.agents.host_run_follower.host_port.HostRunFiles@8164812697
-  - cosa.agents.host_run_follower.host_port.HostRunFiles.read@f61923e934
-  - cosa.agents.host_run_follower.host_port.HostRunFiles.request_start@5fb2e1abbf
-  - cosa.agents.host_run_follower.host_port.HostRunFiles.request_stop@0b13ae8e07
-  - cosa.agents.host_run_follower.host_port.check_order@e879d0d3a7
-  - cosa.agents.host_run_follower.host_port.read_order_file@cb13eccc55
-  - cosa.rest.job_persistence.is_building_reattached_job@036fd487be
+pins: [
+  cosa.agents.host_run_follower.job.HostRunFollowerJob@9e7f537e40, cosa.agents.host_run_follower.job.HostRunFollowerJob.do_all@287f3c0afa,
+  cosa.agents.host_run_follower.job.HostRunFollowerJob.host@16bb5687a0, cosa.agents.host_run_follower.job.HostRunFollowerJob.last_question_asked@893c1a7cf6,
+  cosa.agents.host_run_follower.job.HostRunFollowerJob.request_cancel@69dd103f98, cosa.agents.host_run_follower.job.HostRunFollowerJob.run_id@64a14146cc,
+  cosa.agents.host_run_follower.job.progress_words@42e39a7ab5, cosa.agents.host_run_follower.job.token_words@2403a324df, cosa.agents.host_run_follower.host_port.HostRunFiles@8164812697,
+  cosa.agents.host_run_follower.host_port.HostRunFiles.read@f61923e934, cosa.agents.host_run_follower.host_port.HostRunFiles.request_start@5fb2e1abbf,
+  cosa.agents.host_run_follower.host_port.HostRunFiles.request_stop@0b13ae8e07, cosa.agents.host_run_follower.host_port.check_order@e879d0d3a7,
+  cosa.agents.host_run_follower.host_port.read_order_file@cb13eccc55, cosa.rest.job_persistence.is_building_reattached_job@036fd487be, cosa.agents.host_run_follower.job.arm_words@bf27511181,
+  cosa.agents.host_run_follower.job.local_words@60fc5cd797
+]
 ---
 # Host run follower
 
@@ -33,6 +27,7 @@ The queue job that starts one run on the VM host, follows it and cancels it. The
 - A run missing from the heartbeat for a minute, with no end record, is sent a stop so the host cleans up.
 - Cancel writes a stop request at once. The job ends `cancelled` after a clean end record, a refused start, or `nothing_left`.
 - The card is one line: blind arm label, phase, slice, seats, tests and four token figures.
+- Every time a person reads from this job is in the app timezone, as `2026.12.31 at 11:20:36`. That covers the card line, end summary and error notes. The status files stay ISO. `local_words` rewrites the times, and `arm_words` names the arm once.
 
 ## Don't
 - Don't read a silent watcher as a missing run.

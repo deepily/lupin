@@ -5,12 +5,12 @@ pins:
   - src.lupin_app.static.js.multiplexer.jobs.jobsRender.el@b8269a10a4
   - src.lupin_app.static.js.multiplexer.jobs.jobsRender.runNowBlock@0b8a2f82e9
   - src.lupin_app.static.js.multiplexer.jobs.jobsRender.itemId@e66f8d44b3
-  - src.lupin_app.static.js.multiplexer.jobs.jobsRender.abstractIndicator@70e25c608a
-  - src.lupin_app.static.js.multiplexer.jobs.jobsRender.switchCells@c92d6c920c
+  - src.lupin_app.static.js.multiplexer.jobs.jobsRender.abstractIndicator@94c6c9f6ab
+  - src.lupin_app.static.js.multiplexer.jobs.jobsRender.switchCells@b54ee3a8dd
   - src.lupin_app.static.js.multiplexer.jobs.jobsRender.lineTwo@21ea9c9387
   - src.lupin_app.static.js.multiplexer.jobs.jobsRender.targetLine@d37c501af9
   - src.lupin_app.static.js.multiplexer.jobs.jobsRender.lineThree@723a69985f
-  - src.lupin_app.static.js.multiplexer.jobs.jobsRender.renderJob@43957ed8e6
+  - src.lupin_app.static.js.multiplexer.jobs.jobsRender.renderJob@f582372b12
   - src.lupin_app.static.js.multiplexer.jobs.jobsRender.arrow@cd1868139e
   - src.lupin_app.static.js.multiplexer.jobs.jobsRender.headerRow@4a4e543a3f
   - src.lupin_app.static.js.multiplexer.jobs.jobsRender.renderAccordion@0d959d4ea1

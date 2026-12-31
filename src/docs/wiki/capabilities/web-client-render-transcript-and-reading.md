@@ -18,7 +18,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.render.QaPaneRenderer.anyMetric@64cf0d7bf8
   - src.lupin_app.static.js.multiplexer.render.QaPaneRenderer.QaPaneRendererImpl@67ae81086f
   - src.lupin_app.static.js.multiplexer.render.SubmitJobsPaneRenderer.schedulingOf@5176441fd7
-  - src.lupin_app.static.js.multiplexer.render.SubmitJobsPaneRenderer.SubmitJobsPaneRendererImpl@7eabe9489c
+  - src.lupin_app.static.js.multiplexer.render.SubmitJobsPaneRenderer.SubmitJobsPaneRendererImpl@2e87eb7b7c
 ---
 # Transcript console, reading pane, Q&A pane and submit pane renderers
 
