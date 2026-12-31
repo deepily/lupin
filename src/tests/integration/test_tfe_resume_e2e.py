@@ -261,6 +261,13 @@ def _clean_up( steps ):
     assert not failures, "cleanup failed: " + "; ".join( failures )
 
 
+def _jobs_from_source( source_id ):
+    """List the job_history ids submitted for this source suite id, known to the test or not."""
+    with get_db() as session:
+        field = JobHistory.metadata_json[ "original_args" ][ "source_test_suite_job_id" ].astext
+        return [ row.id_hash for row in session.query( JobHistory.id_hash ).filter( field == source_id ) ]
+
+
 @pytest.fixture
 def stalled_tfe_job( auth_headers ):
     """
@@ -299,7 +306,8 @@ def stalled_tfe_job( auth_headers ):
     try:
         yield seeded
     finally:
-        created = seeded[ "created" ]
+        # A resume POST that timed out after queuing left a job no test recorded.
+        created = sorted( set( seeded[ "created" ] + _jobs_from_source( source ) ) - { id_hash } )
         _clean_up( [ lambda job_id=job_id: _stop_job( job_id, auth_headers ) for job_id in created ]
                    + [ lambda: _delete_rows( created + [ id_hash ] ), lambda: _delete_reports( user[ "email" ], source ) ] )
 
