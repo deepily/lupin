@@ -11,13 +11,18 @@
     }
   },
   "title_card": {
-    "heading": "How the code reuse check works",
+    "heading": "How the code reuse check works:",
     "lines": [
-      "A lookup, a gate and a background check"
+      "\u2060",
+      "A lookup, a gate, and a background check"
     ]
   },
   "closing_card": {
-    "heading": "Look before you write, keep the receipt, and check again later."
+    "heading": "Code reuse:",
+    "lines": [
+      "\u2060",
+      "Look before you write, keep the receipt, and check again periodically"
+    ]
   },
   "misreadings": [
     "the check stops all duplicate code",
