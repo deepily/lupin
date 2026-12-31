@@ -139,6 +139,26 @@ def test_the_trust_mark_makes_a_private_file_when_there_is_none( tmp_path ):
     assert oct( config.stat().st_mode & 0o777 ) == "0o600"
 
 
+@pytest.mark.parametrize( "old", [ None, 0o600 ] )
+def test_the_trust_mark_is_never_written_to_a_file_others_can_read( tmp_path, monkeypatch, old ):
+    config = tmp_path / ".claude.json"
+    if old is not None:
+        config.write_text( "{}" )
+        os.chmod( config, old )
+    moved = []
+    real  = Path.replace
+
+    def replace( source, target ):
+        moved.append( source.stat().st_mode & 0o777 )
+        return real( source, target )
+
+    monkeypatch.setattr( Path, "replace", replace )
+    mask = os.umask( 0 )
+    try: fleet.trust_tree( tmp_path, tmp_path / "tree" )
+    finally: os.umask( mask )
+    assert moved == [ 0o600 ] and config.stat().st_mode & 0o777 == 0o600
+
+
 @pytest.mark.parametrize( "content", [ "not json", "[]", '{"projects": []}', '{"projects": {"TREE": 3}}' ] )
 def test_the_trust_mark_refuses_a_file_it_cannot_read_and_leaves_it( world, content ):
     config = world.home / ".claude.json"

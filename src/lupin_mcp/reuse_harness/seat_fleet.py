@@ -17,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from cosa.utils.atomic_json import load_json_dict, write_json_atomic
+from cosa.utils.atomic_json import load_json_dict, write_bytes_atomic
 from lupin_cli.claude_code.hooks.lib import hook_common
 from lupin_cli.claude_code.hooks.lib import session_bridge
 from lupin_mcp import run_profile
@@ -199,7 +199,7 @@ def trust_tree( home, tree ):
 
     Ensures:
         - the file's entry for tree has hasTrustDialogAccepted true; every other entry and key is kept
-        - the file keeps its mode, and a new file is readable by the account only
+        - the file keeps its mode, a new file is readable by the account only, and no copy is wider while it is written
 
     Raises:
         - Refused, with the file untouched, when it exists and is not the shape of a .claude.json
@@ -211,9 +211,8 @@ def trust_tree( home, tree ):
         data.setdefault( "projects", {} ).setdefault( str( tree ), {} )[ "hasTrustDialogAccepted" ] = True
     except ( AttributeError, TypeError ) as error:
         raise Refused( f"{path} cannot be read as a claude settings file, so the tree was not trusted" ) from error
-    mode = stat.S_IMODE( path.stat().st_mode ) if kept else 0o600
-    write_json_atomic( path, data, indent=2 )
-    os.chmod( path, mode )
+    if not kept: path.touch( mode=0o600 )
+    write_bytes_atomic( path, json.dumps( data, indent=2 ).encode( "utf-8" ), keep_mode=True )
 
 
 def credentials_text( port, password ):
