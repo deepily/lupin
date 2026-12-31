@@ -305,6 +305,10 @@ DETECTED_BUT_DOES_NOT_BREAK = {
         "Measured three ways on 30 December 2026 at ceca88b1b, the three reuse-harness files run together, the `.venv` "
         "symlink moved aside and restored, the interpreter pinned to the main checkout: 236 passed with a `.venv`, "
         "236 passed without, 236 passed with again.",
+    "test_run_unit_tests_missing_named_file.py":
+        "the one `.venv/bin/pytest` is a recording stub the test writes in its own tmp_path tree. "
+        "Measured both ways on 31 December 2026 at 9aafb7ed3: 2 passed with a `.venv` symlink, 2 passed in a "
+        "detached worktree with no `.venv`.",
 }
 
 KNOWN_VENV_PATH_BUILDERS = BREAKS_WITHOUT_VENV | set( DETECTED_BUT_DOES_NOT_BREAK )
