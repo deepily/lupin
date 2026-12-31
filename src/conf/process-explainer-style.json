@@ -13,6 +13,8 @@
     "finding"  : { "fill": "#FDE9C8", "stroke": "#B45309", "stroke_width": 3, "radius": 12, "text": "#7C3A06", "size": 34 },
     "card"     : { "fill": "#FFFFFF", "stroke": "#475569", "stroke_width": 3, "radius": 14, "text": "#1F2328", "size": 38 },
     "person"   : { "fill": "#FFFFFF", "stroke": "#475569", "stroke_width": 3, "radius": 14, "text": "#334155", "size": 34, "icon": 36 },
+    "blackbox" : { "fill": "#111318", "stroke": "#000000", "stroke_width": 3, "radius": 14, "text": "#FFFFFF", "size": 36,
+                   "lit": { "fill": "#111318", "stroke": "#10B981", "stroke_width": 6, "text": "#FFFFFF" } },
     "service"  : { "fill": "#EAF2FB", "stroke": "#1D4ED8", "stroke_width": 3, "radius": 8,  "text": "#1E3A8A", "size": 34 },
     "store"    : { "fill": "#FFF7E0", "stroke": "#A16207", "stroke_width": 3, "radius": 0,  "text": "#713F12", "size": 34, "shape": "cylinder" },
     "process"  : { "fill": "#F3EAFB", "stroke": "#7E22CE", "stroke_width": 3, "radius": 40, "text": "#581C87", "size": 34 },

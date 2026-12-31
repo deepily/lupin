@@ -128,7 +128,7 @@ def test_the_cascaded_review_file_loads_with_the_servers_repos( repo, tmp_path )
 def test_the_cascaded_review_file_holds_what_later_phases_draw_and_check():
     data  = json.loads( open( FIXTURE, encoding="utf-8" ).read() )
     kinds = { place[ "kind" ] for entry in data[ "elements" ].values() for place in entry.values() }
-    assert kinds == set( scenes.PROCESS_KINDS )
+    assert kinds == set( scenes.PROCESS_KINDS ) - { "blackbox" }
     assert [ scene[ "quote" ] for scene in data[ "scenes" ] ] == list( QUOTES )
     assert len( data[ "scenes" ][ 1 ][ "route" ] ) == 12
     cells = [ data[ "elements" ][ name ][ "all-at-once" ][ "column" ] for name in data[ "scenes" ][ 1 ][ "route" ] ]
@@ -283,7 +283,7 @@ REFUSED = {
     "true as a column"      : ( ( "elements", "a", "before", "column" ), True, f"{PLACE}: 'column' must be a whole number, 1 or more" ),
     "place without a column": ( ( "elements", "a", "before", "column" ), 0, f"{PLACE}: 'column' must be a whole number, 1 or more" ),
     "kind"                  : ( ( "elements", "a", "before", "kind" ), "queue",
-                                f"{PLACE}: 'kind' must be one of section, reviewer, cell, finding, card, person, group, service, store, process, outside" ),
+                                f"{PLACE}: 'kind' must be one of section, reviewer, cell, finding, card, person, group, blackbox, service, store, process, outside" ),
     "two_way not a flag"    : ( ( "arrows", "before", 0, "two_way" ), "yes", "arrow 1 in state 'before': 'two_way' must be true or false" ),
     "status unknown"        : ( ( "elements", "a", "before", "status" ), "soon", f"{PLACE}: 'status' must be \"built, switched off\" or \"planned\"" ),
     "arrow status unknown"  : ( ( "arrows", "before", 0, "status" ), "off", "arrow 1 in state 'before': 'status' must be \"built, switched off\" or \"planned\"" ),
