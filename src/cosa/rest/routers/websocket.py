@@ -32,19 +32,18 @@ router = APIRouter(tags=["websocket"])
 #         only if refresh also fails.
 #
 #   4002  Auth failed: session conflict (single-session-per-user policy
-#         displaced this connection). Client shows "Another session has taken
-#         over." banner; does NOT retry.
+#         displaced this connection). Client tells the user that a later
+#         session replaced this one; does not retry.
 #
 #   4003  Auth failed: subscription denied (RBAC reject of one or more
 #         subscribed_events). Reserved for future RBAC enforcement; not
 #         currently emitted by any branch (audio subscriptions are filtered
 #         silently today).
 #
-#         ⚠️ RESERVED SERVER-SIDE IS NOT UNUSED. The clients already speak this
+#         The server only reserves it, but the clients already speak this
 #         code: QueueTransport.ts lists it in PERMANENT_CLOSE_CODES, and
-#         notifications.js renders it "Permission denied for one or more
-#         notification streams." Do not borrow it for an unrelated meaning —
-#         row dc446601 tried, and that is why the supersede code below is 4004.
+#         notifications.js tells the user a subscription was refused. It takes no other
+#         meaning: row dc446601 tried one, and that is why the supersede code below is 4004.
 #
 #   4004  Superseded (row dc446601): a NEWER /ws/queue connection claimed this
 #         socket's ( user_id, device_id ) slot. Permanent — the client must NOT

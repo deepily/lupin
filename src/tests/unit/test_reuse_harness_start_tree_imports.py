@@ -3,6 +3,7 @@ import ast
 import os
 
 from cosa.repo.doc_lint import pool_builder
+from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import start_tree
 from lupin_mcp.reuse_harness import worktree
 
@@ -32,3 +33,13 @@ def test_no_kept_unit_test_imports_a_removed_module():
             else: continue
             broken += [ f"{path} imports {name}" for name in names if name in dotted or name in stems ]
     assert not broken, "add these to start_tree.CLIENT_TOOL_TESTS: " + "; ".join( broken )
+
+
+def test_every_named_description_is_a_tracked_file_that_both_arms_remove():
+    root    = os.environ[ "LUPIN_ROOT" ]
+    tracked = set( pool_builder.run_git( root, [ "ls-files", "-z" ] ).decode( "utf-8" ).split( "\0" )[ :-1 ] )
+    named   = start_tree.CLIENT_DESCRIPTIONS
+    assert named and not [ path for path in named if path not in tracked ], "a renamed file would stay in the start tree"
+    for arm in arms.FIRST_PAIR:
+        start = arms.start_of( arm )
+        assert set( named ) <= set( start_tree.removed_paths( sorted( tracked ), start[ "remove_paths" ], start[ "start" ][ "spared" ] ) )

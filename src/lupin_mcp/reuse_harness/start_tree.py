@@ -49,7 +49,6 @@ EXPERIMENT_WORDS = ( "reuse experiment", "reuse_harness", "experiment-build-task
 EXPERIMENT_KEEP  = ( "src/cosa/agents/test_suite/repo_gates.py",
                      "src/lupin_mcp/daily_test_promotion.py", "src/lupin_mcp/gcloud_login_check.py", "src/lupin_mcp/host_snapshot.py",
                      "src/cosa/repo/duplicate_check/__init__.py",
-                     "src/tests/unit/test_tfe_to_cc_phase3_live_harness.py",
                      "src/tests/unit/test_venv_dependent_tests_are_declared.py", "src/tests/unit/gate-reachability-allowlist.json",
                      "src/tests/unit/test_reuse_behaviour.py", "src/tests/unit/test_reuse_outcome.py", "src/tests/unit/test_reuse_refusals.py" )
 
@@ -154,6 +153,37 @@ CLIENT_TOOL_TESTS = ( "test_ab_visual_report_classify", "test_agent_select_contr
                       "test_visual_aa_scatter_tolerant", "test_visual_content_shift", "test_visual_forgiven_count", "test_visual_height_tolerance",
                       "test_visual_pixel_comparator_strictness", "test_visual_pixel_tolerance" )
 
+# Pages, records, a script and tests that say how the original client looks or behaves, or list its source files (Rick, 31 December 2026).
+CLIENT_DESCRIPTIONS = (
+    "bug-fix-queue.md",
+    "src/docs/decisions/2026.04.30-cc-session-selector-strip-and-focus-mode.md",
+    "src/docs/decisions/2026.09.27-cc-transcript-console-live-stream.md",
+    "src/docs/wiki/capabilities/web-client-shared-helpers.md",
+    "src/docs/wiki/capabilities/process-explainer-viewer.md",
+    "src/docs/wiki/capabilities/quiet-workers-by-default.md",
+    "src/docs/wiki/capabilities/rest-cron-job-switches.md",
+    "src/docs/websocket-configuration.md",
+    "src/scripts/tfe_to_cc_phase3_live.py",
+    "src/tests/smoke/test_tfe_error_capture_smoke.py",
+    "src/tests/unit/test_the_card_and_the_gate_agree_about_silence.py",
+    "src/tests/unit/test_reuse_needset_judge_probe.py",
+    "src/tests/unit/test_broadcast_ack_type_spellings_agree.py",
+    "src/tests/unit/test_task_body_overlay_cache_bust.py",
+    "src/tests/unit/test_both_clients_answers_read_back_the_same.py",
+    "src/tests/unit/test_queue_subscriptions_survive_the_audio_socket.py",
+    "src/tests/unit/test_task_row_state_controls.py",
+    "src/tests/unit/test_the_fleet_size_dial_serves_the_key_not_a_constant.py",
+    "src/tests/unit/test_manager_pull_defaults_to_off.py",
+    "src/tests/unit/test_the_task_list_page_shortens_the_holding_area_note.py",
+    "src/tests/unit/test_the_ui_verb_vocabulary_matches_the_store.py",
+    "src/tests/unit/test_closed_vs_new_counts.py",
+    "src/tests/unit/test_no_batch_door_for_task_verbs.py",
+    "src/tests/unit/test_no_manager_batches.py",
+    "src/tests/unit/test_a_promoted_row_is_not_asked_about_twice.py",
+    "src/tests/unit/test_tfe_to_cc_changes_artifact.py",
+    "src/tests/unit/test_tfe_to_cc_phase3_live_harness.py",
+)
+
 # The current web client is what an arm builds, so no arm keeps a test, fixture, test page or page about it (Rick, 31 December 2026).
 CLIENT_PATHS = ( "src/tests/unit/multiplexer", "src/tests/unit/notifications_js", "src/tests/unit/shared", "src/tests/unit/nav",
                  "src/tests/unit/broadcast_panel_js", "src/tests/unit/hybrid_tts_js", "src/tests/unit/background_jobs_js", "src/tests/unit/cron_jobs_js",
@@ -162,7 +192,7 @@ CLIENT_PATHS = ( "src/tests/unit/multiplexer", "src/tests/unit/notifications_js"
                  "src/tests/*.html", "src/tests/smoke/test_multiplexer_*", "src/tests/websocket_smoke/test_multiplexer_transport.py",
                  "src/scripts/build-*.sh", "src/scripts/check_bundle_freshness.py", "src/docs/lupin-mpa-frontend-architecture",
                  "src/docs/plan-stubs", "src/docs/rnd-ledger.tsv",
-                 "io/test-suite", "io/phase2" ) + tuple( f"src/tests/unit/{name}.py" for name in CLIENT_TOOL_TESTS )
+                 "io/test-suite", "io/phase2" ) + tuple( f"src/tests/unit/{name}.py" for name in CLIENT_TOOL_TESTS ) + CLIENT_DESCRIPTIONS
 
 # A text search reads no picture, so every picture, video, PDF and archive leaves every arm, and a start that keeps one is refused.
 # The server and the sign-in pages need none of them, so the keep list is empty.
@@ -180,7 +210,7 @@ CAPABILITY_DIR  = WIKI_DIR + "capabilities/"
 # the server's generated API reference and the acceptance tests. Server tests pass by SERVER_IMPORT, not by this list.
 CLIENT_KEEP = ( "src/cosa/rest/*", "src/cosa/agents/*", "src/cosa/repo/*", "src/cosa/utils/*", "src/lupin_app/*.py", "src/lupin_cli/*", "src/lupin_mcp/*",
                 "src/conf/*", "docker/*", "package.json", "tsconfig*.json", ".stylelintrc.json", "src/docs/fastapi/*",
-                "src/scripts/cloud-run-validate.sh", "src/scripts/tfe_to_cc_phase3_live.py",
+                "src/scripts/cloud-run-validate.sh",
                 "src/scripts/loc-analysis/count.py",    # a line counter that skips the vendored script folder
                 ACCEPTANCE_DIR + "*" )
 
