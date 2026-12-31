@@ -11,16 +11,16 @@ pins:
   - cosa.repo.doc_lint.doc_metrics.build_dashboard@69467bec77
   - cosa.repo.doc_lint.doc_metrics.shown_rate@b22cc70710
   - cosa.repo.doc_lint.doc_metrics.dashboard_table@69296afa05
-  - cosa.repo.doc_lint.doc_metrics.render_dashboard@04f7441633
+  - cosa.repo.doc_lint.doc_metrics.render_dashboard@73f60d7ae1
   - cosa.repo.doc_lint.doc_metrics.rows_block@fa0f46247a
   - cosa.repo.doc_lint.doc_metrics.page_packages@445052e704
   - cosa.repo.doc_lint.doc_metrics.rise_line@bb621149bc
-  - cosa.repo.doc_lint.doc_metrics.check_dashboard@4b19226c0e
+  - cosa.repo.doc_lint.doc_metrics.check_dashboard@95b19ff7d2
   - cosa.repo.doc_lint.doc_metrics.dashboard_main@b9114e9ce6
 ---
 # Doc-lint metrics dashboard
 
-The documentation metrics page, `src/docs/doc-metrics-dashboard.md`, has one row per swept directory. The check refuses a row whose compared values rose. It is step two of the doclint gate.
+The documentation metrics page, `src/docs/doc-metrics-dashboard.md`, has one row per swept directory. The check refuses a row whose compared values rose, and a row name that is on the page twice. It is step two of the doclint gate.
 
 ## Building the rows
 - `swept_at` lists swept files at a revision or in the working tree. `dashboard_rows` groups them so each file sits in exactly one directory row, and a row is a `package` when its directory holds an `__init__.py`.

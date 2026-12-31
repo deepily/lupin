@@ -34,14 +34,14 @@
 #
 # Exit codes: 0 clean, 1 a finding remains or the dashboard check failed, 2 nothing was checked,
 # 3 no interpreter. The dashboard check's own codes map like this: 0 passes; 1 (a value rose)
-# and 3 (a row is missing or the page names another before commit) are exit 1 here; 2 (could not
+# and 3 (a row is missing or listed twice, or the page names another before commit) are exit 1 here; 2 (could not
 # check) is exit 2 here; 4 (only the numbers on the page are stale) passes, with the check's
 # warning line printed and the regenerate command repeated in the last line.
 #
 # The summary block. With --tree it is the docstring step's own: the unit is files. On the whole
 # tree the docstring step's four lines are printed under other names, and one block follows whose
 # unit is the swept files plus two, one for the dashboard check and one for the export check. Errors
-# there is the findings plus the lines the dashboard check printed for a rise, a missing row or a
+# there is the findings plus the lines the dashboard check printed for a rise, a missing or repeated row or a
 # stale page, plus the problems the export check printed.
 # TestSuiteJob reads a run with no summary block as not executed, never as passed, so a run
 # that could not check prints none.
@@ -193,7 +193,7 @@ if [ "$DRC" -ne 0 ] && [ "$DRC" -ne 4 ]; then
     DASH_FAILED=1
     DASH_WORD="failed"
 fi
-DASH_LINES="$( grep -c '^\(ROSE\|MISSING\|STALE\) ' "$DASH_REPORT" )"
+DASH_LINES="$( grep -c '^\(ROSE\|MISSING\|REPEATED\|STALE\) ' "$DASH_REPORT" )"
 
 echo "=========================================================================="
 echo "Documentation lint gate, step 3: the export check"
