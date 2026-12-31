@@ -12,7 +12,7 @@ A spoken request for an explainer is matched by phrase, ahead of the router, bec
 
 ## The rule
 - `classify` asks nothing. It returns `start`, `ask_kind` or `pass_through` as an `Outcome` with a topic when one was given.
-- `start` needs a request naming video, process and explainer. Any other request for an explainer is `ask_kind`.
+- `start` needs a request saying "video process explainer" or "process explainer video". Any other request for an explainer is `ask_kind`.
 - Only openers and ways of asking may precede the verb. Only courtesy or a topic may follow the noun; anything else passes through, a podcast included.
 - `resolve` asks what is missing. It returns `start`, `explainer_podcast`, `pass_through` or `nothing`.
 - Silence, "Neither", an unknown option and a declining answer all give `nothing`.
