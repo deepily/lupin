@@ -1,7 +1,7 @@
 {
   "title": "Your PR is a postmortem",
   "explainer": "lupin/src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-the-pr-is-a-postmortem.md",
-  "target_seconds": 185,
+  "target_seconds": 210,
   "grid": {
     "columns": 7,
     "rows": 4,
@@ -549,6 +549,51 @@
         "width": 1,
         "height": 1
       }
+    },
+    "adversarial": {
+      "after": {
+        "column": 1,
+        "row": 1,
+        "label": "Adversarial plan and build",
+        "kind": "section",
+        "width": 2,
+        "height": 1
+      }
+    },
+    "yolo": {
+      "after": {
+        "column": 1,
+        "row": 3,
+        "label": "YOLO run",
+        "kind": "finding",
+        "width": 2,
+        "height": 1
+      }
+    },
+    "platform": {
+      "after": {
+        "column": 4,
+        "row": 1,
+        "label": "Experiment Platform",
+        "kind": "blackbox",
+        "width": 3,
+        "height": 3,
+        "detail": [
+          "Lupin AF with New Kernel",
+          "(RealSoonNow)",
+          "for AGY and Jetski"
+        ]
+      }
+    },
+    "outcomes": {
+      "after": {
+        "column": 7,
+        "row": 2,
+        "label": "Outcomes: TBD",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
     }
   },
   "arrows": {
@@ -695,6 +740,21 @@
         "name": "s-r",
         "from": "spec",
         "to": "checkers"
+      },
+      {
+        "name": "a-p",
+        "from": "adversarial",
+        "to": "platform"
+      },
+      {
+        "name": "y-p",
+        "from": "yolo",
+        "to": "platform"
+      },
+      {
+        "name": "p-o",
+        "from": "platform",
+        "to": "outcomes"
       },
       {
         "name": "i-a",
@@ -1222,6 +1282,54 @@
       ]
     },
     {
+      "name": "the-claim",
+      "motion": "build",
+      "state": "after",
+      "shows": [
+        "adversarial",
+        "yolo",
+        "platform",
+        "outcomes"
+      ],
+      "quote": "The aim is to prove that with experiments.",
+      "lines": [
+        {
+          "text": "The charts show where attention goes; on their own, they do not prove that the code is better."
+        },
+        {
+          "text": "Our claim is that it is better: an adversarial plan and build beats a YOLO run any day of the week.",
+          "on": [
+            "adversarial",
+            "yolo"
+          ]
+        },
+        {
+          "text": "We want to prove that with experiments.",
+          "on": [
+            "platform"
+          ]
+        },
+        {
+          "text": "So Lupin is being ported to a new kernel that can run AGY and Jetski.",
+          "on": [
+            "platform"
+          ]
+        },
+        {
+          "text": "It arrives RealSoonNow, which every software developer knows is a precise unit of time.",
+          "on": [
+            "platform"
+          ]
+        },
+        {
+          "text": "The experiment, the outcomes and the explainer videos, TBD.",
+          "on": [
+            "outcomes"
+          ]
+        }
+      ]
+    },
+    {
       "name": "the-pr-is-a-postmortem",
       "motion": "build",
       "state": "after",
@@ -1244,14 +1352,6 @@
       ],
       "quote": "The pull request survives as a record of what merged.",
       "lines": [
-        {
-          "text": "The charts show where attention goes; they do not prove that the code is better.",
-          "on": [
-            "plan",
-            "att-plan",
-            "att-use"
-          ]
-        },
         {
           "text": "A background check for duplicate code also runs off to the side, and it gets a video of its own.",
           "on": [
