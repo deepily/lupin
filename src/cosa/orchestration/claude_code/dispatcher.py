@@ -89,6 +89,7 @@ class Task:
     max_turns: int = 50
     timeout_seconds: int = 3600
     working_dir: str = None  # Will default to LUPIN_ROOT if not specified
+    disallowed_tools: tuple = ()      # tool patterns a bounded run is refused, such as "Bash(git commit:*)"
 
     def __post_init__( self ):
         """Set working_dir from LUPIN_ROOT if not specified."""
@@ -281,6 +282,7 @@ class ClaudeCodeDispatcher:
             "--verbose",  # Required when using stream-json with -p
             "--max-turns", str( task.max_turns )
         ]
+        if task.disallowed_tools: cmd += [ "--disallowedTools", ",".join( task.disallowed_tools ) ]
 
         start_time = datetime.now()
         final_result = None

@@ -36,6 +36,8 @@ from cosa.rest.v2.trace import StageTrace
 
 from lupin_cli.notifications.notify_user_async import notify_user_async
 from lupin_cli.notifications.notify_user_sync import notify_user_sync
+from cosa.rest.v2 import explainer_phrases
+from cosa.rest.v2.explainer_front_door import ExplainerCards
 from lupin_cli.notifications.notification_models import AsyncNotificationRequest, NotificationRequest, ResponseType
 
 
@@ -69,6 +71,9 @@ REJECTION_EMPTY    = "Question cannot be empty"
 REJECTION_TOO_LONG = "Question too long (max 1000 characters)"
 REJECTION_INVALID  = "Question contains invalid content"
 
+
+VIDEO_EXPLAINER_COMMAND = "agent router go to video process explainer"
+PODCAST_COMMAND         = "agent router go to podcast generator"
 
 class AskFlow:
     """Runs one v2 request through the four branches and returns a result dict.
@@ -187,6 +192,11 @@ class AskFlow:
             self._speak( trace, reason, None, ctx )
             return self._emit( trace, path="rejected", status="rejected", route_reason=route_reason,
                                answer=reason, answer_raw=None, command=None, ctx=ctx )
+
+        # 0b — explainer requests are matched by phrase, ahead of the router: no model is trained for them.
+        explainer = explainer_phrases.classify( question )
+        if explainer.kind != explainer_phrases.PASS_THROUGH:
+            return self._ask_explainer( trace, explainer, question, ctx, interactive )
 
         # 1 — router, BEFORE the cache. Rick ruled the order on 2026-08-20: route first,
         # then look up. With the lookup first the flow held no command at lookup time, so
@@ -509,6 +519,41 @@ class AskFlow:
         args, scheduled_at, monopolize = self._split_queue_directives( extraction.final_args )
         return self._submit_agentic( trace, spec, command, args, question, ctx,
                                      scheduled_at, monopolize, None )
+
+    def _ask_explainer(
+        self, trace: StageTrace, explainer: Any, question: str, ctx: tuple, interactive: bool,
+    ) -> dict:
+        """
+        Ask what an explainer request left open, then start what was chosen.
+
+        Requires:
+            - explainer is what explainer_phrases.classify returned for question, and is not a pass-through
+
+        Ensures:
+            - a video starts the video explainer job, and a podcast goes to the podcast generator as an explainer
+            - with nobody to ask (interactive is false) an open question is returned and nothing starts
+            - silence or a refusal on either card starts nothing
+        """
+        trace.set( "explainer_phrase", explainer.kind )
+        if not interactive and ( explainer.kind == explainer_phrases.ASK_KIND or explainer.topic is None ):
+            asked = explainer_phrases.KIND_QUESTION if explainer.kind == explainer_phrases.ASK_KIND else explainer_phrases.TOPIC_QUESTION
+            return self._emit( trace, path="needs_input", status="needs_input", route_reason="explainer_needs_input",
+                               answer=asked, answer_raw=None, command=None, ctx=ctx )
+
+        cards   = ExplainerCards( self.confirmer, ctx[ 1 ] )
+        outcome = explainer_phrases.resolve( question, cards.choose, cards.ask_topic )
+        if outcome.kind == explainer_phrases.START:
+            return self._submit_agentic( trace, resolve_agentic( VIDEO_EXPLAINER_COMMAND ), VIDEO_EXPLAINER_COMMAND,
+                                         { "topic": outcome.topic }, question, ctx )
+        if outcome.kind == explainer_phrases.PODCAST:
+            topic    = ( outcome.topic or "" ).replace( '"', "" )
+            raw_args = 'script_type="explainer"' + ( f' topic="{topic}"' if topic else "" )
+            return self._ask_agentic( trace, resolve_agentic( PODCAST_COMMAND ), PODCAST_COMMAND,
+                                      raw_args, question, ctx, interactive )
+        answer = "Okay, nothing was started."
+        self._speak( trace, answer, None, ctx )
+        return self._emit( trace, path="rejected", status="rejected", route_reason="explainer_not_started",
+                           answer=answer, answer_raw=None, command=None, ctx=ctx )
 
     def _submit_agentic(
         self, trace: StageTrace, spec: Any, command: str, args: dict,

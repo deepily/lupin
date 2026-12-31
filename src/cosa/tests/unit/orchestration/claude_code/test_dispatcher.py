@@ -827,3 +827,19 @@ def test_run_bounded_real_cli_max_turns_result_line_names_the_subtype_and_the_er
     assert res.success is False and res.exit_code == 1
     assert "error_max_turns" in res.error
     assert "Reached maximum number of turns (1)" in res.error
+
+
+@pytest.mark.parametrize( "refused,flag", [ ( (), None ), ( ( "Bash(git commit:*)", "Bash(git push:*)" ), "Bash(git commit:*),Bash(git push:*)" ) ] )
+def test_run_bounded_refuses_the_tools_the_task_names( lupin_root, monkeypatch, refused, flag ):
+    """A task's disallowed tools reach the command line; a task naming none adds no flag."""
+    seen = []
+
+    async def _spawn( *cmd, **kwargs ):
+        seen.extend( cmd )
+        return _FakeAsyncProcess( [], returncode=0 )
+
+    monkeypatch.setattr( disp.asyncio, "create_subprocess_exec", _spawn )
+    asyncio.run( _make_dispatcher( on_message=lambda tid, data: None )._run_bounded( _bounded_task( disallowed_tools=refused ) ) )
+    assert "--max-turns" in seen
+    if flag is None: assert "--disallowedTools" not in seen
+    else: assert seen[ seen.index( "--disallowedTools" ) + 1 ] == flag
