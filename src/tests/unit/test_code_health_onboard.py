@@ -10,6 +10,7 @@ the real script, run as a subprocess. Installing cron lines stays a person's act
 
 Venue: :7999-eligible. No server, no network, every write under tmp_path.
 """
+import argparse
 import hashlib
 import io
 import json
@@ -21,6 +22,7 @@ import pytest
 
 import cosa.utils.util as cu
 from cosa.repo import code_health_settings as chs
+from cosa.repo.symindex.errors import DependencyMissing
 from cosa.rest import job_registry
 from lupin_mcp import code_health_onboard as ob
 from lupin_mcp import fleet_cap_ini_io as ini_io
@@ -812,6 +814,7 @@ def test_a_host_dry_run_lists_the_committed_keys_and_switches( world, tmp_path )
     assert _settings( lupin, demo, "--switches", "on" )[ 0 ] == ob.EXIT_OK
     ( tmp_path / "projects-data" ).mkdir()
     out = _host( lupin, demo, "--dry-run" )[ 1 ]
+    assert "already committed, not written by this part:\n" in out and "not listed:" not in out
     assert "key: external repo demo jev token limit = 1000" in out
     assert "switch: cron job duplicate-check-demo enabled = true" in out and "switch: cron job shadow-audit-demo enabled = false" in out
     assert "index: " in out
@@ -851,7 +854,7 @@ def test_a_missing_tool_and_an_unparsed_file_are_named( world, monkeypatch ):
         assert os.path.isdir( dart_data_root )
         return found
     monkeypatch.setattr( "cosa.repo.symindex.build.collect", collect )
-    lines = ob.index_report( "demo", str( demo ), lambda key: "" )
+    lines = ob.build_index_report( "demo", str( demo ), lambda key: "" )
     assert "index: these tools are missing, so their files are not counted: node" in lines
     assert "index: 1 files do not parse and are not counted: x.py" in lines
     assert not os.path.exists( seen[ 0 ] ), "the Dart scratch folder is temporary"
@@ -861,7 +864,7 @@ def test_an_index_that_cannot_be_collected_is_said_and_not_raised( world, monkey
     _, demo = world
     def collect( spec, dart_data_root=None ): raise RuntimeError( "node broke" )
     monkeypatch.setattr( "cosa.repo.symindex.build.collect", collect )
-    assert ob.index_report( "demo", str( demo ), lambda key: "" ) == [ "index: nothing was counted: RuntimeError: node broke" ]
+    assert ob.build_index_report( "demo", str( demo ), lambda key: "" ) == [ "index: nothing was counted: RuntimeError: node broke" ]
 
 
 def test_collect_builds_the_dart_extractor_where_it_is_told( world, tmp_path, monkeypatch ):
@@ -874,3 +877,56 @@ def test_collect_builds_the_dart_extractor_where_it_is_told( world, tmp_path, mo
     monkeypatch.setattr( dart_extractor, "extract_dart", lambda root, files, data_root, unparsed=None: seen.append( data_root ) or [ ] )
     found = build.collect( sym_spec.IndexSpec( demo, "demo", [ ], [ ], [ demo / "lib" ], demo, set() ), dart_data_root=str( tmp_path / "scratch" ) )
     assert seen == [ str( tmp_path / "scratch" ) ] and found[ "symbols" ] == [ ]
+
+
+@pytest.mark.parametrize( "error", [ DependencyMissing( "analyzer" ), subprocess.TimeoutExpired( "dart", 1 ) ] )
+def test_a_missing_dart_package_or_a_slow_tool_is_said_and_not_raised( world, monkeypatch, error ):
+    _, demo = world
+    def collect( spec, dart_data_root=None ): raise error
+    monkeypatch.setattr( "cosa.repo.symindex.build.collect", collect )
+    lines = ob.build_index_report( "demo", str( demo ), lambda key: "" )
+    assert len( lines ) == 1 and lines[ 0 ].startswith( f"index: nothing was counted: {type( error ).__name__}" )
+
+
+@pytest.mark.parametrize( "held", [ "/elsewhere", None ] )
+def test_the_count_ignores_and_then_restores_the_dart_scratch_variable( world, monkeypatch, held ):
+    _, demo = world
+    if held is None: monkeypatch.delenv( "LUPIN_DART_SCRATCH_DIR", raising=False )
+    else: monkeypatch.setenv( "LUPIN_DART_SCRATCH_DIR", held )
+    seen = [ ]
+    def collect( spec, dart_data_root=None ):
+        seen.append( os.environ.get( "LUPIN_DART_SCRATCH_DIR" ) )
+        return { "symbols": [ ], "all_symbols": [ ], "missing": [ ], "unparsed": [ ] }
+    monkeypatch.setattr( "cosa.repo.symindex.build.collect", collect )
+    ob.build_index_report( "demo", str( demo ), lambda key: "" )
+    assert seen == [ None ] and os.environ.get( "LUPIN_DART_SCRATCH_DIR" ) == held
+
+
+def test_a_configured_folder_that_does_not_exist_is_named( world ):
+    lupin, demo = world
+    _code( demo )
+    out = _onboard( lupin, list( ARGS ) + [ "--dry-run", "--set", "index source dirs=tol", "--set", "index test dirs=nope" ] )[ 1 ]
+    assert "index: `index source dirs` names 'tol', which is not a folder in the checkout" in out
+    assert "index: `index test dirs` names 'nope', which is not a folder in the checkout" in out
+    out = _onboard( lupin, list( ARGS ) + [ "--dry-run", "--set", "index source dirs=tool" ] )[ 1 ]
+    assert "which is not a folder" not in out
+
+
+def test_the_hooks_default_does_not_depend_on_which_flag_is_registered_first( world, monkeypatch ):
+    lupin, _ = world
+    real = argparse._ActionsContainer.add_argument
+    def add_argument( self, *flags, **kw ):
+        if kw.get( "dest" ) == "wants_hooks": kw[ "default" ] = True
+        return real( self, *flags, **kw )
+    monkeypatch.setattr( argparse._ActionsContainer, "add_argument", add_argument )
+    out = _onboard( lupin, list( ARGS ) + [ "--dry-run" ] )[ 1 ]
+    assert "hooks: not installed; pass --hooks to install them" in out
+
+
+def test_a_dry_run_says_what_it_does_not_list_or_write( world, tmp_path ):
+    lupin, _ = world
+    out = _onboard( lupin, list( ARGS ) + [ "--dry-run" ] )[ 1 ]
+    assert "not listed: the LUPIN_REUSE_REVIEW_EXTRA_ROOTS entry added to each server, and the content of the registry rows" in out
+    out = _settings( lupin, tmp_path / "vm" / "demo", "--dry-run" )[ 1 ]
+    assert "not listed: the content of the registry rows\n" in out and "EXTRA_ROOTS" not in out
+    assert "already committed" not in out

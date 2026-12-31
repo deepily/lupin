@@ -1,7 +1,7 @@
 """
 Measure a repository's documentation backlog before its documentation gates block.
 
-    python -m cosa.repo.doc_lint.backlog <checkout>
+    PYTHONPATH=src python -m cosa.repo.doc_lint.backlog <checkout>
 
 It reports docstring findings and Markdown findings by rule, and the number of missing docstrings. It writes nothing
 and calls no model. The files are the git-tracked ones the linters judge, so test files and `rnd` folders are not
@@ -66,7 +66,7 @@ def count_missing( root ):
     return missing, files, unread
 
 
-def measured_at( root ):
+def read_measured_commit( root ):
     """
     Name the commit a measurement was taken on.
 
@@ -81,7 +81,7 @@ def measured_at( root ):
         - RuntimeError when root is not a git tree or has no commit
     """
     sha = range_gate.git( root, "rev-parse", "HEAD" ).strip()
-    return f"{sha} plus uncommitted changes" if range_gate.git( root, "status", "--porcelain", "--untracked-files=no" ).strip() else sha
+    return f"{sha} plus uncommitted changes" if range_gate.git( root, "--no-optional-locks", "status", "--porcelain", "--untracked-files=no" ).strip() else sha
 
 
 def main( argv=None, out=None, words_root=None ):
@@ -107,7 +107,7 @@ def main( argv=None, out=None, words_root=None ):
     root   = parser.parse_args( argv ).checkout
     words  = words_root or cu.get_project_root()
     try:
-        lines = [ f"documentation backlog of {root} at {measured_at( root )}" ]
+        lines = [ f"documentation backlog of {root} at {read_measured_commit( root )}" ]
         for suffix, word, linter in LINTERS:
             found = lint_findings( root, suffix, linter, words )
             lines.append( f"{word} findings: {len( found )} in {len( { f[ 'path' ] for f in found } )} files" )

@@ -3,9 +3,9 @@ capability: code-health-onboarding
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.code_health_onboard.OnboardRefused@f2f22eb5a6
-  - lupin_mcp.code_health_onboard.main@284cbbdd8a
-  - lupin_mcp.code_health_onboard.plan@971e21d8aa
-  - lupin_mcp.code_health_onboard.plan_host@d0257e5b98
+  - lupin_mcp.code_health_onboard.main@b8547cd500
+  - lupin_mcp.code_health_onboard.plan@41978a1404
+  - lupin_mcp.code_health_onboard.plan_host@4328b95188
   - lupin_mcp.code_health_onboard.check_name@d24dda5d6d
   - lupin_mcp.code_health_onboard.check_values@a04663b5bb
   - lupin_mcp.code_health_onboard.planned_values@8de6e74a22
@@ -16,16 +16,16 @@ pins:
   - lupin_mcp.code_health_onboard.last_key@c463ad8e70
   - lupin_mcp.code_health_onboard.apply@074bdcf766
   - lupin_mcp.code_health_onboard.apply_settings@354055f343
-  - lupin_mcp.code_health_onboard.apply_host@190d51da56
+  - lupin_mcp.code_health_onboard.apply_host@e81c412702
   - lupin_mcp.code_health_onboard.write_pairs@58a74bd886
   - lupin_mcp.code_health_onboard.write_atomically@6bb3ab1d4d
   - lupin_mcp.code_health_onboard.final_check@8a2754a2e9
-  - lupin_mcp.code_health_onboard.host_command@e1862f6bf5
+  - lupin_mcp.code_health_onboard.host_command@9e29278f9a
   - lupin_mcp.code_health_onboard.checkout_notes@a2b2e804b0
   - lupin_mcp.code_health_onboard.missing_wiki@0a68ea59dd
   - lupin_mcp.code_health_onboard.voice_failure@e045206ccb
-  - lupin_mcp.code_health_onboard.index_report@35e7fc316c
-  - lupin_mcp.code_health_onboard.dry_run_report@e53c27daa5
+  - lupin_mcp.code_health_onboard.build_index_report@796a7ba660
+  - lupin_mcp.code_health_onboard.build_dry_run_report@42d1e00183
 ---
 # Onboarding a repo to code health
 `python -m lupin_mcp.code_health_onboard <name> --owner --manager --jev-token-limit --ceiling` (`main`); also `--set`, `--checkout`, `--part all|settings|host`, `--hooks`, `--switches`, `--dry-run`. Jobs are written switched off and hooks are not installed unless asked. It installs no cron. Exits: 0 done, 1 refused before any write, 2 stopped partway. `python -m lupin_mcp.code_health_offboard <name>` undoes it: see [[code-health-offboarding]].
@@ -37,4 +37,4 @@ pins:
 - `final_check` reads everything back from disk; `settings` skips it and prints `host_command`, with placeholders for that host's variables.
 - `plan_host` refuses until every key and row is there and the data root's parent folder exists. `plan` in `all` refuses a compose mount outside the data folder this host's jobs write.
 - `checkout_notes` prints what the index reads, a missing wiki and a reuse gate with no `since` commit. `missing_wiki` finds a wiki with no capability page, for which `all` writes the librarian switch `false`; `--switches off`, the default, writes every switch `false`.
-- A dry run prints `dry_run_report`: every key, value, switch, row and folder, then `index_report`'s definition and `test_*` file counts.
+- A dry run prints `build_dry_run_report`: every key, value, switch, row and folder, then `build_index_report`'s definition and `test_*` file counts.
