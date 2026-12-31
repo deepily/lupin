@@ -35,7 +35,7 @@ The check measures the tree again, and a rise is never judged from this page.
 The rows below are compared with a fresh render, and a difference is reported as stale numbers.
 A marker has risen when its rate is higher and its raw count is higher too.
 The check exits 0 when no compared value rose and the rows below are the rows of the tree. It exits 1 when one rose.
-It exits 2 when it could not check. It exits 3 when a row is missing below or this page names another before commit.
+It exits 2 when it could not check. It exits 3 when a row is missing below, a row is there twice, or this page names another before commit.
 It exits 4 when only the numbers below are stale. The merge gate passes on 4 and prints a warning.
 
 ## Rows

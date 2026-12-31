@@ -481,15 +481,37 @@ def test_two_rows_in_another_order_are_stale_numbers( repo ):
     assert text.endswith( "DASHBOARD CHECK PASSED: 5 rows, no compared value rose; the rows on the page are stale.\n" )
 
 
-def test_a_row_printed_twice_is_stale_numbers( repo ):
+def test_a_row_printed_twice_fails_the_check_and_is_named( repo ):
     _dash( repo, "write" )
     lines, n = _row_lines( repo )
     lines.insert( n, lines[ n ] )
     ( repo / PAGE ).write_text( "\n".join( lines ), encoding="utf-8" )
     rc, text = _dash( repo, "check" )
-    assert rc == dm.EXIT_NUMBERS_STALE
-    assert f"WARNING {PAGE}: the rows on the page are those of the tree, in another order or repeated; regenerate with: " in text
-    assert text.count( "WARNING" ) == 1 and "matches the tree" not in text
+    assert rc == dm.EXIT_PAGE_STALE
+    assert f"REPEATED src/app: 2 rows on {PAGE}; regenerate with: " in text
+    assert text.count( "REPEATED" ) == 1 and text.split( "\n" )[ -2 ].startswith( "DASHBOARD CHECK FAILED: " )
+
+
+def test_a_total_row_with_other_numbers_beside_the_total_fails_the_check( repo ):
+    _dash( repo, "write" )
+    lines = _page( repo ).split( "\n" )
+    total = [ n for n, line in enumerate( lines ) if line.startswith( "total " ) ]
+    assert len( total ) == 1
+    lines.insert( total[ 0 ], lines[ total[ 0 ] ].replace( "-> ", "-> 9" ) )
+    ( repo / PAGE ).write_text( "\n".join( lines ), encoding="utf-8" )
+    rc, text = _dash( repo, "check" )
+    assert rc == dm.EXIT_PAGE_STALE
+    assert f"REPEATED total: 2 rows on {PAGE}; regenerate with: " in text
+    assert text.count( "REPEATED" ) == 1
+
+
+def test_a_rows_section_printed_twice_fails_the_check( repo ):
+    _dash( repo, "write" )
+    page = _page( repo )
+    ( repo / PAGE ).write_text( page + "\n" + page[ page.index( "## Rows" ): ], encoding="utf-8" )
+    rc, text = _dash( repo, "check" )
+    assert rc == dm.EXIT_PAGE_STALE
+    assert f"REPEATED src/app: 2 rows on {PAGE}; regenerate with: " in text and f"REPEATED total: 2 rows on {PAGE}; " in text
 
 
 def test_check_exits_3_when_a_tracked_package_has_no_row_on_the_page( repo ):
@@ -628,14 +650,17 @@ MUTANTS = [
     ( "stale_rows = on_page != fresh", "stale_rows = False", "test_check_exits_4_with_a_warning_line_when_a_value_on_the_page_is_not_the_trees" ),
     ( "stale_rows = on_page != fresh", "stale_rows = False", "test_check_exits_4_when_a_docstring_changed_and_the_page_was_not_written_again" ),
     ( "stale_rows = on_page != fresh", "stale_rows = differ > 0", "test_two_rows_in_another_order_are_stale_numbers" ),
-    ( "stale_rows = on_page != fresh", "stale_rows = page_rows != fresh_rows", "test_a_row_printed_twice_is_stale_numbers" ),
+    ( "stale_rows = on_page != fresh", "stale_rows = page_rows != fresh_rows", "test_two_rows_in_another_order_are_stale_numbers" ),
     ( "if differ else ORDER_LINE.format( page, regen ) )", "if True else ORDER_LINE.format( page, regen ) )", "test_two_rows_in_another_order_are_stale_numbers" ),
     ( "except Exception as err:", "except ( RuntimeError, OSError, ValueError ) as err:", "test_an_error_of_any_type_exits_2_and_is_named" ),
     ( "return EXIT_NUMBERS_STALE, lines + [", "return EXIT_PAGE_STALE, lines + [", "test_check_exits_4_with_a_warning_line_when_a_value_on_the_page_is_not_the_trees" ),
     ( "return EXIT_NUMBERS_STALE, lines + [", "return EXIT_OK, lines + [", "test_check_exits_4_when_a_docstring_changed_and_the_page_was_not_written_again" ),
     ( "if stale_rows: lines.append( NUMBERS_LINE.format(", "if False: lines.append( NUMBERS_LINE.format(", "test_check_exits_4_with_a_warning_line_when_a_value_on_the_page_is_not_the_trees" ),
     ( "differ     = max( len( fresh_rows - page_rows ), len( page_rows - fresh_rows ) )", "differ     = len( fresh_rows - page_rows )", "test_a_line_added_to_the_rows_of_the_page_is_stale_numbers_too" ),
-    ( "if rose or missing or stale_base:", "if rose or stale_base:", "test_a_missing_row_is_matched_by_its_whole_name_and_not_by_a_prefix" ),
+    ( "if rose or missing or repeated or stale_base:", "if rose or repeated or stale_base:", "test_a_missing_row_is_matched_by_its_whole_name_and_not_by_a_prefix" ),
+    ( "if rose or missing or repeated or stale_base:", "if rose or missing or stale_base:", "test_a_row_printed_twice_fails_the_check_and_is_named" ),
+    ( "for name in listed if listed.count( name ) > 1 }", "for name in listed[ 1 : -2 ] if listed.count( name ) > 1 }", "test_a_total_row_with_other_numbers_beside_the_total_fails_the_check" ),
+    ( "for part in text.split( \"```text\\n\" )[ 1 : ] ]", "for part in text.split( \"```text\\n\" )[ 1 : 2 ] ]", "test_a_rows_section_printed_twice_fails_the_check" ),
     ( "return ( EXIT_ROSE if rose else EXIT_PAGE_STALE ), lines", "return ( EXIT_ROSE if rose and not missing else EXIT_PAGE_STALE ), lines", "test_a_rise_outranks_a_missing_row_and_both_are_printed" ),
     ( "return ( EXIT_ROSE if rose else EXIT_PAGE_STALE ), lines", "return ( EXIT_ROSE if rose and not stale_rows else EXIT_PAGE_STALE ), lines", "test_check_recomputes_from_the_tree_and_does_not_trust_the_page" ),
     ( "board = build_dashboard( root, args.base, args.head )", "board = build_dashboard( root, args.base )", "test_write_with_a_head_revision_measures_that_commit_and_not_the_tree" ),

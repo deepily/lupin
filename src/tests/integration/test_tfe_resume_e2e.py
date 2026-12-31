@@ -19,7 +19,7 @@ NOT IN SCOPE (requires real user interaction):
   - UI click on "Resume from Checkpoint" button (use Playwright separately)
 
 PRECONDITIONS:
-  - Lupin FastAPI server running at $LUPIN_TEST_BASE_URL (default: http://localhost:7999)
+  - Lupin FastAPI server running at $LUPIN_TEST_BASE_URL (default: http://localhost:8000)
   - LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL + PASSWORD env vars set
   - CoSA submodule committed + server restarted (Phases 1 + 2 code live)
   - feedback_timeout_seconds tunable via INI for stall-forcing
@@ -27,17 +27,25 @@ PRECONDITIONS:
 Cost: ~$0 in dry-run / ~$2-8 in full live with real Claude Agent SDK runs.
 """
 
+import glob
 import os
 import json
 import time
+import uuid
 
 import pytest
 import requests
 
+import cosa.utils.util as cu
+from cosa.rest.db.database import get_db
+from cosa.rest.job_state import JobState
+from cosa.rest.postgres_models import JobHistory, Notification
+
 # time is used by _poll_job_state helper below
 
 
-BASE_URL = os.environ.get( "LUPIN_TEST_BASE_URL", "http://localhost:7999" )
+# The integration server, whose database the seeded row below must be in.
+from .conftest import BASE_URL
 EMAIL    = os.environ.get( "LUPIN_TEST_INTERACTIVE_MOCK_JOBS_EMAIL" )
 PASSWORD = os.environ.get( "LUPIN_TEST_INTERACTIVE_MOCK_JOBS_PASSWORD" )
 
@@ -184,61 +192,158 @@ def test_authentication_required():
 
 
 # ---------------------------------------------------------------------------
-# 4. Happy path (opportunistic) — resume a real stalled TFE job if one exists
+# 4. Happy path — resume a seeded stalled TFE job
 # ---------------------------------------------------------------------------
 
-def test_resume_from_checkpoint_happy_path_if_available( auth_headers ):
+def _delete_queued( queue_name, job_id, auth_headers ):
     """
-    Opportunistic 200-path validation.
+    Delete a job from one in-memory queue.
 
-    Queries job-history for any existing stalled TFE job. If found, exercises
-    POST /api/v2/resume-job (door 6 shape) and asserts the response shape.
-    Skips cleanly if no stalled job is available (the common case on a freshly
-    booted server or after the test DB is reset).
+    Ensures:
+        - returns True when it was there and is gone, False when it was not there
 
-    This test becomes an active assertion once Phase 2's live stall path runs
-    and leaves stalled TFE jobs in job_history.
+    Raises:
+        - AssertionError on any other answer
+    """
+    resp = requests.delete( f"{BASE_URL}/api/queue/{queue_name}/{job_id}", headers=auth_headers, timeout=10 )
+    assert resp.status_code in ( 200, 404 ), f"could not clear {job_id} from {queue_name}: {resp.status_code} {resp.text}"
+    return resp.status_code == 200
+
+
+def _stop_job( job_id, auth_headers, timeout_s=90, sleep_s=1.0 ):
+    """
+    Take a resumed job out of the queues without cutting it off.
+
+    Under a monopolize test run the job is held in todo and never starts. Otherwise it starts
+    at once, and it writes a notification and a report before it reaches done or dead.
+
+    Ensures:
+        - the job is in no queue, and if it had started, it had finished
+
+    Raises:
+        - AssertionError when a started job does not finish within timeout_s
+    """
+    if _delete_queued( "todo", job_id, auth_headers ): return
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if any( [ _delete_queued( name, job_id, auth_headers ) for name in ( "done", "dead" ) ] ): return
+        time.sleep( sleep_s )
+    raise AssertionError( f"job {job_id} did not finish within {timeout_s}s" )
+
+
+def _delete_rows( job_ids ):
+    """Delete the notification and job_history rows of these jobs."""
+    with get_db() as session:
+        session.query( Notification ).filter( Notification.job_id.in_( job_ids ) ).delete( synchronize_session=False )
+        session.query( JobHistory ).filter( JobHistory.id_hash.in_( job_ids ) ).delete( synchronize_session=False )
+
+
+def _delete_reports( email, source_id ):
+    """Delete the report files a resumed job wrote; their names carry its source suite id."""
+    pattern = os.path.join( cu.get_project_root(), "io", "swe-team", "reports", email, f"*{source_id}*" )
+    for path in glob.glob( pattern ): os.remove( path )
+
+
+def _clean_up( steps ):
+    """
+    Run every cleanup step, whether or not an earlier one failed.
+
+    Requires:
+        - steps is a list of zero-argument callables
+
+    Raises:
+        - AssertionError naming every failure, after the last step has run
+    """
+    failures = []
+    for step in steps:
+        try: step()
+        except Exception as e: failures.append( f"{type( e ).__name__}: {e}" )
+    assert not failures, "cleanup failed: " + "; ".join( failures )
+
+
+def _jobs_from_source( source_id ):
+    """List the job_history ids submitted for this source suite id, known to the test or not."""
+    with get_db() as session:
+        field = JobHistory.metadata_json[ "original_args" ][ "source_test_suite_job_id" ].astext
+        return [ row.id_hash for row in session.query( JobHistory.id_hash ).filter( field == source_id ) ]
+
+
+@pytest.fixture
+def stalled_tfe_job( auth_headers ):
+    """
+    Seed one stalled TFE job with a checkpoint, owned by the logged-in user.
+
+    Requires:
+        - the server is on the test database (the conftest asserts it)
+
+    Ensures:
+        - the job resumes as a dry run, so no model is called
+        - yields { "id_hash", "created" }; a test appends each job id its resume creates to "created"
+        - on teardown the seeded job and every created one leave the queues, job_history and notifications
+        - any report file a created job wrote is deleted
+    """
+    me = requests.get( f"{BASE_URL}/auth/me", headers=auth_headers, timeout=10 )
+    me.raise_for_status()
+    user    = me.json()
+    id_hash = f"tfe-{uuid.uuid4().hex[ :8 ]}::{user[ 'email' ]}"
+    source  = f"ts-{uuid.uuid4().hex[ :8 ]}"
+    with get_db() as session:
+        session.add( JobHistory(
+            id_hash         = id_hash,
+            job_type        = "test_fix_expediter",
+            user_id         = user[ "id" ],
+            user_email      = user[ "email" ],
+            session_id      = "tfe-resume-itest",
+            routing_command = "agent router go to test fix expediter",
+            status          = JobState.STALLED.value,
+            question_text   = "Seeded stalled TFE job for the resume test",
+            metadata_json   = {
+                "original_args" : { "dry_run": "yes", "source_test_suite_job_id": source },
+                "checkpoint"    : { "phase_ordinal": 2, "phase_name": "seeded", "resume_count": 0 },
+            },
+        ) )
+    seeded = { "id_hash": id_hash, "created": [] }
+    try:
+        yield seeded
+    finally:
+        # A resume POST that timed out after queuing left a job no test recorded.
+        created = sorted( set( seeded[ "created" ] + _jobs_from_source( source ) ) - { id_hash } )
+        _clean_up( [ lambda job_id=job_id: _stop_job( job_id, auth_headers ) for job_id in created ]
+                   + [ lambda: _delete_rows( created + [ id_hash ] ), lambda: _delete_reports( user[ "email" ], source ) ] )
+
+
+def test_resume_from_checkpoint_happy_path_if_available( auth_headers, stalled_tfe_job ):
+    """
+    The 200 path: a stalled TFE job is listed by job-history and resumes into a new job.
     """
     resp = requests.get(
         f"{BASE_URL}/api/job-history",
-        params  = { "status": "stalled", "limit": 20 },
+        params  = { "status": "stalled", "limit": 100 },
         headers = auth_headers,
         timeout = 10,
     )
     assert resp.status_code == 200, f"job-history query failed: {resp.status_code} {resp.text}"
 
-    body    = resp.json()
-    jobs    = body.get( "jobs", [] )
-    tfe_ids = [ j[ "id_hash" ] for j in jobs if j.get( "id_hash", "" ).startswith( "tfe-" ) ]
+    target_id = stalled_tfe_job[ "id_hash" ]
+    assert target_id in [ j[ "id_hash" ] for j in resp.json()[ "jobs" ] ], "the stalled job is not listed"
 
-    if not tfe_ids:
-        pytest.skip( "No stalled TFE jobs in job_history — run the live test first to seed one" )
-
-    # Exercise the resume endpoint with the most recent stalled TFE job
-    target_id = tfe_ids[ 0 ]
     resume_resp = requests.post(
         f"{BASE_URL}/api/v2/resume-job",
         json    = { "resume_from": target_id },
         headers = auth_headers,
         timeout = 15,
     )
+    assert resume_resp.status_code == 200, f"Unexpected resume response {resume_resp.status_code}: {resume_resp.text}"
 
-    # 200 (resumed) is the expected happy path. Other valid outcomes:
-    #   404 - job was already resumed and is no longer stalled
-    #   500 - factory failed (missing original_args, user not in DB, etc.)
-    assert resume_resp.status_code in ( 200, 404 ), (
-        f"Unexpected resume response {resume_resp.status_code}: {resume_resp.text}"
-    )
-
-    if resume_resp.status_code == 200:
-        data = resume_resp.json()
-        # Response shape contract (ResumeJobResponse in routers/v2_ask.py)
-        assert data[ "status" ]          == "resumed"
-        assert data[ "original_job_id" ] == target_id
-        assert data[ "resumed_job_id" ].startswith( "tfe-" )
-        assert isinstance( data[ "resume_from_phase" ], int )
-        assert isinstance( data[ "phase_name" ], str )
-        assert data[ "resume_count" ] >= 1
+    data = resume_resp.json()
+    stalled_tfe_job[ "created" ].append( data[ "resumed_job_id" ] )
+    # Response shape contract (ResumeJobResponse in routers/v2_ask.py)
+    assert data[ "status" ]            == "resumed"
+    assert data[ "original_job_id" ]   == target_id
+    assert data[ "resumed_job_id" ].startswith( "tfe-" )
+    assert data[ "resume_from_phase" ] == 2
+    assert data[ "phase_name" ]        == "seeded"
+    assert data[ "resume_count" ]      == 1
 
 
 # ---------------------------------------------------------------------------

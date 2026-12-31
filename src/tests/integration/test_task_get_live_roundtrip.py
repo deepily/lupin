@@ -6,9 +6,8 @@ Drives the REAL `task_get_impl` transport against the live `get_task` REST route
 the uncommitted MCP verb (a :8000 snapshot with reload=False would not carry the
 new verb registration; the underlying route is deployed on both servers).
 
-READ-ONLY: uses an already-existing store row for the 200 arm and a random absent
-UUID for the 404 arm — no seeding, no persistent-state mutation — so it rides
-:7999 per the venue rubric (no monopoly, seconds, no writes).
+The 200 arm seeds its own queued row in the test database through `seeded_task_rows`, which
+removes it afterwards. The 404 and 422 arms write nothing.
 
 Arms (plan §6 acceptance criteria):
     AC1  valid id      -> 200, FULL item incl `body` (not the terse projection)
@@ -16,9 +15,8 @@ Arms (plan §6 acceptance criteria):
                           NEVER an empty success / None
     AC3  malformed id  -> the server's 422 surfaced verbatim, no client raise
 
-Base URL parameterized via LUPIN_TASK_GET_BASE_URL (default the :7999 dev server).
-A real existing task id is discovered at runtime via GET /api/tasks (terse), so the
-test is self-seeding-free and does not pin a specific UUID that may age out.
+The server is LUPIN_TASK_GET_BASE_URL, or the integration server the conftest names. It must
+be on the test database, or the seeded row is not there to fetch.
 """
 
 import os
@@ -26,10 +24,13 @@ import uuid
 
 import pytest
 
-from lupin_mcp.task_store_tools import task_get_impl, task_store_request
+from lupin_mcp.task_store_tools import task_get_impl
+
+from .conftest import BASE_URL as INTEGRATION_BASE_URL
 
 
-BASE_URL = os.environ.get( "LUPIN_TASK_GET_BASE_URL", "http://localhost:7999" )
+BASE_URL    = os.environ.get( "LUPIN_TASK_GET_BASE_URL", INTEGRATION_BASE_URL )
+SEEDED_BODY = "sample body for the task_get round trip"
 
 
 def _api_key():
@@ -49,15 +50,11 @@ def api_key():
     return key
 
 
-@pytest.fixture( scope="module" )
-def existing_task_id( api_key ):
-    """Discover one real, non-terminal store row id (read-only) for the 200 arm."""
-    # A narrowing filter (status) is REQUIRED — a bare /api/tasks trips the
-    # unscoped-query guard and returns an error dict, not {tasks}.
-    body = task_store_request( "GET", "/api/tasks", BASE_URL, api_key, params={ "status": "queued", "terse": "true", "limit": 1 } )
-    if not isinstance( body, dict ) or not body.get( "tasks" ):
-        pytest.skip( f"no store rows available to fetch (got {body!r})" )
-    return body[ "tasks" ][ 0 ][ "id" ]
+@pytest.fixture
+def existing_task_id( seeded_task_rows ):
+    """Seed one queued row with a body, for the 200 arm."""
+    row = seeded_task_rows.create( f"taskget-{uuid.uuid4().hex[ :10 ]}", "task_get round trip subject", created_by="taskget live", body=SEEDED_BODY )
+    return row[ "id" ]
 
 
 def test_valid_id_returns_full_item_with_body( api_key, existing_task_id ):
@@ -67,9 +64,8 @@ def test_valid_id_returns_full_item_with_body( api_key, existing_task_id ):
     assert isinstance( item, dict ),                     f"expected dict, got {type( item )}"
     assert item.get( "status" ) != "error",              f"unexpected error dict: {item!r}"
     assert item.get( "id" ) == existing_task_id,         f"id mismatch: {item.get( 'id' )!r}"
-    # FULL shape, not the terse projection: `body` key is present (may be None if
-    # the row was created bodyless, but the KEY exists in the full serialization).
-    assert "body" in item,                               f"full item missing `body` key: {sorted( item )}"
+    # FULL shape, not the terse projection, which has no body.
+    assert item.get( "body" ) == SEEDED_BODY,            f"full item missing the seeded body: {item!r}"
 
 
 def test_absent_uuid_returns_404_error_dict( api_key ):
