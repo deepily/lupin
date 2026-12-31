@@ -252,7 +252,7 @@ def _search( receipt_id, entry, extra_terms, language, ctx ):
     if not index_readable( ctx.root ): raise SearchError( "NOT_LUPIN_TREE", str( ctx.root ) )
     if receipt_id is not None: text, language, exclude_id, index_sha = receipt_source( ctx, receipt_id )
     try:
-        gen = sx_build.ensure( ctx.root, ctx.out_dir )
+        gen = sx_build.ensure( ctx.root, ctx.out_dir, rt.lookup_spec( ctx.root ) )
     except Exception as e:                                                   # a build that cannot finish leaves the index stale
         raise SearchError( "INDEX_STALE", f"{type( e ).__name__}: {e}" ) from e
     if entry is not None:
