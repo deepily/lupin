@@ -14,7 +14,7 @@ import { ApiError } from "../../../../lupin_app/static/js/multiplexer/api/ApiCli
 import type { ApiClient } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import {
   VIEW_URL, REDRAW_URL, ACCEPT_URL, NOTES_URL, NARRATE_URL, VIEWER_URL, POLL_MS, IDS,
-  notesText, narrateWords, stageText, verdictText, canAccept, lineAt, videoChoice, playingWords, spanOf, refusalOf, videoLoader, bindExplainerPreview,
+  notesText, narrateWords, stageText, verdictText, canAccept, lineAt, videoChoice, playingWords, spanOf, refusalOf, videoLoader, bindExplainerPreview, loadTimeFormatter,
 } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 import type { LineView, RunView, PreviewWindowLike } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 
@@ -902,4 +902,51 @@ test( "a video that arrives after the other was asked for is dropped, and so is 
     assert.deepEqual( revoked, fails ? [] : [ `blob:${NARRATED}` ] );
     assert.equal( $( IDS.message ).textContent, "" );
   }
+} );
+
+/** Run `body` with console.error recorded, and give back what was logged. */
+async function logged( body: () => Promise<void> ): Promise<string[]> {
+  const real = console.error;
+  const said: string[] = [];
+  console.error = ( text: unknown ) => { said.push( String( text ) ); };
+  try { await body(); } finally { console.error = real; }
+  return said;
+}
+
+test( "times are shown in the server's zone, asked for once", async () => {
+  const net  = fakeApi( { app_timezone: "America/New_York" } );
+  const said = await logged( async () => {
+    const format = await loadTimeFormatter( net.api );
+    assert.equal( format( "2001-01-02T15:04:00Z" ), "Jan 2 2001 10:04" );
+    assert.equal( format( "2001-07-02T15:04:00Z" ), "Jul 2 2001 11:04" );
+  } );
+  assert.deepEqual( net.calls, [ { method: "GET", path: "/api/config/client" } ] );
+  assert.deepEqual( said, [] );
+} );
+
+for ( const [ name, reply, says ] of [
+  [ "a config with no zone", {}, /carries no app_timezone/ ],
+  [ "a failed config request", new Error( "down" ), /fetch failed/ ],
+] as const ) {
+  test( `with ${name} times show in labelled UTC and the reason is logged`, async () => {
+    const said = await logged( async () => {
+      const format = await loadTimeFormatter( fakeApi( reply ).api );
+      assert.equal( format( "2001-01-02T15:04:00Z" ), "Jan 2 2001 15:04 UTC" );
+    } );
+    assert.equal( said.length, 1 );
+    assert.match( said[ 0 ]!, says );
+  } );
+}
+
+test( "a stage or fault named like a built-in property is shown as it is", () => {
+  assert.equal( stageText( runView( { stage: "toString", busy: false, claim_lost: null } ) as unknown as RunView ), "toString" );
+  assert.equal( verdictText( line( { result: "refused", fault: "constructor", reason: null } ) as unknown as LineView, ( iso ) => iso ),
+                "The judge refused this sentence: constructor." );
+} );
+
+test( "a scene named like a built-in property gets an empty note box", async () => {
+  const view = runView( { scenes: [ { name: "toString", quote: "q", lines: [ line() ] } ] } );
+  open( fakeApi( view ).api, fakeWindow().win );
+  await flush();
+  assert.equal( ( all( "explainer-note" )[ 0 ] as HTMLTextAreaElement ).value, "" );
 } );
