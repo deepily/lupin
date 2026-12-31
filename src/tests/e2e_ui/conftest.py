@@ -204,9 +204,9 @@ def browser_context_args( browser_context_args ):
 # by the row's gap. The landing assert would fail those tests, which are fine
 # today, so a test asks for the snap with `snap_y=True`.
 _SNAP_TO_INTEGER_Y_JS = """
-( box ) => {
+( box, fraction ) => {
     const before = box.getBoundingClientRect().top;
-    const nudge  = Math.ceil( before ) - before;
+    const nudge  = ( ( fraction - before ) % 1 + 1 ) % 1;
     if ( nudge > 0 ) {
         const spacer = document.createElement( "div" );
         spacer.setAttribute( "data-snapshot-snap-spacer", "" );
@@ -224,32 +224,35 @@ _SNAP_TO_INTEGER_Y_JS = """
 """
 
 
-def snap_to_integer_y( locator ):
+def snap_to_integer_y( locator, fraction=0.0 ):
     """
     Move an in-flow element down to the next integer y with a spacer, and prove it landed.
+
+    With `fraction`, it lands that far past an integer instead, where a baseline was approved.
 
     Requires:
         - locator is a Playwright Locator matching exactly one element
         - the element is in normal block flow (see the OPT-IN note above)
+        - fraction is in [0, 1) and is a multiple of 1/64, the browser's layout step
 
     Ensures:
-        - when its top is fractional, a spacer of height = the fraction's complement
-          sits directly before it; an integer top is left alone
+        - when its top is not already `fraction` past an integer, a spacer of the missing
+          height sits directly before it
         - two animation frames have run, so the capture sees the moved layout
         - returns the measurement dict (before, nudge, after, position, parent_display)
 
     Raises:
         - TypeError if given something other than a Locator
-        - AssertionError, naming the measurement, if the element did not land on an integer y
+        - AssertionError, naming the measurement, if the element did not land there
     """
     from playwright.sync_api import Locator as _Locator
 
     if not isinstance( locator, _Locator ):
         raise TypeError( f"snap_y needs a Locator to move, got {type( locator ).__name__}" )
-    snapped = locator.evaluate( _SNAP_TO_INTEGER_Y_JS )
+    snapped = locator.evaluate( _SNAP_TO_INTEGER_Y_JS, fraction )
     locator.page.evaluate( "() => new Promise( resolve => requestAnimationFrame( () => requestAnimationFrame( resolve ) ) )" )
     print( f"[snap_y] {snapped}" )
-    assert float( snapped[ "after" ] ).is_integer(), f"the element did not land on an integer y: {snapped}"
+    assert float( snapped[ "after" ] ) % 1 == fraction, f"the element did not land {fraction} past an integer y: {snapped}"
     return snapped
 
 
@@ -317,8 +320,8 @@ def assert_snapshot_height_tolerant( pytestconfig, request, record_property ):
     test_file_stem = _Path( request.node.fspath ).stem
     test_name      = request.node.name.split( "[", 1 )[ 0 ]
 
-    def _assert( locator_or_bytes, *, name, max_height_delta=1, snap_y=False ):
-        if snap_y: snap_to_integer_y( locator_or_bytes )
+    def _assert( locator_or_bytes, *, name, max_height_delta=1, snap_y=False, y_fraction=0.0 ):
+        if snap_y: snap_to_integer_y( locator_or_bytes, y_fraction )
         if isinstance( locator_or_bytes, ( _Locator, _Page ) ):
             img = locator_or_bytes.screenshot( animations="disabled", type="png" )
         else:
