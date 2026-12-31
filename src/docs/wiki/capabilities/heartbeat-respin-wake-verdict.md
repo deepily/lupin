@@ -5,7 +5,7 @@ pins:
   - cosa.agents.heartbeat_arbiter.respin_wake_check.WakeAssessment@82b4344088
   - cosa.agents.heartbeat_arbiter.respin_wake_check.WakeVerdict@2899da545b
   - cosa.agents.heartbeat_arbiter.respin_wake_check.classify_wake@ff65a0f718
-  - cosa.agents.heartbeat_arbiter.respin_wake_check.render_alert@cc70e7066a
+  - cosa.agents.heartbeat_arbiter.respin_wake_check.render_alert@8c2861b99e
   - cosa.agents.heartbeat_arbiter.respin_wake_check.check_respin_wake@0f2c67d063
   - cosa.agents.heartbeat_arbiter.respin_wake_check.verify_respin_wake@247d6a8122
   - cosa.agents.heartbeat_arbiter.respin_wake_check.start_wake_watch@238f098f6e
@@ -22,7 +22,7 @@ After a re-spin fires, this check decides whether the successor woke and read th
 - With no receipt it is `PENDING` until 90 seconds past the fire time, then `DEAD_NO_WAKE`.
 - With a receipt it checks in order: no memento resolved, another persona's record, a mirror copy, then a record older than an hour. A record with no written time is not stale.
 - A persona mismatch needs both names known and no shared slug.
-- `render_alert` writes the manager's line: verdict, identity, reason and the file opened. It words three identity cases differently: known, only a tmux name, nothing.
+- `render_alert` writes the manager's line: verdict, identity, reason and the file opened. It words three identity cases differently: known, only a tmux name, nothing. The re-spin time shows in the app timezone.
 - `check_respin_wake` polls until the verdict settles or the deadline passes. It never sleeps past the deadline.
 - `verify_respin_wake` calls `alert_fn` once on an alarm. A failing `alert_fn` is swallowed so the verdict is still returned.
 - `start_wake_watch` runs that on a daemon thread and returns it at once.

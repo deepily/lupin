@@ -95,7 +95,7 @@ def test_a_report_from_a_seeded_refusals_file_and_call_log_equals_the_stated_tab
 
 AUDITS_ZERO = "| Audits | count |\n| --- | --- |\n| known-miss audits | 0 |\n| random-sample audits | 0 |"
 NO_RUNS     = "Daily duplicate check\n\n| date | trigger | commits judged | definitions judged | judge calls | minutes | findings | real duplicates | not duplicates | no verdict yet | precision (real of ruled) |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n| total |  | 0 | 0 | 0 | 0.0 | 0 | 0 | 0 | 0 | 0/0 (n/a) |"
-TITLE       = "Reuse behaviour, 2026-10-27 to 2026-11-02 (seven days, the whole fleet, no seat named)"
+TITLE       = "Reuse behaviour, 2026.10.27 to 2026.11.02 (seven days, the whole fleet, no seat named)"
 
 
 @pytest.fixture
@@ -182,7 +182,7 @@ WEEK_RECEIPTS = [ receipt_of( "n1", "2026-11-02", True ), receipt_of( "n2", "202
                   receipt_of( "n4", "2026-11-03", True ), receipt_of( "n5", "2026-11-01", False ) ]
 EST = datetime.timezone( datetime.timedelta( hours=-5 ) )
 
-WEEK_EXPECTED = """Reuse behaviour, 2026-10-27 to 2026-11-02 (seven days, the whole fleet, no seat named)
+WEEK_EXPECTED = """Reuse behaviour, 2026.10.27 to 2026.11.02 (seven days, the whole fleet, no seat named)
 
 | Lookups | count |
 | --- | --- |
@@ -248,7 +248,7 @@ def test_no_seat_or_person_is_named_and_no_table_has_a_column_for_one():
 
 def test_a_week_with_nothing_undated_has_no_left_out_table():
     page = rb.weekly_report( [ stamped( "check_exists", "2026-11-01T12:00:00+00:00" ) ], [], [], "2026-11-02", tz=datetime.timezone.utc )
-    assert "Left out" not in page and page.startswith( "Reuse behaviour, 2026-10-27 to 2026-11-02" )
+    assert "Left out" not in page and page.startswith( "Reuse behaviour, 2026.10.27 to 2026.11.02" )
     only_rows = rb.weekly_report( [], [ { k: v for k, v in row( 1, "x", "refused" ).items() if k != "at" } ], [], "2026-11-02", tz=datetime.timezone.utc )
     assert "| call log records with no readable time | 0 |" in only_rows and "| outcome records with no readable time | 1 |" in only_rows
     only_calls = rb.weekly_report( [ stamped( "check_exists", None ) ], [], [], "2026-11-02", tz=datetime.timezone.utc )

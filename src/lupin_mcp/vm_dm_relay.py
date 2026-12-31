@@ -44,6 +44,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
+from cosa.config.app_timezone import format_app_time
 from cosa.agents.heartbeat_arbiter.ping_throttle import prune_window
 from cosa.repo.symindex import librarian_tick as config_io
 from cosa.rest.dm_address import ( DEFAULT_RELAY_TAG, HOST_LABELS, MAILBOX_TAG_KEY, RELAY_RULE_VERSION,
@@ -438,7 +439,7 @@ def check_receipts( state, dev, seen_fn, tag, now, out, call=call_api ):
         if entry[ "rung" ] == 3:
             tell_sender( origin_id, entry, "read", f"read by {entry[ 'address' ]}, no reply yet.", dev, tag, call )
             if age >= NO_REPLY_AFTER:
-                tell_sender( origin_id, entry, "no-reply", f"read at {entry[ 'read_at' ]} and still no reply.", dev, tag, call )
+                tell_sender( origin_id, entry, "no-reply", f"read at {format_app_time( entry[ 'read_at' ] )} and still no reply.", dev, tag, call )
         elif age >= UNREAD_AFTER:
             tell_sender( origin_id, entry, "unread", f"stored for seat {entry[ 'remote_session' ]} but still not read.", dev, tag, call )
 

@@ -190,7 +190,7 @@ def test_a_refile_of_an_older_file_titles_the_row_with_the_day_of_the_run_not_th
     store = Store()
     assert json.loads( path.read_text() )[ "date" ] == "2026-11-03"
     assert rf.main( [ str( path ) ], out=io.StringIO(), filer=working_filer( store ), now=NOW + datetime.timedelta( days=30 ) ) == 0
-    assert store.created[ 0 ][ "title" ].startswith( "[LUPIN] Duplicate check 3 Nov:" ), "the run was on the 3rd"
+    assert store.created[ 0 ][ "title" ].startswith( "[LUPIN] Duplicate check 2026.11.03:" ), "the run was on the 3rd"
 
 
 def test_a_finding_that_already_names_its_day_keeps_it_and_a_file_without_session_ids_can_be_refiled( repo, tmp_path ):
@@ -199,7 +199,7 @@ def test_a_finding_that_already_names_its_day_keeps_it_and_a_file_without_sessio
     for f in doc[ "findings" ]: f.pop( "session_id", None ); f[ "day" ] = "2026-10-01"
     path.write_text( json.dumps( doc ) )
     store = Store()
-    assert rf.main( [ str( path ) ], out=io.StringIO(), filer=working_filer( store ) ) == 0 and "1 Oct:" in store.created[ 0 ][ "title" ]
+    assert rf.main( [ str( path ) ], out=io.StringIO(), filer=working_filer( store ) ) == 0 and "2026.10.01:" in store.created[ 0 ][ "title" ]
 
 
 def test_a_refile_passes_the_files_name_to_the_filer_and_a_run_saves_its_own_file_name_and_day_in_each_finding( repo, tmp_path ):

@@ -96,7 +96,7 @@ def test_the_row_is_p5_with_no_status_filed_by_the_owner_persona_with_no_session
 
 def test_the_title_starts_with_lupin_and_says_the_job_the_day_and_the_question_and_the_body_says_why_and_what_to_do():
     row = ff.triage_payload( [ finding(), finding( "d-2", "b2", "def b2(): pass" ) ], { "owner": "cheech", "note": "n" }, DAY, CONTEXT )
-    assert row[ "title" ] == "[LUPIN] Duplicate check 7 Nov: decide whether 2 new function(s) should reuse existing ones" and len( row[ "title" ] ) <= 120
+    assert row[ "title" ] == "[LUPIN] Duplicate check 2026.11.07: decide whether 2 new function(s) should reuse existing ones" and len( row[ "title" ] ) <= 120
     assert "Why this row exists" in row[ "body" ] and "What to do" in row[ "body" ] and "DUPCHECK-VERDICT" in row[ "body" ] and "Owner: cheech (n)" in row[ "body" ]
     assert "a1 (client/a1.py:3, d-1) repeats: twin in server/twin.py" in row[ "body" ] and "b2 (client/b2.py:3, d-2)" in row[ "body" ] and "aaa..bbb" in row[ "body"]
 
@@ -134,17 +134,17 @@ def test_a_run_with_findings_and_an_empty_roster_raises_before_anything_is_sent(
 def test_the_day_comes_from_the_findings_when_none_is_given_and_a_given_day_wins( tmp_path ):
     store = Store()
     ff.file_findings( [ { **finding(), "day": "2026-09-30" } ], tmp_path, store, "Cheech", [ "Cheech" ], context=CONTEXT )
-    assert store.created[ 0 ][ "title" ].startswith( "[LUPIN] Duplicate check 30 Sep:" )
+    assert store.created[ 0 ][ "title" ].startswith( "[LUPIN] Duplicate check 2026.09.30:" )
     other = Store()
     ff.file_findings( [ { **finding( "d-2", "b2", "def b2(): pass" ), "day": "2026-09-30" } ], tmp_path, other, "Cheech", [ "Cheech" ], datetime.date( 2026, 1, 2 ), context=CONTEXT )
-    assert other.created[ 0 ][ "title" ].startswith( "[LUPIN] Duplicate check 2 Jan:" )
+    assert other.created[ 0 ][ "title" ].startswith( "[LUPIN] Duplicate check 2026.01.02:" )
 
 
 def test_the_default_day_is_today_and_the_row_is_owned_by_the_roster_persona( tmp_path ):
     store = Store()
     ff.file_findings( [ finding() ], tmp_path, store, "Cheech", [ "Cheech" ], context=CONTEXT )
     row = store.created[ 0 ]
-    assert row[ "owner_persona" ] == "cheech" and f"{datetime.date.today().day} {datetime.date.today().strftime( '%b' )}" in row[ "title" ]
+    assert row[ "owner_persona" ] == "cheech" and f"{datetime.date.today():%Y.%m.%d}" in row[ "title" ]
 
 
 def test_only_the_findings_not_yet_on_a_row_go_on_the_next_runs_row( tmp_path ):
@@ -575,7 +575,7 @@ def test_another_repos_row_takes_its_project_title_manager_and_key_prefix_from_t
     out   = ff.file_findings( [ finding() ], tmp_path, store, "Sam", [ "Sam" ], DAY, context=SCRATCH, prefix="epic:dupcheck-scratch-app-" )
     row   = store.created[ 0 ]
     assert ( row[ "project" ], row[ "owner_persona" ], row[ "accountable_manager" ] ) == ( "scratch-app", "sam", "sam" )
-    assert row[ "title" ].startswith( "[SCRATCH] Duplicate check 7 Nov:" )
+    assert row[ "title" ].startswith( "[SCRATCH] Duplicate check 2026.11.07:" )
     assert row[ "correlation_key" ].startswith( "epic:dupcheck-scratch-app-run-" ) and out[ ff.FILED ][ 0 ][ "key" ] == row[ "correlation_key" ]
     assert ff.read_triaged( tmp_path ) == { ff.correlation_key( "d-1", "def a1(): pass", "epic:dupcheck-scratch-app-" ) }
 

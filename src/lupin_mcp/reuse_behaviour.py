@@ -454,7 +454,7 @@ def weekly_report( records, rows, receipts, end, tz=None, check_dir=None, store=
     week          = week_of( end )
     calls, no_ts  = in_week( records, "ts", week, tz )
     kept, no_at   = in_week( rows, "at", week, tz )
-    title         = f"Reuse behaviour, {week[ 0 ].isoformat()} to {week[ 1 ].isoformat()} (seven days, the whole fleet, no seat named)"
+    title         = f"Reuse behaviour, {week[ 0 ].strftime( '%Y.%m.%d' )} to {week[ 1 ].strftime( '%Y.%m.%d' )} (seven days, the whole fleet, no seat named)"
     parts         = [ title, report( calls, kept ), counts_table( "Audits", count_audits( receipts, week ) ) ]
     left_out      = { "call log records with no readable time": len( no_ts ), "outcome records with no readable time": len( no_at ) }
     bad_files     = 0

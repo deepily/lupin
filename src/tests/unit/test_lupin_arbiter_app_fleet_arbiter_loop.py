@@ -642,6 +642,7 @@ def test_build_factory_allows_fake_bridge_mtimes_reader():
 
 import types
 
+from cosa.config.app_timezone import format_app_time
 from lupin_arbiter_app.fleet_arbiter_loop import make_follow_through_watcher_factory
 
 
@@ -688,6 +689,7 @@ def test_follow_through_escalate_fn_pokes_accountable_manager():
     recipient, body = gw.sends[ 0 ]
     assert recipient == "Mr. Radio"
     assert "Aged item" in body and "Rachel" in body              # names the item + the waiting worker
+    assert f"awaiting since {format_app_time( awaited )})" in body and "T" not in body.split( "awaiting since " )[ 1 ].split( ")" )[ 0 ]
     ev = [ f for e, f in rec.logs if e == "follow_through_escalation" ]
     assert ev and ev[ 0 ][ "item" ] == "i-9" and ev[ 0 ][ "manager" ] == "Mr. Radio"
 

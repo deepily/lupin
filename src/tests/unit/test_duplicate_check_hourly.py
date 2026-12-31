@@ -5,6 +5,8 @@ import json
 
 import pytest
 
+from cosa.config.app_timezone import format_app_time
+
 from cosa.repo.doc_lint import model_transport as mt
 from cosa.repo.duplicate_check import errors as err
 from lupin_mcp import duplicate_check_daily as dd
@@ -360,7 +362,7 @@ def test_a_rate_limited_slot_sends_an_urgent_alert_and_the_next_skipped_slot_say
     docs = dd.adaptive_run( repo, NOW, "cron", "/bin/claude", parts, "main", 4, 100 )
     assert len( docs ) == 1 and docs[ 0 ][ "status" ] == "carried", "a limited daily run is not followed by a baseline run, though most of the chunk is left"
     urgent = [ s for s in hooks.sent if s[ 0 ] == "urgent" ]
-    assert len( urgent ) == 1 and "hit the rate limit" in urgent[ 0 ][ 1 ] and datetime.datetime.fromisoformat( docs[ 0 ][ "backoff_until" ] ).strftime( "%H:%M" ) in urgent[ 0 ][ 1 ]
+    assert len( urgent ) == 1 and "hit the rate limit" in urgent[ 0 ][ 1 ] and format_app_time( docs[ 0 ][ "backoff_until" ] ) in urgent[ 0 ][ 1 ]
     hooks.sent.clear()
     skipped = dd.adaptive_run( repo, NOW + datetime.timedelta( hours=1 ), "cron", "/bin/claude", parts, "main", 4, 100 )
     assert len( skipped ) == 1 and skipped[ 0 ][ "status" ] == "skipped", "a skipped slot is not followed by a baseline run"
@@ -470,7 +472,7 @@ def test_a_wont_fix_row_is_not_open_and_the_held_read_is_limited_to_the_project(
 def test_the_rate_limit_alert_speaks_the_time_not_the_iso_string( tmp_path ):
     parts, hooks = hooked( tmp_path )
     dd.announce( parts, tmp_path / "io" / "duplicate-check-daily", [ doc_of( 5, 0, rate_limited=1, backoff_until="2026-11-03T13:30:00+00:00" ) ], NOW, None )
-    assert "backing off until 13:30." in hooks.sent[ 0 ][ 1 ] and "2026-11-03" not in hooks.sent[ 0 ][ 1 ]
+    assert "backing off until 2026.11.03 at 08:30:00." in hooks.sent[ 0 ][ 1 ] and "2026-11-03" not in hooks.sent[ 0 ][ 1 ]
 
 
 def test_the_same_continuity_refusal_alerts_once_and_not_again_every_slot( repo, tmp_path ):

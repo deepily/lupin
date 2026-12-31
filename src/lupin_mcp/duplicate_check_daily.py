@@ -1064,7 +1064,7 @@ def announce( parts, folder, docs, now, zero_before ):
             if "error_type" in doc:      # an exception's message has no length limit
                 said, causes = f"{doc.get( 'stage' ) or doc[ 'prerequisite' ]}: {doc[ 'error_type' ]}", f"\n\nError:\n{doc.get( 'error' ) or doc[ 'detail' ]}{causes}"
             todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} failed: {said}.", link + causes ) )
-        if line[ "rate_limited" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} hit the rate limit; it is backing off until {datetime.datetime.fromisoformat( line[ 'backoff_until' ] ).strftime( '%H:%M' )}.", link ) )
+        if line[ "rate_limited" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} hit the rate limit; it is backing off until {format_app_time( line[ 'backoff_until' ] )}.", link ) )
         elif ( line[ "judge_calls" ] or 0 ) >= ALL_FAILED_CALLS and not line[ "judged" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} made {line[ 'judge_calls' ]} calls and judged none.", link ) )
         note = f"Duplicate check on {repo}: slot skipped: {doc[ 'note' ]}." if line[ "status" ] == SKIPPED else status_mod.note_of( line, snap )
         if note is not None: todo.append( ( "noter", note, link ) )

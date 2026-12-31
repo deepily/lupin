@@ -15,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+
+from cosa.config.app_timezone import format_app_time
 from pydantic import ValidationError
 
 from cosa.rest import dm_address
@@ -300,6 +302,8 @@ def test_unread_and_unanswered_messages_are_each_reported_once( world ):
     world.run( now=read_at + relay.NO_REPLY_AFTER )
     world.run( now=read_at + relay.NO_REPLY_AFTER * 2 )
     assert len( [ s for s in world.statuses() if "still no reply" in s ] ) == 1
+    said = [ s for s in world.statuses() if "still no reply" in s ][ 0 ]
+    assert f"read at {format_app_time( read_at )} and still no reply." in said and read_at.isoformat() not in said
     assert world.asked[ -1 ][ 0 ] == VM_MARIA[ :8 ]
 
 

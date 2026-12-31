@@ -57,6 +57,7 @@ from typing import List, Optional
 from pydantic import ValidationError
 from fastmcp import FastMCP
 
+from cosa.config.app_timezone import format_app_time
 from lupin_mcp.persona_normalization import dm_topic_for as _derive_dm_topic
 from lupin_mcp.fleet_report_tools import mark_fleet_report_tool, publish_fleet_report_impl
 from lupin_mcp import run_profile
@@ -4013,7 +4014,7 @@ def _dm_status_impl( *, message_id, entry_fn, get_dm_fn ):
     if state == "failed":     detail = f"Not delivered, and it will not be retried: {entry[ 'failed' ]}."
     elif state == "queued":   detail = f"Still queued, not delivered. Passes with the other host unusable: {entry[ 'passes' ]}."
     elif state == "stored":   detail = f"Stored on {entry[ 'destination' ]} for seat {entry[ 'remote_session' ]}. That does not mean it was read."
-    elif state == "read":     detail = f"Read at {entry[ 'read_at' ]}, no reply yet."
+    elif state == "read":     detail = f"Read at {format_app_time( entry[ 'read_at' ] )}, no reply yet."
     else:                     detail = "The seat replied, and the reply was carried back."
     known = { key: entry[ key ] for key in ( "remote_session", "read_at", "settled_at" ) if key in entry }
     return { "status": "ok", "message_id": message_id, "address": entry[ "address" ], "state": state,
