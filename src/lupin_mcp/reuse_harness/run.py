@@ -252,6 +252,17 @@ def run_one( spec, ports ):
     return result
 
 
+def _within_limit( ports, started, now, pilot, measured, spec ):
+    """Ensures: True while neither the pilot's guard nor the run's cap has been reached."""
+    if pilot: return not measure.guard_reached( started, now, ports.clock.zone )
+    return measured[ "working_days" ] < spec[ "cap_working_days" ]
+
+
+def _may_review( spec, ports, started, now, pilot, measured ):
+    """Ensures: True for an arm with the tools, a session that can ask for review, and time left."""
+    return arms.SHAPES[ spec[ "arm" ] ][ "tools" ] and hasattr( ports.session, "ask_final_review" ) and _within_limit( ports, started, now, pilot, measured, spec )
+
+
 def _drive( spec, ports, status, test_ids, scored, host ):
     """Run the checked spec from worktree to stop, as run_one says, telling status each phase."""
     config   = arms.build_session_config( spec[ "arm" ], spec[ "model_id" ] )
@@ -274,6 +285,7 @@ def _drive( spec, ports, status, test_ids, scored, host ):
         seat_hours = 0.0
         slices     = 0
         started    = ports.clock.now()
+        review     = None                                   # the state at the first all-pass, once the seat has been asked to review its code
         status.start_clock( started )
         peaks      = { "server_rss" : None, "server_cpu" : None, "seats" : 0, "limit_hit" : None }
         while True:
@@ -305,7 +317,9 @@ def _drive( spec, ports, status, test_ids, scored, host ):
                             "server_hit_memory_limit" : peaks[ "limit_hit" ] }
             ports.log.write( _record( spec, config, "verdict", model_id=spec[ "model_id" ], server_commit=spec[ "server_commit" ], seat_hours=seat_hours,
                                       passing_tests=passing, total_tests=len( scored ), host_passing_tests=host_passing, host_tests=len( host ), **slice_times, **documents, **measured ) )
-            if passing == len( scored ) and host_passing == len( host ):
+            all_pass = passing == len( scored ) and host_passing == len( host )
+            if review is not None and not all_pass: ports.session.review = ""    # a failing result must not follow words that say every test passes
+            if all_pass:
                 stop = STOP_ALL_PASS
             elif pilot and measure.guard_reached( started, now, ports.clock.zone ):
                 stop = STOP_GUARD
@@ -315,12 +329,21 @@ def _drive( spec, ports, status, test_ids, scored, host ):
                 stop = STOP_SESSION_ENDED
             else:
                 continue
+            if stop == STOP_ALL_PASS and review is None and _may_review( spec, ports, started, now, pilot, measured ) and ports.session.ask_final_review():
+                review = { "ready_sha" : ports.session.last_ready, "commit" : ports.tests.keep_save_point(), "seat_hours" : seat_hours, "working_days" : measured[ "working_days" ] }
+                ports.log.write( _record( spec, config, "before_final_review", passing_tests=passing, total_tests=len( scored ), host_passing_tests=host_passing,
+                                          host_tests=len( host ), **review ) )
+                continue
+            # A slice can end on its clock before the review is committed; the tests then still pass on the saved code.
+            if stop == STOP_ALL_PASS and review is not None and not work[ "finished" ] and ports.session.last_ready == review[ "ready_sha" ] and _within_limit( ports, started, now, pilot, measured, spec ):
+                continue
             break
         ports.session.close()
         closed = True
         status.update( live_seats=0 )
         # Read now: stopping the seat account's processes also moves its transcripts away.
         secrets = { "secret_path_calls" : ports.session.find_secret_calls() } if hasattr( ports.session, "find_secret_calls" ) else {}
+        lookups = { "lookups" : ports.session.count_lookups() } if hasattr( ports.session, "count_lookups" ) else {}    # the report only: the log is read blind
         if hasattr( ports.tests, "finish" ):    # the seat test port; a port without the final run scores the last slice
             ports.tests.stop_seats()
             stopped = True
@@ -330,13 +353,14 @@ def _drive( spec, ports, status, test_ids, scored, host ):
             status.update( tests=_counts( passing, scored, host_passing, host ) )
             if stop == STOP_ALL_PASS and ( passing != len( scored ) or host_passing != len( host ) ): stop = STOP_FINAL_NOT_ALL_PASS
             ports.log.write( _record( spec, config, "final", passing_tests=passing, total_tests=len( scored ), host_passing_tests=host_passing, host_tests=len( host ),
-                                      report_sha256=outcome[ "report_sha256" ], build_seconds=outcome[ "build_seconds" ], test_seconds=outcome[ "test_seconds" ] ) )
-        to_pass = measured[ "working_days" ] if stop == STOP_ALL_PASS else None
+                                      report_sha256=outcome[ "report_sha256" ], build_seconds=outcome[ "build_seconds" ], test_seconds=outcome[ "test_seconds" ],
+                                      **( { "commit" : ports.tests.last_tip } if review is not None else {} ) ) )
+        to_pass = ( review or measured )[ "working_days" ] if stop == STOP_ALL_PASS else None    # the first all-pass, when a review followed it
         ports.log.write( _record( spec, config, "stop", stop=stop, seat_hours=seat_hours, pilot=pilot, time_to_all_pass_working_days=to_pass,
                                   working_zone=ports.clock.zone, notes=list( measure.NOTES ), **secrets, **documents, **measured ) )
         return { "run" : spec[ "run_id" ], "passing_tests" : passing, "pass_rate" : passing / len( scored ), "scored_tests" : len( scored ),
                  "host_passing_tests" : host_passing, "host_tests" : len( host ), "client_builds" : outcome[ "client_builds" ],
-                 "stop" : stop, "seat_hours" : seat_hours, "pilot" : pilot, "time_to_all_pass_working_days" : to_pass, **documents, **measured }
+                 "stop" : stop, "seat_hours" : seat_hours, "pilot" : pilot, "time_to_all_pass_working_days" : to_pass, **documents, **lookups, **measured }
     finally:
         status.phase( run_status.PHASE_CLOSING )
         try:

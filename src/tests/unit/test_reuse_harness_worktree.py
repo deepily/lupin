@@ -438,3 +438,82 @@ def test_the_start_commit_has_no_parent_and_the_frozen_commit_is_named_beside_it
     path = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], NO_START )
     assert git_in( path, "rev-list", "--parents", "-n", "1", "HEAD" ).split() == [ git_in( path, "rev-parse", worktree.START_REF ) ]
     assert git_in( path, "rev-parse", worktree.FROZEN_REF ) == repo[ "frozen" ]
+
+
+CLIENT_REPO = {
+    f"{worktree.CLIENT_ROOT}/js/app/panes/TaskPane.ts"       : "export class TaskPane {}\n",
+    f"{worktree.CLIENT_ROOT}/js/notifications.js"            : "the old client\n",
+    "src/tests/unit/test_pane_reads_the_client.py"           : "from cosa.utils.util import get_project_root\nOPEN = 'js/notifications.js'\n",
+    "src/tests/unit/test_the_server_door.py"                 : "from cosa.rest import routers\n# notifications.js calls this\n",
+    "src/tests/unit/test_of_nothing_client.py"               : "x = 1\n",
+    "src/tests/experiment_acceptance/test_page.py"           : "PAGE = 'notifications.js'\n",
+    "src/tests/unit/multiplexer/no_names.test.ts"            : "it\n",
+    "src/docs/wiki/capabilities/the-pane.md"                 : "---\npins:\n  - src.lupin_app.static.js.app.panes.TaskPane.TaskPane@1\n---\n# Pane\n",
+    "src/docs/wiki/capabilities/the-sign-in-page.md"         : "---\npins:\n  - src.lupin_app.static.html.auth.js.auth.login@1\n---\n# Sign in\n",
+    "src/docs/wiki/INDEX.md"                                 : "- [[the-pane]] pane (the-pane.md)\n- [[the-sign-in-page]] sign in\n",
+    "src/docs/websocket-events.md"                           : "# Events\n\n- `ping` is answered.\n- `TaskPane.ts` listens.\n",
+    "src/cosa/rest/pages.py"                                 : "PAGE = 'js/notifications.js'\n",
+}
+
+
+def test_tests_and_pages_about_the_client_leave_and_server_tests_and_server_docs_stay( tmp_path ):
+    trees, sha = make_repo( tmp_path, { **host_files(), **CLIENT_REPO } )
+    path = trees.create( "run1", sha, start_tree.CLIENT_PATHS, NO_START )
+    kept = set( git_in( path, "ls-files" ).splitlines() ) & set( CLIENT_REPO )
+    assert kept == { "src/tests/unit/test_the_server_door.py", "src/tests/unit/test_of_nothing_client.py", "src/tests/experiment_acceptance/test_page.py",
+                     "src/docs/wiki/capabilities/the-sign-in-page.md", "src/docs/wiki/INDEX.md", "src/docs/websocket-events.md", "src/cosa/rest/pages.py" }
+    assert git_in( path, "cat-file", "blob", worktree.REMOVED_REF ).splitlines() == [ "src/docs/wiki/capabilities/the-pane.md", "src/tests/unit/test_pane_reads_the_client.py" ]
+    with open( os.path.join( path, "src/docs/websocket-events.md" ) ) as f: assert f.read() == "# Events\n\n- `ping` is answered.\n"
+    with open( os.path.join( path, "src/docs/wiki/INDEX.md" ) ) as f: assert f.read() == "- [[the-sign-in-page]] sign in\n"
+
+
+@pytest.mark.parametrize( "leaking", [ "src/notes-on-the-client.txt", "src/scripts/open_it.sh", "src/tests/experiment_notes/x.txt" ] )
+def test_a_kept_file_naming_a_client_module_refuses_the_start( tmp_path, leaking ):
+    files = { **host_files(), **CLIENT_REPO, leaking : "see js/app/panes/TaskPane.ts\n" }
+    if leaking.startswith( "src/tests/" ): files[ leaking ] = "from lupin_app import main\n" + files[ leaking ]
+    trees, sha = make_repo( tmp_path, files )
+    if leaking.startswith( "src/tests/" ):
+        assert os.path.exists( os.path.join( trees.create( "run1", sha, [], NO_START ), leaking ) )
+        return
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", sha, [], NO_START )
+    assert caught.value.code == err.START_LEAKS and leaking in caught.value.detail
+    assert not os.path.exists( os.path.join( str( tmp_path ), worktree.BASE_DIR, "run1" ) )
+
+
+def test_a_client_file_name_that_the_host_or_every_project_uses_is_not_looked_for():
+    tracked = [ f"{worktree.CLIENT_ROOT}/{name}" for name in ( "js/app/index.ts", "js/app/auth.js", "js/app/panes/TaskPane.ts", "images/a.png", "html/auth/js/auth.js" ) ]
+    names   = start_tree.client_names( tracked, worktree.CLIENT_ROOT, worktree.HOST_FILES )
+    assert names == ( "TaskPane.ts", "images/a.png", "js/app", "js/app/auth.js", "js/app/index.ts", "js/app/panes", "js/app/panes/TaskPane.ts" )
+    assert start_tree.name_pattern( () ) is None and start_tree.name_pattern( names ).search( "xTaskPane.ts TaskPane.tsx" ) is None
+
+
+def test_a_search_for_client_names_git_cannot_run_raises( records_repo, tmp_path_factory ):
+    outside = str( tmp_path_factory.mktemp( "no-repo" ) )
+    with pytest.raises( RuntimeError ) as caught: records_repo[ "trees" ]._client_leaks( outside, ( "x.js", ) )
+    assert "git grep failed" in str( caught.value )
+
+
+def test_a_test_that_is_a_link_is_read_as_empty_and_stays( tmp_path ):
+    link = "src/tests/unit/test_a_link.py"
+    trees, sha = make_repo( tmp_path, { **host_files(), **CLIENT_REPO } )
+    os.symlink( "test_pane_reads_the_client.py", tmp_path / link )
+    git_in( tmp_path, "add", link )
+    git_in( tmp_path, "commit", "-q", "-m", "a link" )
+    path = trees.create( "run1", git_in( tmp_path, "rev-parse", "HEAD" ), [], NO_START )
+    assert os.path.islink( os.path.join( path, link ) )
+
+
+def test_every_picture_and_archive_leaves_the_start_and_is_listed( tmp_path ):
+    pictures = { "io/shots/old-client.PNG" : "x", "src/docs/images/a.svg" : "<svg/>\n", "src/tests/fixtures/pack.zip" : "x" }
+    trees, sha = make_repo( tmp_path, { **host_files(), **pictures, "src/conf/warmup.mp3" : "x" } )
+    path = trees.create( "run1", sha, [], NO_START )
+    kept = set( git_in( path, "ls-files" ).splitlines() )
+    assert not kept & set( pictures ) and "src/conf/warmup.mp3" in kept
+    assert git_in( path, "cat-file", "blob", worktree.REMOVED_REF ).splitlines() == sorted( pictures )
+
+
+def test_a_picture_the_removals_spare_refuses_the_start( tmp_path ):
+    spared = f"{start_tree.HARNESS_DIR}/shot.png"
+    trees, sha = make_repo( tmp_path, { **host_files(), spared : "x" } )
+    with pytest.raises( err.HarnessError ) as caught: trees.create( "run1", sha, [], NO_START )
+    assert caught.value.code == err.START_LEAKS and spared in caught.value.detail

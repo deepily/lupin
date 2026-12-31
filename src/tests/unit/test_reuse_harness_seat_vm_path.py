@@ -302,8 +302,9 @@ class Crew:
         sink.write( json.dumps( { "seats" : seats, "claude_processes" : len( seats ) } ).encode() )
 
     def wake( self, run_id, session_id, port, source, sink ):
-        """Note the wake-up; the seat then finishes one more piece of work."""
+        """Note the wake-up; a wake for the final review is answered with a commit."""
         self.woken += 1
+        if fleet_session.FINAL_REVIEW.encode() in source.read(): self.ready_when.add( self.polls + 1 )
 
     def dismiss( self, run_id, session_id, source, sink ):
         """End the seat."""
@@ -353,6 +354,6 @@ def test_one_whole_short_run_through_the_seat_account_never_has_the_harness_look
     ports.tests   = seat_acceptance.SeatAcceptance( world[ "frozen" ], "the-key", str( world[ "reports" ] ), vm.client, "pair01-a", str( world[ "trees" ] ) )
     result = harness.run_one( spec, ports )
     assert ( result[ "stop" ], result[ "passing_tests" ] ) == ( harness.STOP_ALL_PASS, 4 )
-    assert crew.woken == 1 and crew.readies == 2 and not crew.alive
+    assert crew.woken == 2 and crew.readies == 3 and not crew.alive                    # the second wake asks for the final review
     assert vm.calls[ 0 ] == "put-start" and "stop-all" in vm.calls and vm.calls.index( "stop-all" ) < len( vm.calls ) - 1
     assert { "commits", "build", "test", "seats", "wake", "dismiss", "transcript" } <= set( vm.calls )

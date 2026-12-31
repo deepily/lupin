@@ -441,3 +441,14 @@ def test_the_repository_the_seat_is_sent_holds_no_blob_of_the_original_client( t
     held     = set( text( received, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)" ).split() )
     assert len( blobs ) == 4 and blobs <= set( text( root, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)" ).split() )
     assert not blobs & held and text( received, "rev-list", "--all", "--count" ) == "1"
+
+
+def test_the_save_point_keeps_the_tested_commit_in_a_bundle_that_a_clone_can_check_out( world, tmp_path ):
+    seat  = FakeSeat( seat_commit( world ), built=tar_of( { f"{CLIENT_ROOT}/built.js" : "b" } ) )
+    tests = port( world, seat )
+    tests.run( HANDLE, str( world[ "harness" ] ), IDS )
+    sha = tests.keep_save_point()
+    assert sha == text( world[ "seat" ], "rev-parse", "HEAD" )
+    clone = tmp_path / "saved"
+    git_in( tmp_path, "clone", "-q", "-b", "run", str( world[ "reports" ] / seat_acceptance.SAVE_BUNDLE ), str( clone ) )
+    assert text( clone, "rev-parse", "HEAD" ) == sha

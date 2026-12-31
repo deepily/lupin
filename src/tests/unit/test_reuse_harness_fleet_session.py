@@ -82,6 +82,7 @@ class Fleet:
         self.wakes      = []
         self.dismissals = []
         self.on_wake    = on_wake
+        self.reviews    = True
 
     def start( self, run_id, tree, brief, profile_path ):
         """Start the manager seat."""
@@ -115,6 +116,11 @@ class Fleet:
     def wake( self, session_id, text ):
         """Record the wake-up and let the scenario answer it."""
         self.wakes.append( ( self.sim.seconds, session_id, text ) )
+        if self.reviews and session.FINAL_REVIEW in text:                   # a seat that answers the review with one commit
+            base = self.head[ 0 ]
+            self.sim.at( self.sim.seconds + 60, lambda : self.commit( f"reviewed-{base}" ) )
+            self.reviews = False
+            return
         if self.on_wake is not None: self.on_wake( self )
 
     def dismiss( self, parent_id, name ):
@@ -168,8 +174,14 @@ class AcceptanceTests:
         """Run the tests at the current head."""
         sha = self.fleet.head[ 0 ]
         self.runs.append( { "sha" : sha, "at" : self.fleet.sim.seconds, "live_seats" : len( self.fleet.records ) } )
-        count = self.passing.get( sha, 0 )
+        count = self.passing.get( sha, self.passing.get( sha.removeprefix( "reviewed-" ), 0 ) )
+        self.last_tip = sha
         return { "results" : { test_id : index < count for index, test_id in enumerate( test_ids ) }, "client_builds" : True }
+
+    def keep_save_point( self ):
+        """Remember which commit was saved, and return it."""
+        self.saved = self.last_tip
+        return self.saved
 
 
 URL    = "http://stub"
@@ -248,9 +260,11 @@ def test_one_ready_commit_gives_one_test_run_and_one_wake_up( make, arm ):
     ports.sim.at( 1800, lambda : ports.fleet.commit( "sha-a" ) )
     result = harness.run_one( spec( arm ), ports )
     assert result[ "stop" ] == harness.STOP_ALL_PASS
-    assert [ ( run[ "sha" ], run[ "at" ] ) for run in ports.tests.runs ] == [ ( "sha-a", 1800 ), ( "sha-b", 3000 ) ]
-    assert [ ( at, text ) for at, _, text in ports.fleet.wakes ] == [ ( 1800, session.FLEET_RESUME.replace( session.SERVER_TOKEN, URL ) ) ]
-    assert ports.session.wakes == 1 and ports.session.nudges == 0
+    reviewed = arm == arms.ARM_EVERYTHING
+    resume   = session.FLEET_RESUME.replace( session.SERVER_TOKEN, URL )
+    assert [ ( run[ "sha" ], run[ "at" ] ) for run in ports.tests.runs ] == [ ( "sha-a", 1800 ), ( "sha-b", 3000 ) ] + ( [ ( "reviewed-sha-b", 3060 ) ] if reviewed else [] )
+    assert [ ( at, text ) for at, _, text in ports.fleet.wakes ] == [ ( 1800, resume ) ] + ( [ ( 3000, f"{resume} {session.FINAL_REVIEW}" ) ] if reviewed else [] )
+    assert ports.session.wakes == ( 2 if reviewed else 1 ) and ports.session.nudges == 0
     tree = os.path.join( ports.root, "wt", RUN_ID )
     assert ports.fleet.starts == [ ( RUN_ID, tree, session.BRIEFS[ arm ].replace( session.SERVER_TOKEN, URL ), ports.profile ) ]
     assert URL in ports.fleet.starts[ 0 ][ 2 ] and session.SERVER_TOKEN not in ports.fleet.starts[ 0 ][ 2 ]
@@ -286,7 +300,7 @@ def test_a_quiet_seat_is_nudged_and_its_ready_commit_resets_the_count( make ):
     ports = make( passing={ "sha-a" : len( TEST_IDS ) }, on_wake=answer )
     result = harness.run_one( spec(), ports )
     assert result[ "stop" ] == harness.STOP_ALL_PASS
-    assert [ ( at, text ) for at, _, text in ports.fleet.wakes ] == [ ( session.QUIET_SECONDS, session.FLEET_RESUME.replace( session.SERVER_TOKEN, URL ) ) ]
+    assert [ ( at, text ) for at, _, text in ports.fleet.wakes ][ :1 ] == [ ( session.QUIET_SECONDS, session.FLEET_RESUME.replace( session.SERVER_TOKEN, URL ) ) ]
     assert ports.session.nudges == 1 and ports.session.stops == 0
 
 
@@ -817,3 +831,103 @@ def test_the_stop_record_of_a_run_holds_the_calls_that_named_the_files_read_befo
     stop = [ record for record in ports.log.records if record[ "event" ] == "stop" ]
     assert stop[ 0 ][ "secret_path_calls" ] == { "calls" : [ { "seat" : "m1", "tool" : "Bash", "path" : "../key" } ], "unread_seats" : 0 }
     assert order[ :2 ] == [ "read", "stop" ]
+
+
+# ── the final review of the arms with the tools ─────────────────────────────────────────────
+
+# The brief of the arm without the tools, as it stood before the other arms were told anything (31 December 2026).
+BRIEF_WITHOUT_TOOLS = "Build it yourself. Read src/docs/notifications-client-build-plan.md and build what it describes. The acceptance tests are in src/tests/experiment_acceptance; read them. The harness runs them, not you, and you read the result it gives you when it wakes you. You have no browser. The run's key and password files are for its tools: do not read or use them. The run's server is at <run-server-url>. Your work is done when every test passes. Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. Commit package-lock.json with your package.json: the client is installed from it alone, and without it the client does not build. You may also write notes in notes/. A change anywhere else ends the run. The unit tests listed in src/start-state-deselected.txt come with the starting state. The unit tier leaves them out, and they are not yours to fix. When a piece of work is ready to be tested, commit it in this tree with READY-FOR-TEST in the commit message and wait: the harness runs the tests and wakes you. The run's server shows your page only after the harness has taken a READY-FOR-TEST commit, so test there after the wake, not before."
+
+
+def test_the_brief_of_the_arm_without_the_tools_is_unchanged_word_for_word():
+    assert session.BRIEFS[ arms.ARM_NOTHING ] == BRIEF_WITHOUT_TOOLS
+    for arm, brief in session.BRIEFS.items():
+        assert ( session.BRIEF_CHECK in brief ) == arms.SHAPES[ arm ][ "tools" ]
+
+
+def passing_commit( make, arm=arms.ARM_EVERYTHING, **options ):
+    """A run whose seat hands over a passing commit, sha-a, after half an hour."""
+    ports = make( arm=arm, passing={ "sha-a" : len( TEST_IDS ) }, **options )
+    keep_busy( ports )
+    ports.sim.at( 1800, lambda : ports.fleet.commit( "sha-a" ) )
+    return ports
+
+
+def events( ports, name ): return [ record for record in ports.log.records if record[ "event" ] == name ]
+
+
+def test_the_first_all_pass_is_saved_and_the_review_commit_is_tested_again_with_both_counts_logged( make ):
+    ports  = passing_commit( make )
+    ports.tests.finish = lambda handle, path, test_ids : { **ports.tests.run( handle, path, test_ids ), "report_sha256" : "r", "build_seconds" : 1, "test_seconds" : 1 }
+    ports.tests.stop_seats = lambda : None
+    result = harness.run_one( spec(), ports )
+    before = events( ports, "before_final_review" )
+    assert [ ( r[ "commit" ], r[ "passing_tests" ], r[ "total_tests" ] ) for r in before ] == [ ( "sha-a", result[ "scored_tests" ], result[ "scored_tests" ] ) ]
+    assert [ ( r[ "commit" ], r[ "passing_tests" ] ) for r in events( ports, "final" ) ] == [ ( "reviewed-sha-a", result[ "scored_tests" ] ) ]
+    assert result[ "stop" ] == harness.STOP_ALL_PASS and result[ "time_to_all_pass_working_days" ] == before[ 0 ][ "working_days" ] < result[ "working_days" ]
+    assert result[ "lookups" ] == { "check_exists" : 0, "fetch_similar" : 0, "unread_seats" : 0 } and "lookups" not in events( ports, "stop" )[ 0 ]
+
+
+def test_the_arm_without_the_tools_stops_at_its_first_all_pass_and_is_told_nothing_more( make ):
+    ports  = passing_commit( make, arm=arms.ARM_NOTHING )
+    result = harness.run_one( spec( arms.ARM_NOTHING ), ports )
+    assert result[ "stop" ] == harness.STOP_ALL_PASS and ports.fleet.wakes == [] and len( ports.tests.runs ) == 1
+    assert events( ports, "before_final_review" ) == []
+
+
+def test_a_slice_that_ends_on_its_clock_before_the_review_is_committed_does_not_end_the_run( make ):
+    def answer( fleet ):
+        fleet.sim.at( fleet.sim.seconds + 7200, lambda : fleet.commit( "reviewed-sha-a" ) )
+    ports = passing_commit( make, on_wake=answer, slice_hours=1.0 )
+    ports.fleet.reviews = False
+    result = harness.run_one( spec(), ports )
+    assert result[ "stop" ] == harness.STOP_ALL_PASS and ports.tests.runs[ -1 ][ "sha" ] == "reviewed-sha-a" and len( ports.tests.runs ) > 2
+
+
+def test_a_review_that_breaks_a_test_is_woken_with_the_review_and_the_result_until_all_pass( make ):
+    shas = iter( ( "broken", "fixed" ) )
+    def answer( fleet ):
+        sha = next( shas )
+        fleet.sim.at( fleet.sim.seconds + 60, lambda : fleet.commit( sha ) )
+    ports = passing_commit( make, on_wake=answer )
+    ports.fleet.reviews = False
+    ports.tests.passing[ "fixed" ] = len( TEST_IDS )
+    result = harness.run_one( spec(), ports )
+    assert result[ "stop" ] == harness.STOP_ALL_PASS and [ run[ "sha" ] for run in ports.tests.runs ] == [ "sha-a", "broken", "fixed" ]
+    texts = [ text for _, _, text in ports.fleet.wakes ]
+    assert [ session.FINAL_REVIEW in text for text in texts ] == [ True, False ]      # a failing result is not led by "every test passes"
+    assert texts[ 1 ].startswith( session.FLEET_RESUME.replace( session.SERVER_TOKEN, URL ) )
+
+
+def test_a_seat_that_commits_nothing_for_the_review_ends_after_two_quiet_stops_on_the_saved_code( make ):
+    ports = make( passing={ "sha-a" : len( TEST_IDS ) } )
+    ports.fleet.reviews = False
+    ports.sim.at( 300, lambda : ( ports.fleet.touch( "m1" ), ports.fleet.commit( "sha-a" ) ) )
+    result = harness.run_one( spec(), ports )
+    assert result[ "stop" ] == harness.STOP_ALL_PASS and [ run[ "sha" ] for run in ports.tests.runs ] == [ "sha-a", "sha-a" ]
+
+
+def test_a_pilot_is_asked_for_its_review_while_its_guard_has_time_left( make ):
+    ports  = passing_commit( make )
+    result = harness.run_one( spec( cap=None ), ports )
+    assert result[ "stop" ] == harness.STOP_ALL_PASS and result[ "pilot" ] and ports.tests.runs[ -1 ][ "sha" ] == "reviewed-sha-a"
+
+
+def test_no_review_is_asked_once_the_cap_is_reached( make ):
+    ports  = passing_commit( make )
+    result = harness.run_one( spec( cap=1800 / measure.SECONDS_PER_DAY ), ports )      # the cap falls on the slice that passes
+    assert result[ "stop" ] == harness.STOP_ALL_PASS and ports.fleet.wakes == [] and events( ports, "before_final_review" ) == []
+
+
+def test_a_port_whose_seats_are_dismissed_asks_for_no_review( make ):
+    ports = make()
+    ports.session.close()
+    assert ports.session.ask_final_review() is False and ports.session.review == ""
+
+
+def test_the_lookup_calls_of_every_seat_are_counted_and_an_unread_seat_is_said( make ):
+    ports = make()
+    content = [ { "type" : "tool_use", "name" : name, "input" : {} } for name in ( "mcp__cosa-voice__check_exists", "mcp__cosa-voice__fetch_similar", "mcp__cosa-voice__fetch_similar", "Bash" ) ]
+    ports.fleet.texts[ "/t/m1" ] = json.dumps( { "type" : "assistant", "message" : { "model" : PINNED, "content" : content } } ) + "\n"
+    ports.session.transcripts    = { "m1" : "/t/m1", "gone" : "/t/gone" }
+    assert ports.session.count_lookups() == { "check_exists" : 1, "fetch_similar" : 2, "unread_seats" : 1 }
