@@ -2,8 +2,8 @@
 capability: web-client-render-task-row-cells
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - src.lupin_app.static.js.multiplexer.render.templates.taskRowDisclosed.renderVisibleCell@c7ed952ee8
-  - src.lupin_app.static.js.multiplexer.render.templates.taskRowDisclosed.disclosedValues@09fc29b00e
+  - src.lupin_app.static.js.multiplexer.render.templates.taskRowDisclosed.renderVisibleCell@0524dfbbf3
+  - src.lupin_app.static.js.multiplexer.render.templates.taskRowDisclosed.disclosedValues@f52d7ff513
   - src.lupin_app.static.js.multiplexer.render.templates.taskRowDisclosed.renderDisclosedRow@963101419d
   - src.lupin_app.static.js.multiplexer.render.templates.taskRowControls.renderDetailContent@908872eee0
   - src.lupin_app.static.js.multiplexer.render.templates.taskRowControls.renderVerbControl@b12d27e410

@@ -5,7 +5,7 @@ pins:
   - cosa.rest.approved_jobs.approved_card_payload@2fd4d73a47
   - cosa.rest.approved_jobs.approved_payload_shape_ok@d0f8b03021
   - cosa.rest.approved_jobs.approved_card_text@bf22769da1
-  - cosa.rest.approved_jobs.approved_card_state@7d7d3e4c17
+  - cosa.rest.approved_jobs.approved_card_state@ace5590aed
   - cosa.rest.podcast_proxy.StartRefusal@26f44c9ab4
   - cosa.rest.podcast_proxy.asker_label@cc8bd9c6ac
   - cosa.rest.podcast_proxy.binding_id@62a7fbe674

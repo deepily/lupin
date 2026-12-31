@@ -2,7 +2,7 @@
 capability: web-client-notification-panes
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - src.lupin_app.static.js.multiplexer.render.NotificationsListRenderer.NotificationsListRendererImpl@459aaf5913
+  - src.lupin_app.static.js.multiplexer.render.NotificationsListRenderer.NotificationsListRendererImpl@8a6a3f1e04
   - src.lupin_app.static.js.multiplexer.render.ActionRequiredRenderer.ActionRequiredRendererImpl@b82660e244
   - src.lupin_app.static.js.multiplexer.stores.ActionRequiredStore.ActionRequiredStoreImpl.respondAndAwait@62bd5f64d4
   - src.lupin_app.static.js.multiplexer.render.BroadcastCardRenderer.BroadcastCardRendererImpl@a9b4064b3a

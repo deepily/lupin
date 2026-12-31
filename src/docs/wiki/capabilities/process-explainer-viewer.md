@@ -9,7 +9,7 @@ pins: [
   src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.canAccept@d94d586984, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.lineAt@7aed523daa, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.refusalOf@500f1c67b1,
   src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.stageText@1196a9cdec, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.verdictText@db486da461, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.videoLoader@dc587978ff,
   src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.narrateWords@f2992a1bd1, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.notesText@534d8b149a, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.playingWords@5baa4db06f, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.spanOf@d1ae859c80, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.videoChoice@b5e31c3798,
-  cosa.rest.routers.explainers.NotesIn@63c5c263eb, cosa.rest.routers.explainers.SceneNote@ee14d6b1e0, cosa.rest.routers.explainers.narrate_explainer@89676a472b, cosa.rest.routers.explainers.send_chart_notes@1f44dd17dc, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.loadTimeFormatter@ff3f587d50,
+  cosa.rest.routers.explainers.NotesIn@63c5c263eb, cosa.rest.routers.explainers.SceneNote@ee14d6b1e0, cosa.rest.routers.explainers.narrate_explainer@89676a472b, cosa.rest.routers.explainers.send_chart_notes@1f44dd17dc, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.loadTimeFormatter@05bc82ee70,
 ]
 ---
 # Process explainer: the preview viewer

@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - src.lupin_app.static.js.diagnostic.boot.createBrowserDeps@5a806f7c47
   - src.lupin_app.static.js.diagnostic.boot.wireDiagnostic@b7a1f6d4c3
-  - src.lupin_app.static.js.diagnostic.websocketDiagnostic.WebSocketDiagnosticTool@053d3dad86
+  - src.lupin_app.static.js.diagnostic.websocketDiagnostic.WebSocketDiagnosticTool@a537ca151f
   - src.lupin_app.static.js.nav.lupinNav.getToken@980d1d275b
   - src.lupin_app.static.js.nav.lupinNav.getUserData@7b5904c4b7
   - src.lupin_app.static.js.nav.lupinNav.isAuthenticated@cc57208847
