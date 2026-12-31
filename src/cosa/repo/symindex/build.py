@@ -132,9 +132,12 @@ def environment( spec ):
     return "/".join( algo ), sorted( set( missing ) )
 
 
-def collect( spec ):
+def collect( spec, dart_data_root=None ):
     """
     Extract every symbol and route under spec.
+
+    Requires:
+        - dart_data_root is a folder to build the Dart extractor in, or None for the repo's own data folder
 
     Ensures:
         - returns a dict { symbols, all_symbols, routes, missing, unparsed, skipped_files, pin_algorithm }
@@ -162,7 +165,7 @@ def collect( spec ):
         from cosa.repo.symindex import dart_extractor
         from cosa.repo.symindex.paths import data_dir
         dart_unparsed = []
-        for r in dart_extractor.extract_dart( spec.root, dart_files, data_dir( spec.root ), unparsed=dart_unparsed ):
+        for r in dart_extractor.extract_dart( spec.root, dart_files, dart_data_root or data_dir( spec.root ), unparsed=dart_unparsed ):
             validate_record( r ); recs.append( r )
         unparsed.extend( dart_unparsed )
     for r in recs:

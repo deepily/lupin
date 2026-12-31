@@ -23,7 +23,9 @@ python -m lupin_mcp.code_health_onboard <name> \
     --jev-token-limit <tokens> --ceiling <calls>
 ```
 
-Run it with `--dry-run` first. It checks every input before it writes anything.
+Run it with `--dry-run` first. It checks every input and writes nothing. It prints every key, value and job switch the real run would write, the registry rows and the mounted folders. With the checkout on this host it also counts what the index would read: definitions, files, and how many of those files are named `test_*`.
+
+A plain run switches no job on and installs no git hook. Ask for either with `--switches on` or `--hooks`.
 
 Read the `note:` lines it prints. They say what the index will read, and what would fail later. A repository with Python only under `src/` needs `--set "index source dirs=..."` and `--set "index module base=src"`.
 
@@ -37,18 +39,18 @@ Read the `note:` lines it prints. They say what the index will read, and what wo
 | `--set "<kind>=<value>"` | Any other per-repo setting; repeatable |
 | `--checkout <path>` | The repository's checkout on the host |
 | `--part all\|settings\|host` | `all` (the default) does everything on one host; see "Two hosts" below |
-| `--no-hooks` | Skip the git hook installer and print its command instead |
-| `--switches on\|off` | `off` writes every new job's switch false |
+| `--hooks` | Run the git hook installer. Without it the command is only printed; `--no-hooks` is still accepted and means the same |
+| `--switches on\|off` | `off`, the default, writes every new job's switch false |
 | `--dry-run` | Check and report, write nothing |
 
 ## What it does, in order
 
-1. Writes the settings: the repository in `external repos`, the doc-viewer pair, each per-repo setting, and a switch for each new job. The shadow-audit settings copy lupin-mobile's budgets and start **switched off**, because the audit spends tokens. The wiki-librarian job also starts switched off when the repository has no capability page.
+1. Writes the settings: the repository in `external repos`, the doc-viewer pair, each per-repo setting, and a switch for each new job. Every job switch starts **off** unless you pass `--switches on`. The shadow-audit switch stays off even then, because the audit spends tokens; its settings copy lupin-mobile's budgets. The wiki-librarian job also stays off when the repository has no capability page.
 2. Writes the job registry rows, copied from lupin-mobile's with the names changed.
 3. Adds the compose mounts and the extra search root to both servers. It refuses when those mounts are not under the data folder this host's jobs write.
 4. Makes the host data folders, before any container recreate, so Docker does not create them owned by root.
 5. Seeds the token ledger and checks it for drift.
-6. Links the git hooks (`src/code_health/hooks/pre-commit-chain.sh` and `pre-push-chain.sh`). If the repository tracks its own hooks folder, the script leaves it alone and prints the chain script that repository's hook should call.
+6. With `--hooks` only, links the git hooks (`src/code_health/hooks/pre-commit-chain.sh` and `pre-push-chain.sh`). The pre-commit hook blocks commits, so clear the documentation backlog first. If the repository tracks its own hooks folder, the script leaves it alone and prints the chain script that repository's hook should call.
 7. Reads everything back through the real readers, then prints what a person runs next.
 
 ## After it finishes
@@ -57,9 +59,17 @@ The script prints what is left for you to do:
 
 1. Install the cron lines for the new jobs.
 2. Recreate both servers so the new mounts take effect: `docker compose up -d --force-recreate <service>`. A plain restart does not pick up mounts.
-3. When you are ready to spend tokens on it, switch the shadow audit on.
+3. When you are ready to spend tokens on them, switch the jobs on, the shadow audit last.
 
 Then commit Lupin's changed settings files.
+
+## Measure the documentation backlog
+
+```bash
+python -m cosa.repo.doc_lint.backlog <checkout>
+```
+
+It prints the commit it measured, the docstring and Markdown findings by rule, and the number of functions and classes with no docstring. It writes nothing and calls no model. Test files and `rnd` folders are not counted, and the Markdown count ignores the repository's scope file.
 
 ## What the commit hook checks
 
@@ -87,7 +97,7 @@ It leaves three things to you, and prints each:
 When the repository's checkout lives on a different host from the committed Lupin tree, split the run:
 
 1. Where Lupin is committed: add `--part settings --checkout <absolute path on the other host>`. This writes the settings and registry rows only; the checkout need not exist here. Commit and deploy.
-2. On the other host, after the deploy: `python -m lupin_mcp.code_health_onboard <name> --part host --checkout <path>`. This makes the data folders, seeds the ledger, links the hooks and runs the final check. It refuses until every setting and row reads back.
+2. On the other host, after the deploy: `python -m lupin_mcp.code_health_onboard <name> --part host --checkout <path>`. This makes the data folders, seeds the ledger, runs the final check and, with `--hooks`, links the hooks. It refuses until every setting and row reads back.
 
 ### The other host's server mounts
 
