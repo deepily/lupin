@@ -810,6 +810,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[repo-tools-code-health-settings]] — the per-repo code-health keys in the INI and their readers: detection on blank, refusals that name the key. `cosa.repo` (code_health_settings)
 - [[repo-tools-code-health-gate-settings]] — the per-repo merge gate, model transport, repo name and index skip readers. `cosa.repo` (code_health_settings), `cosa.repo.symindex` (spec)
 - [[code-health-onboarding]] — the command that onboards a repo: settings, registry rows, compose mounts, ledger and hooks. `lupin_mcp` (code_health_onboard)
+- [[documentation-backlog]] — the command that counts a repo's docstring and Markdown findings and missing docstrings before the gates block. `cosa.repo.doc_lint` (backlog)
 - [[code-health-offboarding]] — the command that takes a repo off code health: keys, registry rows, compose mounts and hooks; no data or cron line is deleted. `lupin_mcp` (code_health_offboard)
 - [[repo-tools-code-health-repo-context]] — the repo context of one checkout, and which languages the duplicate check judges for a repo. `cosa.repo` (code_health_settings)
 - [[repo-tools-docstring-presence]] — the functions and classes a change adds with no docstring, asked by the merge gate and the onboarded commit hook. `cosa.repo` (docstring_presence)

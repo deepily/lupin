@@ -35,7 +35,7 @@ def onboarded( world ):   # noqa: F811
     """The scratch world with `demo` onboarded; returns its paths and the files as they were."""
     lupin, demo = world
     before = _snapshot( lupin )
-    rc, out = _onboard( lupin )
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--hooks" ] )
     assert rc == ob.EXIT_OK, out
     assert _snapshot( lupin ) != before and _hooks( demo ) == [ "pre-commit", "pre-push" ]
     return lupin, demo, before
@@ -116,7 +116,7 @@ def test_a_doc_viewer_entry_the_onboarding_did_not_write_stays( world ):   # noq
     for path, text in ( ( ini, "/var/external-projects/demo" ), ( splainer, "Hand written." ) ):
         ini_io.write_text_to_disk( path, "external repo demo path", text, insert_after="external repo lupin-mobile path" )
     before = _snapshot( lupin )
-    assert _onboard( lupin )[ 0 ] == ob.EXIT_OK
+    assert _onboard( lupin, list( ARGS ) + [ "--hooks" ] )[ 0 ] == ob.EXIT_OK
     rc, out = _off( lupin )
     assert rc == ob.EXIT_OK and "kept: the doc viewer entry of demo" in out, out
     assert ini_io.read_value_from_disk( ini, "external repo demo path" ) == "/var/external-projects/demo"

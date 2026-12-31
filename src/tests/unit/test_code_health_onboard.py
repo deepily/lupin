@@ -93,7 +93,7 @@ def test_onboarding_writes_a_complete_repo_and_only_composes_hooks_and_cron( wor
     ini, splainer = str( lupin / ob.INI_REL ), str( lupin / ob.SPLAINER_REL )
     monkeypatch.setattr( os, "symlink", lambda *a, **k: pytest.fail( "the command itself made a link; only install-git-hooks.sh may" ) )
     calls = []
-    rc, out = _onboard( lupin, calls=calls )
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--hooks" ], calls=calls )
     assert rc == ob.EXIT_OK, out
 
     # every per-repo key, the doc-viewer pair and the job switches, each with a splainer twin
@@ -121,9 +121,9 @@ def test_onboarding_writes_a_complete_repo_and_only_composes_hooks_and_cron( wor
         assert row[ "repo_root" ] == str( demo ) and row[ "owner" ] == "tiffany"
         assert row[ "run" ][ "env" ][ "COSA_VOICE_MANAGERS__DEMO" ] == "tiffany"
         assert "mobile" not in json.dumps( row )
-        on = "false" if row[ "job" ] == "shadow-audit-demo" else "true"
-        assert ini_io.read_value_from_disk( ini, f"cron job {row[ 'job' ]} enabled" ) == on
-        assert f"Written {on} by" in ini_io.read_value_from_disk( splainer, f"cron job {row[ 'job' ]} enabled" )
+        assert ini_io.read_value_from_disk( ini, f"cron job {row[ 'job' ]} enabled" ) == "false", row[ "job" ]
+        assert "Written false by" in ini_io.read_value_from_disk( splainer, f"cron job {row[ 'job' ]} enabled" )
+        assert f"cron job {row[ 'job' ]} enabled = false" in out
 
     # compose: the template's two data mounts copied in both servers, and the search root appended
     compose = ( lupin / ob.COMPOSE_REL ).read_text().split( "\n" )
@@ -385,7 +385,7 @@ def test_each_splainer_line_states_the_value_that_was_written( world, extra, sai
 
 def test_an_installer_that_cannot_run_stops_the_run_after_the_ledger( world ):
     lupin, _ = world
-    rc, out = _onboard( lupin, hooks_rc=2 )
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--hooks" ], hooks_rc=2 )
     assert rc == ob.EXIT_PARTIAL and "done: ledger" in out and "could not run: installer broke" in out
 
 
@@ -396,7 +396,7 @@ def test_a_repo_that_tracks_its_hooks_folder_gets_an_action_line_and_keeps_its_h
     _git( demo, "add", "tool/hooks/pre-commit" )
     _git( demo, "commit", "-qm", "own hook" )
     _git( demo, "config", "core.hooksPath", "tool/hooks" )
-    rc, out = _onboard( lupin )
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--hooks" ] )
     assert rc == ob.EXIT_OK, out
     assert "ACTION for demo's own session" in out and f"{lupin}/{ob.CHAIN_DIR_REL}/pre-commit-chain.sh" in out
     assert _git( demo, "status", "--porcelain" ).stdout == ""
@@ -457,7 +457,7 @@ def test_onboarding_demo_with_mobile_values_matches_the_hand_made_mobile_commits
     ini, splainer = str( lupin / ob.INI_REL ), str( lupin / ob.SPLAINER_REL )
     read  = lambda name, kind: ini_io.read_value_from_disk( ini, chs.repo_key( name, kind ) )
     argv  = [ "demo", "--owner", read( "lupin-mobile", chs.OWNER_KIND ), "--manager", read( "lupin-mobile", chs.MANAGER_KIND ),
-              "--jev-token-limit", read( "lupin-mobile", chs.JEV_LIMIT_KIND ), "--ceiling", read( "lupin-mobile", chs.CEILING_KIND ) ]
+              "--jev-token-limit", read( "lupin-mobile", chs.JEV_LIMIT_KIND ), "--ceiling", read( "lupin-mobile", chs.CEILING_KIND ), "--switches", "on" ]
     for kind in chs.PER_REPO_KINDS:
         if kind not in ob.REQUIRED: argv += [ "--set", f"{kind}={read( 'lupin-mobile', kind )}" ]
     rc, out = _onboard( lupin, argv )
@@ -466,7 +466,7 @@ def test_onboarding_demo_with_mobile_values_matches_the_hand_made_mobile_commits
     # INI: every per-repo key, the doc-viewer pair and the job switches hold lupin-mobile's values, path renamed
     kinds = [ chs.CHECKOUT_PATH_WORD, ob.PREFIXES_WORD ] + list( chs.PER_REPO_KINDS )
     assert { k: read( "demo", k ) for k in kinds } == { k: read( "lupin-mobile", k ).replace( "lupin-mobile", "demo" ) for k in kinds }
-    # A new repo's switches ship as the onboarder writes them; the hand-made mobile switch may differ only by an operator's later switch-on
+    # A new repo's switches, asked for with --switches on, ship as the onboarder writes them; the hand-made mobile switch may differ only by an operator's later switch-on
     for job in ( "duplicate-check", "wiki-librarian", "vector-refresh", "shadow-audit" ):
         shipped = "false" if job == "shadow-audit" else "true"
         assert ini_io.read_value_from_disk( ini, f"cron job {job}-demo enabled" ) == shipped, job
@@ -522,7 +522,7 @@ def test_the_settings_part_writes_keys_switches_and_rows_for_a_checkout_absent_h
     assert ini_io.read_value_from_disk( ini, chs.repo_key( "demo", chs.JEV_LIMIT_KIND ) ) == "1000"
     rows = [ j for j in job_registry.load_registry( str( lupin ) )[ "jobs" ] if chs.repo_of( j ) == "demo" ]
     assert len( rows ) == 4 and all( r[ "repo_root" ] == str( away ) for r in rows )
-    assert ini_io.read_value_from_disk( ini, "cron job duplicate-check-demo enabled" ) == "true"
+    assert ini_io.read_value_from_disk( ini, "cron job duplicate-check-demo enabled" ) == "false"
     assert ( lupin / ob.COMPOSE_REL ).read_bytes() == compose, "no compose line"
     assert calls == [ ], "no voice check and no hook installer"
     assert not away.exists() and not ( tmp_path / "projects-data" ).exists(), "no checkout, data folder or ledger"
@@ -564,11 +564,11 @@ def test_the_host_part_after_the_settings_part_writes_only_host_things( world, t
     ( tmp_path / "projects-data" ).mkdir()
     before  = _snapshot( lupin )
     calls   = []
-    rc, out = _host( lupin, demo, calls=calls )
+    rc, out = _host( lupin, demo, "--hooks", calls=calls )
     assert rc == ob.EXIT_OK, out
     assert _snapshot( lupin ) == before, "the host part writes nothing in the Lupin tree"
     assert ( tmp_path / "projects-data" / "demo" ).is_dir() and rl.AccountLedger( rl.ledger_path( demo ) ).limit_tokens() == 1000
-    assert [ c[ 1 ].rsplit( "/", 1 )[ -1 ] for c in calls ] == [ "install-cosa-voice.sh", "install-git-hooks.sh" ], "without --no-hooks the hooks still run"
+    assert [ c[ 1 ].rsplit( "/", 1 )[ -1 ] for c in calls ] == [ "install-cosa-voice.sh", "install-git-hooks.sh" ], "with --hooks the installer runs"
     assert os.readlink( demo / ".git" / "hooks" / "pre-commit" ) == f"{lupin}/{ob.CHAIN_DIR_REL}/pre-commit-chain.sh"
     assert not ( tmp_path / "projects-data" / "demo" / "code-health" ).exists(), "no compose folders"
     assert "cron_generate --install" in out
@@ -604,22 +604,37 @@ def test_the_host_part_refuses_a_data_base_that_does_not_exist_and_names_the_var
     assert not ( tmp_path / "projects-data" ).exists()
 
 
-def test_no_hooks_never_runs_the_installer_and_prints_its_command_in_the_host_and_all_parts( world, tmp_path ):
+@pytest.mark.parametrize( "extra", [ (), ( "--no-hooks", ) ] )
+def test_the_installer_never_runs_unless_asked_in_the_host_part_and_its_command_is_printed( world, tmp_path, extra ):
     lupin, demo = world
     assert _settings( lupin, demo )[ 0 ] == ob.EXIT_OK
     ( tmp_path / "projects-data" ).mkdir()
     calls   = []
-    rc, out = _host( lupin, demo, "--no-hooks", calls=calls )
+    rc, out = _host( lupin, demo, *extra, calls=calls )
     command = f"bash {lupin}/{ob.HOOKS_REL} --target {demo} --chain-dir {lupin}/{ob.CHAIN_DIR_REL}"
     assert rc == ob.EXIT_OK and _hook_calls( calls ) == [ ] and f"run: {command}" in out
     assert not ( demo / ".git" / "hooks" / "pre-commit" ).is_symlink()
 
 
-def test_no_hooks_in_the_all_part( world ):
+@pytest.mark.parametrize( "extra", [ (), ( "--no-hooks", ) ] )
+def test_the_installer_never_runs_unless_asked_in_the_all_part( world, extra ):
     lupin, demo = world
     calls   = []
-    rc, out = _onboard( lupin, list( ARGS ) + [ "--no-hooks" ], calls=calls )
-    assert rc == ob.EXIT_OK and _hook_calls( calls ) == [ ] and "skipped: git hooks (--no-hooks)" in out
+    rc, out = _onboard( lupin, list( ARGS ) + list( extra ), calls=calls )
+    assert rc == ob.EXIT_OK and _hook_calls( calls ) == [ ] and "skipped: git hooks (--hooks was not given)" in out
+    assert not ( demo / ".git" / "hooks" / "pre-commit" ).is_symlink()
+
+
+def test_asking_for_hooks_and_no_hooks_at_once_is_refused( world ):
+    with pytest.raises( SystemExit ): _onboard( world[ 0 ], list( ARGS ) + [ "--hooks", "--no-hooks" ] )
+
+
+def test_switches_on_writes_every_job_on_except_the_shadow_audit( world ):
+    lupin, _ = world
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--switches", "on" ] )
+    assert rc == ob.EXIT_OK, out
+    jobs = ( "duplicate-check", "wiki-librarian", "vector-refresh", "shadow-audit" )
+    assert [ _switch( lupin, job ) for job in jobs ] == [ "true", "true", "true", "false" ]
 
 
 def test_switches_off_writes_every_new_jobs_switch_false( world ):
@@ -636,22 +651,22 @@ def test_a_host_dry_run_writes_nothing( world, tmp_path ):
     assert _settings( lupin, demo )[ 0 ] == ob.EXIT_OK
     ( tmp_path / "projects-data" ).mkdir()
     rc, out = _host( lupin, demo, "--no-hooks", "--dry-run" )
-    assert rc == ob.EXIT_OK and "hooks skipped; nothing was written" in out and not ( tmp_path / "projects-data" / "demo" ).exists()
-    rc, out = _host( lupin, demo, "--dry-run" )
-    assert "hooks installed; nothing was written" in out
+    assert rc == ob.EXIT_OK and "hooks: not installed" in out and "nothing was written" in out and not ( tmp_path / "projects-data" / "demo" ).exists()
+    rc, out = _host( lupin, demo, "--hooks", "--dry-run" )
+    assert "hooks: installed" in out
 
 
-def test_the_printed_host_command_carries_no_hooks_and_the_three_variables( world, tmp_path ):
+def test_the_printed_host_command_carries_hooks_and_the_three_variables( world, tmp_path ):
     lupin, _ = world
     away    = tmp_path / "vm" / "demo"
-    rc, out = _settings( lupin, away, "--no-hooks" )
+    rc, out = _settings( lupin, away, "--hooks" )
     line    = next( l for l in out.splitlines() if "--part host" in l )
-    assert rc == ob.EXIT_OK and line.endswith( f"--part host --checkout {away} --no-hooks" )
+    assert rc == ob.EXIT_OK and line.endswith( f"--part host --checkout {away} --hooks" )
     for word in ( "DEEPILY_DATA_DIR=<data-root>", "LUPIN_CC_VENV=<venv>", 'PATH="$HOME/.local/bin:$PATH"' ): assert word in line, word
     assert "replace <data-root>" in out
 
 
-def test_the_printed_host_command_has_no_no_hooks_when_the_settings_run_had_none( world, tmp_path ):
+def test_the_printed_host_command_installs_no_hooks_when_the_settings_run_asked_for_none( world, tmp_path ):
     lupin, _ = world
     away    = tmp_path / "vm" / "demo"
     rc, out = _settings( lupin, away )
@@ -694,7 +709,7 @@ def test_a_repo_with_no_capability_page_gets_its_librarian_switched_off_and_is_t
     shutil.rmtree( demo / "src" )
     rc, out = _onboard( lupin, list( ARGS ) + [ "--dry-run" ] )
     assert rc == ob.EXIT_OK and f"note: no capability page under {demo}/src/docs/wiki" in out
-    rc, out = _onboard( lupin )
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--switches", "on" ] )
     assert rc == ob.EXIT_OK, out
     assert [ _switch( lupin, j ) for j in ( "duplicate-check", "wiki-librarian", "vector-refresh" ) ] == [ "true", "false", "true" ]
     assert "wiki-librarian job is therefore written switched off" in out
@@ -702,19 +717,19 @@ def test_a_repo_with_no_capability_page_gets_its_librarian_switched_off_and_is_t
 
 def test_the_wiki_dir_key_decides_where_the_capability_pages_are_looked_for( world ):
     lupin, demo = world
-    rc, out = _onboard( lupin, list( ARGS ) + [ "--set", "wiki dir=docs/wiki" ] )
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--set", "wiki dir=docs/wiki", "--switches", "on" ] )
     assert rc == ob.EXIT_OK and f"no capability page under {demo}/docs/wiki" in out and _switch( lupin, "wiki-librarian" ) == "false"
 
 
 def test_a_repo_with_a_capability_page_keeps_its_librarian_on_and_hears_nothing_of_it( world ):
     lupin, _ = world
-    rc, out = _onboard( lupin )
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--switches", "on" ] )
     assert rc == ob.EXIT_OK and _switch( lupin, "wiki-librarian" ) == "true" and "capability page" not in out
 
 
 def test_the_host_part_warns_that_a_switched_on_librarian_will_fail_without_a_page( world, tmp_path ):
     lupin, demo = world
-    assert _settings( lupin, demo )[ 0 ] == ob.EXIT_OK
+    assert _settings( lupin, demo, "--switches", "on" )[ 0 ] == ob.EXIT_OK
     shutil.rmtree( demo / "src" )
     ( tmp_path / "projects-data" ).mkdir()
     for extra in ( ( "--dry-run", ), () ):
@@ -756,3 +771,106 @@ def test_the_all_part_asks_for_the_commit_and_both_recreates( world ):
     rc, out = _onboard( lupin )
     assert rc == ob.EXIT_OK and out.count( "--force-recreate" ) == 2
     assert f"commit: {ob.INI_REL}, {ob.SPLAINER_REL}, {job_registry.REGISTRY_FILE} and {ob.COMPOSE_REL} in {lupin}" in out
+
+
+# ── the dry run shows what a real run writes (row 06e56557) ──
+
+def _lines( out, prefix ):
+    """The dry run's lines that start with prefix, without it."""
+    return [ line[ len( prefix ): ] for line in out.splitlines() if line.startswith( prefix ) ]
+
+
+def test_a_dry_run_lists_every_key_value_switch_row_and_folder_that_the_real_run_writes( world ):
+    lupin, _ = world
+    ini = str( lupin / ob.INI_REL )
+    argv = list( ARGS ) + [ "--set", "index languages=py" ]
+    rc, dry = _onboard( lupin, argv + [ "--dry-run" ] )
+    assert rc == ob.EXIT_OK, dry
+    assert _onboard( lupin, argv )[ 0 ] == ob.EXIT_OK
+    keys = dict( line.split( " = ", 1 ) for line in _lines( dry, "key: " ) )
+    assert set( keys ) == { ob.REPOS_KEY } | { chs.repo_key( "demo", k ) for k in ( chs.CHECKOUT_PATH_WORD, ob.PREFIXES_WORD, *chs.PER_REPO_KINDS ) }
+    for key, value in keys.items(): assert ini_io.read_value_from_disk( ini, key ) == value, key
+    switches = dict( line.split( " = ", 1 ) for line in _lines( dry, "switch: " ) )
+    assert len( switches ) == 4 and set( switches.values() ) == { "false" }
+    for key, value in switches.items(): assert ini_io.read_value_from_disk( ini, key ) == value, key
+    assert sorted( _lines( dry, "registry row: " ) ) == [ "duplicate-check-demo", "shadow-audit-demo", "vector-refresh-demo", "wiki-librarian-demo" ]
+    assert len( _lines( dry, "mounted folder: " ) ) == 2
+
+
+def test_a_dry_run_shows_a_key_already_there_with_the_value_it_keeps( world ):
+    lupin, _ = world
+    ini = str( lupin / ob.INI_REL )
+    ini_io.write_text_to_disk( ini, ob.REPOS_KEY, ini_io.read_value_from_disk( ini, ob.REPOS_KEY ) + ", demo" )
+    ini_io.write_text_to_disk( ini, "external repo demo path", "/elsewhere/demo", insert_after="external repo lupin-mobile path" )
+    out = _onboard( lupin, list( ARGS ) + [ "--dry-run" ] )[ 1 ]
+    assert "key: external repo demo path = /elsewhere/demo  (already there, kept)" in out
+    assert f"key: {ob.REPOS_KEY} =" not in out
+
+
+def test_a_host_dry_run_lists_the_committed_keys_and_switches( world, tmp_path ):
+    lupin, demo = world
+    assert _settings( lupin, demo, "--switches", "on" )[ 0 ] == ob.EXIT_OK
+    ( tmp_path / "projects-data" ).mkdir()
+    out = _host( lupin, demo, "--dry-run" )[ 1 ]
+    assert "key: external repo demo jev token limit = 1000" in out
+    assert "switch: cron job duplicate-check-demo enabled = true" in out and "switch: cron job shadow-audit-demo enabled = false" in out
+    assert "index: " in out
+
+
+def test_a_settings_dry_run_for_a_checkout_on_another_host_says_nothing_was_counted( world, tmp_path ):
+    lupin, _ = world
+    away = tmp_path / "vm" / "demo"
+    out  = _settings( lupin, away, "--dry-run", "--hooks" )[ 1 ]
+    assert f"index: {away} is not on this host, so nothing was counted" in out and "hooks: the printed host command installs them" in out
+
+
+def _code( demo ):
+    """Two public and one private definition in a module, and a test file beside it with two."""
+    ( demo / "tool" ).mkdir()
+    ( demo / "tool" / "a.py" ).write_text( "def one(): pass\ndef two(): pass\ndef _three(): pass\n" )
+    ( demo / "tool" / "test_a.py" ).write_text( "def test_one(): pass\ndef test_two(): pass\n" )
+
+
+def test_a_dry_run_counts_what_the_index_reads_and_the_test_files_among_them( world, tmp_path ):
+    lupin, demo = world
+    _code( demo )
+    out = _onboard( lupin, list( ARGS ) + [ "--dry-run" ] )[ 1 ]
+    assert "index: 5 definitions, 4 public in 2 files, at most 1 purpose-line calls" in out
+    assert "index: 1 of those files are named test_*, holding 2 public definitions" in out
+    out = _onboard( lupin, list( ARGS ) + [ "--dry-run", "--set", "index exclude files=tool/test_*.py" ] )[ 1 ]
+    assert "index: 3 definitions, 2 public in 1 files" in out and "0 of those files are named test_*, holding 0" in out
+    assert not ( tmp_path / "projects-data" ).exists()
+
+
+def test_a_missing_tool_and_an_unparsed_file_are_named( world, monkeypatch ):
+    _, demo = world
+    found = { "symbols": [ ], "all_symbols": [ ], "missing": [ "node" ], "unparsed": [ "x.py" ] }
+    seen  = [ ]
+    def collect( spec, dart_data_root=None ):
+        seen.append( dart_data_root )
+        assert os.path.isdir( dart_data_root )
+        return found
+    monkeypatch.setattr( "cosa.repo.symindex.build.collect", collect )
+    lines = ob.index_report( "demo", str( demo ), lambda key: "" )
+    assert "index: these tools are missing, so their files are not counted: node" in lines
+    assert "index: 1 files do not parse and are not counted: x.py" in lines
+    assert not os.path.exists( seen[ 0 ] ), "the Dart scratch folder is temporary"
+
+
+def test_an_index_that_cannot_be_collected_is_said_and_not_raised( world, monkeypatch ):
+    _, demo = world
+    def collect( spec, dart_data_root=None ): raise RuntimeError( "node broke" )
+    monkeypatch.setattr( "cosa.repo.symindex.build.collect", collect )
+    assert ob.index_report( "demo", str( demo ), lambda key: "" ) == [ "index: nothing was counted: RuntimeError: node broke" ]
+
+
+def test_collect_builds_the_dart_extractor_where_it_is_told( world, tmp_path, monkeypatch ):
+    from cosa.repo.symindex import build, dart_extractor, spec as sym_spec
+    _, demo = world
+    ( demo / "lib" ).mkdir()
+    ( demo / "lib" / "a.dart" ).write_text( "class A {}\n" )
+    seen = [ ]
+    monkeypatch.setattr( build, "environment", lambda spec: ( "algo", [ ] ) )
+    monkeypatch.setattr( dart_extractor, "extract_dart", lambda root, files, data_root, unparsed=None: seen.append( data_root ) or [ ] )
+    found = build.collect( sym_spec.IndexSpec( demo, "demo", [ ], [ ], [ demo / "lib" ], demo, set() ), dart_data_root=str( tmp_path / "scratch" ) )
+    assert seen == [ str( tmp_path / "scratch" ) ] and found[ "symbols" ] == [ ]

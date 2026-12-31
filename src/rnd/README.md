@@ -447,6 +447,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The reuse harness status file (2026-12-30)**](v0.2.6/2026.12.30-reuse-harness-status-file-reuse-review.md) — row `a38f4c8b`. Rulings and outcome lines for nine new definitions. Also five definitions of the queue's follow lane.
 
+**Code reuse review**: [**The onboarder's safer defaults (2026-12-31)**](v0.2.6/2026.12.31-onboarder-defaults-reuse-review.md) — row `06e56557`. Rulings and outcome lines for six new functions.
+
 **Code reuse review**: [**The explainer preview time formatter (2026-12-31)**](v0.2.6/2026.12.31-explainer-preview-time-zone-reuse-review.md) — row `bb6aa4c9`. The one new function of the pyramid fix.
 
 **Code reuse review**: [**Four duplicate-check rows (2026-12-30)**](v0.2.6/2026.12.30-duplicate-check-30-dec-reuse-review.md) — rows `9310b350`, `16eafed1`, `9b39b568`, `039ff52f`. Rulings and search lines for 41 findings.

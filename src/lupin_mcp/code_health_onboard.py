@@ -1,15 +1,12 @@
 """
 Onboard a repository to the code-health services, as the abstraction plan describes.
 
-lupin_mcp.code_health_offboard undoes it.
-Run it from Lupin's main checkout. A person or a manager runs it, and it never installs cron lines:
+lupin_mcp.code_health_offboard undoes it. Run it from Lupin's main checkout. A person or a manager runs it, and it never installs cron lines:
 
     python -m lupin_mcp.code_health_onboard <name> --owner <persona> --manager <persona> --jev-token-limit <tokens> --ceiling <calls>
 
-Optional arguments: --set "<kind>=<value>" (repeatable), --checkout <path>, --part all|settings|host, --no-hooks,
---switches on|off and --dry-run.
-
---part all, the default, does every step below on one host.
+Optional arguments: --set "<kind>=<value>" (repeatable), --checkout <path>, --part all|settings|host, --hooks,
+--switches on|off and --dry-run. The default, --part all, does every step below on one host.
 When the checkout lives on another host than the committed Lupin tree, split the run in two.
 First, where Lupin is committed, add `--part settings --checkout <absolute path on that host>` to the usual arguments.
 Then, on that host after the commit is deployed, run `<name> --part host --checkout <path>`.
@@ -17,8 +14,10 @@ Then, on that host after the commit is deployed, run `<name> --part host --check
 The settings part writes the keys and the registry rows only. The checkout need not exist where it runs.
 It edits no compose file. The host part makes the data root, seeds the ledger, links the hooks and runs the final check.
 It refuses until every key and row reads back. It also refuses when the folder that holds the data root is missing (set DEEPILY_DATA_DIR).
-It writes nothing in the Lupin tree. --no-hooks skips the hook installer and prints its command.
---switches off writes every new job's switch false. The other host's server mounts are added by hand.
+It writes nothing in the Lupin tree. The other host's server mounts are added by hand.
+
+Job switches are written false and no hook is installed without --hooks. With --switches on they are written true,
+except the shadow audit's. A dry run lists every write and counts what the index would read.
 
 It composes what exists. It checks every input before it writes anything, then works in this order:
   1. the INI and splainer keys: the repo in `external repos`, the doc-viewer pair, every per-repo kind, and a switch per new job.
@@ -28,13 +27,12 @@ It composes what exists. It checks every input before it writes anything, then w
   3. the compose mounts and the extra search root, copied from lupin-mobile's lines in both servers
   4. the host data folders, made before any recreate so that Docker does not make them owned by root
   5. the Jev ledger, seeded through reuse_ledger_sync, then its drift check
-  6. the git hooks, through install-git-hooks.sh --target --chain-dir. A repo whose hooks folder it tracks is left alone, and the
-     command prints the chain script that repo's own hook should call
+  6. with --hooks only, the git hooks, through install-git-hooks.sh --target --chain-dir. A repo whose hooks folder it tracks
+     is left alone, and the command prints the chain script that repo's own hook should call
   7. a final check through the real readers, then the commands a person runs next: the commit, the cron install and the two recreates
 
-Where this host holds the checkout, it also prints `note:` lines.
-They say what the index reads. They warn of a wiki with no capability page and of a reuse gate with no `since` commit.
-With no capability page, the `all` part writes the wiki-librarian switch false.
+Where this host holds the checkout, `note:` lines say what the index reads and warn of a reuse gate with no `since` commit.
+A wiki with no capability page is noted too, and the `all` part then writes the wiki-librarian switch false.
 The `all` part also refuses when the compose file mounts another data folder than the one this host's jobs write.
 
 Exit codes: 0 done, 1 refused before any write, 2 stopped partway (the output names the steps done and the step that failed).
@@ -403,6 +401,63 @@ def checkout_notes( name, checkout, read, librarian_on ):
     return notes
 
 
+def index_report( name, checkout, read ):
+    """
+    Count what the index would read in a checkout, with the settings the run writes.
+
+    Requires:
+        - checkout is the repo's path; read is a callable from a key to its text, "" for an absent key
+        - check_values passed for the same values
+
+    Ensures:
+        - returns report lines: all and public definitions, the files that hold a public one, the most purpose-line calls,
+          and how many of those files are named test_* with the public definitions they hold
+        - a line follows for a missing extractor tool and for a file that does not parse, because either lowers the counts
+        - returns one line saying nothing was counted when the checkout is not on this host, or the index cannot be collected
+        - nothing is written under the checkout or the data root; a Dart extractor is built in a temporary folder
+    """
+    from cosa.repo.symindex import build as sym_build
+    from cosa.repo.symindex.candidates.purpose_lines import BATCH_SIZE
+    if not os.path.isdir( checkout ): return [ f"index: {checkout} is not on this host, so nothing was counted" ]
+    config = types.SimpleNamespace( get=lambda key, default="", silent=True: read( key ) )
+    try:
+        spec = sym_spec.override_spec( sym_spec.detected_spec( checkout ), chs.repo_settings( config, name ), name, on_disk=False )
+        with tempfile.TemporaryDirectory() as scratch: found = sym_build.collect( spec, dart_data_root=scratch )
+    except ( OSError, RuntimeError, ValueError ) as e:
+        return [ f"index: nothing was counted: {type( e ).__name__}: {e}" ]
+    public = [ symbol[ "file" ] for symbol in found[ "symbols" ] ]
+    files  = set( public )
+    tests  = { path for path in files if path.rsplit( "/", 1 )[ -1 ].startswith( "test_" ) }
+    lines  = [ f"index: {len( found[ 'all_symbols' ] )} definitions, {len( public )} public in {len( files )} files, at most {-( -len( public ) // BATCH_SIZE )} purpose-line calls",
+               f"index: {len( tests )} of those files are named test_*, holding {sum( path in tests for path in public )} public definitions" ]
+    if found[ "missing" ]: lines.append( f"index: these tools are missing, so their files are not counted: {', '.join( found[ 'missing' ] )}" )
+    if found[ "unparsed" ]: lines.append( f"index: {len( found[ 'unparsed' ] )} files do not parse and are not counted: {', '.join( found[ 'unparsed' ] )}" )
+    return lines
+
+
+def dry_run_report( p ):
+    """
+    List everything a real run of the plan would write.
+
+    Requires:
+        - p is what plan or plan_host returned
+
+    Ensures:
+        - part "host" lists each per-repo key and job switch as the committed INI holds it, since that part writes none
+        - the other parts list each key with the value the INI will hold, marking a key already there as kept, then each
+          job switch, each registry row and each mounted folder
+        - the last lines say whether the hooks are installed, then index_report's counts
+    """
+    lines = [ f"key: {key} = {value}{'  (already there, kept)' if key in p.kept else ''}" for key, value in p.values.items() ]
+    lines += [ f"switch: {key} = {value}" for key, value in p.switches ]
+    lines += [ f"registry row: {row[ 'job' ]}" for row in p.rows ]
+    lines += [ f"mounted folder: {folder}" for folder in p.folders ]
+    if not p.install_hooks: lines.append( "hooks: not installed; pass --hooks to install them" )
+    elif p.part == "settings": lines.append( "hooks: the printed host command installs them" )
+    else: lines.append( "hooks: installed" )
+    return lines + index_report( p.name, p.checkout, p.read )
+
+
 def host_checks( root, name, checkout, run ):
     """
     Run the checks of every part that touches this host.
@@ -440,6 +495,7 @@ def plan_host( root, args, run ):
 
     Ensures:
         - returns a namespace for apply_host and final_check: the name, checkout, root, INI path, Jev limit, ledger, data root, hook command and notes
+        - it also holds what dry_run_report lists: each per-repo key and job switch as the INI holds it, and the job rows
         - host_checks passed; every per-repo key reads back from the INI on disk through the real readers; the registry has rows for the
           repo, each with this checkout as its repo_root, and every registry repo name matches its checkout
         - the folder that holds the data root exists, so the run never creates a data base on the wrong disk
@@ -462,8 +518,10 @@ def plan_host( root, args, run ):
     if not data_root.parent.is_dir(): raise OnboardRefused( f"{data_root.parent} does not exist, so the data root {data_root} would land on the wrong disk; set DEEPILY_DATA_DIR to the data folder of this host" )
     chain    = os.path.join( root, CHAIN_DIR_REL )
     librarian_on = any( read( row[ "enabled_key" ] ) == "true" for row in rows if row[ "job" ].startswith( LIBRARIAN_JOB ) )
+    keys     = [ chs.repo_key( name, word ) for word in ( chs.CHECKOUT_PATH_WORD, PREFIXES_WORD, *chs.PER_REPO_KINDS ) ]
     return types.SimpleNamespace(
-        name=name, part="host", no_hooks=args.no_hooks, checkout=checkout, root=root, ini=ini, folders=[], data_root=str( data_root ),
+        values={ key: read( key ) for key in keys }, kept=set(), switches=[ ( row[ "enabled_key" ], read( row[ "enabled_key" ] ) ) for row in rows ], rows=rows, read=read,
+        name=name, part="host", install_hooks=args.install_hooks, checkout=checkout, root=root, ini=ini, folders=[], data_root=str( data_root ),
         compose_text=None, notes=checkout_notes( name, checkout, read, librarian_on ),
         jev_limit=int( read( chs.repo_key( name, chs.JEV_LIMIT_KIND ) ) ), ledger=str( rl.ledger_path( checkout ) ),
         hooks=[ "bash", os.path.join( root, HOOKS_REL ), "--target", checkout, "--chain-dir", chain ],
@@ -481,6 +539,8 @@ def plan( root, args, run ):
     Ensures:
         - returns a namespace of everything apply writes: values, ini and splainer pairs, the registry text, the compose text, the folders,
           the ledger path, the hook command and the notes (empty for part "settings")
+        - values holds each key with the value the INI will hold, `external repos` among them when the run changes it; kept
+          names the keys that are already there
         - with part "all": the voice check has exited 0; root is a main checkout holding both chain scripts; the checkout is a main checkout named name
         - with part "settings": the checkout is an absolute path whose folder is named name, which need not exist on this host; no command
           is run, and the compose text is None and the folders empty, so the compose file is not edited
@@ -551,8 +611,14 @@ def plan( root, args, run ):
             pass                                # a key the run adds
         except ini_io.KeyDefinedTwice as e:
             raise OnboardRefused( str( e ) ) from e
+    written = { key for key, _ in ini_pairs }
+    kept    = { key for key in values if key not in written }
+    held    = { key: ini_io.read_value_from_disk( ini, key ) for key in kept }
+    shown   = { REPOS_KEY: repos_text, **values } if repos_text is not None else dict( values )
+    shown.update( held )
     return types.SimpleNamespace(
-        name=name, part=args.part, no_hooks=args.no_hooks, checkout=checkout, root=root, ini=ini, splainer=splainer, compose=compose, values=values, rows=rows, folders=folders,
+        kept=kept, switches=switches, read=planned,
+        name=name, part=args.part, install_hooks=args.install_hooks, checkout=checkout, root=root, ini=ini, splainer=splainer, compose=compose, values=shown, rows=rows, folders=folders,
         notes=notes,
         repos_text=repos_text, ini_pairs=ini_pairs, splainer_pairs=splainer_pairs,
         ini_switches=switches, splainer_switches=[ ( key, SWITCH_TEXT.format( job=key.split()[ 2 ], value=value ) ) for key, value in switches ],
@@ -623,6 +689,7 @@ def apply_settings( p, out ):
     write_pairs( p.ini, p.ini_switches, p.anchors[ "ini_switch" ] )
     write_pairs( p.splainer, p.splainer_switches, p.anchors[ "splainer_switch" ] )
     out.write( f"done: keys in {INI_REL} and {SPLAINER_REL}\n" )
+    out.write( f"done: job switches {', '.join( f'{key} = {value}' for key, value in p.ini_switches )}\n" )
     write_atomically( os.path.join( p.root, job_registry.REGISTRY_FILE ), p.registry_text )
     out.write( f"done: {len( p.rows )} registry rows ({', '.join( row[ 'job' ] for row in p.rows )})\n" )
     if p.compose_text is not None:
@@ -639,7 +706,7 @@ def apply_host( p, run, out ):
 
     Ensures:
         - the data root and the plan's compose folders exist; the ledger holds the Jev limit and has no drift
-        - with p.no_hooks the hook installer is never run and its command is printed; otherwise it is run
+        - without p.install_hooks the hook installer is never run and its command is printed; otherwise it is run
         - returns the hook line a person must add when the repo tracks its own hooks folder, else None
 
     Raises:
@@ -651,8 +718,8 @@ def apply_host( p, run, out ):
     outcome = ledger_sync.sync( p.ledger, tokens, "code_health_onboard", f"onboarding {p.name}" )
     ledger_sync.check_drift( rl.AccountLedger( p.ledger ), tokens, chs.repo_key( p.name, chs.JEV_LIMIT_KIND ) )
     out.write( f"done: ledger {p.ledger} {outcome}, limit {tokens}, no drift\n" )
-    if p.no_hooks:
-        out.write( f"skipped: git hooks (--no-hooks); to install them later run: {shlex.join( p.hooks )}\n" )
+    if not p.install_hooks:
+        out.write( f"skipped: git hooks (--hooks was not given); to install them later run: {shlex.join( p.hooks )}\n" )
         return None
     hooks = run( p.hooks )
     out.write( hooks.stdout )
@@ -697,9 +764,9 @@ def host_command( p ):
 
     Ensures:
         - returns the command line with the three variables a plain SSH shell lacks, as placeholders, then a line naming them
-        - the command carries --no-hooks when the settings run was given it, so the pasted host run installs no hooks either
+        - the command carries --hooks when the settings run was given it, and otherwise installs no hooks
     """
-    hooks = " --no-hooks" if p.no_hooks else ""
+    hooks = " --hooks" if p.install_hooks else ""
     return ( f"  {HOST_ENV} python -m lupin_mcp.code_health_onboard {p.name} --part host --checkout {shlex.quote( p.checkout )}{hooks}\n"
              "  replace <data-root> with that host's fleet data folder and <venv> with a venv that holds the reuse tools' packages\n" )
 
@@ -713,7 +780,7 @@ def main( argv=None, root=None, run=None, out=None ):
 
     Ensures:
         - returns EXIT_REFUSED, naming the cause, when a check fails before any write
-        - with --dry-run, prints the plan and writes nothing
+        - with --dry-run, prints the plan and dry_run_report, and writes nothing
         - returns EXIT_PARTIAL, naming the failing step, when a write fails, and EXIT_OK when every step and the final check pass
         - always ends with the commands a person runs next when it wrote anything
 
@@ -733,8 +800,10 @@ def main( argv=None, root=None, run=None, out=None ):
     parser.add_argument( "--set", dest="sets", action="append", default=[], help="<kind>=<value> for any other per-repo kind" )
     parser.add_argument( "--checkout", default=None, help="the repo's host checkout; default is <projects>/<name>" )
     parser.add_argument( "--part", choices=( "all", "settings", "host" ), default="all", help="settings: the Lupin files only, to commit; host: the folders, ledger and hooks, after that commit is deployed" )
-    parser.add_argument( "--no-hooks", action="store_true", help="do not run the hook installer; print its command instead" )
-    parser.add_argument( "--switches", choices=( "on", "off" ), default="on", help="off writes every new job's switch false" )
+    hooks = parser.add_mutually_exclusive_group()
+    hooks.add_argument( "--hooks", dest="install_hooks", action="store_true", help="install the blocking git hooks; by default their command is only printed" )
+    hooks.add_argument( "--no-hooks", dest="install_hooks", action="store_false", help="the default: do not run the hook installer" )
+    parser.add_argument( "--switches", choices=( "on", "off" ), default="off", help="on writes the new jobs' switches true; the default, off, writes them false" )
     parser.add_argument( "--dry-run", action="store_true" )
     args = parser.parse_args( argv )
     if args.part != "host":
@@ -746,11 +815,13 @@ def main( argv=None, root=None, run=None, out=None ):
         out.write( f"REFUSED, nothing was written: {e}\n" )
         return EXIT_REFUSED
     if args.dry_run and args.part == "host":
-        out.write( f"dry run, host part for {p.name} at {p.checkout}: data root {p.data_root}, ledger {p.ledger}, hooks {'skipped' if p.no_hooks else 'installed'}; nothing was written\n" )
+        out.write( f"dry run, host part for {p.name} at {p.checkout}: data root {p.data_root}, ledger {p.ledger}; nothing was written\n" )
+        out.writelines( f"{line}\n" for line in dry_run_report( p ) )
         out.writelines( f"note: {note}\n" for note in p.notes )
         return EXIT_OK
     if args.dry_run:
         out.write( f"dry run for {p.name} at {p.checkout}: {len( p.ini_pairs )} INI keys, {len( p.rows )} registry rows, {len( p.folders )} mounts in each server, ledger {p.ledger}; nothing was written\n" )
+        out.writelines( f"{line}\n" for line in dry_run_report( p ) )
         out.writelines( f"note: {note}\n" for note in p.notes )
         return EXIT_OK
     try:

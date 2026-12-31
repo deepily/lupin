@@ -2,7 +2,7 @@
 capability: repo-tools-symindex-core-build
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.repo.symindex.build.collect@7d5c95020c
+  - cosa.repo.symindex.build.collect@593bf579f8
   - cosa.repo.symindex.build.current_generation@c4c2cc7c10
   - cosa.repo.symindex.build.logic_version@f2bdda5b60
   - cosa.repo.symindex.build.read_header@cc7751000e
