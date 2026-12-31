@@ -9,15 +9,18 @@ import { eventBus } from "../shared/EventBus";
 import { storage } from "../shared/StorageService";
 import { createAuthManager } from "../auth/AuthManager";
 import { createApiClient } from "../api/ApiClient";
-import { bindExplainerPreview, videoLoader } from "./explainerPreview";
+import { bindExplainerPreview, loadTimeFormatter, videoLoader } from "./explainerPreview";
 
 const authManager = createAuthManager( { refreshUrl : "/auth/refresh", defaultTimeoutMs : 10_000, storage, bus : eventBus } );
 
-bindExplainerPreview( {
+const api = createApiClient( { baseUrl : window.location.origin, defaultTimeoutMs : 10_000, authManager } );
+
+// The page is bound once the server zone is known, so no time is ever drawn in another zone first.
+void loadTimeFormatter( api ).then( ( formatTime ) => bindExplainerPreview( {
   win         : window,
   doc         : document,
-  api         : createApiClient( { baseUrl : window.location.origin, defaultTimeoutMs : 10_000, authManager } ),
+  api,
   loadVideo   : videoLoader( () => authManager.getToken(), window.fetch.bind( window ), URL ),
   revokeVideo : ( address ) => URL.revokeObjectURL( address ),
-  formatTime  : ( iso ) => new Date( iso ).toLocaleString(),
-} );
+  formatTime,
+} ) );
