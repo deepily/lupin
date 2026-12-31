@@ -7,6 +7,8 @@ import re
 
 import pytest
 
+from lupin_mcp.reuse_harness import seat_wrapper
+
 from lupin_mcp.reuse_harness import unit_start
 from tests.unit.test_reuse_harness_seat_install import host
 from tests.unit.test_reuse_harness_seat_lockout import ROOT, others, vm
@@ -40,5 +42,5 @@ def test_the_pattern_finds_the_units_the_harness_starts():
         return type( "Done", (), { "returncode" : 0, "stdout" : "", "stderr" : "" } )()
 
     assert re.search( pattern, " ".join( unit_start.cleanup_words( "r1", "/x", "/x/h", "/x/s" ) ) )
-    for module in ( "lupin_mcp.reuse_harness", "lupin_mcp.reuse_harness.start_reds" ): assert re.search( pattern, f"/x/.venv/bin/python -u -m {module} --repo-root /x" )
+    for module in ( "lupin_mcp.reuse_harness", "lupin_mcp.reuse_harness.start_reds" ): assert re.search( pattern, f"{seat_wrapper.PYTHON} -u -m {module} --repo-root /x" )
     assert not re.search( pattern, "sudo bash src/scripts/lib/reuse-seat-lockout.sh" )

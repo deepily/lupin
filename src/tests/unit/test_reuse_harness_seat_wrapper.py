@@ -412,7 +412,7 @@ def fleet_call( *argv, data=b"", run=None ):
 
 
 @pytest.mark.parametrize( "argv", [
-    [ "start", "run-1", "8001" ], [ "seats", "run-1" ], [ "wake", "run-1", SESSION, "8001" ], [ "dismiss", "run-1", SESSION ], [ "probe", "run-1", "check_exists", "8001" ] ] )
+    [ "start", "run-1", "8001" ], [ "seats", "run-1" ], [ "wake", "run-1", SESSION, "8001" ], [ "dismiss", "run-1", SESSION ], [ "probe", "run-1", "check_exists", "8001" ], [ "probe", "run-1", "crew", "8001" ] ] )
 def test_each_fleet_verb_runs_the_fixed_module_with_a_built_environment( argv ):
     code, out, calls = fleet_call( *argv, data=b"input" )
     args, kwargs = calls[ 0 ]

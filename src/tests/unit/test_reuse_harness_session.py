@@ -15,9 +15,11 @@ import sys
 
 import pytest
 
+import cosa.utils.util as cu
 from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import session
+from lupin_mcp.reuse_harness import worktree
 
 HANDLE = { "url" : "http://127.0.0.1:18267", "container" : "rrun-server-aaaa", "db_name" : "rrun_aaaa" }
 WITH    = arms.build_session_config( arms.ARM_WITH, "stub-opus-a" )
@@ -537,3 +539,11 @@ def test_a_check_exists_answer_no_jev_call_backed_fails_the_arm_check( stats, ca
 def test_a_surface_that_asks_jev_nothing_needs_no_jev_attempt():
     output = called( json.dumps( { "status" : "ok", "pages" : { "configuration" : "# Configuration" } } ), False, surface=arms.SURFACE_READ_CAPABILITY )
     assert session.surface_worked( output, arms.SURFACE_READ_CAPABILITY ) is True
+
+
+def test_the_lookup_probes_ask_about_the_host_pages_the_run_starts_with():
+    stem, name = session.PROBE_ENTRY.rsplit( ".", 1 )
+    relative   = f"{stem.removeprefix( 'src.lupin_app.static.' ).replace( '.', '/' )}.js"
+    assert relative in worktree.HOST_FILES
+    with open( os.path.join( cu.get_project_root(), worktree.CLIENT_ROOT, relative ), encoding="utf-8" ) as handle: assert f"function {name}(" in handle.read()
+    for surface in ( arms.SURFACE_CHECK_EXISTS, arms.SURFACE_FETCH_SIMILAR ): assert 'language "ts"' in session.PROBE_PROMPTS[ surface ]

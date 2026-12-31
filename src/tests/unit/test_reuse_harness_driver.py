@@ -696,3 +696,17 @@ def test_the_command_line_can_ask_for_local_seats_and_otherwise_does_not( repo, 
 
     driver.main( argv_of( repo, "--dry-run", "--local-seats" ), factory=factory )
     assert asked == [ True ]    # without the flag the factory is called as before, which every other main test shows
+
+
+@pytest.mark.parametrize( "arm, told, asked", [ ( arms.ARM_EVERYTHING, "yes", True ), ( arms.ARM_EVERYTHING, "no: nothing", True ),
+                                                ( arms.ARM_EVERYTHING, None, True ), ( arms.ARM_NOTHING, "yes", False ) ] )
+def test_a_dry_run_of_an_arm_with_a_crew_also_says_whether_a_crew_member_could_look_up( repo, tmp_path, monkeypatch, arm, told, asked ):
+    monkeypatch.setattr( arms, "verify_arm", lambda *args : { surface : True for surface in arms.SURFACES } )
+    stub, calls = StubSession(), []
+    stub.probe_crew = lambda config : calls.append( config ) or told
+    ports = wire( repo, make_spec( repo ), stub, tmp_path )[ 0 ]
+    spec  = make_spec( repo )
+    spec[ "arm" ] = arm
+    answers = driver.dry_run( spec, ports )
+    assert bool( calls ) is asked and answers.get( "crew_lookup" ) == ( told if asked else None )
+    assert ( "crew_lookup" in answers ) is ( asked and told is not None )

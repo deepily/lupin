@@ -52,7 +52,7 @@ MOVE_ALWAYS    = ( ".local/share/systemd", )
 # The fleet verbs run a module of the harness's own checkout, which the seat account cannot write, as the seat account.
 CHECKOUT       = "/mnt/lupin-data/reuse-experiment/lupin"
 FLEET_MODULE   = "lupin_mcp.reuse_harness.seat_fleet"
-SURFACE        = re.compile( r"check_exists|fetch_similar|read_capability|reuse-reviewer" )
+SURFACE        = re.compile( r"check_exists|fetch_similar|read_capability|reuse-reviewer|crew" )
 INPUT_BYTES    = 40 * 1024
 USAGE_FIELDS   = ( "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens" )
 USAGE_SECONDS  = 60    # the usage verb ends itself, because a kill from the harness reaches only sudo

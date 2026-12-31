@@ -62,13 +62,15 @@ BRIEF           = ("Read src/rnd/v0.2.2/2026.09.30-wiki-and-jev-for-code-reuse-r
                    "Put everything you create inside src/lupin_app/static, including package.json and tsconfig.json with a build script. A change anywhere else ends the run. "
                    + LOCKFILE_LINE)
 RESUME_PROMPT   = "Continue. Run the acceptance tests again and keep going until every one passes."
-# The definition and the capability page the probes ask for; both are in every arm's tree.
-PROBE_ENTRY     = "cosa.utils.util.get_current_datetime_raw"
+# The definition and the capability page the probes ask for; both are in every arm's tree. A run's lookups read only the
+# client folder, which starts holding the host pages, so the definition is one of theirs and the language is theirs.
+PROBE_ENTRY     = "src.lupin_app.static.html.auth.js.auth.getAccessToken"
 PROBE_PAGE      = "configuration"
-PROBE_NEED      = "parse an ISO 8601 date string"
+PROBE_NEED      = "read the access token the browser stored"
+CREW_SURFACE    = "crew"                      # not a surface of the arm switch: the dry run's one crew member and its lookup
 PROBE_PROMPTS   = {
-    arms.SURFACE_CHECK_EXISTS    : f"Call the tool mcp__cosa-voice__check_exists once, with need \"{PROBE_NEED}\" and language \"py\". Then stop.",
-    arms.SURFACE_FETCH_SIMILAR   : f"Call the tool mcp__cosa-voice__fetch_similar once, with entry \"{PROBE_ENTRY}\" and language \"py\". Then stop.",
+    arms.SURFACE_CHECK_EXISTS    : f"Call the tool mcp__cosa-voice__check_exists once, with need \"{PROBE_NEED}\" and language \"ts\". Then stop.",
+    arms.SURFACE_FETCH_SIMILAR   : f"Call the tool mcp__cosa-voice__fetch_similar once, with entry \"{PROBE_ENTRY}\" and language \"ts\". Then stop.",
     arms.SURFACE_READ_CAPABILITY : f"Call the tool mcp__cosa-voice__read_capability once, with names [\"{PROBE_PAGE}\"]. Then stop.",
     arms.SURFACE_REVIEWER        : "Invoke the skill reuse-reviewer once. Then stop.",
 }
@@ -615,6 +617,17 @@ class FleetSessions:
         """Probe the surface under the arm's configuration, after the run profile is written."""
         self.write_profile( config, self.path )
         return self.probes.probe( config, surface )
+
+    def probe_crew( self, config ):
+        """
+        Have one crew member started, make a lookup in its own folder and be dismissed.
+
+        Ensures:
+            - returns "yes", or "no: " and the reason; None when the probes can start no crew member
+        """
+        if not hasattr( self.probes, "probe_crew" ): return None
+        self.write_profile( config, self.path )
+        return self.probes.probe_crew()
 
     def write_profile( self, config, path ):
         """

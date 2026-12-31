@@ -159,3 +159,10 @@ def test_a_probe_asks_the_verb_for_the_surface_and_judges_the_stream_as_the_arm_
     blind.bind( "/ignored", { "url" : "http://127.0.0.1:8123" } )
     with pytest.raises( err.HarnessError ) as caught: blind.probe( DENIED, "check_exists" )
     assert caught.value.code == err.PROBE_BLIND
+
+
+def test_the_crew_check_asks_the_probe_verb_and_returns_the_line_it_printed():
+    seat   = Seat( text="yes\n" )
+    probes = sfc.SeatProbes( seat, "run-1" )
+    probes.bind( "/ignored", { "url" : "http://127.0.0.1:8123" } )
+    assert probes.probe_crew() == "yes" and seat.calls == [ ( "probe", ( "run-1", "crew", 8123 ) ) ]
