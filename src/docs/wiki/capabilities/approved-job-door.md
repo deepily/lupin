@@ -7,7 +7,7 @@ pins:
   - cosa.rest.approved_jobs.validated_options@78146f1e94
   - cosa.rest.routers.approved_jobs.AskJobIn@a3150bd857
   - cosa.rest.routers.approved_jobs.ask_for_a_job@1188013522
-  - cosa.rest.routers.approved_jobs.approved_job_card_status@13d9ce5003
+  - cosa.rest.routers.approved_jobs.approved_job_card_status@96e8aa9cd5
 ---
 # The approved-job door
 
@@ -28,13 +28,13 @@ A session proposes a job of a document; a person's yes starts it, as that person
 - `ask_for_a_job` is `POST /api/approved-jobs/ask`, with the body `AskJobIn`: `{ kind, path, recipient, actor, options }`. It returns `{ card_id, expires_at }` at once.
 - It answers 400 with a registry code, a file code or `bad_actor`. It answers 409 `waiting_card` while a card of the same kind for the same bytes waits.
 - It answers 404 `no_recipient` for an unknown or inactive account. A database fault during the lookup reads the same way, and no card is raised.
-- `approved_job_card_status` is `GET /api/approved-jobs/card/{card_id}`: file facts, `state`, `code`, `spent` and `job_id`. Any other card is 404 `no_card`.
+- `approved_job_card_status` is `GET /api/approved-jobs/card/{card_id}`: file facts, `state`, `code`, `reason`, `spent` and `job_id`. Any other card is 404 `no_card`.
 
 ## The card
 - The payload's `kind` is the card kind `approved_job`, and `job_kind` is the registry kind. Older `podcast_proxy_start` cards cannot match or start these, nor the reverse.
 - The card says the job starts as the reader on a yes. For a person it adds: or after 60 seconds of silence.
 
 ## State words
-- `waiting`: open, or a login yes or the default yes stands and no job is recorded yet. `started`, with `job_id`. `declined` for a no or a neither.
+- `waiting`: open, or a login yes or the default yes stands and no job is recorded yet. `started`, with `job_id`. A recorded job the follower lane then turned away reads `refused`, code `follower_busy`, with the queue's sentence in `reason`. `declined` for a no or a neither.
 - `expired` for a card closed with no answer and no default yes. `refused`, with a `code`, for a card that cannot start a job.
 - A yes posted with an API key is refused before it is stored, so the card reads `waiting`. A key yes stored before that check existed reads `api_key_yes`; a yes not stamped as the recipient's own login reads `not_recipient`. The start function and its codes are on [[approved-job-start]].

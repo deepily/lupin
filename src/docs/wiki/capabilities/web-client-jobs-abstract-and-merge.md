@@ -14,11 +14,11 @@ pins:
   - src.lupin_app.static.js.multiplexer.jobs.abstractText.fixLines@1c515605a3
   - src.lupin_app.static.js.multiplexer.jobs.abstractText.scheduleLines@b7609efd2d
   - src.lupin_app.static.js.multiplexer.jobs.abstractText.peopleLines@b702360694
-  - src.lupin_app.static.js.multiplexer.jobs.abstractText.abstractMarkdown@24d5bcaf49
+  - src.lupin_app.static.js.multiplexer.jobs.abstractText.abstractMarkdown@81e7a4b86a
   - src.lupin_app.static.js.multiplexer.jobs.abstractText.descriptionBlock@742c05fe69
   - src.lupin_app.static.js.multiplexer.jobs.abstractText.jobSections@c460f15540
   - src.lupin_app.static.js.multiplexer.jobs.abstractText.nameOf@c1f3e6d0b6
-  - src.lupin_app.static.js.multiplexer.jobs.abstractText.switchLines@23765cdf3e
+  - src.lupin_app.static.js.multiplexer.jobs.abstractText.switchLines@492a9ed261
   - src.lupin_app.static.js.multiplexer.jobs.abstractText.trendLine@d92978d010
 ---
 # Web client: merging the two job doors, and the 📋 abstract

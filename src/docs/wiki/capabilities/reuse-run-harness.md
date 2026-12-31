@@ -5,16 +5,16 @@ pins:
   - lupin_mcp.reuse_harness.arms.build_session_config@55da588c04
   - lupin_mcp.reuse_harness.arms.verify_arm@3dca83d31d
   - lupin_mcp.reuse_harness.errors.HarnessError@4673bfbe26
-  - lupin_mcp.reuse_harness.run.run_one@8f71399ce5
+  - lupin_mcp.reuse_harness.run.run_one@3bae23b8a0
   - lupin_mcp.reuse_harness.run.check_spec@2b564f152f
-  - lupin_mcp.reuse_harness.run.split_tests@eae463d77e
+  - lupin_mcp.reuse_harness.run.split_tests@7fdee4fa55
   - lupin_mcp.reuse_harness.run.db_name@dc02553094
   - lupin_mcp.reuse_harness.run.container_name@ecf0d7e0ca
   - lupin_mcp.reuse_harness.run.check_worktree@6ca7553cbb
   - lupin_mcp.reuse_harness.run.check_own_database@988862b4b4
   - lupin_mcp.reuse_harness.arms.check_arm@57b414b4de
   - lupin_mcp.reuse_harness.arms.deny_rules_of@977bfff9ec
-  - lupin_mcp.reuse_harness.arms.start_of@0bb3abff77
+  - lupin_mcp.reuse_harness.arms.start_of@fcda92f85d
 ---
 # Reuse run harness
 

@@ -15,7 +15,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.render.NotificationsListRenderer.sameCardInputs@2522f954c9
   - src.lupin_app.static.js.multiplexer.render.NotificationsListRenderer.createNotificationsListRenderer@d8eeb73627
   - src.lupin_app.static.js.multiplexer.render.NotificationsHeaderRenderer.clearConfirmMessage@92a9c1b77f
-  - src.lupin_app.static.js.multiplexer.render.NotificationsHeaderRenderer.NotificationsHeaderRendererImpl@b5f665306e
+  - src.lupin_app.static.js.multiplexer.render.NotificationsHeaderRenderer.NotificationsHeaderRendererImpl@a15b413bc0
   - src.lupin_app.static.js.multiplexer.render.NotificationsHeaderRenderer.createNotificationsHeaderRenderer@34bdd8065e
 ---
 # Notifications list and header renderers

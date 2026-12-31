@@ -3,7 +3,7 @@ capability: rest-core-notification-queue
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.rest.notification_fifo_queue.NotificationFifoQueue@e7b377e117
-  - cosa.rest.notification_fifo_queue.NotificationItem@87e5d57ae0
+  - cosa.rest.notification_fifo_queue.NotificationItem@418b397712
   - cosa.rest.notify_rate_limiter.NotifyRateLimiter@27cc2b948d
   - cosa.rest.notification_expiry_sweeper.find_sweepable_ids@81e2e07cbd
 ---

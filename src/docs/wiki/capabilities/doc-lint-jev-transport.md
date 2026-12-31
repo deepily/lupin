@@ -1,21 +1,13 @@
 ---
 capability: doc-lint-jev-transport
 pin_algorithm: py3.13.xd4331a/ts5.9.3
-pins:
-  - cosa.repo.doc_lint.jev_transport.JevConfigError@49756aa91e
-  - cosa.repo.doc_lint.jev_transport.JevCallError@906f2317fd
-  - cosa.repo.doc_lint.jev_transport.JevBudgetSpent@79cf17ee40
-  - cosa.repo.doc_lint.jev_transport.CallBudget@fbed5fc7fa
-  - cosa.repo.doc_lint.jev_transport.request_ids@b215935908
-  - cosa.repo.doc_lint.jev_transport.failure_kind@31028becab
-  - cosa.repo.doc_lint.jev_transport.retry_after_seconds@54bce10370
-  - cosa.repo.doc_lint.jev_transport.build_body@e79fc48612
-  - cosa.repo.doc_lint.jev_transport.parse_answer@1930963bd0
-  - cosa.repo.doc_lint.jev_transport.has_key@5b2a281554
-  - cosa.repo.doc_lint.jev_transport.set_charge_hook@986d84594a
-  - cosa.repo.doc_lint.jev_transport.send_with_meta@1dda7539d1
-  - cosa.repo.doc_lint.jev_transport.send@a32c309734
-  - cosa.repo.doc_lint.jev_transport.ask_noul@3f4070c783
+pins: [
+  cosa.repo.doc_lint.jev_transport.JevConfigError@49756aa91e, cosa.repo.doc_lint.jev_transport.JevCallError@906f2317fd, cosa.repo.doc_lint.jev_transport.JevBudgetSpent@79cf17ee40,
+  cosa.repo.doc_lint.jev_transport.CallBudget@fbed5fc7fa, cosa.repo.doc_lint.jev_transport.request_ids@b215935908, cosa.repo.doc_lint.jev_transport.failure_kind@31028becab,
+  cosa.repo.doc_lint.jev_transport.retry_after_seconds@54bce10370, cosa.repo.doc_lint.jev_transport.build_body@e79fc48612, cosa.repo.doc_lint.jev_transport.parse_answer@1930963bd0,
+  cosa.repo.doc_lint.jev_transport.has_key@5b2a281554, cosa.repo.doc_lint.jev_transport.set_charge_hook@986d84594a, cosa.repo.doc_lint.jev_transport.send_with_meta@1dda7539d1,
+  cosa.repo.doc_lint.jev_transport.send@a32c309734, cosa.repo.doc_lint.jev_transport.ask_noul@3f4070c783, cosa.repo.doc_lint.jev_transport.jev_url@0c144c5cac
+]
 ---
 # Doc-lint Jev transport
 
