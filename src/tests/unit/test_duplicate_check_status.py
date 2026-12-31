@@ -198,7 +198,7 @@ def test_the_page_shows_the_backlog_by_kind_the_runs_and_the_days_and_escapes_wh
     snap[ "runs" ][ 1 ][ "branch" ] = None
     page = st.render_html( snap )
     assert page.startswith( "<!DOCTYPE html>" ) and "<script>" not in page and "&lt;script&gt;" in page
-    assert "Projected zero: <b>2026.11.09</b>" in page and "<td>700</td>" in page and "baseline remaining" in page and "2026-11-08" in page and "1,500" in page
+    assert "Projected zero: <b>2026.11.09</b>" in page and "<td>700</td>" in page and "baseline remaining" in page and "<td>2026.11.08</td>" in page and "2026-11-" not in page and "1,500" in page
     none = st.render_html( st.snapshot( tmp_path / "nothing", NOW ) )
     assert "not at the present rates" in none and "<td>-</td>" in none
 

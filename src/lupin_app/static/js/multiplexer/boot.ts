@@ -24,6 +24,7 @@
 // Implemented per the correct semantics; recorded in 90-execution-log.md
 // Phase 3 Notes.
 
+import { setConfiguredZone } from "../shared/row-stamp.js";
 import { eventBus } from "./shared/EventBus";
 import { storage } from "./shared/StorageService";
 import { createAuthManager } from "./auth/AuthManager";
@@ -364,6 +365,7 @@ function bootMultiplexer(): void {
       ttsPreviewConfig.urgentFloorFraction = c.tts_urgent_floor_fraction || 0;
       if (c.app_timezone) {
         appZone.name = c.app_timezone;
+        setConfiguredZone(c.app_timezone);
         renderer.setAppTimezone(c.app_timezone);
       } else {
         console.error("multiplexer: /api/config/client carries no app_timezone, so times show in UTC");
@@ -898,6 +900,8 @@ function bootMultiplexer(): void {
   const commonsActivityMountEl = broadcastCardMountEl.querySelector<HTMLElement>("#commons-activity-pane");
   if (commonsActivityMountEl === null) throw new Error("multiplexer: #commons-activity-pane not found inside rendered broadcast card");
   commonsActivityRenderer.mount(commonsActivityMountEl);
+  // Entries drawn before the server zone arrived show UTC; draw them again in the zone.
+  void clientConfigApplied.then( () => commonsActivityRenderer.repaint() );
   // Lane E WP13 — TTS preview-fraction slider. Storage-backed (no store): the
   // StorageService override is layered on the INI default seeded late via the
   // /api/multiplexer/config `.then` above (seedIniDefault).

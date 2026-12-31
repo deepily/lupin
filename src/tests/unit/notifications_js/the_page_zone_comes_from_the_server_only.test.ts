@@ -220,3 +220,15 @@ test( "formatJobTimestamp reads the zone letters of a server stamp as its offset
   assert.equal( tokyo.formatJobTimestamp( "2026-01-14 @ 10:30:45 EST" ), "2026.01.15 at 00:30:45" );
   assert.equal( tokyo.formatJobTimestamp( "2026-07-14 @ 10:30:45 EDT" ), "2026.07.14 at 23:30:45" );
 } );
+
+test( "the zone the page fetched also serves a caller that has none of its own", async () => {
+  const ui = makeUI( null );
+  ui.authedFetch = async () => ( { ok: true, json: async () => ( { app_timezone: "Asia/Tokyo" } ) } );
+  await ui.fetchClientConfig();
+  const stamp = ( window as unknown as { LUPIN_ROW_STAMP: { formatDateTime: ( v: string, z?: string ) => string; setConfiguredZone: ( z: null ) => void } } ).LUPIN_ROW_STAMP;
+  try {
+    assert.equal( stamp.formatDateTime( "2026-01-14T10:30:45Z" ), "2026.01.14 at 19:30:45" );
+  } finally {
+    stamp.setConfiguredZone( null );
+  }
+} );
