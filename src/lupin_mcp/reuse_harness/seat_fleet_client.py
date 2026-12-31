@@ -4,7 +4,7 @@ The harness's side of the fleet verbs, for seats that run as another account.
 `SeatFleet` has the four calls `FleetLauncher` has, plus a head, a stamp and a reader for the seats' transcripts, so `FleetSessions` drives it unchanged.
 `SeatProbes` has the two calls `Sessions` has for probes. Both reach the seat account only through `SeatClient`.
 
-What a seat reports about itself is a claim. The harness keeps its own record of what it started.
+What a seat reports about itself is a claim, and so is the list of live seats. `SeatFleet` keeps the last such list to look up ids.
 A transcript is a token that only the transcript verb turns into text, so the harness never opens a path a seat chose.
 """
 import json
