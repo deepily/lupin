@@ -6,6 +6,7 @@ They work in a scratch repository that borrows the real objects, so nothing is w
 They read the whole tree, so they are census guards: marked so src/tests/run-census-guards.sh runs them.
 The commit under test is HEAD, so uncommitted edits are not seen until they are committed.
 """
+import json
 import os
 import subprocess
 
@@ -210,3 +211,11 @@ def test_every_wiki_index_entry_left_in_a_start_tree_has_its_page( real, arm ):
     with open( os.path.join( wiki, "INDEX.md" ), encoding="utf-8" ) as f:
         linked = [ entry[ 1 ] for entry in map( start_tree.WIKI_ENTRY.match, f ) if entry ]
     assert len( linked ) > 100 and not [ slug for slug in linked if slug not in pages ]
+
+
+@pytest.mark.census
+@pytest.mark.parametrize( "arm", arms.ARMS )
+def test_every_count_entry_left_in_a_start_tree_names_a_file_it_has( real, arm ):
+    root = real[ "paths" ][ arm ]
+    with open( os.path.join( root, start_tree.PATH_COUNTS ), encoding="utf-8" ) as f: names = list( json.load( f )[ "files" ] )
+    assert "src/lupin_app/static/js/lupin-nav.js" in names and not [ name for name in names if not os.path.isfile( os.path.join( root, name ) ) ]

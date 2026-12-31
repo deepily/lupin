@@ -182,7 +182,16 @@ CLIENT_DESCRIPTIONS = (
     "src/tests/unit/test_a_promoted_row_is_not_asked_about_twice.py",
     "src/tests/unit/test_tfe_to_cc_changes_artifact.py",
     "src/tests/unit/test_tfe_to_cc_phase3_live_harness.py",
+    "src/tests/unit/fixtures/stage2-old-pairs-sample.json",
+    "src/tests/unit/fixtures/stage2-old-results-slice.json",
+    "src/tests/fixtures/reuse_e2e/s2-run-searches-16-members-20261009.json",
+    "src/tests/unit/test_reuse_stage2_negatives.py",
+    "src/tests/unit/test_reuse_stage2_fit.py",
+    "src/tests/unit/test_reuse_seam_rows_file_fit.py",
 )
+
+# A table of counts by source file. A start tree keeps no entry for a file it does not have.
+PATH_COUNTS = "src/conf/doc-lint-ts-counts.json"
 
 # One entry of the wiki index; the group is the page it links to.
 WIKI_ENTRY = re.compile( r"- \[\[([^\]|#]+)" )

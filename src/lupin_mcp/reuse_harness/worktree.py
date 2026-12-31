@@ -20,6 +20,7 @@ The start commit is named by a ref only this worktree sees, so the tamper check 
 The tree is locked with a reason that is neither a seat's nor a job's, so the arbiter janitor never sweeps it.
 It is not removed when the run ends, because the scorer reads the client the run built.
 """
+import json
 import os
 import re
 import shutil
@@ -172,6 +173,11 @@ class Worktrees:
         lines = self._text( path, index ).splitlines( keepends=True )
         kept  = [ line for line in lines if ( entry := start_tree.WIKI_ENTRY.match( line ) ) is None or entry[ 1 ] in pages ]
         if kept != lines: self._write( path, index, "".join( kept ).encode( "utf-8" ) )
+        counts = self._text( path, start_tree.PATH_COUNTS )
+        if counts:
+            table = json.loads( counts )
+            table[ "files" ] = { name : count for name, count in table[ "files" ].items() if os.path.isfile( os.path.join( path, name ) ) }
+            self._write( path, start_tree.PATH_COUNTS, ( json.dumps( table, indent=2 ) + "\n" ).encode( "utf-8" ) )
         self._write( path, clean_plan.CLEAN_PATH, plan.encode( "utf-8" ) )
         self._write( path, start_tree.NOTES_README, start_tree.NOTES_TEXT.encode( "utf-8" ) )
         self._set_run_switches( path )
