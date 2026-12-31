@@ -121,7 +121,7 @@ def check_no_records( home ):
     """
     found = [ *( home / "runs" / "projects-data" ).glob( f"*/{RECORDS_FOLDER}" ), *SHARED_DATA.glob( f"*/{RECORDS_FOLDER}" ), *( home / "runs" ).glob( f"*/tree/{RUN_RECORDS}" ) ]
     held  = [ str( folder ) for folder in sorted( found ) if any( names for _, _, names in os.walk( folder ) ) ]
-    if held: raise Refused( f"the seat account can read earlier lookup records, move them away first: {', '.join( held )}" )
+    if held: raise Refused( f"the seat account can read earlier lookup records; run reuse-seat-lockout.sh first, which closes the shared folder to it and moves earlier runs: {', '.join( held )}" )
 
 
 def put_start( home, run_id, source, sink ):

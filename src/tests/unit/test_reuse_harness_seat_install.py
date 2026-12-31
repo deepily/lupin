@@ -44,7 +44,7 @@ def write_settings( tmp_path, **changed ):
 @pytest.fixture
 def host( tmp_path ):
     """Stub commands and folders in place of the system's."""
-    for name, body in { **STUBS, "pgrep" : PGREP }.items():
+    for name, body in { **STUBS, "pgrep" : PGREP, "setfacl" : "exit 0" }.items():
         ( tmp_path / name ).write_text( f"#!/bin/bash\n{body}\n" ); ( tmp_path / name ).chmod( 0o755 )
     ( tmp_path / "experiment/lupin/src/tests" ).mkdir( parents=True )
     write_settings( tmp_path )
@@ -61,7 +61,8 @@ def host( tmp_path ):
             "LUPIN_VM_EXPERIMENT_DIR": str( tmp_path / "experiment" ), "LUPIN_SEAT_LIB_DIR": str( tmp_path / "lib" ),
             "LUPIN_SEAT_SUDOERS": str( tmp_path / "sudoers" ), "LUPIN_PROXY_DIR": str( tmp_path / "proxy" ),
             "LUPIN_PROXY_UNIT": str( tmp_path / "proxy.service" ), "LUPIN_JEV_UNIT": str( tmp_path / "jev.service" ), "STUB_SEAT_HOME": str( tmp_path / "seat-home" ), "LUPIN_SEAT_SLICE_DIR": str( tmp_path / "slices" ), "LUPIN_VM_ROOT": str( tmp_path / "checkout" ),
-            "LUPIN_SEAT_KEPT_DIR": str( tmp_path / "kept" ), "LUPIN_VM_BUNDLE": str( tmp_path / "wip.bundle" ) }
+            "LUPIN_SEAT_KEPT_DIR": str( tmp_path / "kept" ), "LUPIN_VM_BUNDLE": str( tmp_path / "wip.bundle" ),
+            "LUPIN_SEAT_SHARED_DATA": str( tmp_path / "shared" ) }
 
     def run( *args, **extra ):
         if len( args ) == 1: args = ( *args, str( tmp_path / "trusted/claude" ), CLAUDE_SHA )

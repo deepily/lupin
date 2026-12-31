@@ -71,7 +71,8 @@ def test_a_run_is_refused_while_earlier_lookup_records_can_be_read( tmp_path, ca
     wrapper.check_no_records( tmp_path / "home" )                      # empty folders and a ledger are not records
     ( folder / "snapshots" / "one.json" ).write_text( "{}" )
     assert call( tmp_path / "home", "put-start", "run1" )[ 0 ] == 2
-    assert f"move them away first: {folder}" in capsys.readouterr().err
+    said = capsys.readouterr().err
+    assert "run reuse-seat-lockout.sh first" in said and str( folder ) in said
     assert not ( tmp_path / "home" / "runs" / "run1" ).exists()
 
 
