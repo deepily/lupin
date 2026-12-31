@@ -46,6 +46,7 @@ from cosa.utils.worktree_venv import provision_worktree_venv
 from cosa.utils.worktree_artifacts import provision_worktree_artifacts
 from cosa.utils.model_spec import resolve_model
 from cosa.utils.seat_worktree  import provision_seat_worktree, drift_disclosure
+from cosa.utils                import claude_trust
 
 
 # Default ceiling on concurrent reviewers a single manager may spawn. Overridden
@@ -801,10 +802,9 @@ def _trust_crew_tree( profile, tree ):
     Raises:
         - RunProfileError when the file cannot be read or written; no seat has been started
     """
-    from lupin_mcp.reuse_harness import seat_fleet  # seat_fleet imports this module
     try:
-        seat_fleet.trust_tree( os.path.expanduser( "~" ), tree )
-    except ( seat_fleet.Refused, OSError ) as error:
+        claude_trust.trust_tree( os.path.expanduser( "~" ), tree )
+    except ( ValueError, OSError ) as error:
         raise run_profile_mod.RunProfileError( f"run {profile[ 'run_id' ]}: the crew tree {tree} could not be trusted: {error}" ) from error
 
 
