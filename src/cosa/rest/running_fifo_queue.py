@@ -4,7 +4,7 @@ from cosa.agents.weather_agent import WeatherAgent
 from cosa.crud_for_dataframes.agent import CrudForDataFramesAgent
 from cosa.rest.fifo_queue import FifoQueue
 from cosa.rest.job_persistence import is_reattachable_job_type
-from cosa.rest.job_state import JobState
+from cosa.rest.job_state import FOLLOW_BUSY_REFUSAL, JobState
 from cosa.rest.queue_util import emit_job_state_transition
 from cosa.rest.queue_protocol import is_queueable_job
 from cosa.agents.agent_base import AgentBase
@@ -468,7 +468,7 @@ class RunningFifoQueue( FifoQueue ):
             active = self._follow_inflight_id() if follows else None
             if active is None: self._submit_to_executor( job, follows )
         if active is not None:
-            self._transition_to_dead( job, RuntimeError( f"Refused: job {active} is still following a run, and only one can be followed at a time" ) )
+            self._transition_to_dead( job, RuntimeError( f"Refused: job {active} {FOLLOW_BUSY_REFUSAL}" ) )
 
     def _follow_inflight_id( self ) -> Optional[ str ]:
         """

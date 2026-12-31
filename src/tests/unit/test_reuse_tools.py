@@ -210,7 +210,8 @@ def test_a_receipt_is_immutable_shared_and_holds_no_callers_or_times( env ):
         def post( self, body ): raise AssertionError( "cache must answer" )
     second = rt.check_exists_impl( NEED, ctx_for( env, Boom() ), language="all" )
     assert second[ "receipt_id" ] == first[ "receipt_id" ]
-    assert second[ "stats" ] == first[ "stats" ] and second[ "stats" ][ "calls" ] == 3            # the caller reads the stored receipt, not this run's counters
+    untimed = lambda r: { k: v for k, v in r[ "stats" ].items() if k != "seconds" }                # the timings are this call's own
+    assert untimed( second ) == untimed( first ) and second[ "stats" ][ "calls" ] == 3            # the caller reads the stored receipt, not this run's counters
     assert path.read_bytes() == before and len( receipts( env ) ) == 1
     stored = json.loads( before.decode( "utf-8" ) )
     assert not any( k in stored for k in ( "callers", "times", "caller", "ts", "time" ) )
@@ -1056,3 +1057,110 @@ def test_an_empty_data_override_means_the_default_directory( tmp_path, monkeypat
     monkeypatch.setenv( "LUPIN_REUSE_DATA_DIR", "" ); monkeypatch.setattr( rt, "data_dir", lambda top: tmp_path / "fleet" )
     c = rt.context_from_environment( root )
     assert c.data == tmp_path / "fleet" and c.data_source == "default"
+
+
+# --- seconds per stage ----------------------------------------------------------------------------------------------------------------------
+
+class TimedStage:
+    """A candidate stage that keeps every entry and reports what its two inner steps took."""
+
+    arm, K = "B1", 128
+
+    def __init__( self, clock ): self.clock = clock
+
+    def shortlist( self, ranking_text, entries, index_sha, pages, **kw ):
+        self.clock.now += 9.0
+        return { "ids": sorted( e[ "id" ] for e in entries ), "manifest_hash": "m", "embed_models": {}, "lists": {}, "widened": False, "K": 128,
+                 "ranking_hash": "r", "stage_key": "s", "wiki": 0, "wiki_ids": [], "seconds": { "vector_refresh": 2.5, "expansion": 5.0 } }
+
+
+class Ticks:
+    """A clock that moves only when a fake stage or transport moves it."""
+
+    def __init__( self ): self.now = 100.0
+
+    def __call__( self ): return self.now
+
+
+def test_the_answer_says_what_each_stage_took_and_the_stored_receipt_does_not( env ):
+    clock = Ticks()
+    class SlowJev( FakeJev ):
+        def post( self, body ):
+            clock.now += 0.5
+            return super().post( body )
+    r = rt.check_exists_impl( N( "timed" ), ctx_for( env, SlowJev( need=N( "timed" ) ), clock=clock, candidate_stage=TimedStage( clock ) ), language="all" )
+    assert r[ "stats" ][ "seconds" ] == { "index": 0.0, "candidates": 9.0, "vector_refresh": 2.5, "expansion": 5.0, "judging": 1.5, "total": 10.5 }
+    stored = json.loads( receipts( env )[ 0 ].read_text( encoding="utf-8" ) )
+    assert "seconds" not in stored[ "stats" ]
+
+
+def test_a_context_used_twice_reports_only_the_stages_of_the_second_call( env ):
+    ctx = ctx_for( env, FakeJev() )
+    ctx.seconds[ "candidates" ] = 9.9                                                            # what a first call with a candidate stage leaves behind
+    r = rt.check_exists_impl( NEED, ctx, language="all" )
+    assert set( r[ "stats" ][ "seconds" ] ) == { "index", "judging", "total" }
+
+
+ONLY = "src/lupin_app/static"
+
+
+class CountsAll:
+    """Answers every request as unrelated and keeps what was asked."""
+
+    def __init__( self ): self.seen = []
+
+    def post( self, body ):
+        self.seen.append( body )
+        return UNREL
+
+
+def client_tree( env ):
+    """A lupin tree with one client script and one built file, neither committed."""
+    root = env[ 0 ]
+    ( root / ONLY / "js" ).mkdir( parents=True ); ( root / ONLY / "dist" ).mkdir()
+    ( root / ONLY / "js" / "senders.js" ).write_text( "/** List the senders. */\nexport function listedSenders( rows ) { return rows; }\n", encoding="utf-8" )
+    ( root / ONLY / "dist" / "bundle.js" ).write_text( "export function builtCopy() { return 1; }\n", encoding="utf-8" )
+    return root
+
+
+def test_with_the_folder_setting_the_judge_is_given_that_folders_functions_and_no_others( env, monkeypatch ):
+    client_tree( env )
+    monkeypatch.setenv( rt.ONLY_FOLDER_VARIABLE, ONLY )
+    fake = CountsAll()
+    r = rt.check_exists_impl( N( "client" ), ctx_for( env, fake ), language="all" )
+    asked = json.dumps( fake.seen )
+    assert r[ "status" ] == "ok" and r[ "stats" ][ "entries" ] == 1 and "listedSenders" in asked
+    assert "parse_feed" not in asked and "builtCopy" not in asked
+    similar = rt.fetch_similar_impl( "cosa.feeds.parse_feed", ctx_for( env, fake ), language="all" )
+    assert similar[ "status" ] != "ok"
+
+
+def test_without_the_folder_setting_the_whole_tree_is_judged( env, monkeypatch ):
+    client_tree( env )
+    monkeypatch.delenv( rt.ONLY_FOLDER_VARIABLE, raising=False )
+    fake = CountsAll()
+    rt.check_exists_impl( N( "whole" ), ctx_for( env, fake ), language="all" )
+    assert "parse_feed" in json.dumps( fake.seen )
+
+
+def test_the_folder_setting_turns_the_similar_code_search_off( env, monkeypatch ):
+    monkeypatch.setattr( rt, "_candidate_stage", lambda top: pytest.fail( "the similar-code search was built" ) )
+    monkeypatch.setenv( rt.PACK_SIZE_VARIABLE, "4" )
+    monkeypatch.setenv( rt.CEILING_VARIABLE, "1000" )
+    monkeypatch.setenv( rt.ONLY_FOLDER_VARIABLE, ONLY )
+    monkeypatch.setenv( rt.LEDGER_VARIABLE, str( env[ 1 ] / "ledger.jsonl" ) )
+    assert rt._packed_settings( env[ 0 ] )[ "candidate_stage" ] is None
+
+
+@pytest.mark.parametrize( "value", [ "src/nowhere", "..", "." ] )
+def test_a_folder_setting_that_is_not_a_folder_inside_the_tree_is_refused( env, monkeypatch, value ):
+    monkeypatch.setenv( rt.ONLY_FOLDER_VARIABLE, value )
+    r = rt.check_exists_impl( N( "bad" ), ctx_for( env, CountsAll() ), language="all" )
+    assert r[ "status" ] != "ok" and "BAD_INDEX_FOLDER" in json.dumps( r )
+
+
+def test_a_run_with_the_folder_setting_offers_no_test_lookup( env, monkeypatch ):
+    client_tree( env )
+    monkeypatch.setenv( rt.ONLY_FOLDER_VARIABLE, ONLY )
+    r = rt.check_exists_impl( N( "tests" ), ctx_for( env, CountsAll() ), language="all", include_tests=True )
+    assert "TESTS_NOT_OFFERED" in json.dumps( r )

@@ -23,8 +23,11 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from cosa.rest import approved_jobs as aj
+from cosa.rest import job_persistence
 from cosa.rest import podcast_proxy as pp
 from cosa.rest import user_service
+from cosa.rest.job_state import FOLLOW_BUSY_REFUSAL, JobState
+from cosa.rest.queue_util import emit_job_state_transition
 from cosa.rest.middleware.api_key_auth import authenticated_account_email, require_api_key_or_jwt
 from cosa.rest.postgres_models import Notification, PodcastProxySpentCard
 from cosa.rest.routers import approved_jobs as door
@@ -32,6 +35,8 @@ from cosa.rest.routers import docs_files
 from cosa.rest.routers import notifications as answer_door
 from cosa.rest.routers._scope_registry import ScopeConfig
 from tests.helpers.fake_database import fake_no_forecast_row
+from tests.unit.test_demo_jobs_survive_a_restart import job_table  # noqa: F401  (a fixture)
+from tests.unit.test_follow_lane import USER, FollowerJob, follow, rq  # noqa: F401  (rq is a fixture)
 
 NOW        = datetime.now( timezone.utc ).replace( microsecond=0 )
 RECIPIENT  = uuid.UUID( "cccccccc-cccc-4ccc-8ccc-cccccccccccc" )
@@ -183,6 +188,7 @@ def _world( monkeypatch, tmp_path ):
         monkeypatch.setattr( door, "find_session_by_id", lambda sid, check_pid=True: { "sender_id": f"claude.code@lupin.deepily.ai#{sid}" } )
         monkeypatch.setattr( user_service, "get_user_by_email", lambda email: dict( PERSON ) if email == EMAIL else None )
         monkeypatch.setattr( user_service, "get_user_by_id", lambda user_id: dict( PERSON ) if user_id == str( RECIPIENT ) else None )
+        monkeypatch.setattr( aj, "get_job_by_id_hash", lambda job_id: None )     # no job record: a queued job reads started
         monkeypatch.setattr( pp, "max_age_seconds", lambda config_mgr=None: 900 )
         monkeypatch.setattr( pp, "dry_run_enabled", lambda config_mgr=None: False )
         monkeypatch.setattr( aj, "copy_directory", lambda: str( tmp_path / "copies" ) )
@@ -452,3 +458,49 @@ def test_a_login_no_after_the_pass_started_the_job_leaves_it_started( world ):
     [ row ] = _spent( world )
     assert row.started_by == f"timeout:{RECIPIENT}"
     assert _status( world, card_id )[ "state" ] == "started"
+
+
+# ---- a queued job the follow lane turns away (row eaa7570b) ----
+
+class LaneFlow( Flow ):
+    """A submit that queues a real follower job on the real running queue, as the real flow does."""
+    def __init__( self, queue ):
+        super().__init__()
+        self.queue = queue
+    def submit( self, **kwargs ):
+        self.calls.append( kwargs )
+        job = FollowerJob()
+        job_persistence.persist_job_created_from_metadata( job.id_hash, USER, { "agent_type": job.job_type, "question_text": job.last_question_asked } )
+        emit_job_state_transition( self.queue.websocket_mgr, job.id_hash, JobState.QUEUED, JobState.RUNNING, USER, { "started_at": NOW.isoformat() } )
+        self.queue.start( job )
+        return { "status": "waiting", "job_id": job.id_hash, "queue_position": 1 }
+
+
+@pytest.mark.parametrize( "lane_is_busy", [ True, False ] )
+def test_a_yes_while_a_run_is_followed_reads_refused_with_the_reason_and_not_started( world, rq, monkeypatch, lane_is_busy ):
+    first = follow( rq ) if lane_is_busy else None
+    import cosa.rest.routers.v2_ask as v2_ask
+    lane_flow = LaneFlow( rq )
+    monkeypatch.setattr( v2_ask, "get_ask_flow", lambda: lane_flow )
+    monkeypatch.setattr( aj, "get_job_by_id_hash", job_persistence.get_job_by_id_hash )     # this test reads the real job table
+    card_id = _ask( world )
+    _answer( world, card_id )
+    status = _status( world, card_id )
+    assert len( lane_flow.calls ) == 1 and status[ "job_id" ] is not None
+    if lane_is_busy:
+        assert ( status[ "state" ], status[ "code" ] ) == ( "refused", "follower_busy" )
+        assert status[ "reason" ] == f"Refused: job {first.id_hash} {FOLLOW_BUSY_REFUSAL}"
+    else:
+        assert ( status[ "state" ], status[ "code" ], status[ "reason" ] ) == ( "started", None, None )
+
+
+@pytest.mark.parametrize( "job, expected", [
+    ( None, None ),
+    ( { "status": "running", "error": None }, None ),
+    ( { "status": "failed", "error": None }, None ),
+    ( { "status": "failed", "error": "the run failed" }, None ),
+    ( { "status": "completed", "error": f"Refused: job rh-1 {FOLLOW_BUSY_REFUSAL}" }, None ),
+    ( { "status": "failed", "error": f"Refused: job rh-1 {FOLLOW_BUSY_REFUSAL}" }, f"Refused: job rh-1 {FOLLOW_BUSY_REFUSAL}" ),
+] )
+def test_only_a_job_the_follow_lane_refused_gives_a_refusal_reason( job, expected ):
+    assert aj.follow_refusal_reason( "rh-2", lambda job_id: job ) == expected

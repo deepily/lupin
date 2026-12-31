@@ -77,6 +77,7 @@ def world( monkeypatch, tmp_path ):
     monkeypatch.setattr( docs_files, "_get_scope_registry", lambda: { "demo": cfg } )
     monkeypatch.setattr( aj, "NotificationRepository", cards )
     monkeypatch.setattr( aj, "get_db", fake_db )
+    monkeypatch.setattr( aj, "get_job_by_id_hash", lambda job_id: None )     # no job record: a queued job reads started
     monkeypatch.setattr( aj, "copy_directory", lambda: str( tmp_path / "copies" ) )
     monkeypatch.setattr( pp, "max_age_seconds", lambda config_mgr=None: MAX_AGE )
     monkeypatch.setattr( pp, "dry_run_enabled", lambda config_mgr=None: False )

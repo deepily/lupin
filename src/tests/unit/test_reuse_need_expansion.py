@@ -230,7 +230,8 @@ def test_with_no_expander_the_request_and_the_answer_are_those_of_a_lookup_that_
     assert "extra_queries" not in body and "expansion" not in plain and not any( name.startswith( "x" ) for name in plain[ "lists" ] )
     bridge.seen.clear()
     blank = lookup( make( expander=lambda text: None ) )                                    # an expander that gives nothing is the same lookup
-    assert bridge.seen[ -1 ][ 2 ] == body and blank == plain
+    assert bridge.seen[ -1 ][ 2 ] == body
+    assert set( blank.pop( "seconds" ) ) == { "expansion" } and blank == plain            # the time the empty answer took is still reported
 
 
 def test_an_expander_adds_four_queries_embeds_them_and_records_the_expansion( world ):
@@ -243,6 +244,15 @@ def test_an_expander_adds_four_queries_embeds_them_and_records_the_expansion( wo
     assert [ q[ "need" ] for q in extra ] == EXPANSION[ "paraphrases" ] + [ "settings load" ] and all( set( q[ "query_vectors" ] ) == { "concat" } for q in extra )
     assert {"settings load", "read settings"} <= { t for texts, *_ in embedder.embeds for t in texts }
     assert {"x0_code", "x0_prose", "x0_vector_concat", "x3_code", "x3_prose", "x3_vector_concat"} <= set( got[ "lists" ] )
+
+
+def test_the_shortlist_times_the_refresh_and_the_expansion_it_ran( world ):
+    make, *_ = world
+    client = make( expander=lambda text: copy.deepcopy( EXPANSION ) )
+    client._refresher = lambda: None
+    client.freshen = lambda manifest: { "state": "fresh" }
+    got = lookup( client, "profile", index_manifest="a-manifest" )
+    assert set( got[ "seconds" ] ) == { "vector_refresh", "expansion" }
 
 
 def test_a_recorded_expansion_replays_from_the_cache_without_asking_the_expander( world ):

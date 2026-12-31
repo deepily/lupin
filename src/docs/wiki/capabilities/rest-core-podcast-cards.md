@@ -29,7 +29,7 @@ The card a person answers before a job of a document starts, as [[approved-job-d
 - For a person's account the abstract adds that silence for 60 seconds starts it too. A recipient whose roles hold `service_account` gets no such clause.
 
 ## Where a card stands
-- `approved_card_state( card, now, spent, max_age, lookup )` returns `( state, code )`. A spent row wins: `started`, `refused` with its recorded code, or `waiting` until `start_lost` past the max age. With no spent row, a card the judge would start reads `waiting`. A failed recipient lookup reads `waiting` until the max age, then `refused` / `no_recipient`.
+- `approved_card_state( card, now, spent, max_age, lookup, job_lookup )` returns `( state, code )`. A spent row wins: `started`, `refused` with its recorded code, or `waiting` until `start_lost` past the max age. With no spent row, a card the judge would start reads `waiting`. A failed recipient lookup reads `waiting` until the max age, then `refused` / `no_recipient`. A recorded job the follower lane then turned away reads `refused` / `follower_busy`, and the card door's `reason` carries the queue's sentence.
 - A yes posted with an API key is refused at the answer door and never stored. One stored before that check reads `refused` / `api_key_yes`. Any other yes not on the recipient's login `not_recipient`. A no or a neither reads `declined`.
 - A card closed with no answer and no default yes, such as one dismissed with the ✕, reads `expired`.
 - `default_yes_due( card, now )` is true when the card's default is yes and it timed out unanswered; a dismissed card never counts. `answer_word( value )` is the stance `extract_qualifier_comment` reads.
