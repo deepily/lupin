@@ -42,6 +42,7 @@ is: a unit test that touches the real database is not a unit test.
 Venue: :7999-eligible — in-process, no server, no network, no persistent-state mutation.
 """
 
+import datetime
 import asyncio
 import types
 import unittest
@@ -141,6 +142,19 @@ class ClockLoopTest( unittest.IsolatedAsyncioTestCase ):
         self.assertEqual( event, "sys_time_update" )
         self.assertEqual( payload[ "date" ], "2026-08-26 @ 20:00" )
         shim.to_thread.assert_awaited_once_with( main.record_server_available )
+
+    async def test_the_header_clock_shows_the_date_and_time_to_the_minute( self ):
+        """The pushed text has no seconds and no zone label, because it is sent once a minute."""
+        manager  = self._wire()
+        shim, _  = run_body_times( 1 )
+
+        with mock.patch.object( main, "websocket_manager", manager ), \
+             mock.patch.object( main, "app_debug", False ), \
+             mock.patch.object( main.du, "get_current_datetime_raw", return_value=datetime.datetime( 2026, 12, 31, 11, 20, 36 ) ), \
+             mock.patch.object( main, "asyncio", shim ):
+            await main.clock_loop()
+
+        self.assertEqual( manager.async_emit.await_args.args[ 1 ][ "date" ], "2026.12.31 at 11:20" )
 
     async def test_the_environment_label_says_TEST_only_for_a_test_environment( self ):
         """

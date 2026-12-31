@@ -132,7 +132,7 @@ def test_a_fresh_set_closes_the_row_with_the_build_time_and_row_count( world, mo
     assert status[ "row" ] == "closed" and written( world ) == status
     title, reason = closer.calls[ 0 ]
     assert title == TITLE
-    assert reason.startswith( "resolved: the set is fresh" ) and utc( 5 ) in reason and "rows 7" in reason
+    assert reason.startswith( "resolved: the set is fresh" ) and "built_at 2026.10.15 at 07:00:00" in reason and "rows 7" in reason
 
 
 def test_another_repos_close_uses_its_prefix_and_an_unreadable_manifest_reads_none( world, monkeypatch ):

@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.duplicate_check_daily.adaptive_run@634bdf1c1b
   - lupin_mcp.duplicate_check_daily.chunk_for@77597b14ca
-  - lupin_mcp.duplicate_check_daily.announce@87b32f8082
+  - lupin_mcp.duplicate_check_daily.announce@7dda332be0
   - lupin_mcp.duplicate_check_daily.backoff_until@934c9d09e7
   - lupin_mcp.duplicate_check_daily.usage_since@b98940389b
   - lupin_mcp.duplicate_check_daily.live_noter@616613f854

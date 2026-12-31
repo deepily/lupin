@@ -26,7 +26,7 @@ def test_the_measured_blank_login_is_blank():
 
 
 def test_a_present_token_past_its_expiry_is_lapsed_and_names_the_instant():
-    assert cle.classify_refresh( 100, 1795463156832, NOW ) == ( "lapsed", "2026-11-23T19:45:56.832000+00:00" )
+    assert cle.classify_refresh( 100, 1795463156832, NOW ) == ( "lapsed", "2026.11.23 at 14:45:56" )
 
 
 def test_a_token_lapsing_inside_the_window_is_soon_and_outside_is_ok():

@@ -126,8 +126,8 @@ def test_loader_leaves_the_poke_on_when_the_switch_is_off_or_absent( settings_fi
 
 @pytest.mark.parametrize( "block_message, expected", [
     ( "You're on skeleton crew", "You're on skeleton crew" ),
-    ( "",                        "Stop poke muted by rick@example.com at 2026-10-02T15:00:00+00:00." ),
-    ( None,                      "Stop poke muted by rick@example.com at 2026-10-02T15:00:00+00:00." ),
+    ( "",                        "Stop poke muted by rick@example.com at 2026.10.02 at 11:00:00." ),
+    ( None,                      "Stop poke muted by rick@example.com at 2026.10.02 at 11:00:00." ),
 ] )
 def test_loader_mutes_when_the_switch_is_on_and_keeps_the_operators_line( settings_file, block_message, expected ):
     settings_file( { "enabled": True, "poke_disabled_message": block_message } )

@@ -14,6 +14,7 @@ import uuid
 from sqlalchemy import func, select, cast, String, and_, or_
 from sqlalchemy.orm import Session, joinedload
 
+from cosa.config.app_timezone import format_app_time
 from cosa.rest.postgres_models import TaskItem, TaskEvent
 from cosa.rest.db.repositories.base import BaseRepository
 
@@ -885,7 +886,7 @@ class TaskRepository( BaseRepository[TaskItem] ):
         item.next_chase_ts = next_chase_ts
         return self._append_event(
             item.id, actor, "chased", authority, receipt_refs=None,
-            reason = f"chase re-armed -> {next_chase_ts.isoformat()}",
+            reason = f"chase re-armed -> {format_app_time( next_chase_ts )}",
         )
 
     def query_tasks(

@@ -68,7 +68,7 @@ def test_the_history_command_status_page_and_jobs_page_agree_on_the_moved_record
     said = []
     assert hist.main( [], said.append ) == 0
     rows = said[ 0 ].splitlines()
-    assert len( rows ) == 1 + 3 and "2026-11-06 19:06" in rows[ -1 ], "a header and three runs, the newest last"
+    assert len( rows ) == 1 + 3 and "2026.11.06 at " in rows[ -1 ], "a header and three runs, the newest last"
     page = dcs.snapshot( router.runs_folder(), datetime.datetime( 2026, 11, 7, 12, 0, tzinfo=datetime.timezone( datetime.timedelta( hours=-5 ) ) ) )
     assert len( page[ "runs" ] ) == 3 and page[ "runs" ][ 0 ][ "started_at" ] == "2026-11-06T19:06:59-05:00"
     dcs.write_job_summary( folder, datetime.datetime( 2026, 11, 7, 12, 0, tzinfo=datetime.timezone.utc ) )

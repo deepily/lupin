@@ -3,6 +3,7 @@ from cosa.rest.fifo_queue import FifoQueue
 from cosa.memory.input_and_output_table import InputAndOutputTable
 import cosa.utils.util as du
 from datetime import datetime, timezone
+import zoneinfo
 from typing import Optional, Any, Dict
 import uuid
 
@@ -211,13 +212,22 @@ class NotificationItem:
         return result
 
     def _get_time_display( self ) -> str:
-        """Get formatted time with timezone abbreviation (e.g., '14:30 EST') for UI display."""
+        """
+        Format this notification's own creation time for a card.
+
+        Requires:
+            - self.timestamp is the aware ISO string set at creation
+
+        Ensures:
+            - returns "HH:MM TZ" (e.g. "14:30 EST") for self.timestamp in the configured zone,
+              however long after creation it is asked for
+        """
         import lupin_app.main as main_module
 
         timezone_name = get_app_timezone( process_config_mgr( main_module.config_mgr ) )
 
         # Format as "HH:MM TZ" (e.g., "14:30 EST")
-        return du.get_current_datetime_raw( tz_name=timezone_name ).strftime( '%H:%M %Z' )
+        return datetime.fromisoformat( self.timestamp ).astimezone( zoneinfo.ZoneInfo( timezone_name ) ).strftime( '%H:%M %Z' )
 
     def to_dict( self ) -> Dict[str, Any]:
         """Convert notification to dictionary for JSON serialization."""

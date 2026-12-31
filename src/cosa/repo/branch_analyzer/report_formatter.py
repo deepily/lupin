@@ -288,7 +288,7 @@ class ReportFormatter( BaseReportFormatter ):
             output.append( f"**Repository**: `{os.path.abspath(repo_path)}`" )
             output.append( f"**Base branch**: `{base_branch}`" )
             output.append( f"**Current branch**: `{head_branch}`" )
-            output.append( f"**Generated**: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}" )
+            output.append( f"**Generated**: {datetime.datetime.now().strftime('%Y.%m.%d at %H:%M:%S')}" )
             output.append( "" )
 
         # Overall summary

@@ -877,7 +877,7 @@ def test_apply_chase_rearms_next_chase_and_audits( repo, session ):
     assert item.status == "blocked"                           # status NEVER touched by a chase
     assert event.transition   == "chased"
     assert event.receipt_refs is None
-    assert event.reason == f"chase re-armed -> {re_arm.isoformat()}"
+    assert event.reason == "chase re-armed -> 2026.06.15 at 08:30:00"
     added = _added_instances( session, TaskEvent )
     assert len( added ) == 1 and added[ 0 ] is event
 

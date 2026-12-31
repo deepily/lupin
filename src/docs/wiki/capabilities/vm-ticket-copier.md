@@ -9,7 +9,7 @@ pins:
   - lupin_mcp.vm_ticket_copier.read_all_projects@200d5587ec
   - lupin_mcp.vm_ticket_copier.origin_ref_for@d96dc31116
   - lupin_mcp.vm_ticket_copier.is_copyable@e7265cc966
-  - lupin_mcp.vm_ticket_copier.to_create@a347a1a275
+  - lupin_mcp.vm_ticket_copier.to_create@862097e0af
   - lupin_mcp.vm_ticket_copier.fetch_vm_rows@7dfabf18e7
   - lupin_mcp.vm_ticket_copier.copy_rows@116c57802d
   - lupin_mcp.vm_ticket_copier.find_closes@a0c9af6cbd

@@ -37,6 +37,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+from datetime import datetime, timezone
+
 import pytest
 
 _ROOT = os.environ.get( "LUPIN_ROOT", os.getcwd() )
@@ -186,7 +188,7 @@ class TestColour:
         assert whe._c( whe.C.RED, "hello" ) == f"{whe.C.RED}hello{whe.C.RESET}"
 
 
-# ── _hhmmss ───────────────────────────────────────────────────────────────────
+# ── _hhmm ───────────────────────────────────────────────────────────────────
 
 class TestTimestamp:
     """
@@ -196,52 +198,38 @@ class TestTimestamp:
     """
 
     def test_a_missing_timestamp_renders_as_a_placeholder_not_an_empty_column( self ):
-        assert whe._hhmmss( None ) == "--:--:--"
-        assert whe._hhmmss( "" )   == "--:--:--"
+        assert whe._hhmm( None ) == "--:--"
+        assert whe._hhmm( "" )   == "--:--"
 
     def test_iso_is_parsed( self ):
-        assert whe._hhmmss( "2026-06-06T01:45:55.123456" ) == "01:45:55"
+        assert whe._hhmm( "2026-06-06T01:45:55.123456" ) == "01:45"
 
-    def test_a_trailing_z_is_accepted_as_utc( self ):
-        """`fromisoformat` rejects a bare Z on older spellings; the module rewrites it."""
-        assert whe._hhmmss( "2026-06-06T01:45:55Z" ) == "01:45:55"
+    def test_a_stamp_with_an_offset_is_shown_in_this_machines_local_time( self ):
+        local = datetime( 2026, 6, 6, 1, 45, 55, tzinfo=timezone.utc ).astimezone().strftime( "%H:%M" )
+        assert whe._hhmm( "2026-06-06T01:45:55Z" ) == local
 
     def test_the_projects_own_hook_log_format_is_parsed( self ):
-        """`2026.06.06 @ 01:45 55,752ms` → `01:45:55` — the format the emitting side writes."""
-        assert whe._hhmmss( "2026.06.06 @ 01:45 55,752ms" ) == "01:45:55"
+        """`2026.06.06 @ 01:45 55,752ms` → `01:45` — the format the emitting side writes."""
+        assert whe._hhmm( "2026.06.06 @ 01:45 55,752ms" ) == "01:45"
 
-    def test_the_project_format_without_a_seconds_field_pads_to_zero( self ):
-        assert whe._hhmmss( "2026.06.06 @ 01:45" ) == "01:45:00"
-
-    def test_a_seconds_field_with_no_digits_falls_back_to_zero( self ):
-        """`digits[:2] or "00"` — a non-numeric tail must not produce `01:45:`."""
-        assert whe._hhmmss( "2026.06.06 @ 01:45 abc" ) == "01:45:00"
-
-    def test_a_single_digit_seconds_field_is_zero_PADDED_not_left_bare( self ):
-        """
-        `ss.zfill( 2 )`. The no-digits case above cannot test this: it produces "00", which
-        is already two characters, so zfill is a no-op and the assertion holds with or
-        without it. Only a one-digit value separates `01:45:07` from `01:45:7` — and a
-        ragged column is exactly what makes a scrolling watcher unreadable.
-        Caught by mutation M5, which survived until this case existed.
-        """
-        assert whe._hhmmss( "2026.06.06 @ 01:45 7ms" ) == "01:45:07"
+    def test_the_project_format_without_a_seconds_field_is_read_the_same_way( self ):
+        assert whe._hhmm( "2026.06.06 @ 01:45" ) == "01:45"
 
     def test_an_at_sign_with_no_clock_after_it_gives_up_to_the_raw_prefix( self ):
         """The `":" in hm` guard: no colon means this is not the project format at all."""
-        assert whe._hhmmss( "2026.06.06 @ garbage" ) == "2026.06."
+        assert whe._hhmm( "2026.06.06 @ garbage" ) == "2026.06."
 
     def test_something_unparseable_shows_its_first_eight_characters( self ):
         """
         The final fallback shows the raw value rather than a placeholder — an operator
-        seeing `not-a-ti` knows the emitter is wrong, where `--:--:--` would look like a
+        seeing `not-a-ti` knows the emitter is wrong, where `--:--` would look like a
         missing field.
         """
-        assert whe._hhmmss( "not-a-timestamp-at-all" ) == "not-a-ti"
+        assert whe._hhmm( "not-a-timestamp-at-all" ) == "not-a-ti"
 
     def test_a_non_string_timestamp_does_not_raise( self ):
         """`str( ts )` up front — an integer epoch from a future emitter must not crash the watcher."""
-        assert whe._hhmmss( 1234567890 ) == "12345678"
+        assert whe._hhmm( 1234567890 ) == "12345678"
 
 
 # ── _format_oracle ────────────────────────────────────────────────────────────
@@ -340,7 +328,7 @@ class TestFormatGeneric:
                                       "hook": "PreToolUse", "session_id": "d7a687c7",
                                       "tool": "Bash" } )
 
-        assert "01:45:55" in line
+        assert "01:45" in line and "01:45:55" not in line
         assert "tool_use" in line and "PreToolUse" in line and "Bash" in line
 
     def test_event_stands_in_when_there_is_no_phase( self ):
