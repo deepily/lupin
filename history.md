@@ -8,6 +8,19 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.30 - Session c0fd7c97 (Mr. Radio 🦉, manager; crew Tiberius, Clayton, María, Maya, Rachel, all released with mementos) | First explainer video approved; three promotions to the test VM; two model tiers moved to 5.6
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations. Test counts are in the merge commits and store rows.
+- **Models:** spawned workers and SWE team on Sonnet 5.6 (`088aba2ab`), managers on Opus 5.6 (`9ef9eeb49`).
+- **Configuration:** a block's own value now beats `[default]` (`93c5b36f5`); `kernel gate reader = acts` for the test VM (`e1b85489a`).
+- **Test VM:** promoted three times, last at `b58224743`. It accepts agy 1.6.6, whose login now works in scheduled jobs (`84995a3f5`). Builds there turn the cloud model server on and off themselves (`b58224743`).
+- **Process explainer:** Rick approved the first video, read by Mr. Radio, now the default narrator (`f60a96784`). The page plays the narrated version, voicing progress is one line, and explainers can draw Lupin's own code (`504162894`). Post-game: `src/docs/post-games/v0.2.6/2026.12.30-process-explainer-build-post-game.md`.
+- **Queue:** waiting demo jobs survive a restart, cleared jobs stay cleared, and a slow database no longer stalls the server (`b02e20657`, `39f9d38d2`, `aa417e15a`).
+- **Guards:** a test run that changes the shared git hooks folder fails (`446f7d113`). Preflight names schedule lines whose job does not exist (`bfa2459c3`). The arbiter stops repeating answered waits (`7d7b6c505`, `63807e28b`).
+- **Workbench sync:** runs only on Run now, no schedule (`ddd287dce`). Its first Run now has not been tried yet.
+- **Next:** full 15-row pyramid overnight, after Cheech's queue work merges and the evening push and backup (row bb6aa4c9).
+- Files: the merge commits above; history.md, TODO.md.
+
 ## 2026.12.30 - Session abe58b77 (Cheech 🌿, manager; crew Rio, Sam, Tiffany, Krishna, Chloé) | First reuse control build set up on the test VM; half of its CJ Flow job merged
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations. The evening's code and wiki merges had a reviewer's Merge. Nothing was pushed.

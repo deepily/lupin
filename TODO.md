@@ -890,6 +890,11 @@ last -x reboot | head -20      # then read the morning boot times yourself
 
 > ⚠️ **Re-seeded 2026-08-26.** This section was carried out of the live file by TODO archival and never re-created — **67 entries, newest 2026-07-07, now live only in `todo-history/2026-04-15-to-2026-06-16-todo.md`**. Every ruling between then and today went unlogged here. Look there for anything older than this heading.
 
+- 2026-12-30 — **Evening rulings** (Rick, by voice and card).
+  - Workbench sync → **no schedule; it runs only when he presses Run now** (row `603954f4`).
+  - A config block's own value → **overrides `[default]`** (row `63027606`).
+  - Cloud model server → **on for a build if it was off, then off again; left as it was if on** (row `c5b09156`).
+  - Full PR pyramid → **tonight, after Cheech's queue work merges and the evening push and backup**; the machine stays on (row `bb6aa4c9`).
 - 2026-12-30 — **Process explainer, first video** (Rick, by voice and card).
   - Default narrator → **Mr. Radio** for explainers; demo videos keep Maria (row `54475a23`).
   - First video → **approved** at 79 seconds, 2 under the plan's minimum (row `7c0cc2d5`).
