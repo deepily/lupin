@@ -32,6 +32,13 @@ PYTHON         = "/mnt/lupin-data/reuse-experiment/lupin/.venv/bin/python"
 BROWSERS       = "/mnt/lupin-data/reuse-experiment/browsers"
 TEST_SECONDS   = 1800
 CLIENT_ROOT    = "src/lupin_app/static"
+# What the seat account must not read during a run. reuse-seat-lockout.sh closes these.
+SEAT_MAY_ENTER = ( "lupin", "browsers", "uv-python", "uv-cache", "profiles", "test-trees" )    # of the experiment folder; every other entry is closed
+IN_CHECKOUT    = ( ".venv", "src" )    # of the harness's checkout; every other entry is closed
+CLOSED_IN_SRC  = ( CLIENT_ROOT, "src/tests" )
+PICTURES       = ( ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4" )
+BUNDLE         = Path( "/mnt/lupin-data/lupin-wip.bundle" )
+NAMED_AT_MOST  = 10
 BUILD_SECONDS  = 600
 BUILD_TAIL      = 1500    # bytes of a failed build step's output passed back to the harness
 STOP_SECONDS   = 30
@@ -541,6 +548,52 @@ def build( home, run_id, number, source, sink, step=run_step, end=None, root=TES
                 if before.get( name ) != stamp: tar.add( client / name, arcname=f"{CLIENT_ROOT}/{name}", recursive=False )
 
 
+def readable( path ):
+    """Return True when the running account can read a file, or list or enter a folder."""
+    return os.access( path, os.R_OK ) or ( os.path.isdir( path ) and os.access( path, os.X_OK ) )
+
+
+def open_to_seat( home, run_id, checkout, root, bundle ):
+    """
+    List what a run must not read and the running account still can.
+
+    Ensures:
+        - every entry of the experiment folder, the checkout's parent, but those in SEAT_MAY_ENTER
+        - every entry of the checkout but those in IN_CHECKOUT, the folders CLOSED_IN_SRC, and pictures outside .venv and node_modules
+        - the pushed git bundle, every copy of a tree under root that is not this run's, and every other run in the home
+        - the old full checkout in the home
+    """
+    closed  = [ path for path in sorted( checkout.parent.iterdir() ) if path.name not in SEAT_MAY_ENTER ]
+    closed += [ path for path in sorted( checkout.iterdir() ) if path.name not in IN_CHECKOUT ]
+    closed += [ checkout / name for name in CLOSED_IN_SRC ] + [ bundle, home / "rights-clone" ]
+    found   = [ path for path in closed if readable( path ) ]
+    for where, folders, names in os.walk( checkout ):
+        folders[ : ] = sorted( name for name in folders if name not in ( ".venv", "node_modules" ) and Path( where, name ) not in found )
+        found += [ Path( where, name ) for name in sorted( names ) if name.lower().endswith( PICTURES ) and readable( Path( where, name ) ) ]
+    own = re.compile( rf"{re.escape( run_id )}-{NUMBER.pattern}" )
+    for folder, mine in ( ( root, own.fullmatch ), ( home / "runs", run_id.__eq__ ) ):
+        if not os.access( folder, os.R_OK ): continue
+        found += [ path for path in sorted( folder.iterdir() ) if not mine( path.name ) and readable( path ) ]
+    return found
+
+
+def locked( home, run_id, source, sink, checkout=Path( CHECKOUT ), root=TEST_ROOT, bundle=BUNDLE ):
+    """
+    Answer that the account is locked out only when it can read nothing a run must not read.
+
+    Raises:
+        - Refused if the folder the reuse server runs from cannot be read, so the answer would prove nothing
+        - Refused naming what is still open
+    """
+    check_id( RUN_ID, run_id, "run id" )
+    if not readable( checkout / "src" / "lupin_mcp" ): raise Refused( f"{checkout}/src/lupin_mcp cannot be read, so this check proves nothing" )
+    found = open_to_seat( home, run_id, checkout, root, bundle )
+    if found:
+        named = ", ".join( str( path ) for path in found[ :NAMED_AT_MOST ] )
+        raise Refused( f"the seat account can read {len( found )} path(s) it must not; run reuse-seat-lockout.sh: {named}" )
+    sink.write( b"LOCKED\n" )
+
+
 def run_fleet( action, args, home, source, sink, run=subprocess.run ):
     """
     Run one fleet verb of the checkout as this account, with a built environment.
@@ -601,7 +654,7 @@ def hide_from_own_account( libc=None ):
     if libc.prctl( SUBREAPER, 1, 0, 0, 0 ) != 0: raise Refused( "this process could not adopt orphans" )
 
 
-VERBS = { "records" : ( records, 1 ), "drop-records" : ( drop_records, 1 ), "put-start" : ( put_start, 1 ), "commits" : ( commits, 1 ), "transcript" : ( transcript, 2 ), "usage" : ( usage, 2 ), "stop-all" : ( stop_all, 1 ), "test" : ( test, 3 ), "build" : ( build, 2 ),
+VERBS = { "records" : ( records, 1 ), "drop-records" : ( drop_records, 1 ), "put-start" : ( put_start, 1 ), "commits" : ( commits, 1 ), "transcript" : ( transcript, 2 ), "usage" : ( usage, 2 ), "stop-all" : ( stop_all, 1 ), "test" : ( test, 3 ), "build" : ( build, 2 ), "locked" : ( locked, 1 ),
           "start" : ( fleet_verb( "start", ( RUN_ID, NUMBER ) ), 2 ), "seats" : ( fleet_verb( "seats", ( RUN_ID, ) ), 1 ),
           "wake" : ( fleet_verb( "wake", ( RUN_ID, SESSION_ID, NUMBER ) ), 3 ), "dismiss" : ( fleet_verb( "dismiss", ( RUN_ID, SESSION_ID ) ), 2 ),
           "probe" : ( fleet_verb( "probe", ( RUN_ID, SURFACE, NUMBER ) ), 3 ) }

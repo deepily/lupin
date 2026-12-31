@@ -142,8 +142,10 @@ class SeatAcceptance( Acceptance ):
             - path is the harness's tree of the run, checked out at the start commit, and the seat has no tree for this run yet
 
         Raises:
-            - HarnessError TESTS_TAMPERED when git cannot bundle the tree; SEAT_WRAPPER from the wrapper
+            - HarnessError TESTS_TAMPERED when git cannot bundle the tree; SEAT_WRAPPER from the wrapper,
+              which is also the answer when the seat account can read something a run must not
         """
+        self.seat.locked( self.run_id )
         done = self._git( path, "bundle", "create", "-", "HEAD" )
         if done.returncode != 0: raise err.HarnessError( err.TESTS_TAMPERED, f"the start commit could not be bundled: {done.stderr.decode( 'utf-8', 'replace' ).strip()}" )
         self.seat.put_start( self.run_id, done.stdout )

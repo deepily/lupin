@@ -3,7 +3,7 @@ capability: reuse-run-harness-fleet
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_harness.session.FleetLauncher@baf32c6255
-  - lupin_mcp.reuse_harness.session.FleetSessions@53383fb1c8
+  - lupin_mcp.reuse_harness.session.FleetSessions@23a79a7ea9
   - lupin_mcp.reuse_harness.session.tree_head@953248c324
   - lupin_mcp.reuse_harness.session.transcript_stamp@979d10efb1
   - lupin_mcp.reuse_harness.measure.CrewMeter@4178c6c505
@@ -23,7 +23,7 @@ pins:
 - A first seat whose transcript is unchanged for 900 seconds (`transcript_stamp`) is a quiet stop. The first is woken; a second in a row ends the run.
 - A first seat with no record after 600 seconds, or gone though not dismissed, is `SEAT_FAILED`.
 - `close` dismisses every seat, deepest first, the first seat last. A slice that runs to the end of the last remaining hours closes. A second call does nothing.
-- The harness runs the acceptance tests, not the seats. `find_secret_calls` lists seat tool calls that name the run's key or password file.
+- The harness runs the acceptance tests, not the seats. `find_secret_calls` lists seat tool calls that name the run's key or password file. `find_route_reads` is on [[reuse-seat-lockout]].
 
 ## Measuring the crew
 - Each poll of a slice tells the status port the live seats, seat hours and token figures ([[reuse-run-harness-status]]).

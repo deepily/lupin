@@ -148,6 +148,8 @@ printf '%s\n' "$line" > "$new"
 visudo -cf "$new" >/dev/null || die "the sudoers line does not parse: $line"
 install -o root -g root -m 440 "$new" "$SUDOERS"
 echo "SEAT_WRAPPER_INSTALLED $WRAPPER"
+# What a run must not read is closed again on every install, because each run leaves trees behind.
+LUPIN_SEAT_USER="$SEAT_USER" bash "$( dirname "${BASH_SOURCE[0]}" )/reuse-seat-lockout.sh"
 
 id -u "$PROXY_USER" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$PROXY_USER"
 install -o root -g root -m 755 "$PROXY_SOURCE" "$PROXY"

@@ -5,10 +5,10 @@ pins:
   - lupin_mcp.reuse_harness.built_files.check_member@1c8d0f40b6
   - lupin_mcp.reuse_harness.built_files.refuse@a3a9e7fcae
   - lupin_mcp.reuse_harness.built_files.unpack_built@1849c66381
-  - lupin_mcp.reuse_harness.seat_acceptance.SeatAcceptance@cbb9c2d0d8
+  - lupin_mcp.reuse_harness.seat_acceptance.SeatAcceptance@e333344621
   - lupin_mcp.reuse_harness.seat_acceptance.run_seat_git@0437e33717
   - lupin_mcp.reuse_harness.seat_client.NotBuilt@43e0ce11a7
-  - lupin_mcp.reuse_harness.seat_client.SeatClient@bcdd83f0ab
+  - lupin_mcp.reuse_harness.seat_client.SeatClient@2bb40b4181
   - scripts.lib.reuse_key_proxy.NoRedirect@2a71a2bd3f
   - scripts.lib.reuse_key_proxy.forward@65eb5b904a
   - scripts.lib.reuse_key_proxy.handler_for@2ef2e40739
@@ -20,7 +20,7 @@ The test VM has a separate account for a run's seats, `lupin-seat`. This page co
 
 ## The test port
 `SeatAcceptance` is the `tests` port of a run.
-- `prepare` sends the start commit to the seat account as a git bundle, which makes the seat's tree.
+- `prepare` sends the start commit to the seat account as a git bundle, which makes the seat's tree. It first asks that the account is locked out, on [[reuse-seat-lockout]].
 - `run` fetches the seat's commits, checks the bundle, and makes a tree the seat cannot write. The seat account builds the client on a copy, and that client folder replaces the one the run's server reads. The tests then run. Each call is one slice's verdict and a one-line summary for the seat, never holding the sender key. Its junit report is kept and hashed, and failed build output goes to `build-<n>.txt`. A link in the client folder is `TESTS_TAMPERED`. Git runs through `run_seat_git`, with no settings or hook.
 - `stop_seats` returns only when no process of the account is left. In an arm with the tools it then copies `.git/reuse-run` (records and spend ledger) to the reports. The account's copy is then removed.
 - `finish` tests the last commit once the seats are gone. Only this run can name a run's score, and its tree is kept.
