@@ -25,6 +25,7 @@ NUMBER         = re.compile( r"[0-9]{1,5}" )
 BRANCH         = "run"
 SHARED_DATA    = Path( "/mnt/lupin-data/projects-data" )
 RECORDS_FOLDER = "reuse-review"    # the INI key `reuse review data subdir`; this program reads no settings
+RUN_RECORDS    = ".git/reuse-run"  # in a run's tree, where that run's own lookups write
 TEST_ROOT      = Path( "/mnt/lupin-data/reuse-experiment/test-trees" )
 TEST_DIR       = "src/tests/experiment_acceptance"
 PYTHON         = "/mnt/lupin-data/reuse-experiment/lupin/.venv/bin/python"
@@ -105,15 +106,14 @@ def check_no_records( home ):
 
     Ensures:
         - looks in <repo>/reuse-review of the projects-data folder beside the run folders, and of the shared one
+        - looks in the records folder of every earlier run's tree
         - an empty folder is not a record
 
     Raises:
         - Refused naming every folder that holds a file
     """
-    held = []
-    for root in ( home / "runs" / "projects-data", SHARED_DATA ):
-        for folder in sorted( root.glob( f"*/{RECORDS_FOLDER}" ) ):
-            if any( names for _, _, names in os.walk( folder ) ): held.append( str( folder ) )
+    found = [ *( home / "runs" / "projects-data" ).glob( f"*/{RECORDS_FOLDER}" ), *SHARED_DATA.glob( f"*/{RECORDS_FOLDER}" ), *( home / "runs" ).glob( f"*/tree/{RUN_RECORDS}" ) ]
+    held  = [ str( folder ) for folder in sorted( found ) if any( names for _, _, names in os.walk( folder ) ) ]
     if held: raise Refused( f"the seat account can read earlier lookup records, move them away first: {', '.join( held )}" )
 
 
@@ -134,6 +134,32 @@ def put_start( home, run_id, source, sink ):
     run_git( tree, [ "fetch", "-q", str( bundle ), "HEAD" ] )
     run_git( tree, [ "checkout", "-q", "-b", BRANCH, "FETCH_HEAD" ] )
     bundle.unlink()
+
+
+def records( home, run_id, source, sink ):
+    """
+    Write the run's lookup records to sink as a tar; write nothing when the run made none.
+
+    Raises:
+        - Refused if the records folder is a link
+    """
+    folder = tree_of( home, run_id ) / RUN_RECORDS
+    if folder.is_symlink(): raise Refused( f"{folder} is a link" )
+    if not folder.is_dir(): return
+    with tarfile.open( fileobj=sink, mode="w|" ) as tar: tar.add( folder, arcname="lookup-records" )
+
+
+def drop_records( home, run_id, source, sink ):
+    """
+    Remove the run's lookup records, already copied, so that no later seat reads them.
+
+    Raises:
+        - Refused if the records folder is a link or cannot be removed
+    """
+    folder = tree_of( home, run_id ) / RUN_RECORDS
+    try: shutil.rmtree( folder )
+    except FileNotFoundError: return
+    except OSError as error: raise Refused( f"{folder} could not be removed: {error}" ) from None
 
 
 def commits( home, run_id, source, sink ):
@@ -575,7 +601,7 @@ def hide_from_own_account( libc=None ):
     if libc.prctl( SUBREAPER, 1, 0, 0, 0 ) != 0: raise Refused( "this process could not adopt orphans" )
 
 
-VERBS = { "put-start" : ( put_start, 1 ), "commits" : ( commits, 1 ), "transcript" : ( transcript, 2 ), "usage" : ( usage, 2 ), "stop-all" : ( stop_all, 1 ), "test" : ( test, 3 ), "build" : ( build, 2 ),
+VERBS = { "records" : ( records, 1 ), "drop-records" : ( drop_records, 1 ), "put-start" : ( put_start, 1 ), "commits" : ( commits, 1 ), "transcript" : ( transcript, 2 ), "usage" : ( usage, 2 ), "stop-all" : ( stop_all, 1 ), "test" : ( test, 3 ), "build" : ( build, 2 ),
           "start" : ( fleet_verb( "start", ( RUN_ID, NUMBER ) ), 2 ), "seats" : ( fleet_verb( "seats", ( RUN_ID, ) ), 1 ),
           "wake" : ( fleet_verb( "wake", ( RUN_ID, SESSION_ID, NUMBER ) ), 3 ), "dismiss" : ( fleet_verb( "dismiss", ( RUN_ID, SESSION_ID ) ), 2 ),
           "probe" : ( fleet_verb( "probe", ( RUN_ID, SURFACE, NUMBER ) ), 3 ) }

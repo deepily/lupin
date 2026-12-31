@@ -18,9 +18,9 @@ COMMAND        = ( "sudo", "-n", "-u", "lupin-seat", "/usr/bin/python3", "-I", W
 EXIT_NOT_BUILT = 3
 MIB            = 1024 * 1024
 # The most each verb may write back. A bundle holds the repository's history, which packs to about 170 MiB (measured 16 December 2026).
-LIMITS         = { "put-start" : 4096, "commits" : 512 * MIB, "transcript" : 256 * MIB, "usage" : 4096, "stop-all" : 4096, "test" : 16 * MIB, "build" : built_files.MAX_BYTES + MIB,
+LIMITS         = { "put-start" : 4096, "commits" : 512 * MIB, "transcript" : 256 * MIB, "usage" : 4096, "stop-all" : 4096, "records" : 256 * MIB, "drop-records" : 4096, "test" : 16 * MIB, "build" : built_files.MAX_BYTES + MIB,
                    "start" : 4096, "seats" : MIB, "wake" : 4096, "dismiss" : 4096, "probe" : 16 * MIB }
-SECONDS        = { "put-start" : 600, "commits" : 600, "transcript" : 600, "usage" : 90, "stop-all" : 120, "test" : 2400, "build" : 1500,
+SECONDS        = { "put-start" : 600, "commits" : 600, "transcript" : 600, "usage" : 90, "stop-all" : 120, "records" : 600, "drop-records" : 300, "test" : 2400, "build" : 1500,
                    "start" : 420, "seats" : 120, "wake" : 120, "dismiss" : 420, "probe" : 520 }
 TAIL           = 2000
 USAGE_KEYS     = ( "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens", "replies" )
@@ -131,6 +131,14 @@ class SeatClient:
     def transcript( self, run_id, session_id ):
         """Return one session's transcript."""
         return self.call( "transcript", ( run_id, session_id ) )
+
+    def records( self, run_id ):
+        """Return the tar of the run's lookup records, empty when it made none."""
+        return self.call( "records", ( run_id, ) )
+
+    def drop_records( self, run_id ):
+        """Remove the run's lookup records from the seat account."""
+        self.call( "drop-records", ( run_id, ) )
 
     def read_only( self, verb, arguments=() ):
         """

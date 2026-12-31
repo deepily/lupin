@@ -56,7 +56,7 @@ def test_the_default_command_is_the_wrapper_run_as_the_seat_account_through_sudo
 
 
 def test_every_verb_has_a_size_limit_and_a_time_limit():
-    assert set( seat_client.LIMITS ) == set( seat_client.SECONDS ) == { "put-start", "commits", "transcript", "usage", "stop-all", "test", "build", "start", "seats", "wake", "dismiss", "probe" }
+    assert set( seat_client.LIMITS ) == set( seat_client.SECONDS ) == { "put-start", "commits", "transcript", "usage", "stop-all", "records", "drop-records", "test", "build", "start", "seats", "wake", "dismiss", "probe" }
 
 
 def test_the_verb_and_its_arguments_follow_the_command_and_the_input_goes_to_stdin_and_the_output_comes_back():
@@ -271,3 +271,11 @@ def test_the_client_reads_what_the_real_wrapper_writes( tmp_path ):
     script = ( f"import sys; sys.path[ :0 ] = {sys.path!r}; from pathlib import Path; from lupin_mcp.reuse_harness import seat_wrapper as w; "
                f"sys.exit( w.main( sys.argv[ 1: ], home=Path( {str( tmp_path )!r} ), isolated=1, hide=lambda : None, check_caller=lambda : None ) )" )
     assert reader( script ).usage( "run1", sid ) == dict.fromkeys( seat_client.USAGE_KEYS, 0 ) | { "output_tokens" : 7, "replies" : 1 }
+
+
+def test_the_records_are_fetched_and_removed_by_their_own_verbs():
+    said = []
+    each = seat_client.SeatClient()
+    each.call = lambda verb, arguments=(), data=b"" : said.append( ( verb, arguments ) ) or b"tar"
+    assert each.records( "r1" ) == b"tar" and each.drop_records( "r1" ) is None
+    assert said == [ ( "records", ( "r1", ) ), ( "drop-records", ( "r1", ) ) ]

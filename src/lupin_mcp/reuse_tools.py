@@ -35,6 +35,7 @@ import zlib
 
 from cosa.repo.doc_lint import jev_transport
 from cosa.utils.canonical_json import canonical_json
+from cosa.utils.main_checkout import main_checkout_of
 from cosa.repo.symindex import build as sx_build
 from cosa.repo.symindex import dups
 from cosa.repo.symindex import verdict as vd
@@ -64,6 +65,8 @@ CEILING_VARIABLE      = "LUPIN_REUSE_JEV_TOKEN_CEILING"
 RUN_NAME_VARIABLE     = "LUPIN_REUSE_JEV_RUN_NAME"
 LOOKUP_RUN_PREFIX     = "lookup"                    # the start of a run name made for one lookup
 LEDGER_VARIABLE       = "LUPIN_REUSE_LEDGER_PATH"
+RUN_RECORDS_VARIABLE  = "LUPIN_REUSE_RUN_RECORDS"      # a run setting: records and the spend ledger stay inside this tree's repository
+RUN_RECORDS_FOLDER    = "reuse-run"                    # under the main checkout's .git, so no commit can pick it up
 JEV_MODEL    = "jev-1.13.0"                     # pinned: a moving alias would break replay
 RETRIES      = 2
 BREAKER_422  = 5          # refusals in a row, with no answered request between them, that stop a sweep
@@ -331,6 +334,7 @@ def context_from_environment( root=None ):
         top = pathlib.Path.cwd()                                          # not a repository: the tools answer NOT_LUPIN_TREE
     data = os.environ.get( "LUPIN_REUSE_DATA_DIR" )
     out  = os.environ.get( "LUPIN_REUSE_OUT_DIR" )
+    run_records = None if data else _run_records( top )
     raw  = os.environ.get( BUDGET_VARIABLE )
     if data and ( not pathlib.Path( data ).is_absolute() or not pathlib.Path( data ).is_dir() ):
         raise ReuseError( "BAD_DATA_DIR", f"LUPIN_REUSE_DATA_DIR must name an existing absolute directory, got {data!r}" )
@@ -340,7 +344,7 @@ def context_from_environment( root=None ):
         raise ReuseError( "BAD_BUDGET", f"{BUDGET_VARIABLE} must be an integer, got {raw!r}" ) from e
     settings = _packed_settings( top )
     stage    = settings[ "candidate_stage" ] if "candidate_stage" in settings else None
-    ctx      = ReuseContext( top, data if data else data_dir( top ), out_dir=out if out else None, call_budget=budget,
+    ctx      = ReuseContext( top, data if data else run_records or data_dir( top ), out_dir=out if out else None, call_budget=budget,
                              purposes_path=stage.purposes_path if stage is not None else None, **settings )
     ctx.data_source = "LUPIN_REUSE_DATA_DIR" if data else "default"
     ctx.out_source  = "LUPIN_REUSE_OUT_DIR" if out else "default"
@@ -376,11 +380,48 @@ def _packed_settings( top ):
     if ceiling is None or ceiling < 1:
         raise ReuseError( "BAD_SPEND_LIMIT", f"a packed live run needs {CEILING_VARIABLE} (a positive whole number of tokens)" )
     run  = os.environ.get( RUN_NAME_VARIABLE ) or reuse_ledger.make_run_name( LOOKUP_RUN_PREFIX )
-    path = os.environ.get( LEDGER_VARIABLE ) or reuse_ledger.ledger_path( top )
+    records = _run_records( top )
+    path = os.environ.get( LEDGER_VARIABLE ) or ( records / reuse_ledger.LEDGER_NAME if records else reuse_ledger.ledger_path( top ) )
+    if records: _ensure_ledger( path, top )
     _refuse_drifted_ledger( path, top )
     return { "pack_size": size, "sweeper": reuse_pack.packed_sweeper( size, shape=reuse_pack.SHAPE_WHOLE ), "request_shape": reuse_pack.SHAPE_WHOLE, "token_ceiling": ceiling,
              "run_name": run, "ledger": reuse_ledger.AccountLedger( path ), "single_use": True,
              "candidate_stage": None if os.environ.get( ONLY_FOLDER_VARIABLE ) else _candidate_stage( top ) }      # one folder is small enough to judge whole
+
+
+def _run_records( top ):
+    """
+    Name and make the folder a harness run keeps its lookup records in.
+
+    Ensures:
+        - returns None when RUN_RECORDS_VARIABLE is unset or empty, or top is in no git repository
+        - otherwise returns <main checkout>/.git/RUN_RECORDS_FOLDER, made when missing, so every worktree of a run shares it
+    """
+    if not os.environ.get( RUN_RECORDS_VARIABLE ): return None
+    main = main_checkout_of( top )
+    if main is None: return None
+    folder = pathlib.Path( main ) / ".git" / RUN_RECORDS_FOLDER
+    folder.mkdir( exist_ok=True )
+    return folder
+
+
+def _ensure_ledger( path, top ):
+    """
+    Give a run its own spend ledger, at the limit its repository's INI key names.
+
+    Ensures:
+        - a missing ledger is made by the ledger sync's own code; an existing one is left as it is
+    Raises:
+        - ReuseError BAD_SPEND_LIMIT naming the key when it is blank or not a positive whole number
+    """
+    if os.path.exists( path ): return
+    from cosa.config.configuration_manager import ConfigurationManager
+    from cosa.repo import code_health_settings as chs
+    from lupin_mcp import reuse_ledger_sync
+    try: tokens = chs.jev_token_limit( ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ), reuse_ledger_sync.repo_name_of( top ) )
+    except chs.CodeHealthSettingError as e: raise ReuseError( "BAD_SPEND_LIMIT", str( e ) ) from e
+    try: reuse_ledger_sync.sync( path, tokens, "reuse harness", "a run's own ledger" )
+    except FileExistsError: pass                                              # another lookup of the run made it first
 
 
 def _refuse_drifted_ledger( path, top ):
