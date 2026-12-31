@@ -67,7 +67,7 @@ function newUI(): any {
   ui._taskListPressInFlight  = false;
   ui._taskListLastGoodTasks  = null;
   ui.loadCollapsedTaskOwners = (): Set<string> => new Set<string>();
-  ui._stampTaskListUpdated   = (): void => {};
+  ui._stampPanelUpdated   = (): void => {};
   return ui;
 }
 

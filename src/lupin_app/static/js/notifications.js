@@ -14280,7 +14280,7 @@ class NotificationsUI {
         this._restoreOperatorState( container, operatorState );
         this._hydrateRequestChips( container );
 
-        if ( stampUpdated ) this._stampTaskListUpdated();
+        if ( stampUpdated ) this._stampPanelUpdated( "task-list-updated" );
     }
 
     /**
@@ -14864,20 +14864,12 @@ class NotificationsUI {
     }
 
     /**
-     * Writes the current time into the #task-list-updated span as an updated stamp.
+     * Stamp one panel's "updated <time>" span in the app's zone.
      *
-     * Uses the browser's own time zone. Does nothing when the span is absent.
+     * Does nothing when the page has no span with that id.
      */
-    _stampTaskListUpdated() {
-        /**
-         * Stamp the #task-list-updated span with the current time. `/api/tasks`
-         * carries no top-level timezone (unlike the fleet composite), so the stamp
-         * uses the browser's own zone (DST-aware) via the shared fleet formatter.
-         *
-         * Ensures:
-         *     - Span text set to "updated HH:MM:SS TZ" on success; no-op if absent
-         */
-        const el = document.getElementById( "task-list-updated" );
+    _stampPanelUpdated( elementId ) {
+        const el = document.getElementById( elementId );
         if ( !el ) return;
         el.textContent = `updated ${this._formatFleetTimestamp( new Date(), this.appTimezone )}`;
     }
@@ -18325,23 +18317,7 @@ class NotificationsUI {
         container.innerHTML = this.renderEpicBoardTable( model, this.loadEpicGroupState() );
         this._restoreOperatorState( container, epicState );
 
-        if ( stampUpdated ) this._stampEpicBoardUpdated();
-    }
-
-    /**
-     * Stamp the epic board's updated label with the current local time.
-     */
-    _stampEpicBoardUpdated() {
-        /**
-         * Stamp the #epic-board-updated span with the current time, in the
-         * browser's own zone (DST-aware) via the shared fleet formatter.
-         *
-         * Ensures:
-         *     - Span text set to "updated HH:MM:SS TZ" on success; no-op if absent
-         */
-        const el = document.getElementById( "epic-board-updated" );
-        if ( !el ) return;
-        el.textContent = `updated ${this._formatFleetTimestamp( new Date(), this.appTimezone )}`;
+        if ( stampUpdated ) this._stampPanelUpdated( "epic-board-updated" );
     }
 
     /**

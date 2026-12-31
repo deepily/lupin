@@ -119,7 +119,7 @@ type TaskUI = Record<string, unknown> & {
   log: ( ...args: unknown[] ) => void;
   _taskListCountText: ( openTasks: unknown, now?: number ) => string;
   _renderTaskListUnreachable: ( container: HTMLElement, countEl: HTMLElement | null ) => void;
-  _stampTaskListUpdated: () => void;
+  _stampPanelUpdated: ( elementId: string ) => void;
   refreshTaskList: () => Promise<void>;
   startTaskListPolling: () => void;
   stopTaskListPolling: () => void;
@@ -1019,19 +1019,19 @@ test( "_renderTaskListUnreachable: countEl null with NO last-known rows → 'No 
   assert.match( c.innerHTML, /No tasks loaded yet/ );
 } );
 
-// ─────────────────────────── _stampTaskListUpdated ───────────────────────────
+// ─────────────────────────── _stampPanelUpdated ───────────────────────────
 
-test( "_stampTaskListUpdated: stamps the span when present", () => {
+test( "_stampPanelUpdated: stamps the span when present", () => {
   const ui = newUI();
   buildPanelDOM();
-  ui._stampTaskListUpdated();
+  ui._stampPanelUpdated( "task-list-updated" );
   assert.match( document.getElementById( "task-list-updated" )!.textContent, /updated \d{2}:\d{2}( UTC)?$/ );
 } );
 
-test( "_stampTaskListUpdated: no span → no-op (no throw)", () => {
+test( "_stampPanelUpdated: no span → no-op (no throw)", () => {
   const ui = newUI();
   document.body.replaceChildren();
-  ui._stampTaskListUpdated();   // must not throw
+  ui._stampPanelUpdated( "task-list-updated" );   // must not throw
 } );
 
 // ─────────────────────────── fetchTaskList (auth + degradation) ───────────────────────────

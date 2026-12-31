@@ -20,7 +20,7 @@
 
 import type { EventBus } from "../shared/EventBus";
 import type { StoreTaskListChangedPayload } from "../shared/types";
-import { formatFleetTimestamp, type FleetComposite } from "./fleetModel";
+import { type FleetComposite } from "./fleetModel";
 import {
   activeReassignTargets,
   groupTasksByOwner,
@@ -49,7 +49,7 @@ import { wireRequestPane, type RequestBoardStoreLike, type RequestPaneWiring } f
 import { wirePressHoldGuard, type PressHoldGuard } from "./pressHoldGuard";
 import { BADGE_TASK_AREA } from "../../shared/task-request.js";
 import { loadCollapsedOwners, saveCollapsedOwners, toggleCollapsedOwner } from "./taskListCollapse";
-import { readBackAfterWrite, stampFreshRead, stampReadBackFailed } from "../shared/afterWriteRead";
+import { readBackAfterWrite, stampUpdatedAt, stampReadBackFailed } from "../shared/afterWriteRead";
 import {
   renderSectionHeader,
   wireSectionCollapse,
@@ -782,7 +782,7 @@ class TaskListRendererImpl implements TaskListRenderer {
   }
 
   private stampUpdated(): void {
-    stampFreshRead( this.updatedEl, `updated ${formatFleetTimestamp( this.nowDateFn(), this.appTimezoneFn() )}` );
+    stampUpdatedAt( this.updatedEl, this.nowDateFn(), this.appTimezoneFn() );
   }
 
   /**

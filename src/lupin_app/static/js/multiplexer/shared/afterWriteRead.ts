@@ -1,3 +1,5 @@
+import { formatTimeOfDay } from "../../shared/row-stamp.js";
+
 /* c8 ignore next */ // tsx phantom-branch artifact on file-header line.
 // The read a pane takes after a row write — and the one rule about it.
 //
@@ -150,4 +152,18 @@ export function stampFreshRead( el: HTMLElement | null, text: string ): void {
   if ( el === null ) return;
   clearReadBackFailed( el );
   el.textContent = text;
+}
+
+/**
+ * Stamp a pane's label "updated <time of day>" after a fresh read.
+ *
+ * Shared by the holding area, the epic board, the task list and the fleet status pane.
+ *
+ * Ensures:
+ *   - a null element is a no-op
+ *   - otherwise `stampFreshRead` writes the time of `now` in `ianaZone`
+ */
+/* c8 ignore next */ // tsx phantom-branch artifact on the exported function-declaration line.
+export function stampUpdatedAt( el: HTMLElement | null, now: Date, ianaZone: string | null | undefined ): void {
+  stampFreshRead( el, `updated ${ formatTimeOfDay( now, ianaZone ) }` );
 }

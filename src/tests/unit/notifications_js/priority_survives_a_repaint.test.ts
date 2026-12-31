@@ -92,7 +92,7 @@ function newUI(): any {
   ui._taskListLastGoodTasks  = null;
   // localStorage-backed collapse state is irrelevant here and its absence would throw.
   ui.loadCollapsedTaskOwners = (): Set<string> => new Set<string>();
-  ui._stampTaskListUpdated   = (): void => {};
+  ui._stampPanelUpdated   = (): void => {};
   return ui;
 }
 

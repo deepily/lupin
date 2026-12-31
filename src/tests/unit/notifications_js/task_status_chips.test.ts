@@ -75,7 +75,7 @@ function newUI(): UI {
   ui._captureOperatorState       = () => ( {} );
   ui._restoreOperatorState       = () => {};
   ui._hydrateRequestChips        = () => {};
-  ui._stampTaskListUpdated       = () => {};
+  ui._stampPanelUpdated       = () => {};
   ui._wireTaskListAccordion      = () => {};
   ui.loadCollapsedTaskOwners     = () => new Set();
   return ui;
