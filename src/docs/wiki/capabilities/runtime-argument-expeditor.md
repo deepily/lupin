@@ -13,7 +13,7 @@ pins:
   - cosa.agents.runtime_argument_expeditor.agent_registry.get_cli_help@3908f37524
   - cosa.agents.runtime_argument_expeditor.agent_registry.get_user_visible_args@93968228cb
   - cosa.agents.runtime_argument_expeditor.cli_help.run_help_for_module@36057eb386
-  - cosa.rest.v2.flow.AskFlow.ask@57c5527ac0
+  - cosa.rest.v2.flow.AskFlow.ask@f9f45ca4e9
 ---
 # Runtime argument expeditor
 
