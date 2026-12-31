@@ -584,9 +584,10 @@ def test_each_brief_carries_its_arms_shape():
         assert ( "Build it yourself" in brief ) == ( not shape[ "team" ] )
 
 
-def test_the_review_decisions_line_hands_them_to_the_manager_with_a_recorded_fallback():
+def test_the_review_decisions_line_has_the_manager_decide_and_no_seat_ask_a_person():
     said = session.REVIEW_DECISIONS
-    assert "you decide them" in said and '"(Recommended)"' in said and "under notes/" in said and "WAITING" not in said
+    assert "you decide them at once" in said and "No seat of this run sends a question to a person" in said and "under notes/" in said
+    assert "each brief you give" in said and "ask_" not in said and "WAITING" not in said
 
 
 def test_the_headless_port_closes_nothing():
