@@ -584,8 +584,17 @@ def test_each_brief_carries_its_arms_shape():
         assert ( "Build it yourself" in brief ) == ( not shape[ "team" ] )
 
 
-def test_the_review_decisions_line_is_a_named_placeholder_for_question_5():
-    assert "WAITING ON RICK" in session.REVIEW_DECISIONS and "question 5" in session.REVIEW_DECISIONS
+def test_every_brief_with_a_manager_says_to_send_no_question_to_a_person_and_the_other_does_not():
+    said = "Send no question to a person, because it goes out as a card that nobody answers; put that in each brief you give. "
+    for arm, brief in session.BRIEFS.items():
+        shape = arms.SHAPES[ arm ]
+        assert brief.count( said ) == int( shape[ "review" ] or shape[ "team" ] )
+    assert "question to a person" not in session.BRIEFS[ arms.ARM_NOTHING ]
+
+
+def test_the_review_decisions_line_has_the_manager_decide():
+    said = session.REVIEW_DECISIONS
+    assert "you decide them at once" in said and "under notes/" in said and "ask_" not in said and "WAITING" not in said
 
 
 def test_the_headless_port_closes_nothing():
