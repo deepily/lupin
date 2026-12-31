@@ -985,6 +985,31 @@ def _build_host_run_follower( command, args_dict, user_id, user_email, session_i
     return _finish( job, command, { **args_dict, "order_values": order }, scheduled_at, monopolize, spawned_by_id_hash )
 
 
+def _build_video_explainer( command, args_dict, user_id, user_email, session_id, debug, verbose,
+                            scheduled_at, monopolize, spawned_by_id_hash ):
+    """
+    Build the job for `agent router go to video process explainer`.
+
+    Requires:
+        - args_dict carries topic
+
+    Ensures:
+        - the job is built only for an admin person, because its session writes files in the repos
+        - `_finish` records this command on the job
+
+    Raises:
+        - ValueError when the submitter is not an admin person or the topic is blank
+    """
+    from cosa.agents.video_explainer.job import VideoExplainerJob
+
+    _require_admin_person( user_email, reason="a video explainer runs a Claude session that writes files" )
+    topic = str( args_dict.get( "topic" ) or "" ).strip()
+    if not topic: raise ValueError( "a video explainer needs a topic" )
+    job = VideoExplainerJob( topic=topic, user_id=user_id, user_email=user_email, session_id=session_id,
+                             debug=debug, verbose=verbose )
+    return _finish( job, command, args_dict, scheduled_at, monopolize, spawned_by_id_hash )
+
+
 def _build_bug_fix_expediter( command, args_dict, user_id, user_email, session_id, debug, verbose,
                         scheduled_at, monopolize, spawned_by_id_hash ):
     """
@@ -1145,6 +1170,7 @@ _UNWRAPPED_JOB_BUILDERS = {
     "agent router go to demo builder"              : _build_demo_builder,
     "agent router go to process explainer"         : _build_process_explainer,
     "agent router go to host run follower"         : _build_host_run_follower,
+    "agent router go to video process explainer"   : _build_video_explainer,
     "agent router go to bug fix expediter"         : _build_bug_fix_expediter,
     "agent router go to test fix expediter"        : _build_test_fix_expediter,
     "agent router go to test fix expediter resume" : _build_test_fix_expediter_resume,

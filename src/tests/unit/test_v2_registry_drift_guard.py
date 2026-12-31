@@ -231,6 +231,14 @@ INITIAL_DETECTION_EXEMPTIONS = {
             "e33d7c42, slice 3 of the demo builder plan). A spoken brief is a later slice. There is no "
             "utterance to route and no confirmation card. Hence it waives 'prompt', 'training' and 'card'.",
     },
+    "agent router go to video process explainer": {
+        "surfaces": [ "prompt", "training", "card" ],   # matched by phrase ahead of the router; NOT trained, OFF the card
+        "reason":
+            "Never reached by initial router detection; the front door matches its phrases in "
+            "cosa.rest.v2.explainer_phrases before the router runs (row 1199039d, Rick's ruling of 30 "
+            "December: no routing model is trained). There is no utterance to train and no confirmation "
+            "card. Hence it waives 'prompt', 'training' and 'card'.",
+    },
     "agent router go to process explainer": {
         "surfaces": [ "prompt", "training", "card" ],   # NOT speakable, NOT trained, OFF the card
         "reason":

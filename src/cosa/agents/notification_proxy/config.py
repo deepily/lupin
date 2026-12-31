@@ -136,6 +136,7 @@ TEST_PROFILES = {
         "brief"                    : "Show how a test suite is scheduled from the task page.",   # demo builder
         "scene_file"               : "lupin/io/tmp/mock.scenes.json",                            # process explainer
         "order"                    : "lupin/io/tmp/mock-run-order.json",                         # host run follower
+        "topic"                    : "how the job queue works",                                # video process explainer
         "source_test_suite_job_id" : "ts-mock1234::user1",     # START (test fix expediter)
         "recipients"               : "persona:test-recipient",  # heartbeat poker
         "extra_context"            : "none",

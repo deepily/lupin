@@ -1,0 +1,4 @@
+prefix: "[LUPIN]"
+history_file: history.md
+todo_file: TODO.md
+skill_groups: [ session, planning, doing, talking ]

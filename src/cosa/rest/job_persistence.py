@@ -97,6 +97,7 @@ AGENTIC_JOB_TYPES = REATTACHABLE_JOB_TYPES | frozenset( {
                    # repeatedly on uvicorn hot-reload.
     "process_explainer",  # a waiting preview survives a restart and is queued again; it buys nothing
     "demo_builder",       # a waiting one is queued again; a running one is marked interrupted
+    "video_explainer",    # a waiting one is queued again; a running one is marked interrupted
     "demo_narration",     # a waiting click is queued again; a running one is never restarted, because it buys speech
     "test_fix_expediter",  # Added 2026-04-11 Session 1b8c1cc0 (TFE forensics fix). Without this
                            # every TFE failure landed in the UI as "Unknown error" because the
