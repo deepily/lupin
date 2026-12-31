@@ -11,8 +11,8 @@ pins: [
   src.lupin_app.static.js.shared.reply-format.formatMultipleChoiceResponse@c7a5e01790, src.lupin_app.static.js.shared.reply-format.formatReplyText@b2f8de608c,
   src.lupin_app.static.js.shared.reply-format.publishOnWindow@3fd760421e, src.lupin_app.static.js.shared.row-stamp.formatDateTime@254886ee30,
   src.lupin_app.static.js.shared.row-stamp.formatDay@c1b54d5dcc, src.lupin_app.static.js.shared.row-stamp.formatTimeOfDay@c82d35180b,
-  src.lupin_app.static.js.shared.row-stamp.reportRejectedZone@67e0185d5f,
-  src.lupin_app.static.js.shared.row-stamp.expectConfiguredZone@fea3ca2148, src.lupin_app.static.js.shared.row-stamp.setConfiguredZone@d06fc293fd
+  src.lupin_app.static.js.shared.row-stamp.reportRejectedZone@67e0185d5f, src.lupin_app.static.js.shared.row-stamp.expectConfiguredZone@fea3ca2148,
+  src.lupin_app.static.js.shared.row-stamp.setConfiguredZone@d06fc293fd
 ]
 ---
 # Web client: helpers shared by both clients

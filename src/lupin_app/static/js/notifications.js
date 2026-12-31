@@ -23726,45 +23726,6 @@ class NotificationsUI {
     }
 
     /**
-     * Add a message to a sender card.
-     * @param {string} senderId - Sender ID
-     * @param {object} notification - Notification data
-     * @param {boolean} isResponse - True if user response (right-aligned)
-     */
-    addMessageToSenderCard( senderId, notification, isResponse = false ) {
-        const containerId = `sender-messages-${senderId.replace( /[@.#]/g, '-' )}`;
-        const container = document.getElementById( containerId );
-        if ( !container ) return;
-
-        // Prefer backend-provided time_display (includes timezone abbreviation: "23:10 EST")
-        // Fall back to JavaScript formatting for legacy data
-        let time;
-        if ( notification.time_display ) {
-            time = notification.time_display;
-        } else {
-            const timestamp = new Date( notification.timestamp || Date.now() );
-            time = this._zonedTime( timestamp );
-        }
-
-        // Process message (remove [PREFIX] since we already show project name)
-        let displayMessage = notification.message || '';
-        const prefixMatch = displayMessage.match( /^\[([A-Z]+)\]\s*(.*)$/ );
-        if ( prefixMatch ) {
-            displayMessage = prefixMatch[2];  // Remove prefix
-        }
-
-        const messageDiv = document.createElement( 'div' );
-        messageDiv.className = `sender-message ${isResponse ? 'outgoing' : 'incoming'}`;
-        messageDiv.innerHTML = `
-            <span class="message-time">${time}${isResponse ? ' →' : ''}</span>
-            <span class="message-text">${this.renderMarkdownInline( displayMessage )}</span>
-        `;
-
-        // Prepend to container so newest messages always appear at top
-        container.insertBefore( messageDiv, container.firstChild );
-    }
-
-    /**
      * Update sender card header with current stats.
      * Uses new data structure with dateGroups, totalCount, and newCount.
      * @param {string} senderId - Sender ID
