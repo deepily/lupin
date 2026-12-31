@@ -28,7 +28,7 @@ Small modules in `static/js/shared/` that the multiplexer imports and `notificat
 - `answerFloor` is the least slot height that keeps the answer row in view. `cardHeight` clamps a drag between that floor and the content minimum.
 
 ## Task rows
-- `formatShortStamp( iso, zone, now )` reads as "Dec 8 10:48", in the app zone or labelled UTC. The year shows only when it differs. Bad input gives "—".
+- `formatShortStamp( iso, zone )` reads as "2026.12.08 at 10:48:00", in the app zone or labelled UTC. Bad input gives "—". `formatTimeOfDay` gives "11:20" and `formatDay` gives "2026.12.31".
 
 ## Messages to a seat
 - `operatorMessagePath` builds the `/api/notify` request with `direction=human_to_ai`.
