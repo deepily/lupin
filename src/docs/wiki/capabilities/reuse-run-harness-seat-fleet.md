@@ -2,9 +2,9 @@
 capability: reuse-run-harness-seat-fleet
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_harness.seat_fleet.start@63f550dfcd
+  - lupin_mcp.reuse_harness.seat_fleet.start@2519462b7d
   - lupin_mcp.reuse_harness.seat_fleet.list_seats@abc98b862d
-  - lupin_mcp.reuse_harness.seat_fleet.wake@420f8421cd
+  - lupin_mcp.reuse_harness.seat_fleet.wake@83d261731e
   - lupin_mcp.reuse_harness.seat_fleet.dismiss@e6efeda5a9
   - lupin_mcp.reuse_harness.seat_fleet.probe@394a914b0e
   - lupin_mcp.reuse_harness.seat_fleet.scoped_runner@b135d78b8c
@@ -13,6 +13,7 @@ pins:
   - lupin_mcp.reuse_harness.seat_fleet.Refused@b8d2a43698
   - lupin_mcp.reuse_harness.seat_fleet.credentials_text@866bf2dfcd
   - lupin_mcp.reuse_harness.seat_fleet.write_private@4f8beea848
+  - lupin_mcp.reuse_harness.seat_fleet.trust_tree@ecd86f3e64
 ---
 # Reuse run harness: starting seats as the seat account
 
@@ -20,10 +21,10 @@ A run's seats start as the separate account `lupin-seat`, through five verbs of 
 
 ## The verbs
 - `start` takes the run's key, a fresh password for the run's throwaway account and the brief on stdin, never as arguments. It refuses when the disk is short or when the run already has a seat.
-- `start` then writes the key with `write_private` and a credentials file from `credentials_text` for the hooks, in the run's folder. Before the spawn, `trust_tree` marks the run's tree as trusted in the account's `.claude.json`. It spawns one manager seat with the run profile.
+- `start` then writes the key with `write_private` and a credentials file from `credentials_text` for the hooks, in the run's folder. Before the spawn, `trust_tree` marks the run's tree as trusted in the account's `.claude.json`, through `claude_trust` and refusing with `Refused`. It spawns one manager seat with the run profile. The seat gets `PLANNING_IS_PROMPTING_ROOT`, the VM's copy that the plan review reads.
 - `scoped_runner` starts that seat in the account's own systemd user scope, because a program started through sudo stays in the caller's session. The account's limits do not bind it there. `check_slice` then reads the control group of the seat's panes, and stops and refuses a seat that is not under the account's slice.
 - `list_seats` prints the live records and how many claude processes the account runs.
-- `wake` types the one fixed resume prompt into a live seat. `dismiss` ends one seat.
+- `wake` types the fixed resume prompt into a live seat, then the harness's test result from stdin, stripped of control characters. `dismiss` ends one seat.
 - `probe` runs a short session that tries one named surface, with hooks off.
 - `main` takes the verb and its arguments. `Refused` is the error that carries a refusal back to the wrapper.
 
