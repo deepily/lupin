@@ -10,6 +10,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[host-run-follower]] — the queue job that starts, follows and cancels a run on the VM host. `cosa.agents.host_run_follower`
 - [[cj-flow-queue]] — the todo, running, done and dead queues, the agentic pool, the ghost-job sweeper and job persistence. `cosa.rest` (fifo_queue, todo_fifo_queue, running_fifo_queue, queue_consumer, queue_protocol, job_persistence, dead_queue_watchdog), `cosa.agents.agentic_job_base`
 - [[agent-llm-clients]] — the shared LLM client layer: model registry, client factory, completion and chat clients, token counting, prompt formatting, LLM exceptions. `cosa.agents` (llm_client, llm_client_factory, model_registry, base_llm_client, completion_client, token_counter, prompt_formatter, llm_exceptions)
+- [[util-host-run-files]] — the request, answer, status and heartbeat files a queue job and the host's run watcher exchange. `cosa.utils` (host_run_files)
 - [[util-process-group-and-port]] — stop a subprocess with its whole process group, and ask whether a local port has a listener. `cosa.utils` (process_group, local_port)
 - [[util-warning-filters]] — silence a warning from third-party code we cannot edit, one named module at a time. `cosa.utils` (warning_filters)
 - [[util-model-tiers]] — turn a tier name or a full model id from the INI into the model to call. `cosa.utils` (model_spec)
