@@ -544,6 +544,7 @@ function bootMultiplexer(): void {
     eventBus,
     store   : stores.notifications,
     api     : apiClient,
+    appTimezoneFn,
     // Row 98305d96 — legacy shows its filter badge and switch to admins only.
     isAdmin : () => authManager.isCurrentUserAdmin(),
     // Parity A-2 #11 — the badge reveals Queue Filter Settings.
@@ -709,6 +710,7 @@ function bootMultiplexer(): void {
     eventBus   : eventBus,
     stores     : { submitJobs: stores.submitJobs },
     micHandler : createActionRequiredMic(recordingManager, readCachedAccessToken),
+    appTimezoneFn,
   });
   const submitJobsMountEl = document.getElementById("submit-jobs-pane");
   if (submitJobsMountEl === null) throw new Error("multiplexer: #submit-jobs-pane not found");
@@ -1083,7 +1085,7 @@ function bootMultiplexer(): void {
   // the Epic Board. Row c80ef763: the list also carries each job's on/off switch, so it takes its own fetch of
   // GET /api/jobs/summary and GET /api/cron-jobs (no store feeds it), its own poll, and the
   // `cron_job_switch_changed` socket frame from the event bus.
-  const backgroundJobsRenderer = createBackgroundJobsRenderer({ api: apiClient, eventBus });
+  const backgroundJobsRenderer = createBackgroundJobsRenderer({ api: apiClient, eventBus, appTimezoneFn });
   const backgroundJobsMountEl = document.getElementById("background-jobs-pane");
   if (backgroundJobsMountEl === null) throw new Error("multiplexer: #background-jobs-pane not found");
   backgroundJobsRenderer.mount(backgroundJobsMountEl);

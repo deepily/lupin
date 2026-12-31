@@ -384,7 +384,7 @@ test( "line 2 carries the job's switch: schedule, state, who changed it and when
   assert.equal( sw.getAttribute( "data-job" ), "duplicate-check-lupin" );
   assert.equal( text( "cron-schedule" ), "*/5 * * * *" );
   assert.equal( text( "cron-state" ), "ON" );
-  assert.equal( text( "cron-changed" ), "rick@example.test, 2026-11-13 21:05" );
+  assert.equal( text( "cron-changed" ), "rick@example.test, 2026.11.14 at 02:05:44 UTC" );
   assert.equal( text( "cron-honoured" ), "reads its switch" );
   assert.equal( text( "cron-flip" ), "Turn off" );
   assert.equal( ( sw.querySelector( "[data-testid=cron-error]" ) as HTMLElement ).hidden, true );
@@ -867,7 +867,7 @@ test( "a cron_job_switch_changed frame repaints that row in place; unknown jobs 
   await mounted( h );
   emit( h, cronRow( "context-tick", { enabled : true, last_changed_by : "rick", last_changed_at : "2026-11-14T08:00:00-05:00" } ) );
   assert.equal( stateOf( "context-tick" ), "ON" );
-  assert.equal( ( rowOf( "context-tick" ).querySelector( "[data-testid=cron-changed]" ) as HTMLElement ).textContent, "rick, 2026-11-14 08:00" );
+  assert.equal( ( rowOf( "context-tick" ).querySelector( "[data-testid=cron-changed]" ) as HTMLElement ).textContent, "rick, 2026.11.14 at 13:00:00 UTC" );
   const before = document.querySelectorAll( "[data-testid=jobs-item]" ).length;
   emit( h, cronRow( "never-heard-of" ) );
   emit( h, null );
@@ -947,7 +947,7 @@ test( "Run now posts to the job's own door, with ?target= for a target, and prin
   const dup = rowOf( "duplicate-check-lupin" );
   ( dup.querySelector( "[data-testid=jobs-run-now]" ) as HTMLElement ).click(); await flush();
   assert.deepEqual( h.posts, [ "/api/jobs/duplicate-check-lupin/run" ] );
-  assert.equal( ( dup.querySelector( "[data-testid=jobs-run-status]" ) as HTMLElement ).textContent, "Started at 2026-11-07T20:31:00-05:00 (pid 4242)." );
+  assert.equal( ( dup.querySelector( "[data-testid=jobs-run-status]" ) as HTMLElement ).textContent, "Started at 2026.11.08 at 01:31:00 UTC (pid 4242)." );
   assert.equal( runNowPath( { ...find( "worktree-census" ), job : "a b", target : "x/y" } ), "/api/jobs/a%20b/run?target=x%2Fy" );
 } );
 
@@ -956,7 +956,7 @@ test( "a run sent to the host says so, with no pid", async () => {
   await mounted( h );
   const dup = rowOf( "duplicate-check-lupin" );
   ( dup.querySelector( "[data-testid=jobs-run-now]" ) as HTMLElement ).click(); await flush();
-  assert.equal( ( dup.querySelector( "[data-testid=jobs-run-status]" ) as HTMLElement ).textContent, "Sent to the host at 2026-11-29T12:00:00-05:00." );
+  assert.equal( ( dup.querySelector( "[data-testid=jobs-run-status]" ) as HTMLElement ).textContent, "Sent to the host at 2026.11.29 at 17:00:00 UTC." );
 } );
 
 test( "a 422 that carries a detail shows the detail; a body without a usable detail falls back to the plain line", () => {
@@ -1111,7 +1111,7 @@ test( "row d514a7e9: a job's abstract carries its Switch section after Schedule,
   assert.deepEqual( headings( md ), [ "Reasons", "Last attempts", "Scan debt", "Fix debt", "Schedule", "Switch", "Evidence", "People", "Not reported" ] );
   assert.match( md, /## Switch\n\n- State: ON\n/ );
   assert.ok( md.includes( "- Cron schedule: cron 0 10-22 \\* \\* \\*\n" ), "the schedule text, escaped for markdown" );
-  assert.match( md, /- Last changed: rick, 2026-11-13 21:05\n/ );
+  assert.match( md, /- Last changed: rick, 2026\.11\.14 at 02:05:44 UTC\n/ );
   assert.match( md, /- Reads: reads its switch at each run\n/ );
   assert.equal( md.includes( "changed outside the endpoint" ), false, "no drift line without drift" );
   assert.equal( md.includes( "switch unreadable" ), false );

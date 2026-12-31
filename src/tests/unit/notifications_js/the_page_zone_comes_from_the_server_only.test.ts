@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import vm from "node:vm";
+import { publishOnWindow as publishRowStamp } from "../../../lupin_app/static/js/shared/row-stamp.js";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
@@ -32,6 +33,7 @@ before( () => {
     fullSource.slice( 0, initIdx ) + "\n;globalThis.NotificationsUI = NotificationsUI;",
     { filename: NOTIFICATIONS_JS }
   );
+  publishRowStamp( window );
 } );
 
 type ZoneUI = Record<string, unknown> & {
@@ -121,8 +123,8 @@ test( "formatJobTimestamp keeps its empty and unparseable answers", () => {
   assert.equal( ui.formatJobTimestamp( "not a date" ), "Invalid Date" );
 } );
 
-test( "formatJobTimestamp returns the text unchanged when the browser rejects the configured zone", () => {
-  assert.equal( makeUI( "Not/AZone" ).formatJobTimestamp( "2026-01-14T10:30:45Z" ), "2026-01-14T10:30:45Z" );
+test( "formatJobTimestamp shows labelled UTC when the browser rejects the configured zone", () => {
+  assert.equal( makeUI( "Not/AZone" ).formatJobTimestamp( "2026-01-14T10:30:45Z" ), "2026.01.14 at 10:30:45 UTC" );
 } );
 
 test( "the scheduled badge shows a UTC time labelled UTC when no zone is configured", () => {

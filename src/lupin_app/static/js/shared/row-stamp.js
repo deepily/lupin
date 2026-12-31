@@ -56,12 +56,52 @@ export function formatShortStamp( iso, appTimezone, nowMs, onRejectedZone ) {
 }
 
 /**
+ * Format a time a person reads as "2026.12.31 at 11:20:36" in the app timezone.
+ *
+ * Requires:
+ *   - `value` is an ISO-8601 string, a ms epoch, a Date, or empty / null / undefined
+ *
+ * Ensures:
+ *   - without `appTimezone`, or with a zone the browser rejects, the time is UTC and says so
+ *   - a string with no offset is read as UTC, never as browser-local
+ *   - a missing value → "", an unreadable one or a date with no time → its own text, and nothing is thrown
+ *
+ * @param {string | number | Date | null | undefined} value
+ * @param {string | null | undefined} appTimezone
+ * @returns {string}
+ */
+export function formatDateTime( value, appTimezone ) {
+  const text = value ?? "";
+  if ( text === "" ) return "";
+  if ( typeof text === "string" && !/\d[T ]\d{2}:/.test( text ) ) return text;
+  const naive = typeof text === "string" && !/[zZ]$|[+-]\d{2}:?\d{2}$/.test( text );
+  const date  = new Date( naive ? `${text}Z` : text );
+  if ( Number.isNaN( date.getTime() ) ) return String( text );
+  /** @param {string} timeZone */
+  const formatIn = ( timeZone ) => new Intl.DateTimeFormat( "en-US", {
+    timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  } );
+  let format;
+  let label = " UTC";
+  if ( appTimezone ) {
+    try {
+      format = formatIn( appTimezone );
+      label  = "";
+    } catch {
+      format = undefined;
+    }
+  }
+  const at = Object.fromEntries( ( format ?? formatIn( "UTC" ) ).formatToParts( date ).map( ( p ) => [ p.type, p.value ] ) );
+  return `${at.year}.${at.month}.${at.day} at ${at.hour}:${at.minute}:${at.second}${label}`;
+}
+
+/**
  * Publish the formatter for the classic-script page.
  *
  * @param {any} win
  */
 export function publishOnWindow( win ) {
-  win.LUPIN_ROW_STAMP = { formatShortStamp };
+  win.LUPIN_ROW_STAMP = { formatShortStamp, formatDateTime };
 }
 
 /* c8 ignore next */ // load-time bridge: a node test has no window, a browser always does.

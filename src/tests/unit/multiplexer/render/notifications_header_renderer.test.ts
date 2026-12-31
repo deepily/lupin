@@ -224,12 +224,12 @@ test("history panel shows an empty message when history is empty", () => {
   assert.match($(root, "#history-dropdown-container").textContent ?? "", /No history/);
 });
 
-test("history row falls back to ISO time when time_display absent", () => {
+test("history row formats its own time when time_display is absent", () => {
   const { store } = makeStore({ history: [note("h1")] });   // no time_display
   const { api } = makeApi();
   const { root } = mountInto({ store, api });
   $(root, "#history-dropdown-toggle").click();
-  assert.match($(root, "#history-dropdown-container").textContent ?? "", /\d{4}-\d{2}-\d{2}T/);
+  assert.match($(root, "#history-dropdown-container").textContent ?? "", /\d{4}\.\d{2}\.\d{2} at \d{2}:\d{2}:\d{2} UTC/);
 });
 
 test("an expired row shows an EXPIRED badge and the default that applied; another row shows neither", () => {

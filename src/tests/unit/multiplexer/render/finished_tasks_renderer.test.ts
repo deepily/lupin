@@ -569,7 +569,7 @@ test( "the table is WHEN / TITLE / WHO / WHY, with the absolute instant on hover
   const glyph    = whenCell.querySelector( ".finished-status-glyph" );
   assert.ok( glyph, "no per-row status glyph — Rick's second override on 86a5c818" );
   assert.equal( ( whenCell.textContent ?? "" ).slice( ( glyph!.textContent ?? "" ).length ), "14m" );
-  assert.equal( q( root, ".finished-when" )!.getAttribute( "title" ), "2026-09-07T19:46:00.000Z" );
+  assert.equal( q( root, ".finished-when" )!.getAttribute( "title" ), "2026.09.07 at 19:46:00 UTC" );
   assert.equal( q( root, ".finished-what" )!.textContent, "ported the pane" );
   assert.equal( q( root, ".finished-who" )!.textContent, "rio", "WHO is the persona; the session id is noise" );
   assert.equal( q( root, ".finished-why" )!.textContent, "shipped" );

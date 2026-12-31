@@ -6,6 +6,7 @@
 // The legacy client carries its own independent copy (static/js/cron-jobs.js); the two share no
 // runtime code, by Rick's no-shared-code ruling (row 87812328).
 
+import { formatDateTime } from "../../shared/row-stamp.js";
 import { ApiError, apiErrorDetail } from "../api/ApiClient";
 
 /** The list door, and the root of each job's flip door. */
@@ -73,10 +74,10 @@ export function cronInsideText( row: CronJobRow, jobs: CronJobRow[] ): string | 
   return host !== undefined && host.enabled === false ? `off while ${ row.inside } is off` : null;
 }
 
-/** "who, YYYY-MM-DD HH:MM" for a row with a recorded flip, else the not-reported text. */
-export function cronChangedText( row: CronJobRow ): string {
+/** "who, 2026.11.13 at 21:05:44" in the app zone, else the not-reported text. */
+export function cronChangedText( row: CronJobRow, appTimezone?: string ): string {
   if ( row.last_changed_by === null || row.last_changed_at === null ) return CRON_NOT_REPORTED;
-  return `${ row.last_changed_by }, ${ row.last_changed_at.slice( 0, 16 ).replace( "T", " " ) }`;
+  return `${ row.last_changed_by }, ${ formatDateTime( row.last_changed_at, appTimezone ) }`;
 }
 
 /** The `detail` sentence of a refusal body, or null. */

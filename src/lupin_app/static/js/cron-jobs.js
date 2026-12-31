@@ -55,7 +55,7 @@
 
     function changedText( row ) {
         if ( row.last_changed_by === null || row.last_changed_at === null ) return NOT_REPORTED;
-        return row.last_changed_by + ", " + row.last_changed_at.slice( 0, 16 ).replace( "T", " " );
+        return row.last_changed_by + ", " + window.LUPIN_ROW_STAMP.formatDateTime( row.last_changed_at, window.notificationsUI?.appTimezone );
     }
 
     function flipFailureText( status, detail ) {

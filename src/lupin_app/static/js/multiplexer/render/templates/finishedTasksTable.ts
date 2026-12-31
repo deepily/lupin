@@ -20,6 +20,7 @@
 // every drag. The renderer places this bar inside the body, and a test asserts
 // both directions rather than trusting this comment.
 
+import { formatDateTime } from "../../../shared/row-stamp.js";
 import { html } from "../html";
 import { ownLookup } from "../../shared/ownLookup";
 import {
@@ -216,6 +217,7 @@ export function renderFinishedControls( opts: FinishedControlsOptions ): HTMLEle
 export function renderFinishedTasksTable(
   rows  : ReadonlyArray<FinishedTaskEvent>,
   nowMs : number,
+  appTimezone?: string,
 ): DocumentFragment {
   const body = rows.map( ( event ) => {
     const status = transitionTarget( event.transition );
@@ -230,7 +232,7 @@ export function renderFinishedTasksTable(
     return html`
       <tr class="${ rowClass }"
           data-testid="multiplexer-finished-task-row" data-status="${ status }">
-        <td class="finished-when" title="${ event.ts ?? "" }">${ statusGlyph( status ) }${ relativeAge( event.ts, nowMs ) }</td>
+        <td class="finished-when" title="${ formatDateTime( event.ts, appTimezone ) }">${ statusGlyph( status ) }${ relativeAge( event.ts, nowMs ) }</td>
         <td class="finished-what">${ event.title ?? "(untitled)" }</td>
         <td class="finished-who">${ actorPersona( event.actor ) }</td>
         <td class="finished-why" title="${ event.reason ?? "" }">${ event.reason ?? "" }</td>

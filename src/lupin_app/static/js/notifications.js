@@ -8761,7 +8761,7 @@ class NotificationsUI {
             const tz = this._displayZone();
             const schedTimeStr = schedDate.toLocaleTimeString( [], { hour: '2-digit', minute: '2-digit', timeZone: tz } ) + this._zoneLabel();
             const schedDateStr = schedDate.toLocaleDateString( [], { month: 'short', day: 'numeric', timeZone: tz } );
-            scheduledBadge = `<span class="scheduled-badge" title="Scheduled for ${schedDate.toISOString()}">🕐 ${schedDateStr} ${schedTimeStr}</span>`;
+            scheduledBadge = `<span class="scheduled-badge" title="Scheduled for ${window.LUPIN_ROW_STAMP.formatDateTime( schedDate, this.appTimezone )}">🕐 ${schedDateStr} ${schedTimeStr}</span>`;
         }
 
         // Monopolize job: subtle lock badge (no-op in serial mode)
@@ -9594,7 +9594,7 @@ class NotificationsUI {
 
         const html = candidates.map( ( c, i ) => {
             const conf = c.confidence != null ? `${Math.round( c.confidence * 100 )}%` : '?';
-            const stalled = c.stalled_at ? `stalled ${c.stalled_at}` : '';
+            const stalled = c.stalled_at ? `stalled ${window.LUPIN_ROW_STAMP.formatDateTime( c.stalled_at, this.appTimezone )}` : '';
             const summary = this.escapeHtml( c.summary || '' );
             const jobId = this.escapeHtml( c.job_id );
             const reason = this.escapeHtml( c.reason || '' );
@@ -9988,12 +9988,12 @@ class NotificationsUI {
     /**
      * Formats a job timestamp as a short date and time in the app time zone.
      *
-     * Returns an empty string when the timestamp is missing. Returns it unchanged when no zone is configured. Returns the text Invalid Date when it cannot be parsed.
+     * Returns an empty string when the timestamp is missing. With no zone configured and no offset in the text, shows it as labelled UTC. Returns the text Invalid Date when it cannot be parsed.
      */
     formatJobTimestamp( timestamp ) {
         if ( !timestamp ) return '';
-        // No configured zone and no offset in the text: the instant is unknown, so show the server's own text
-        if ( !this.appTimezone && !/(Z|[+-]\d\d:?\d\d)$/.test( timestamp ) ) return timestamp;
+        // No configured zone and no offset in the text: read it as the server's UTC and say so
+        if ( !this.appTimezone && !/(Z|[+-]\d\d:?\d\d)$/.test( timestamp ) ) return window.LUPIN_ROW_STAMP.formatDateTime( timestamp, null );
         try {
             // Handle "2026-01-14 @ 10:30:45 EST" format
             const cleaned = timestamp.replace( ' @ ', 'T' ).replace( ' EST', '' ).replace( ' EDT', '' );
@@ -10006,7 +10006,7 @@ class NotificationsUI {
                 timeZone : this._displayZone()
             } ) + this._zoneLabel();
         } catch ( e ) {
-            return timestamp;
+            return window.LUPIN_ROW_STAMP.formatDateTime( timestamp, this.appTimezone );
         }
     }
 
@@ -15299,7 +15299,7 @@ class NotificationsUI {
             const rawStatus = String( event.transition || "" ).split( "->" ).pop();
             const status    = this.escapeHtml( rawStatus );
             const glyph     = NotificationsUI.FINISHED_STATUS_GLYPHS[ rawStatus ] || "";
-            const absolute  = this.escapeHtml( String( event.ts || "" ) );
+            const absolute  = this.escapeHtml( window.LUPIN_ROW_STAMP.formatDateTime( event.ts, this.appTimezone ) );
             return `<tr class="finished-task-row" data-testid="finished-task-row" data-status="${ status }">
                 <td class="finished-when" title="${ absolute }"><span class="finished-status-glyph" data-testid="finished-status-glyph" data-status="${ status }" title="${ status }">${ glyph }</span>${ this.escapeHtml( when ) }</td>
                 <td class="finished-what">${ title }</td>

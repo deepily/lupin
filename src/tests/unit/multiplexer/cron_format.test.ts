@@ -27,7 +27,8 @@ test( "the text rules: state words, the changed line, the flip path", () => {
   assert.equal( cronChangedText( row( "a" ) ), CRON_NOT_REPORTED );
   assert.equal( cronChangedText( row( "a", { last_changed_by : "x", last_changed_at : null } ) ), CRON_NOT_REPORTED );
   assert.equal( cronChangedText( row( "a", { last_changed_by : null, last_changed_at : "2026-11-13T21:05:44-05:00" } ) ), CRON_NOT_REPORTED );
-  assert.equal( cronChangedText( row( "a", { last_changed_by : "rick", last_changed_at : "2026-11-13T21:05:44-05:00" } ) ), "rick, 2026-11-13 21:05" );
+  assert.equal( cronChangedText( row( "a", { last_changed_by : "rick", last_changed_at : "2026-11-13T21:05:44-05:00" } ) ), "rick, 2026.11.14 at 02:05:44 UTC" );
+  assert.equal( cronChangedText( row( "a", { last_changed_by : "rick", last_changed_at : "2026-11-13T21:05:44-05:00" } ), "America/New_York" ), "rick, 2026.11.13 at 21:05:44" );
   assert.equal( cronFlipPath( "duplicate-check-lupin" ), "/api/cron-jobs/duplicate-check-lupin/enabled" );
   assert.equal( cronFlipPath( "a b/c" ), "/api/cron-jobs/a%20b%2Fc/enabled" );
   assert.equal( CRON_JOBS_PATH, "/api/cron-jobs" );

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { formatShortStamp, publishOnWindow } from "../../../lupin_app/static/js/shared/row-stamp.js";
+import { formatDateTime, formatShortStamp, publishOnWindow } from "../../../lupin_app/static/js/shared/row-stamp.js";
 
 const read = ( path: string ): string => readFileSync( new URL( `../../../lupin_app/static/${ path }`, import.meta.url ), "utf8" );
 
@@ -58,6 +58,25 @@ test( "the classic page gets the same function on its window", () => {
   const win: { LUPIN_ROW_STAMP?: { formatShortStamp: unknown } } = {};
   publishOnWindow( win );
   assert.equal( win.LUPIN_ROW_STAMP!.formatShortStamp, formatShortStamp );
+  assert.equal( ( win.LUPIN_ROW_STAMP as { formatDateTime?: unknown } ).formatDateTime, formatDateTime );
+} );
+
+test( "a full time reads as year.month.day at clock, in the app zone", () => {
+  assert.equal( formatDateTime( "2026-12-31T16:20:36.123456+00:00", NY ), "2026.12.31 at 11:20:36" );
+  assert.equal( formatDateTime( Date.UTC( 2026, 11, 31, 16, 20, 36 ), NY ), "2026.12.31 at 11:20:36" );
+  assert.equal( formatDateTime( new Date( "2026-12-31T16:20:36Z" ), NY ), "2026.12.31 at 11:20:36" );
+  assert.equal( formatDateTime( "2026-12-31T05:00:00Z", NY ), "2026.12.31 at 00:00:00" );
+} );
+
+test( "a full time with no usable zone is UTC and says so", () => {
+  assert.equal( formatDateTime( "2026-12-31T16:20:36", undefined ), "2026.12.31 at 16:20:36 UTC" );
+  assert.equal( formatDateTime( "2026-12-31 16:20:36", "Not/AZone" ), "2026.12.31 at 16:20:36 UTC" );
+} );
+
+test( "a value that is missing or not a time is never thrown on or invented", () => {
+  for ( const none of [ null, undefined, "" ] ) assert.equal( formatDateTime( none, NY ), "" );
+  for ( const as_is of [ "yesterday", "2026-12-31", "2026-99-99T99:99:99", "2026-01-14 @ 10:30:45 EST" ] ) assert.equal( formatDateTime( as_is, NY ), as_is );
+  assert.equal( formatDateTime( Number.NaN, NY ), "NaN" );
 } );
 
 test( "neither client keeps its own copy", () => {

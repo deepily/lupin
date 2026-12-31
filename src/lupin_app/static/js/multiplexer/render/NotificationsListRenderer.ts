@@ -20,6 +20,7 @@
 // Per F13: renderer.mount() must be called BEFORE transports start; mount()
 // reads notificationStore.list() once for the initial paint.
 
+import { formatDateTime } from "../../shared/row-stamp.js";
 import type { EventBus } from "../shared/EventBus";
 import type {
   ListenerErrorPayload,
@@ -1026,7 +1027,7 @@ class NotificationsListRendererImpl implements NotificationsListRenderer {
     const frag = html`
       ${historyItems.map(n => html`
         <div class="progress-history-entry" data-id-hash="${n.id_hash}">
-          <span class="activity-timestamp">${n.time_display ?? new Date(n.ts).toISOString()}</span>
+          <span class="activity-timestamp">${n.time_display ?? formatDateTime(n.ts, this.appTimezone)}</span>
           <span class="activity-message">${n.message}</span>
         </div>
       `)}
