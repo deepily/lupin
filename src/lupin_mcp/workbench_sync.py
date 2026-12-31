@@ -15,7 +15,8 @@ and its index is refreshed. The sha is recorded only when every step succeeded.
 Nothing in the platform copy is written, its .git included. A workbench copy with uncommitted edits, or
 with commits that are not on the branch, keeps its HEAD and files and is reported.
 
-The job is off until the INI key `cron job workbench-sync enabled` is true.
+The job is off until the INI key `cron job workbench-sync enabled` is true. Nothing schedules it: it runs only
+when someone presses Run now on the background jobs page, or runs it by hand.
 
 Usage:  python -m lupin_mcp.workbench_sync [--branch current|<name>] [--trigger cron|boot|hand|landing]
 

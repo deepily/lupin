@@ -14,7 +14,7 @@ pins:
 # Workbench sync
 `lupin_mcp.workbench_sync` brings the test VM's workbench copy to the working tip and refreshes its search index. The workbench copy is a second Lupin checkout on the VM, beside the promoted platform copy. Kernel work happens there, and reuse search on the VM reads its index.
 - The VM holds no git credentials, so commits travel as a git bundle. The job writes its own bundle, separate from a deploy's, and copies it with `lupin-vm.sh push-file` ([[vm-access-and-dm-daily-check]]).
-- The job is off until the INI key `cron job workbench-sync enabled` is true. Its triggers are `cron`, `boot`, `hand` and `landing`.
+- The job is off until the INI key `cron job workbench-sync enabled` is true. Nothing schedules it: it runs only when someone presses Run now on the background jobs page, or runs it by hand. `--trigger` also accepts `cron`, `boot` and `landing`.
 - `decide` picks the head of the branch the main checkout has out. A stored synced sha equal to the pick ends the run before any VM call. A VM that is not running is skipped and never started, and a state that cannot be read is a failure.
 - `sync` holds the job's run lock over the push, the fast-forward and the refresh. It reports `carried` when another run holds that lock or another index build holds the build lock.
 - `push_and_update` points `refs/workbench/tip` at the sha, outside `refs/heads`, bundles it, copies it, and updates the workbench copy, stopping at the first failed call.

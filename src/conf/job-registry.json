@@ -1703,16 +1703,9 @@
       "enabled_key": "cron job workbench-sync enabled",
       "catalog": "L38",
       "title": "Test VM workbench sync",
-      "description": "Every quarter hour this brings the second Lupin checkout on the cloud test machine up to the working branch and refreshes its code search. It does nothing when no commit has landed or the machine is off.",
+      "description": "This brings the second Lupin checkout on the cloud test machine up to the working branch and refreshes its code search. It runs only when someone presses Run now; nothing runs it on a timer. It does nothing when no commit has landed or the machine is off.",
       "owner": "mr-radio",
-      "schedule": [
-        {
-          "cron": "*/15 10-22 * * *"
-        },
-        {
-          "after_boot_seconds": 480
-        }
-      ],
+      "schedule": [],
       "summary_path": "{root}/io/jobs/workbench-sync/job-summary.json",
       "lock_path": "{root}/io/jobs/workbench-sync/run.lock",
       "own_summary": true,
@@ -1727,9 +1720,8 @@
         "env": {}
       },
       "owner_confirmed": false,
-      "cron_managed": true,
-      "cron_log": "{home}/.lupin/logs/workbench-sync.log",
-      "cron_tag": "workbench-sync"
+      "switch_reader": "lupin_mcp.job_run:switched_on",
+      "cron_exclusion_reason": "runs only when someone presses Run now on the background jobs page, so no crontab line is generated (Rick, 30 Dec 2026, row 603954f4)"
     },
     {
       "job": "vm-ticket-copier",
