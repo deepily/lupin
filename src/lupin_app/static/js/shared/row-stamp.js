@@ -103,7 +103,7 @@ export function formatDay( value, appTimezone ) {
 export function formatDateTime( value, appTimezone ) {
   const zone = appTimezone || configuredZone;
   const text = value ?? "";
-  if ( text === "" ) return "";
+  if ( text === "" || ( zonePending && !zone ) ) return "";
   if ( typeof text === "string" && !/\d[T ]\d{2}:/.test( text ) ) return text;
   const naive = typeof text === "string" && !/[zZ]$|[+-]\d{2}:?\d{2}$/.test( text );
   const date  = new Date( naive ? `${text}Z` : text );
@@ -128,6 +128,17 @@ export function formatDateTime( value, appTimezone ) {
 
 /** @type {string | null} */
 let configuredZone = null;
+let zonePending = false;
+
+/**
+ * Say that this page has asked the server for its zone and has no answer yet.
+ *
+ * Ensures:
+ *   - until `setConfiguredZone` is called, a caller with no zone of its own gets no time at all
+ */
+export function expectConfiguredZone() {
+  zonePending = true;
+}
 
 /**
  * Keep the server's zone, for a caller that passes none.
@@ -140,6 +151,7 @@ let configuredZone = null;
  */
 export function setConfiguredZone( name ) {
   configuredZone = name || null;
+  zonePending    = false;
 }
 
 /**

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { formatDateTime, formatTimeOfDay, setConfiguredZone } from "../../../lupin_app/static/js/shared/row-stamp.js";
+import { expectConfiguredZone, formatDateTime, formatDay, formatTimeOfDay, setConfiguredZone } from "../../../lupin_app/static/js/shared/row-stamp.js";
 
 const ROOT = join( process.env.LUPIN_ROOT ?? process.cwd(), "src/lupin_app/static/js" );
 
@@ -79,4 +79,25 @@ test( "every script that reads the server's zone also keeps it for callers that 
   } );
   assert.equal( readers.length, 3, readers.join( ", " ) );
   for ( const path of readers ) assert.match( readFileSync( path, "utf8" ), /setConfiguredZone\(/, path );
+} );
+
+test( "while the server's zone is still awaited no clock is drawn, and the answer ends the wait either way", () => {
+  const instant = "2026-01-14T10:30:45Z";
+  expectConfiguredZone();
+  assert.equal( formatDateTime( instant, undefined ), "" );
+  assert.equal( formatTimeOfDay( new Date( instant ), null ), "" );
+  assert.equal( formatDay( instant, undefined ), "" );
+  assert.equal( formatDateTime( instant, "Asia/Tokyo" ), "2026.01.14 at 19:30:45", "a caller that knows its zone is not held back" );
+  setConfiguredZone( "Asia/Tokyo" );
+  assert.equal( formatTimeOfDay( new Date( instant ), undefined ), "19:30" );
+  expectConfiguredZone();
+  setConfiguredZone( null );
+  assert.equal( formatTimeOfDay( new Date( instant ), undefined ), "10:30 UTC", "a failed answer shows labelled UTC" );
+} );
+
+test( "boot waits for the zone before it builds a renderer, and ends the wait on every answer", () => {
+  const boot = readFileSync( join( ROOT, "multiplexer/boot.ts" ), "utf8" );
+  const wait = boot.indexOf( "expectConfiguredZone();" );
+  assert.ok( wait > 0 && wait < boot.search( /= create\w+Renderer\(/ ) );
+  assert.equal( boot.match( /setConfiguredZone\(null\);/g )?.length, 2 );
 } );
