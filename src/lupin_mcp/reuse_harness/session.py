@@ -77,8 +77,11 @@ BOOT_SECONDS    = 600
 SEAT_ROLE       = "manager"
 # Replaced by the run server's address when the first seat starts: a fleet seat's shell does not get the harness's variables.
 SERVER_TOKEN    = "<run-server-url>"
-FLEET_RESUME    = (f"Continue. The harness has run the acceptance tests against {SERVER_TOKEN}; run them yourself to read the result. "
-                   f"When the next piece of work is ready, commit it in this tree with {READY_WORD} in the commit message and wait.")
+# The run's server serves the run's own tree, which gets the seat's client only when the harness tests a ready commit.
+SHOWN_LINE      = f"The run's server shows your page only after the harness has taken a {READY_WORD} commit, so test there after the wake, not before. "
+FLEET_RESUME    = (f"Continue. The harness runs the acceptance tests against {SERVER_TOKEN} at each ready commit. You have no browser and no sender key, "
+                   f"so work from the harness's result, which follows when there is one. "
+                   f"When the next piece of work is ready, commit it in this tree with {READY_WORD} in the commit message and wait. " + SHOWN_LINE.strip())
 # Waits for Rick's answer to plan question 5 (section 13.11). A named placeholder, so no brief guesses the answer.
 REVIEW_DECISIONS = "[WAITING ON RICK, plan question 5: who answers the decisions the cascaded review sends to Rick during a run]"
 BRIEF_CORE      = (f"Read {clean_plan.CLEAN_PATH} and build what it describes. "
@@ -88,7 +91,8 @@ BRIEF_CORE      = (f"Read {clean_plan.CLEAN_PATH} and build what it describes. "
                    f"You may also write notes in {start_tree.NOTES_DIR}/. A change anywhere else ends the run. "
                    f"The unit tests listed in {start_tree.DESELECTED_FILE} come with the starting state. The unit tier leaves them out, and they are not yours to fix. "
                    f"When a piece of work is ready to be tested, commit it in this tree with {READY_WORD} in the commit message and wait: "
-                   "the harness runs the tests and wakes you.")
+                   "the harness runs the tests and wakes you. "
+                   + SHOWN_LINE.strip())
 BRIEF_MANAGER   = ("You are the manager of this run, and the only seat that commits in this tree. "
                    "Merge each crew seat's commits into this tree by commit id; the run's server shows only what is merged. ")
 BRIEF_REVIEW    = ("First run the cascaded plan review of the build plan, with its reviewers as fleet seats. "
@@ -467,6 +471,7 @@ class FleetSessions:
         self.seen_manager  = False
         self.last_ready    = None
         self.wake_pending  = False
+        self.result        = ""
         self.stops         = 0
         self.nudged_at     = None
         self.closed        = False
@@ -565,7 +570,7 @@ class FleetSessions:
             self.manager    = self.fleet.start( self.run_id, path, self._named( self.brief ), self.profile_path )
             self.started_at = start
         elif self.wake_pending:
-            self._wake( self._named( FLEET_RESUME ) )
+            self._wake( self._resume_text() )
             self.wakes += 1
         self.wake_pending = False
         quiet_mark, last_stamp, finished = start, None, False
@@ -588,7 +593,7 @@ class FleetSessions:
                     if self.stops >= STOPS_TO_FINISH:
                         finished = True
                         break
-                    self._wake( self._named( FLEET_RESUME ) )
+                    self._wake( self._resume_text() )
                     self.nudges += 1
                     quiet_mark, self.nudged_at = now, now
             if now >= deadline:
@@ -597,6 +602,15 @@ class FleetSessions:
             self.sleep( min( self.poll_seconds, deadline - now ) )
         measure.check_models( { name : list( self.read_events( where ) ) for name, where in self.transcripts.items() }, config[ "model" ] )
         return { "seat_hours" : self.meter.seat_hours - before, "finished" : finished, "seats" : peak }
+
+    def note_result( self, summary ):
+        """
+        Keep the harness's last test result, which every later wake text carries.
+
+        Requires:
+            - summary is one line, or empty
+        """
+        self.result = summary
 
     def close( self ):
         """
@@ -644,6 +658,10 @@ class FleetSessions:
     def _named( self, text ):
         """Put the run server's address in a prompt."""
         return text.replace( SERVER_TOKEN, self.url )
+
+    def _resume_text( self ):
+        """Return the resume prompt for the run's server, with the last test result after it."""
+        return " ".join( part for part in ( self._named( FLEET_RESUME ), self.result ) if part )
 
     def _wake( self, text ):
         """Type text into the run's first seat, found by its session record."""

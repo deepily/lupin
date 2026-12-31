@@ -212,7 +212,8 @@ def run_build( tmp_path, codes, seen=None, tree=True, made=() ):
     root = tmp_path / "test-trees"
     if tree: ( root / "run-1-2" ).mkdir( parents=True )
 
-    def step( argv, cwd, env ):
+    def step( argv, cwd, env, output=None ):
+        if output is not None: output.write( f"said by {argv[ -1 ]}".encode() )
         if seen is not None: seen.append( ( argv[ 3: ], cwd, env ) )
         if argv[ -1 ] == "build":
             for name in made:
@@ -239,6 +240,18 @@ def test_the_client_installs_from_its_lockfile_and_builds_without_the_sender_key
 @pytest.mark.parametrize( "codes", [ [ 1 ], [ 0, 1 ], [ None ], [ 0, None ] ] )
 def test_a_client_that_will_not_install_or_build_answers_three( tmp_path, codes ):
     assert run_build( tmp_path, codes ) == ( 3, b"" )
+
+
+def test_a_failed_step_passes_back_the_end_of_what_it_wrote( tmp_path ):
+    ( tmp_path / "test-trees" / "run-1-2" ).mkdir( parents=True )
+
+    def step( argv, cwd, env, output ):
+        return wrapper.run_step( [ "bash", "-c", "printf 'x%.0s' $(seq 4000); echo; echo npm-error-here >&2; exit 1" ], cwd, { "PATH" : "/usr/bin:/bin" }, output=output )
+
+    with pytest.raises( wrapper.NotBuilt ) as caught: wrapper.build( tmp_path, "run-1", "2", io.BytesIO(), io.BytesIO(), step=step, end=lambda : None, root=tmp_path / "test-trees" )
+    said = str( caught.value )
+    assert said.startswith( "npm ci --ignore-scripts failed: x" ) and said.endswith( "npm-error-here" )
+    assert len( said ) < wrapper.BUILD_TAIL + 100
 
 
 def test_a_build_of_no_copy_is_refused( tmp_path ):

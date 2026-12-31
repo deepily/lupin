@@ -84,14 +84,15 @@ class SeatFleet:
 
     def wake( self, session_id, text ):
         """
-        Have the fixed resume prompt typed into a seat.
+        Have the fixed resume prompt, and the test result after it, typed into a seat.
 
         Raises:
-            - HarnessError SEAT_FAILED if text is not that prompt for the run's server, so a changed prompt is loud
+            - HarnessError SEAT_FAILED if text does not start with that prompt for the run's server, so a changed prompt is loud
         """
-        if text != session.FLEET_RESUME.replace( session.SERVER_TOKEN, f"http://127.0.0.1:{self.port}" ):
+        prompt = session.FLEET_RESUME.replace( session.SERVER_TOKEN, f"http://127.0.0.1:{self.port}" )
+        if text != prompt and not text.startswith( prompt + " " ):
             raise err.HarnessError( err.SEAT_FAILED, f"run {self.run_id}: the seat account types only the fixed resume prompt" )
-        self.seat.wake( self.run_id, session_id, self.port )
+        self.seat.wake( self.run_id, session_id, self.port, text[ len( prompt ): ].strip() )
 
     def dismiss( self, parent_id, name ):
         """Dismiss the seat that has this tmux name; a seat that is already gone needs nothing."""

@@ -4,11 +4,17 @@ Unit tests of the seat test port.
 The seat's commits are a real git bundle made in a real repository, so fetching, verifying and the descent check run on real git.
 The seat account itself is a stand-in that answers with bundles, a tar of built files and a junit report. Nothing runs sudo.
 """
+import functools
 import hashlib
+import http.server
 import io
 import os
+import shutil
 import subprocess
 import tarfile
+import threading
+import urllib.error
+import urllib.request
 from types import SimpleNamespace
 
 import pytest
@@ -133,7 +139,7 @@ def test_a_slice_is_built_and_tested_by_the_seat_account_and_gives_one_verdict_p
     seat    = FakeSeat( seat_commit( world ), built=tar_of( { f"{CLIENT_ROOT}/built.js" : "b" } ) )
     outcome = port( world, seat ).run( HANDLE, str( world[ "harness" ] ), IDS )
     assert outcome == { "results" : dict( zip( IDS, [ True, False ] ) ), "client_builds" : True, "report_sha256" : hashlib.sha256( REPORT ).hexdigest(),
-                        "build_seconds" : 2.0, "test_seconds" : 5.0 }
+                        "build_seconds" : 2.0, "test_seconds" : 5.0, "summary" : "Last result: 1 of 2 tests passed. Failed: test_b (failure:). Passed: test_a." }
     assert seat.calls == [ ( "commits", "run1" ), ( "build", "run1", 1 ), ( "test", "run1", 1, 18267, "the-key" ) ]
     assert ( world[ "reports" ] / "junit-1.xml" ).read_bytes() == REPORT
 
@@ -297,3 +303,106 @@ def test_one_whole_run_through_the_assembled_harness_makes_the_seats_tree_before
     assert verbs[ 0 ] == "put-start" and verbs[ 1: ] == [ "commits", "build", "test", "stop-all", "commits", "build", "test" ]
     assert ( result[ "stop" ], result[ "passing_tests" ], result[ "pass_rate" ] ) == ( harness.STOP_ALL_PASS, 4, 1.0 )
     assert sorted( os.listdir( world[ "reports" ] ) ) == [ "junit-1.xml", "junit-final.xml" ]
+
+
+# ---- the served client folder, and the result given to the seat ----
+
+def served( world ):
+    """Serve the run tree's client folder over real HTTP and return ( server, handle )."""
+    handler = functools.partial( http.server.SimpleHTTPRequestHandler, directory=str( world[ "harness" ] / CLIENT_ROOT ) )
+    server  = http.server.ThreadingHTTPServer( ( "127.0.0.1", 0 ), handler )
+    threading.Thread( target=server.serve_forever, daemon=True ).start()
+    return server, dict( HANDLE, url=f"http://127.0.0.1:{server.server_address[ 1 ]}" )
+
+
+class BrowsingSeat( FakeSeat ):
+    """A seat account whose tests ask the run's server for the pages, and report what answered."""
+
+    def test( self, run_id, number, port, key ):
+        """Pass a test for each page the server answers with its expected text."""
+        cases = []
+        for name, page, wanted in ( ( "test_a", "page.html", "by hand" ), ( "test_b", "dist/built.js", "built" ), ( "test_c", "old.html", None ) ):
+            try:
+                body = urllib.request.urlopen( f"http://127.0.0.1:{port}/{page}", timeout=10 ).read().decode()
+            except urllib.error.HTTPError:
+                body = None
+            child = "" if body == wanted else f'<failure message="got {body} for {page}&#10;second line"/>'
+            cases.append( f'<testcase classname="{CLASS}" name="{name}">{child}</testcase>' )
+        return f"<testsuites><testsuite>{''.join( cases )}</testsuite></testsuites>".encode()
+
+
+def test_the_tests_see_the_tested_commit_and_its_build_on_the_runs_own_server( world ):
+    git_in( world[ "seat" ], "rm", "-q", f"{CLIENT_ROOT}/old.html" )
+    seat         = BrowsingSeat( seat_commit( world, f"{CLIENT_ROOT}/page.html", "by hand" ), built=tar_of( { f"{CLIENT_ROOT}/dist/built.js" : "built" } ) )
+    ( world[ "harness" ] / CLIENT_ROOT / "stale" ).mkdir()
+    start        = text( world[ "harness" ], "rev-parse", "HEAD" )
+    server, handle = served( world )
+    ids          = [ f"{TEST_DIR}/test_x.py::{name}" for name in ( "test_a", "test_b", "test_c" ) ]
+    try:
+        tested  = port( world, seat ).run( handle, str( world[ "harness" ] ), ids )
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert tested[ "results" ] == dict.fromkeys( ids, True ) and not ( world[ "harness" ] / CLIENT_ROOT / "stale" ).exists()
+    assert text( world[ "harness" ], "rev-parse", "HEAD" ) == start and text( world[ "harness" ], "rev-parse", START_REF ) == start
+
+
+@pytest.mark.parametrize( "link_at", [ "page.html", "inner/page.html" ] )
+def test_a_link_in_the_clients_files_is_refused_and_the_served_folder_is_left_alone( world, link_at ):
+    target = world[ "seat" ] / CLIENT_ROOT / link_at
+    target.parent.mkdir( parents=True, exist_ok=True )
+    target.symlink_to( "/etc/hostname" )
+    seat = FakeSeat( seat_commit( world ), built=tar_of( {} ) )
+    with pytest.raises( err.HarnessError, match="a link or special file in the client folder" ): port( world, seat ).run( HANDLE, str( world[ "harness" ] ), IDS )
+    assert ( world[ "harness" ] / CLIENT_ROOT / "old.html" ).read_text() == "old"
+    assert not any( call[ 0 ] == "test" for call in seat.calls )
+
+
+def test_a_served_folder_reached_through_a_link_is_not_written( world, tmp_path ):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    ( outside / "kept" ).write_text( "kept" )
+    client = world[ "harness" ] / CLIENT_ROOT
+    shutil.rmtree( client )
+    client.symlink_to( outside )
+    tree = tmp_path / "tested"
+    tree.mkdir()
+    assert code_of( lambda : port( world, FakeSeat( b"" ) )._serve( tree, str( world[ "harness" ] ) ) ) == err.TESTS_TAMPERED
+    assert ( outside / "kept" ).read_text() == "kept"
+
+
+def test_a_tested_client_folder_that_is_itself_a_link_is_refused( world, tmp_path ):
+    tree = tmp_path / "tested"
+    ( tree / CLIENT_ROOT ).parent.mkdir( parents=True )
+    ( tree / CLIENT_ROOT ).symlink_to( "/etc" )
+    assert code_of( lambda : port( world, FakeSeat( b"" ) )._serve( tree, str( world[ "harness" ] ) ) ) == err.TESTS_TAMPERED
+
+
+def test_a_commit_that_removes_every_client_file_leaves_the_served_folder_empty( world, tmp_path ):
+    tree = tmp_path / "tested"
+    tree.mkdir()
+    port( world, FakeSeat( b"" ) )._serve( tree, str( world[ "harness" ] ) )
+    assert list( ( world[ "harness" ] / CLIENT_ROOT ).iterdir() ) == []
+    shutil.rmtree( world[ "harness" ] / CLIENT_ROOT )
+    port( world, FakeSeat( b"" ) )._serve( tree, str( world[ "harness" ] ) )
+    assert ( world[ "harness" ] / CLIENT_ROOT ).is_dir()
+
+
+def test_a_build_that_fails_is_kept_in_the_reports_and_said_to_the_seat( world ):
+    seat          = FakeSeat( seat_commit( world ), builds=False )
+    outcome       = port( world, seat ).run( HANDLE, str( world[ "harness" ] ), IDS )
+    assert outcome[ "client_builds" ] is False
+    assert ( world[ "reports" ] / "build-1.txt" ).read_text() == "npm ci failed"
+    assert outcome[ "summary" ].startswith( "Last result: 1 of 2 tests passed. The client did not install or build: npm ci failed." )
+
+
+def test_the_result_never_carries_the_sender_key_or_a_control_character( world ):
+    seat = FakeSeat( b"" )
+    its  = seat_acceptance.SeatAcceptance( world[ "frozen" ], "ck_live_SECRETSECRET123", str( world[ "reports" ] ), seat, "run1", world[ "trees" ] )
+    report = world[ "reports" ] / "r.xml"
+    report.write_text( f'<testsuites><testsuite><testcase classname="{CLASS}" name="test_a"><failure message="sent ..RETSEC.. here"/></testcase>'
+                       f'<testcase classname="{CLASS}" name="test_b"><error message="bad&#9;tab {"y" * 500}&#10;next"/></testcase></testsuite></testsuites>' )
+    said = its._summarize( str( report ), dict.fromkeys( IDS, False ), "ck_live_SECRETSECRET123 in the log" )
+    assert "RETSEC" not in said and "ck_live" not in said and "test_a (withheld)" in said and "did not install or build: withheld." in said
+    assert "test_b (error: bad tab yyy" in said and "next" not in said and "\n" not in said and "\t" not in said
+    assert len( its._summarize( str( report ), { f"{TEST_DIR}/test_x.py::t{n}" : False for n in range( 400 ) }, None ) ) == seat_acceptance.SUMMARY_CHARS

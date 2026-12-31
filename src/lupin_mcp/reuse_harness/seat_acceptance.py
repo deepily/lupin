@@ -5,6 +5,7 @@ The seat's commits come out of the wrapper as a git bundle.
 The harness checks the bundle and makes a tree of it that the seat cannot write.
 The seat account then builds the client and runs the tests on fresh copies of that tree.
 The harness never runs seat code.
+The run's server serves the client folder of the run's own tree, so the tested commit's client files are put there before the tests.
 
 Every slice is tested while the seats live, and its verdict decides the stop.
 After the seats are dismissed and the account's processes are stopped, one final run is made on the last commit.
@@ -17,6 +18,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -24,11 +26,17 @@ from lupin_mcp.reuse_harness import built_files
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness.acceptance import TAIL, Acceptance
 from lupin_mcp.reuse_harness.seat_client import NotBuilt
+from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT
 
 BRANCH         = "refs/heads/run"
 LOCAL_REF      = "refs/seat/run"
 GIT_SECONDS    = 900
 TREE_MAX_BYTES = 2 * 1024 * 1024 * 1024
+# The result typed to the seat: one reason's length and the whole text's length, in characters.
+REASON_CHARS   = 160
+BUILD_CHARS    = 1200
+SUMMARY_CHARS  = 4000
+KEY_PIECE      = 6    # a reason holding this many characters of the sender key in a row is withheld
 # git reads no settings file and runs no hook, whatever the seat put in its bundle; objects are checked as they come in.
 GIT            = ( "git", "-c", "core.hooksPath=/dev/null", "-c", "transfer.fsckObjects=true" )
 GIT_ENV        = { "PATH" : "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM" : "1", "GIT_CONFIG_GLOBAL" : "/dev/null", "HOME" : "/nonexistent" }
@@ -80,7 +88,9 @@ class SeatAcceptance( Acceptance ):
             - test_ids are the frozen test ids, "<file>::<function>"
 
         Ensures:
-            - returns { results, client_builds, report_sha256, build_seconds, test_seconds }, results keyed by test_ids alone
+            - returns { results, client_builds, report_sha256, build_seconds, test_seconds, summary }, results keyed by test_ids alone
+            - the client folder of path holds the tested commit's client files and its build, and nothing else; it is left so
+            - summary is one line naming the passed and failed tests, with a short reason for each failure and never the sender key
             - the tree the harness made of the commit is removed again
             - the junit report is kept as junit-<call>.xml in report_dir
 
@@ -137,9 +147,11 @@ class SeatAcceptance( Acceptance ):
             began = self.clock()
             try:
                 built_files.unpack_built( self.seat.build( self.run_id, number ), tree )
-                builds = True
-            except NotBuilt:
-                builds = False
+                builds, why = True, None
+            except NotBuilt as failure:
+                builds, why = False, str( failure )
+                with open( os.path.join( self.report_dir, f"build-{number}.txt" ), "w", encoding="utf-8" ) as f: f.write( why )
+            self._serve( tree, path )
             tested = self.clock()
             report = self.seat.test( self.run_id, number, urlparse( handle[ "url" ] ).port, self.notify_api_key )
             ended  = self.clock()
@@ -149,8 +161,82 @@ class SeatAcceptance( Acceptance ):
         if not keep: shutil.rmtree( tree, ignore_errors=True )
         where = os.path.join( self.report_dir, name )
         with open( where, "wb" ) as f: f.write( report )
-        return { "results" : self._read( where, test_ids ), "client_builds" : builds, "report_sha256" : hashlib.sha256( report ).hexdigest(),
-                 "build_seconds" : tested - began, "test_seconds" : ended - tested }
+        results = self._read( where, test_ids )
+        return { "results" : results, "client_builds" : builds, "report_sha256" : hashlib.sha256( report ).hexdigest(),
+                 "build_seconds" : tested - began, "test_seconds" : ended - tested, "summary" : self._summarize( where, results, why ) }
+
+    def _serve( self, tree, path ):
+        """
+        Copy the tested tree's client folder over the one the run's server reads.
+
+        Requires:
+            - tree passed _check_untouched and holds the build, path is the run's own tree
+
+        Ensures:
+            - path's client folder holds a copy of tree's client folder; a file the commit removed is gone
+            - the folder itself stays, and nothing outside it is written
+
+        Raises:
+            - HarnessError TESTS_TAMPERED for a link or a special file in the tested client folder, which the server could follow out of it,
+              or when path's client folder is reached through a link; path is unchanged
+        """
+        source = tree / CLIENT_ROOT
+        target = os.path.join( os.path.realpath( path ), CLIENT_ROOT )
+        if os.path.realpath( target ) != target: raise err.HarnessError( err.TESTS_TAMPERED, f"the served client folder {target} is reached through a link" )
+        if source.is_symlink(): raise err.HarnessError( err.TESTS_TAMPERED, f"the client folder of the tested commit is a link" )
+        for folder, folders, names in os.walk( source ):
+            for name in folders + names:
+                entry = os.path.join( folder, name )
+                if os.path.islink( entry ) or not ( os.path.isdir( entry ) or os.path.isfile( entry ) ):
+                    raise err.HarnessError( err.TESTS_TAMPERED, f"a link or special file in the client folder: {os.path.relpath( entry, tree )}" )
+        os.makedirs( target, exist_ok=True )
+        with os.scandir( target ) as entries:
+            for entry in list( entries ):
+                if entry.is_dir( follow_symlinks=False ): shutil.rmtree( entry.path )
+                else: os.remove( entry.path )
+        if source.is_dir(): shutil.copytree( source, target, dirs_exist_ok=True )
+
+    def _summarize( self, report, results, why ):
+        """
+        Say in one line what a slice's tests did, for the seat that cannot run them.
+
+        Requires:
+            - report is a junit file _read accepted and results its verdict per test id
+            - why is what a failed build said, or None
+
+        Ensures:
+            - names each passed test and each failed test by its function, with the first line of its failure for a failed one
+            - a failed build is said first, with the end of its output
+            - a reason or build output holding a piece of the sender key is withheld; the line holds no control character and at most SUMMARY_CHARS characters
+        """
+        reasons = {}
+        for case in ET.parse( report ).getroot().iter( "testcase" ):
+            test_id = case.get( "classname", "" ).replace( ".", "/" ) + ".py::" + case.get( "name" ).split( "[" )[ 0 ]
+            for child in case:
+                if child.tag in ( "failure", "error", "skipped" ): reasons.setdefault( test_id, f"{child.tag}: {child.get( 'message', '' )}" )
+        passed = [ test_id.split( "::" )[ -1 ] for test_id, ok in results.items() if ok ]
+        failed = [ f"{test_id.split( '::' )[ -1 ]} ({self._shorten( reasons.get( test_id, 'did not run' ) )})" for test_id, ok in results.items() if not ok ]
+        parts  = [ f"Last result: {len( passed )} of {len( results )} tests passed." ]
+        if why is not None: parts.append( f"The client did not install or build: {self._clean( why, BUILD_CHARS, last=True )}." )
+        if failed: parts.append( "Failed: " + "; ".join( failed ) + "." )
+        if passed: parts.append( "Passed: " + ", ".join( passed ) + "." )
+        return " ".join( parts )[ :SUMMARY_CHARS ]
+
+    def _shorten( self, reason ):
+        """Return the first line of a failure message, fit to be typed to the seat."""
+        return self._clean( reason.strip().split( "\n" )[ 0 ], REASON_CHARS )
+
+    def _clean( self, text, limit, last=False ):
+        """
+        Return text as one printable line of at most limit characters.
+
+        Ensures:
+            - keeps the end when last, else the start; says withheld for text holding a piece of the sender key
+        """
+        key = self.notify_api_key
+        if any( key[ at:at + KEY_PIECE ] in text for at in range( max( 1, len( key ) - KEY_PIECE + 1 ) ) ): return "withheld"
+        line = "".join( char for char in " ".join( text.split() ) if char.isprintable() )
+        return line[ -limit: ] if last else line[ :limit ]
 
     def _git( self, tree, *args ):
         """Run git in the harness's tree with no settings and no hook."""

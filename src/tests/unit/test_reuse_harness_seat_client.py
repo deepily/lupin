@@ -149,6 +149,7 @@ def test_wake_dismiss_and_probe_pass_only_ids_and_the_probe_returns_the_sessions
     sees = client( "import sys; sys.stdout.write( ' '.join( sys.argv[ 1: ] ) )" )
     assert sees.probe( "run1", "check_exists", 8123 ) == "probe run1 check_exists 8123"
     assert sees.wake( "run1", "sid", 8123 ) is None and sees.dismiss( "run1", "sid" ) is None
+    client( "import sys; assert sys.stdin.read() == 'Last result: none'" ).wake( "run1", "sid", 8123, "Last result: none" )
     assert code_of( lambda : client( FAIL.replace( "int( sys.argv[ 2 ] )", "2" ) ).wake( "run1", "sid", 1 ) ) == err.SEAT_WRAPPER
 
 

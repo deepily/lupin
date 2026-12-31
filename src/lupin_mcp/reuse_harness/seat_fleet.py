@@ -33,6 +33,7 @@ LAUNCHER        = "src/scripts/start-cc-with-tmux.sh"
 ROOT_UID        = 0
 MIN_FREE_BYTES  = 8 * 1024 ** 3
 BRIEF_BYTES     = 32 * 1024
+RESULT_BYTES    = 16 * 1024    # of the test result typed after the resume prompt
 KEY_PATTERN     = re.compile( r"ck_live_[A-Za-z0-9_-]{16,128}" )
 PASSWORD_PATTERN = re.compile( r"[A-Za-z0-9_-]{24,128}" )
 # The project name a hook resolves from where it runs is not known here, so the account answers to each name it may use.
@@ -328,9 +329,18 @@ def list_seats( run_id, source, sink, **kwargs ):
 
 
 def wake( run_id, session_id, port, source, sink, inject=hook_common.inject_qualifier_via_tmux, **kwargs ):
-    """Type the one fixed resume prompt into a live seat; nothing a caller sends is typed."""
-    seat = seat_of( run_id, session_id, **kwargs )
-    inject( seat[ "session_id" ], session.FLEET_RESUME.replace( session.SERVER_TOKEN, f"http://127.0.0.1:{port}" ), wrap=False )
+    """
+    Type the fixed resume prompt into a live seat, followed by the harness's test result.
+
+    Ensures:
+        - source is read as the result: at most RESULT_BYTES of it, with every control character and line break taken out,
+          so it cannot press a key; the prompt before it is this program's own
+    """
+    seat   = seat_of( run_id, session_id, **kwargs )
+    given  = source.read( RESULT_BYTES ).decode( "utf-8", "replace" )
+    result = "".join( char for char in " ".join( given.split() ) if char.isprintable() )
+    prompt = session.FLEET_RESUME.replace( session.SERVER_TOKEN, f"http://127.0.0.1:{port}" )
+    inject( seat[ "session_id" ], " ".join( part for part in ( prompt, result ) if part ), wrap=False )
 
 
 def dismiss( run_id, session_id, source, sink, reap=session_spawner.dismiss_sessions, **kwargs ):

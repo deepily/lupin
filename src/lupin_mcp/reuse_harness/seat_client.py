@@ -22,7 +22,7 @@ LIMITS         = { "put-start" : 4096, "commits" : 512 * MIB, "transcript" : 256
                    "start" : 4096, "seats" : MIB, "wake" : 4096, "dismiss" : 4096, "probe" : 16 * MIB }
 SECONDS        = { "put-start" : 600, "commits" : 600, "transcript" : 600, "usage" : 90, "stop-all" : 120, "test" : 2400, "build" : 1500,
                    "start" : 420, "seats" : 120, "wake" : 120, "dismiss" : 420, "probe" : 520 }
-TAIL           = 600
+TAIL           = 2000
 USAGE_KEYS     = ( "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens", "replies" )
 # The only two commands the harness runs as root. The admin user already holds the sudo right, and no sudoers line is added for them.
 MANAGER        = "user@2001.service"
@@ -246,9 +246,9 @@ class SeatClient:
         except ( ValueError, KeyError, TypeError ) as error:
             raise err.HarnessError( err.SEAT_WRAPPER, f"seats answered something that is not a seat list: {error!r}" ) from error
 
-    def wake( self, run_id, session_id, port ):
-        """Have the one fixed resume prompt typed into a live seat of the run."""
-        self.call( "wake", ( run_id, session_id, str( port ) ) )
+    def wake( self, run_id, session_id, port, result="" ):
+        """Have the fixed resume prompt, then the test result, typed into a live seat of the run."""
+        self.call( "wake", ( run_id, session_id, str( port ) ), result.encode( "utf-8" ) )
 
     def dismiss( self, run_id, session_id ):
         """Dismiss one live seat of the run."""
