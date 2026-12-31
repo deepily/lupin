@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.branch_analyzer.statistics_collector.StatisticsCollector@0fa052f565
   - cosa.repo.branch_analyzer.report_formatter.BaseReportFormatter@7f4c9eebb3
-  - cosa.repo.branch_analyzer.report_formatter.ReportFormatter@895701e1af
+  - cosa.repo.branch_analyzer.report_formatter.ReportFormatter@96f2d7c5ab
   - cosa.repo.branch_change_analysis.analyze_diff@2b79547464
   - cosa.repo.branch_change_analysis.get_file_type@cc68e7cc74
   - cosa.repo.branch_change_analysis.is_javascript_comment@053d509a34

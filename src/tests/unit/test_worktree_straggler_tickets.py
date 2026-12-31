@@ -155,7 +155,7 @@ def test_a_tree_that_is_gone_has_its_row_dropped_and_leaves_the_sidecar( tmp_pat
     _sync( { SEAT: [ "io/x" ] }, state, store, idle=40.0 )
     out = _sync( {}, state, store, log=log, exists=lambda p: False )
     assert out[ "closed" ] == [ SEAT ]
-    assert store.dropped == [ ( "id0", f"worktree {SEAT} absent at 2026-09-29T14:00:00+00:00 (janitor poll)" ) ]
+    assert store.dropped == [ ( "id0", f"worktree {SEAT} absent at 2026.09.29 at 10:00:00 (janitor poll)" ) ]
     assert json.load( open( state ) )[ "trees" ] == {}
     assert log.events[ -1 ][ 0 ] == "worktree_straggler_tickets"
 

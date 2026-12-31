@@ -30,6 +30,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
+from cosa.config.app_timezone import format_app_time
 from cosa.utils.atomic_json import load_json_section
 from cosa.utils.csv_text import split_csv
 from cosa.utils.main_checkout import run_git
@@ -488,7 +489,7 @@ def compose_row( path: str, blockers: list, first_refused_at: str, estimated: bo
     who   = owner_for_tree( path )
     name  = os.path.basename( os.path.normpath( path ) )
     shown = blockers[ :MAX_BODY_BLOCKERS ]
-    lines = [ f"The worktree janitor has refused to remove `{path}` since {first_refused_at}"
+    lines = [ f"The worktree janitor has refused to remove `{path}` since {format_app_time( first_refused_at )}"
               f"{' (estimated from when the tree went idle)' if estimated else ''}.",
               "",
               "Blocking ignored files:" ]
@@ -597,7 +598,7 @@ def sync_straggler_tickets(
         ticket_id = trees[ path ].get( "ticket_id" )
         if ticket_id:
             try:
-                store.drop( ticket_id, f"worktree {path} absent at {_iso( now )} (janitor poll)" )
+                store.drop( ticket_id, f"worktree {path} absent at {format_app_time( now )} (janitor poll)" )
                 out[ "closed" ].append( path )
             except Exception as e:
                 out[ "errors" ].append( f"{path}: close failed: {e}" )

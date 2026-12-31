@@ -122,7 +122,7 @@ def test_failed_and_baseline_runs_are_skipped_not_counted_as_a_fall():
 def test_the_table_has_a_header_one_row_per_run_a_dash_for_what_was_not_measured_and_pads_to_the_widest_cell():
     rows = hist.table( [ hist.line_of( ok_doc(), "a.json" ), hist.line_of( { "status": "failed", "trigger": "hand", "started_at": "2026-11-07T01:02:03-05:00" }, "b.json" ) ] ).splitlines()
     assert len( rows ) == 3 and rows[ 0 ].split() == [ "started", "mode", "trigger", "status", "calls", "left", "to", "judge", "judged", "findings", "groups", "filed", "secs" ]
-    assert rows[ 1 ].split()[ :2 ] == [ "2026-11-06", "19:06" ] and rows[ 1 ].split()[ -1 ] == "1041"
+    assert rows[ 1 ].split()[ :3 ] == [ "2026.11.06", "at", "19:06:59" ] and rows[ 1 ].split()[ -1 ] == "1041"
     assert rows[ 2 ].split()[ -5: ] == [ "-", "-", "-", "-", "-" ]
     assert len( { len( r ) for r in rows } ) == 1
 
@@ -137,7 +137,7 @@ def test_main_prints_the_table_by_default_and_backfills_on_request( tmp_path ):
     assert hist.main( [ "--folder", str( tmp_path ), "--backfill" ], said.append ) == 0
     assert said == [ "added 1, skipped 0", "  2026-11-04-100406-hand.json" ]
     said.clear()
-    assert hist.main( [ "--folder", str( tmp_path ) ], said.append ) == 0 and "2026-11-04" in said[ 0 ]
+    assert hist.main( [ "--folder", str( tmp_path ) ], said.append ) == 0 and "2026.11.04 at " in said[ 0 ]
 
 
 def test_main_defaults_to_the_code_health_folder_and_reads_the_moved_records( tmp_path ):
@@ -146,7 +146,7 @@ def test_main_defaults_to_the_code_health_folder_and_reads_the_moved_records( tm
     moved = tmp_path / "fleet-data" / "lupin" / "code-health" / "duplicate-check-daily"
     hist.append_line( moved, hist.line_of( ok_doc(), "2026-11-06-190659-cron.json" ) )
     said.clear()
-    assert hist.main( [], said.append ) == 0 and "2026-11-06" in said[ 0 ]
+    assert hist.main( [], said.append ) == 0 and "2026.11.06 at " in said[ 0 ]
 
 
 def test_a_backfill_after_newer_runs_reads_back_in_time_order_so_the_rising_test_sees_the_real_series( tmp_path ):

@@ -13,6 +13,7 @@ that is failing and also growing says both.
 import datetime
 
 import cosa.rest.job_cron as jc
+from cosa.config.app_timezone import format_app_time
 from cosa.agents.heartbeat_arbiter.ping_throttle import prune_window
 from cosa.repo.symindex.vector_status import age_hours
 from lupin_mcp.job_summary import FAILURES
@@ -255,14 +256,14 @@ def reasons_for( entry, summary, now, sil, store, tune ):
     reasons, attempt = [], summary[ "last_attempt" ]
     if sil[ "silent" ]:
         why = " Missed while the machine was off." if sil[ "machine_off" ] else ""
-        reasons.append( { "state": "silent", "rule": "silent", "text": f"Due {sil[ 'last_due' ].isoformat( timespec='minutes' )}, nothing since.{why}" } )
+        reasons.append( { "state": "silent", "rule": "silent", "text": f"Due {format_app_time( sil[ 'last_due' ] )}, nothing since.{why}" } )
     if attempt[ "outcome" ] == "auth_failed":
         reasons.append( { "state": "failing", "rule": "failing", "text": f"The model service refused the login {summary[ 'consecutive_failures' ]} time(s) in a row"
                           f"{': ' + attempt[ 'failure' ] if attempt[ 'failure' ] else ''}. Rick needs to log in again; the job retries at its next slot." } )
     elif attempt[ "outcome" ] in FAILURES:
         done = summary[ "last_finished" ]
         reasons.append( { "state": "failing", "rule": "failing", "text": f"Failed {summary[ 'consecutive_failures' ]} time(s) in a row at {attempt[ 'stage' ] or 'an unnamed stage'}"
-                          f"{': ' + attempt[ 'failure' ] if attempt[ 'failure' ] else ''}; last finished {done[ 'started_at' ] if done else 'never reported'}." } )
+                          f"{': ' + attempt[ 'failure' ] if attempt[ 'failure' ] else ''}; last finished {format_app_time( done[ 'started_at' ] ) if done else 'never reported'}." } )
     scan = summary[ "scan_debt" ] if entry.get( "scan_debt" ) else None
     if scan is not None:
         pts = window_points( scan[ "points" ], now, tune[ "window_days" ] )

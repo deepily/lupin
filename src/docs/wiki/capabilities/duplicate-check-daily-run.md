@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.duplicate_check_daily.Counting@60e74f216b
   - lupin_mcp.duplicate_check_daily.findings_of@4804dc46a8
   - lupin_mcp.duplicate_check_daily.failed_prerequisite@7fb5fd9005
-  - lupin_mcp.duplicate_check_daily.run@4cfd491471
+  - lupin_mcp.duplicate_check_daily.run@18151fcb9d
   - lupin_mcp.duplicate_check_daily.finding_judges@f452cbad1e
   - lupin_mcp.duplicate_check_daily.cron_lines@5d30783eec
   - lupin_mcp.duplicate_check_daily.install_mode@8a07fed64c

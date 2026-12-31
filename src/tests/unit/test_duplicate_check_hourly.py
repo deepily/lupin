@@ -217,7 +217,7 @@ def test_a_projected_zero_date_that_moves_more_than_a_day_later_sends_an_urgent_
     parts = parts_of( tmp_path, urgent=hooks.hook( "urgent" ) )
     dd.run( repo, NOW, "cron", 10, "/bin/claude", parts )
     dd.announce( parts, folder, [], NOW + datetime.timedelta( minutes=5 ), "2020-01-01" )
-    assert [ s[ 0 ] for s in hooks.sent ] == [ "urgent" ] and "2020-01-01" in hooks.sent[ 0 ][ 1 ]
+    assert [ s[ 0 ] for s in hooks.sent ] == [ "urgent" ] and "2020.01.01" in hooks.sent[ 0 ][ 1 ]
 
 
 def test_a_missing_or_broken_hook_changes_nothing_about_the_run( repo, tmp_path ):

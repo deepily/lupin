@@ -10,7 +10,7 @@ pins:
   - cosa.rest.job_service.worst@7295d96237
   - cosa.rest.job_service.assess_job@3f0f3b8c6c
   - cosa.rest.job_service.build_response@489f642444
-  - lupin_mcp.job_check.verdict@7857ca748d
+  - lupin_mcp.job_check.verdict@cd5da8ddfc
   - lupin_mcp.job_check.live_deps@ca2f357668
   - lupin_mcp.job_check.main@d920e03bbd
 ---

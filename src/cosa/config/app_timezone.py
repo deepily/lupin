@@ -5,8 +5,12 @@ The zone comes from configuration and from nowhere else. Nothing here offers a d
 No caller may supply one. A key that is missing, blank or not an IANA zone name stops the caller.
 """
 import contextlib
+import datetime
+import io
 import sys
 import zoneinfo
+
+from cosa.utils.edt_timestamp import format_outreach_ts
 
 APP_TIMEZONE_KEY             = "app timezone"
 ARBITER_JOURNAL_TIMEZONE_KEY = "arbiter journal local timezone"
@@ -99,6 +103,37 @@ def process_config_mgr( started_config_mgr ):
     from cosa.config.configuration_manager import ConfigurationManager
     with contextlib.redirect_stdout( sys.stderr ):
         return ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" )
+
+
+def format_app_time( value, config_mgr=None ) -> str:
+    """
+    Render a time for a person to read, "YYYY.MM.DD at HH:MM:SS" in the app timezone.
+
+    It is for message text only. Stored values and API fields keep their ISO form.
+
+    Requires:
+        - value is an aware datetime, an ISO-8601 string with an offset, or anything else
+        - config_mgr is a ConfigurationManager, or None for the process configuration
+
+    Ensures:
+        - an aware time is returned converted to the `app timezone` zone
+        - a naive time, a value that is not a time, and a zone that cannot be read come back as they are,
+          a datetime in its ISO form
+        - prints nothing, even when this call is the first to load the configuration
+        - never raises, so a bad time or a missing configuration cannot stop the message that carries it
+    """
+    raw = value.isoformat() if isinstance( value, datetime.datetime ) else str( value )
+    try:
+        moment = datetime.datetime.fromisoformat( raw )
+        if moment.tzinfo is None: return raw
+        if config_mgr is None:
+            from cosa.config.configuration_manager import ConfigurationManager
+            # A caller's own output is read by programs and tests, so the loader's banner is dropped.
+            with contextlib.redirect_stdout( io.StringIO() ):
+                config_mgr = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS", silent=True )
+        return format_outreach_ts( moment, get_app_zone( config_mgr ) )
+    except Exception:
+        return raw
 
 
 def get_arbiter_journal_timezone( config_mgr ) -> str:

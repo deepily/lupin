@@ -23,6 +23,7 @@ import os
 import pathlib
 import sys
 
+from cosa.config.app_timezone import format_app_time
 import cosa.utils.util as cu
 from cosa.rest import job_service as svc
 from cosa.repo.symindex.paths import data_dir
@@ -153,7 +154,7 @@ def on_lapsed( state, now, environ, resend_hours, **seams ):
     if not due:
         print( f"{JOB}: gcloud login expired; {reason}" )
         return EXIT_QUIET
-    abstract = ( f"**The gcloud login on the dev host has expired** (first seen {state[ 'down_since' ]}).  \n"
+    abstract = ( f"**The gcloud login on the dev host has expired** (first seen {format_app_time( state[ 'down_since' ] )}).  \n"
                  f"Fix: run `{gcloud_login.FIX_COMMAND}` on the dev host.  \n"
                  "Until then the daily test promotion cannot reach the test VM." )
     if not tell( environ, f"Your gcloud login on the dev host has expired. Run {gcloud_login.FIX_COMMAND} to fix it.", abstract, "urgent", **seams ):
@@ -180,7 +181,7 @@ def on_works( root, state, now, environ, start=start_promotion, **seams ):
     unsent = False
     if "down_since" in state:
         if "last_sent_ts" in state:
-            abstract = f"The gcloud login on the dev host works again (it was expired, first seen {state[ 'down_since' ]})."
+            abstract = f"The gcloud login on the dev host works again (it was expired, first seen {format_app_time( state[ 'down_since' ] )})."
             unsent   = not tell( environ, "The gcloud login on the dev host works again.", abstract, "high", **seams )
             if not unsent: print( f"{JOB}: all-clear delivered" )
         if not unsent:

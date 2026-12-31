@@ -138,4 +138,7 @@ def mute_message( state: dict ) -> str:
         - names who muted it and when, so the line can never go stale the way a
           hand-typed message does
     """
-    return f"Stop poke muted by {state[ 'set_by' ] or 'an admin'} at {state[ 'set_at' ] or 'an unrecorded time'}."
+    from cosa.config.app_timezone import format_app_time    # here, so the hook pays for it only while muted
+
+    when = format_app_time( state[ 'set_at' ] ) if state[ 'set_at' ] else 'an unrecorded time'
+    return f"Stop poke muted by {state[ 'set_by' ] or 'an admin'} at {when}."

@@ -428,9 +428,9 @@ def format_epoch( epoch ):
     Requires:
         - epoch is a number
     Ensures:
-        - returns "YYYY-MM-DD HH:MM:SS" in local time
+        - returns "YYYY.MM.DD at HH:MM:SS" in local time
     """
-    return datetime.datetime.fromtimestamp( epoch ).strftime( "%Y-%m-%d %H:%M:%S" )
+    return datetime.datetime.fromtimestamp( epoch ).strftime( "%Y.%m.%d at %H:%M:%S" )
 
 
 def render_text( records ):

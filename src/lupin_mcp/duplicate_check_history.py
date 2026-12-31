@@ -14,6 +14,7 @@ import re
 import sys
 
 import cosa.utils.util as cu
+from cosa.config.app_timezone import format_app_time
 from cosa.repo import code_health_settings as chs
 
 SCHEMA_VERSION = 3
@@ -257,7 +258,7 @@ def table( lines ):
 
     Ensures:
         - returns the header and one row per line, columns padded to the widest cell, "-" for a value the run did not measure
-        - started_at is shown to the minute
+        - started_at is shown as a person reads a time, in the app timezone
         - returns "no runs recorded" for an empty series
     """
     if not lines: return "no runs recorded"
@@ -265,7 +266,7 @@ def table( lines ):
         """Ensures: returns the display text of one value."""
         v = line[ key ]
         if v is None: return "-"
-        return v[ :16 ].replace( "T", " " ) if key == "started_at" else str( round( v ) if key == "elapsed_seconds" else v )
+        return format_app_time( v ) if key == "started_at" else str( round( v ) if key == "elapsed_seconds" else v )
     rows  = [ [ head for _, head in TABLE_COLUMNS ], *[ [ cell( l, key ) for key, _ in TABLE_COLUMNS ] for l in lines ] ]
     width = [ max( len( r[ i ] ) for r in rows ) for i in range( len( TABLE_COLUMNS ) ) ]
     return "\n".join( "  ".join( c.rjust( w ) for c, w in zip( r, width ) ) for r in rows )

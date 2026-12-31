@@ -7,7 +7,7 @@ pins:
   - scripts.stale_mcp_check.git_output@7ff4b32856
   - scripts.stale_mcp_check.content_unchanged_since@eaafe6aef7
   - scripts.stale_mcp_check.census@2173e22cd6
-  - scripts.stale_mcp_check.format_epoch@b1eaa330c1
+  - scripts.stale_mcp_check.format_epoch@b8be4aa5ff
   - scripts.stale_mcp_check.render_text@8b59428eb6
   - scripts.stale_mcp_check.exit_code@24325b391f
   - scripts.stale_mcp_check.main@64809cb237
