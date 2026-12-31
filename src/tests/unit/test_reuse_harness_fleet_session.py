@@ -584,8 +584,9 @@ def test_each_brief_carries_its_arms_shape():
         assert ( "Build it yourself" in brief ) == ( not shape[ "team" ] )
 
 
-def test_the_review_decisions_line_is_a_named_placeholder_for_question_5():
-    assert "WAITING ON RICK" in session.REVIEW_DECISIONS and "question 5" in session.REVIEW_DECISIONS
+def test_the_review_decisions_line_hands_them_to_the_manager_with_a_recorded_fallback():
+    said = session.REVIEW_DECISIONS
+    assert "you decide them" in said and '"(Recommended)"' in said and "under notes/" in said and "WAITING" not in said
 
 
 def test_the_headless_port_closes_nothing():

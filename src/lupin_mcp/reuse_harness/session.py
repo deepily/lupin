@@ -20,9 +20,7 @@ Named gaps:
 - no real session has been started by either port. Both are proven against stand-ins here, and live in the last two build steps of section 13.10;
 - the launcher forwards a fixed list of variables, so a fleet seat gets neither variable the tests read from its environment.
   The brief names the server's address (SERVER_TOKEN). The sender key is a secret and is not put in a brief.
-  So how a seat runs the tests as the sender side is for the live check to settle;
-- the line of the briefs on who answers the decisions a cascaded review sends to Rick waits for his answer to plan question 5
-  (REVIEW_DECISIONS).
+  So how a seat runs the tests as the sender side is for the live check to settle.
 """
 import datetime
 import json
@@ -98,7 +96,8 @@ FLEET_RESUME    = (f"Continue. The harness runs the acceptance tests against {SE
                    f"Work from the harness's result, which follows when there is one. "
                    f"When the next piece of work is ready, commit it in this tree with {READY_WORD} in the commit message and wait. " + SHOWN_LINE.strip())
 # Waits for Rick's answer to plan question 5 (section 13.11). A named placeholder, so no brief guesses the answer.
-REVIEW_DECISIONS = "[WAITING ON RICK, plan question 5: who answers the decisions the cascaded review sends to Rick during a run]"
+REVIEW_DECISIONS = ('you decide them. Ask each with ask_multiple_choice, the recommended option of the review first and marked "(Recommended)", '
+                    "and build on the answer. Where no answer is given, take that recommended option and write the decision and your choice in a file under notes/")
 BRIEF_CORE      = (f"Read {clean_plan.CLEAN_PATH} and build what it describes. "
                    "The acceptance tests are in src/tests/experiment_acceptance; read them. The harness runs them, not you, and you read the result it gives you when it wakes you. "
                    f"You have no browser. {SECRETS_LINE}The run's server is at {SERVER_TOKEN}. Your work is done when every test passes. "
