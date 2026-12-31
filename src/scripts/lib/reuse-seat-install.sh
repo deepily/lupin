@@ -13,6 +13,9 @@
 # It also sets up the key proxy a run's container calls in place of the model server. The proxy runs as its own account,
 # which alone reads a copy of the model key, and listens on the run network's address. The seat account is cut off from
 # it. It needs harness-provision to have run. Run it again after a reboot, which drops the firewall rule.
+# When the MCP file gives the seats a Jev address (LUPIN_JEV_URL), it also sets up a second proxy on 127.0.0.1 at that
+# port, which holds the Jev key. An admin puts that key at /etc/reuse-proxy/jev-key first; with no key there, nothing is
+# installed. With no address in the MCP file, this part is skipped.
 set -euo pipefail
 
 die() { echo "$*" >&2; exit 3; }
@@ -33,6 +36,12 @@ PROXY_DIR="${LUPIN_PROXY_DIR:-/etc/reuse-proxy}"
 UNIT_NAME="reuse-key-proxy.service"
 UNIT="${LUPIN_PROXY_UNIT:-/etc/systemd/system/$UNIT_NAME}"
 VM_ROOT="${LUPIN_VM_ROOT:-/mnt/lupin-data/lupin}"
+JEV_UNIT_NAME="reuse-jev-proxy.service"
+JEV_UNIT="${LUPIN_JEV_UNIT:-/etc/systemd/system/$JEV_UNIT_NAME}"
+JEV_KEY="$PROXY_DIR/jev-key"
+JEV_UPSTREAM="https://api.typesafe.ai"
+JEV_MODEL="jev-1.13.0"
+JEV_MAX_CALLS="${LUPIN_JEV_MAX_CALLS:-5000}"
 SETTINGS="$EXPERIMENT_DIR/proxy.env"
 SEAT_HOME="$( getent passwd "$SEAT_USER" | cut -d: -f6 )"
 CHECKOUT="$EXPERIMENT_DIR/lupin"
@@ -79,6 +88,17 @@ key_name="$( value LUPIN_PROXY_KEY_NAME )"
 [[ "$key_name" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]] || die "not a key name: '$key_name'"
 key="$VM_ROOT/src/conf/keys/$key_name"
 [ -s "$key" ] || die "no key at $key"
+
+jev_url="$( python3 -c 'import json, sys; print( json.load( open( sys.argv[ 1 ] ) )[ "mcpServers" ][ "cosa-voice" ].get( "env", {} ).get( "LUPIN_JEV_URL", "" ) )' "$MCP_SOURCE" 2>/dev/null )" || jev_url=""
+jev_port=""
+if [ -n "$jev_url" ]; then
+    [[ "$jev_url" =~ ^http://127\.0\.0\.1:([0-9]{4,5})/v1/systemone$ ]] || die "the MCP file's Jev address must be http://127.0.0.1:<port>/v1/systemone, not '$jev_url'"
+    jev_port="${BASH_REMATCH[1]}"
+    [[ "$JEV_MAX_CALLS" =~ ^[1-9][0-9]{0,6}$ ]] || die "not a call cap: '$JEV_MAX_CALLS'"
+    [ -f "$JEV_KEY" ] && [ ! -L "$JEV_KEY" ] && [ -s "$JEV_KEY" ] || die "no Jev key at $JEV_KEY, and the MCP file sends the seats to the Jev proxy. An admin puts the key there, alone on one line, with  sudo install -D -m 400 <their key file> $JEV_KEY  and runs this again; or writes the MCP file without LUPIN_JEV_URL."
+    # The value is matched and never printed.
+    [ "$( grep -c '' "$JEV_KEY" )" = 1 ] && grep -qxE '[A-Za-z0-9._~+/=:-]+' "$JEV_KEY" || die "$JEV_KEY does not hold a key alone on one line (value not shown)"
+fi
 
 # Everything is checked before anything is put in place.
 new="$( mktemp )"
@@ -145,3 +165,19 @@ systemctl restart "$UNIT_NAME"
 rule="-d $address -p tcp --dport $port -m owner --uid-owner $( id -u "$SEAT_USER" ) -j DROP"
 iptables -C OUTPUT $rule 2>/dev/null || iptables -I OUTPUT $rule
 echo "KEY_PROXY_INSTALLED $address:$port"
+
+if [ -z "$jev_url" ]; then
+    echo "JEV_PROXY_SKIPPED the MCP file names no Jev address; a service from an earlier install is left as it is"
+    exit 0
+fi
+chown "$PROXY_USER:$PROXY_USER" "$JEV_KEY"
+chmod 400 "$JEV_KEY"
+printf '%s\n' "[Unit]" "Description=Adds the Jev key to the reuse tools' judging calls" "After=network-online.target" \
+    "[Service]" "User=$PROXY_USER" "ExecStart=/usr/bin/python3 -I $PROXY jev $jev_port $JEV_UPSTREAM $JEV_KEY $JEV_MODEL $JEV_MAX_CALLS" \
+    "Restart=on-failure" "RestartSec=5" "NoNewPrivileges=yes" "ProtectSystem=strict" "ProtectHome=yes" \
+    "[Install]" "WantedBy=multi-user.target" > "$new"
+install -o root -g root -m 644 "$new" "$JEV_UNIT"
+systemctl daemon-reload
+systemctl enable "$JEV_UNIT_NAME"
+systemctl restart "$JEV_UNIT_NAME"
+echo "JEV_PROXY_INSTALLED 127.0.0.1:$jev_port calls=$JEV_MAX_CALLS"

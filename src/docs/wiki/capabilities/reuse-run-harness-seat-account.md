@@ -12,7 +12,7 @@ pins:
   - scripts.lib.reuse_key_proxy.NoRedirect@2a71a2bd3f
   - scripts.lib.reuse_key_proxy.forward@65eb5b904a
   - scripts.lib.reuse_key_proxy.handler_for@2ef2e40739
-  - scripts.lib.reuse_key_proxy.main@d5256b9bb5
+  - scripts.lib.reuse_key_proxy.main@7f9d8e526e
 ---
 # Reuse run harness: testing as the seat account
 

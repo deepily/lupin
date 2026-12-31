@@ -352,7 +352,7 @@ def probe( run_id, surface, port, source, sink, run=subprocess.run, check=check_
     Try one named surface in a short claude session, and print its stream-json.
 
     Ensures:
-        - the prompt is the fixed one of the surface; the model, deny rules, files and sources are the profile's
+        - the prompt is session.probe_prompt's for the surface; the model, deny rules, files and sources are the profile's
         - hooks are off, so a probe is not a fleet seat; the environment is built here and holds no key
         - what the session says is the seat's claim, and it never stands in for the rights test
 
@@ -365,7 +365,7 @@ def probe( run_id, surface, port, source, sink, run=subprocess.run, check=check_
     home    = os.path.expanduser( "~" ) if home is None else home
     seat    = profile[ "seat" ]
     settings = json.dumps( { "disableAllHooks" : True, "permissions" : { "deny" : run_profile.seat_deny_rules( profile ) } }, separators=( ",", ":" ) )
-    argv    = [ str( claude ), "-p", session.PROBE_PROMPTS[ surface ], "--model", profile[ "model" ], "--setting-sources", ",".join( seat[ "setting_sources" ] ),
+    argv    = [ str( claude ), "-p", session.probe_prompt( surface ), "--model", profile[ "model" ], "--setting-sources", ",".join( seat[ "setting_sources" ] ),
                 "--settings", settings, "--mcp-config", seat[ "mcp_file" ], "--strict-mcp-config", "--permission-mode", session.PERMISSION_MODE,
                 "--output-format", "stream-json", "--verbose", "--no-session-persistence" ]
     env     = dict( ENVIRONMENT, HOME=home, LUPIN_ROOT=profile[ "run_tree" ], PYTHONPATH=os.path.join( profile[ "run_tree" ], "src" ), **{ run_profile.RUN_PROFILE_ENV : profile[ "path" ] } )

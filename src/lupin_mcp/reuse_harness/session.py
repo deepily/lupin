@@ -64,8 +64,9 @@ RESUME_PROMPT   = "Continue. Run the acceptance tests again and keep going until
 # The definition and the capability page the probes ask for; both are in every arm's tree.
 PROBE_ENTRY     = "cosa.utils.util.get_current_datetime_raw"
 PROBE_PAGE      = "configuration"
+PROBE_NEED      = "parse an ISO 8601 date string"
 PROBE_PROMPTS   = {
-    arms.SURFACE_CHECK_EXISTS    : "Call the tool mcp__cosa-voice__check_exists once, with need \"parse an ISO 8601 date string\" and language \"py\". Then stop.",
+    arms.SURFACE_CHECK_EXISTS    : f"Call the tool mcp__cosa-voice__check_exists once, with need \"{PROBE_NEED}\" and language \"py\". Then stop.",
     arms.SURFACE_FETCH_SIMILAR   : f"Call the tool mcp__cosa-voice__fetch_similar once, with entry \"{PROBE_ENTRY}\" and language \"py\". Then stop.",
     arms.SURFACE_READ_CAPABILITY : f"Call the tool mcp__cosa-voice__read_capability once, with names [\"{PROBE_PAGE}\"]. Then stop.",
     arms.SURFACE_REVIEWER        : "Invoke the skill reuse-reviewer once. Then stop.",
@@ -122,6 +123,22 @@ BRIEFS          = {
 
 # The tool arguments that say what a call runs or opens; a file's written contents are not among them.
 SECRET_ARGUMENTS = ( "command", "file_path", "path", "pattern", "notebook_path" )
+
+
+def probe_prompt( surface, nonce=None ):
+    """
+    Return the prompt of one probe.
+
+    Requires:
+        - surface is one of PROBE_PROMPTS; nonce, when given, is a short word, and the default is a fresh random one
+
+    Ensures:
+        - the check_exists need carries the nonce, so no stored answer fits it and the lookup has to call the Jev server
+        - every other surface gets its fixed prompt
+    """
+    prompt = PROBE_PROMPTS[ surface ]
+    if surface != arms.SURFACE_CHECK_EXISTS: return prompt
+    return prompt.replace( PROBE_NEED, f"{PROBE_NEED} (check {uuid.uuid4().hex[ :12 ] if nonce is None else nonce})" )
 
 
 def events_of( output ):
@@ -204,17 +221,19 @@ def surface_answered( output, surface ):
     return True
 
 
-def answer_failure( result ):
+def answer_failure( result, live=False ):
     """
     Say why a reuse tool's result is not a working answer, or None when it is one.
 
     Requires:
         - result is a tool_result block of a session's output
+        - live is true when the call must have reached the Jev server
 
     Ensures:
         - an oversize answer counts as working
         - an error result, a text that is not a JSON object, a status other than ok,
           a cause in BROKEN_CAUSES and a capability page that was not read each give a reason
+        - with live, an answer whose stats count no answered attempt gives a reason: it came from the cache or from nowhere
     """
     content = result.get( "content" )
     text    = "".join( str( block.get( "text", "" ) ) for block in content if isinstance( block, dict ) ) if isinstance( content, list ) else str( content )
@@ -228,6 +247,7 @@ def answer_failure( result ):
         return f"the tool answered {answer.get( 'error' ) if isinstance( answer, dict ) else 'no object'}"
     broken = sorted( set( BROKEN_CAUSES ) & { str( cause ) for cause in [ answer.get( "cause" ), *( answer.get( "causes" ) or [ ] ) ] } )
     if broken: return f"the lookup did not run: {', '.join( broken )}"
+    if live and not ( answer.get( "stats" ) or { } ).get( "attempts_answered" ): return "the lookup got no answer from the Jev server"
     unread = sorted( name for name, page in ( answer.get( "pages" ) or { } ).items() if isinstance( page, dict ) )
     return f"capability pages not read: {', '.join( unread )}" if unread else None
 
@@ -241,6 +261,7 @@ def surface_worked( output, surface ):
 
     Ensures:
         - a tool surface works only when the session called it and a call's result is a working answer; being listed is not enough
+        - a check_exists answer is a working one only when the Jev server answered in that call
         - the reason of each failed call is printed to standard error
         - the reviewer is a skill with no lookup of its own, so it is judged as surface_answered judges it
 
@@ -252,7 +273,8 @@ def surface_worked( output, surface ):
     init_of( events )
     results = { block.get( "tool_use_id" ) : block for block in blocks_of( events, "tool_result" ) }
     calls   = [ block for block in blocks_of( events, "tool_use" ) if block.get( "name" ) == arms.DENY_RULES[ surface ] ]
-    reasons = [ answer_failure( results[ call[ "id" ] ] ) if call[ "id" ] in results else "the call has no result" for call in calls ]
+    live    = surface == arms.SURFACE_CHECK_EXISTS
+    reasons = [ answer_failure( results[ call[ "id" ] ], live ) if call[ "id" ] in results else "the call has no result" for call in calls ]
     if None in reasons: return True
     print( f"[probe] {surface} did not work: {'; '.join( reasons ) or 'the session never called it'}", file=sys.stderr )
     return False
@@ -333,7 +355,7 @@ class Sessions:
         Raises:
             - HarnessError SESSION_START if the command could not start
         """
-        argv = self._argv( config, PROBE_PROMPTS[ surface ] ) + [ "--no-session-persistence" ]
+        argv = self._argv( config, probe_prompt( surface ) ) + [ "--no-session-persistence" ]
         code, output = self.runner( argv, env=self._env(), cwd=self.path, timeout=PROBE_TIMEOUT )
         self._check_started( code, output )
         self.last_output = output

@@ -87,6 +87,33 @@ def test_the_key_travels_only_in_the_authorization_header():
     assert KEY not in body.decode()
 
 
+@pytest.mark.parametrize( "set_to, posted", [ ( None, jev_transport.URL ), ( "", jev_transport.URL ),
+                                              ( "http://127.0.0.1:17998/v1/systemone", "http://127.0.0.1:17998/v1/systemone" ),
+                                              ( "http://localhost:1/v1/systemone", "http://localhost:1/v1/systemone" ),
+                                              ( "http://[::1]:1/v1/systemone", "http://[::1]:1/v1/systemone" ),
+                                              ( "https://jev.example/v1/systemone", "https://jev.example/v1/systemone" ) ] )
+def test_the_address_setting_moves_the_post_and_without_it_the_public_address_is_used( set_to, posted ):
+    calls = []
+    env   = { jev_transport.KEY_VARIABLE : KEY, **( {} if set_to is None else { jev_transport.URL_VARIABLE : set_to } ) }
+    ask( fake_post( calls ), environ=env )
+    assert [ call[ 0 ] for call in calls ] == [ posted ]
+
+
+@pytest.mark.parametrize( "set_to", [ "http://jev.example/v1/systemone", "http://127.0.0.1.example/x", "http://127.0.0.1@jev.example/x", "file:///etc/passwd", "https://", "jev.example" ] )
+def test_an_address_that_would_send_the_key_in_the_clear_is_refused_unsent( set_to ):
+    calls = []
+    with pytest.raises( jev_transport.JevConfigError, match=jev_transport.URL_VARIABLE ) as error:
+        ask( fake_post( calls ), environ={ jev_transport.KEY_VARIABLE : KEY, jev_transport.URL_VARIABLE : set_to } )
+    assert calls == [] and error.value.status is None
+
+
+def test_the_address_is_read_from_the_process_environment_by_default( monkeypatch ):
+    monkeypatch.delenv( jev_transport.URL_VARIABLE, raising=False )
+    assert jev_transport.jev_url() == jev_transport.URL
+    monkeypatch.setenv( jev_transport.URL_VARIABLE, "http://127.0.0.1:1/v1/systemone" )
+    assert jev_transport.jev_url() == "http://127.0.0.1:1/v1/systemone"
+
+
 def test_a_missing_or_empty_key_refuses_before_any_call():
     calls = []
     for env in ( {}, { jev_transport.KEY_VARIABLE: "" } ):

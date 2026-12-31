@@ -4,12 +4,15 @@ The wrapper and key proxy install script, run against stub commands.
 Nothing is installed on this machine. Venue: :7999 (unit).
 """
 import hashlib
+import importlib.util
 import json
 import os
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from lupin_mcp import reuse_tools
 
 ROOT    = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) )
 INSTALL = ROOT / "src/scripts/lib/reuse-seat-install.sh"
@@ -23,6 +26,7 @@ if [ "$1" = -d ]; then mkdir -p "${@: -1}"; else cp "${@: -2:1}" "${@: -1}"; fi'
     "useradd"   : '''echo "useradd $*" >> "$STUB_RAN"''',
     "loginctl"  : '''echo "loginctl $*" >> "$STUB_RAN"''',
     "systemctl" : '''echo "systemctl $*" >> "$STUB_RAN"''',
+    "chown"     : '''echo "chown $*" >> "$STUB_RAN"''',
     "iptables"  : '''echo "iptables $*" >> "$STUB_RAN"; [ "$1" != -C ] || exit "${STUB_NO_RULE:-1}"''',
 }
 CLAUDE_SHA = hashlib.sha256( b"#!/bin/sh\necho claude\n" ).hexdigest()
@@ -53,7 +57,7 @@ def host( tmp_path ):
     env = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "STUB_RAN": str( tmp_path / "ran.log" ), "STUB_CHECKED": str( tmp_path / "checked" ),
             "LUPIN_VM_EXPERIMENT_DIR": str( tmp_path / "experiment" ), "LUPIN_SEAT_LIB_DIR": str( tmp_path / "lib" ),
             "LUPIN_SEAT_SUDOERS": str( tmp_path / "sudoers" ), "LUPIN_PROXY_DIR": str( tmp_path / "proxy" ),
-            "LUPIN_PROXY_UNIT": str( tmp_path / "proxy.service" ), "STUB_SEAT_HOME": str( tmp_path / "seat-home" ), "LUPIN_SEAT_SLICE_DIR": str( tmp_path / "slices" ), "LUPIN_VM_ROOT": str( tmp_path / "checkout" ) }
+            "LUPIN_PROXY_UNIT": str( tmp_path / "proxy.service" ), "LUPIN_JEV_UNIT": str( tmp_path / "jev.service" ), "STUB_SEAT_HOME": str( tmp_path / "seat-home" ), "LUPIN_SEAT_SLICE_DIR": str( tmp_path / "slices" ), "LUPIN_VM_ROOT": str( tmp_path / "checkout" ) }
 
     def run( *args, **extra ):
         if len( args ) == 1: args = ( *args, str( tmp_path / "trusted/claude" ), CLAUDE_SHA )
@@ -249,3 +253,82 @@ def test_linger_stays_off_and_a_missing_mcp_file_names_its_command( host ):
     ( host.tmp / "experiment/mcp.json" ).unlink()
     done = host( "admin_user" )
     assert done.returncode == 3 and "lupin_mcp.reuse_harness.mcp_config" in done.stderr and "as the admin user" in done.stderr
+
+
+JEV_URL = "http://127.0.0.1:17998/v1/systemone"
+
+
+def with_jev( host, url=JEV_URL, key="fake-jev-key\n" ):
+    """Give the seats a Jev address in the MCP file, and put a made-up key where an admin would."""
+    ( host.tmp / "experiment/mcp.json" ).write_text( json.dumps( { "mcpServers" : { "cosa-voice" : { "env" : { "LUPIN_JEV_URL" : url } } } } ) )
+    ( host.tmp / "proxy" ).mkdir( exist_ok=True )
+    if key is not None: ( host.tmp / "proxy/jev-key" ).write_text( key )
+
+
+def test_a_jev_address_in_the_mcp_file_installs_the_second_proxy( host ):
+    with_jev( host )
+    done = host( "admin_user" )
+    assert done.returncode == 0 and "JEV_PROXY_INSTALLED 127.0.0.1:17998 calls=5000" in done.stdout, done.stderr
+    lib, proxy = host.tmp / "lib", host.tmp / "proxy"
+    unit = ( host.tmp / "jev.service" ).read_text().splitlines()
+    assert "User=lupin-proxy" in unit and "ProtectSystem=strict" in unit and "NoNewPrivileges=yes" in unit
+    assert f"ExecStart=/usr/bin/python3 -I {lib}/reuse_key_proxy.py jev 17998 https://api.typesafe.ai {proxy}/jev-key {reuse_tools.JEV_MODEL} 5000" in unit
+    ran = ( host.tmp / "ran.log" ).read_text().splitlines()
+    assert f"chown lupin-proxy:lupin-proxy {proxy}/jev-key" in ran and ( proxy / "jev-key" ).stat().st_mode & 0o777 == 0o400
+    assert ran[ -2: ] == [ "systemctl enable reuse-jev-proxy.service", "systemctl restart reuse-jev-proxy.service" ]
+    assert not [ line for line in ran if line.startswith( "iptables" ) and "17998" in line ]
+    assert "fake-jev-key" not in done.stdout + done.stderr + ( host.tmp / "jev.service" ).read_text() + "\n".join( ran )
+
+
+def test_the_installed_command_line_is_one_the_proxy_takes( host ):
+    with_jev( host )
+    assert host( "admin_user", LUPIN_JEV_MAX_CALLS="7" ).returncode == 0
+    argv = next( line for line in ( host.tmp / "jev.service" ).read_text().splitlines() if line.startswith( "ExecStart=" ) ).split()[ 3: ]
+    spec  = importlib.util.spec_from_file_location( "installed_proxy", host.tmp / "lib/reuse_key_proxy.py" )
+    proxy = importlib.util.module_from_spec( spec ); spec.loader.exec_module( proxy )
+    served = []
+
+    class Server:
+        def __init__( self, address, handler ): served.append( address )
+        def serve_forever( self ): served.append( "served" )
+
+    ( host.tmp / "proxy/jev-key" ).chmod( 0o600 )
+    assert proxy.main( argv, serve=Server ) == 0 and served == [ ( "127.0.0.1", 17998 ), "served" ]
+
+
+def test_with_no_jev_address_the_second_proxy_is_skipped_and_said_so( host ):
+    done = host( "admin_user" )
+    assert done.returncode == 0 and "JEV_PROXY_SKIPPED" in done.stdout and not ( host.tmp / "jev.service" ).exists()
+    assert "jev" not in ( host.tmp / "ran.log" ).read_text().replace( str( host.tmp ), "" )
+
+
+@pytest.mark.parametrize( "key, said", [ ( None, "no Jev key at" ), ( "", "no Jev key at" ),
+                                         ( "export JEV_API_TOASTER='fake-jev-key'\n", "alone on one line" ),
+                                         ( "fake-jev-key\nfake-jev-key\n", "alone on one line" ) ] )
+def test_an_absent_or_wrong_key_file_is_said_plainly_and_nothing_is_installed( host, key, said ):
+    with_jev( host, key=key )
+    done = host( "admin_user" )
+    assert done.returncode == 3 and said in done.stderr and str( host.tmp / "proxy/jev-key" ) in done.stderr, done.stderr
+    assert "fake-jev-key" not in done.stdout + done.stderr
+    assert ( host.tmp / "ran.log" ).read_text() == "" and not ( host.tmp / "lib" ).exists()
+
+
+def test_a_key_that_is_a_link_is_refused( host ):
+    with_jev( host, key=None )
+    ( host.tmp / "elsewhere" ).write_text( "fake-jev-key\n" )
+    ( host.tmp / "proxy/jev-key" ).symlink_to( host.tmp / "elsewhere" )
+    done = host( "admin_user" )
+    assert done.returncode == 3 and "no Jev key at" in done.stderr and ( host.tmp / "ran.log" ).read_text() == ""
+
+
+@pytest.mark.parametrize( "url, extra, said", [
+    ( "https://api.typesafe.ai/v1/systemone", {}, "must be http://127.0.0.1" ),
+    ( "http://127.0.0.1:80 x/v1/systemone", {}, "must be http://127.0.0.1" ),
+    ( "http://10.0.0.1:17998/v1/systemone", {}, "must be http://127.0.0.1" ),
+    ( JEV_URL, { "LUPIN_JEV_MAX_CALLS" : "0" }, "not a call cap" ),
+    ( JEV_URL, { "LUPIN_JEV_MAX_CALLS" : "5 --x" }, "not a call cap" ) ] )
+def test_a_jev_setting_that_cannot_be_used_installs_nothing( host, url, extra, said ):
+    with_jev( host, url=url )
+    done = host( "admin_user", **extra )
+    assert done.returncode == 3 and said in done.stderr, done.stderr
+    assert ( host.tmp / "ran.log" ).read_text() == ""

@@ -338,7 +338,8 @@ def test_probe_runs_the_fixed_prompt_under_the_profiles_rules_with_hooks_off_and
     sink = io.BytesIO()
     fleet.probe( "run-1", "check_exists", "8123", io.BytesIO(), sink, run=run, check=lambda : Path( "/root-owned/claude" ), root=world.root, home="/h" )
     argv, kwargs = seen[ 0 ]
-    assert sink.getvalue() == b"stream" and argv[ :3 ] == [ "/root-owned/claude", "-p", session.PROBE_PROMPTS[ "check_exists" ] ]
+    assert sink.getvalue() == b"stream" and argv[ :2 ] == [ "/root-owned/claude", "-p" ]
+    assert argv[ 2 ].startswith( f'{session.PROBE_PROMPTS[ "check_exists" ].split( session.PROBE_NEED )[ 0 ]}{session.PROBE_NEED} (check ' )
     settings = json.loads( argv[ argv.index( "--settings" ) + 1 ] )
     assert settings[ "disableAllHooks" ] is True and "mcp__cosa-voice__check_exists" in settings[ "permissions" ][ "deny" ] and "Agent" in settings[ "permissions" ][ "deny" ]
     assert argv[ argv.index( "--setting-sources" ) + 1 ] == "project,local" and argv[ argv.index( "--mcp-config" ) + 1 ] == str( world.mcp ) and "--strict-mcp-config" in argv
