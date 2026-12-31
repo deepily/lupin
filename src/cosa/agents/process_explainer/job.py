@@ -71,6 +71,29 @@ def draw_stills( data, folder, config_mgr=None ):
     return write_stills( data, times_for( data, durations ), folder, STILL_LEAD )
 
 
+def check_with_stills( scene_path, repos, folder, stills_folder, check, on_stills=None, **options ):
+    """
+    Draw the stills, check the scene file with them, then check a drawing of code or settings.
+
+    Requires:
+        - scene_path names the scene file and repos is as load_scenes takes it
+        - folder is the checks' folder and stills_folder is an existing folder for the stills
+        - check is called as checks.check_explainer is, and takes options as further keywords
+
+    Ensures:
+        - on_stills, when given, gets the stills' paths before the check starts
+        - returns the architecture check's result when the drawing has one, else the check's
+
+    Raises:
+        - ChecksFailed when either check stops
+        - ScriptError, ComposeError or ValueError when the scene file or a still cannot be used
+    """
+    stills = [ str( path ) for path in draw_stills( load_scenes( scene_path, repos ), stills_folder ) ]
+    if on_stills is not None: on_stills( stills )
+    result = check( scene_path, repos, str( folder ), stills=stills, **options )
+    return architecture_check.check_architecture( scene_path, repos, str( folder ) ) or result
+
+
 def page_link( run_id ):
     """The markdown link to a run's viewer page."""
     return f"[Open the preview]({VIEW_PAGE.format( run_id=run_id )})"
@@ -249,9 +272,7 @@ class ProcessExplainerJob( AgenticJobBase ):
         if not self.dry_run:
             stills_folder = self._directory / STILLS_NAME
             stills_folder.mkdir( exist_ok=True )
-            stills = [ str( path ) for path in draw_stills( load_scenes( copy, repos ), stills_folder ) ]
-            result = self.check_fn( copy, repos, str( self._directory ), on_step=self._on_step, stills=stills )
-            return architecture_check.check_architecture( copy, repos, str( self._directory ) ) or result
+            return check_with_stills( copy, repos, self._directory, stills_folder, self.check_fn, on_step=self._on_step )
         count = len( checking.read_checked_files( copy, repos )[ 3 ] )
         with tempfile.TemporaryDirectory( prefix="explainer-dry-run-" ) as scratch:
             return self.check_fn( copy, repos, scratch, agy_bin=sys.executable, runner=_stand_in_judge( count ), sleep=lambda seconds: None, on_step=self._on_step )

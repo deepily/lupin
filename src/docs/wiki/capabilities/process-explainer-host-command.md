@@ -8,7 +8,7 @@ pins:
   - cosa.agents.process_explainer.host_command.pin_narrated@06e3974006
   - cosa.agents.process_explainer.host_command.preview_seconds@57c097dcf2
   - cosa.agents.process_explainer.host_command.read_budget@92fac1c487
-  - cosa.agents.process_explainer.host_command.run_checks@72038a8b3a
+  - cosa.agents.process_explainer.host_command.run_checks@4062973417
   - cosa.agents.process_explainer.host_command.word_budget@508123ff3a
   - cosa.agents.process_explainer.run_folder.pin_approved@baca5f50dc
   - cosa.agents.process_explainer.run_folder.words_not_copied_back@6e44b92f09
