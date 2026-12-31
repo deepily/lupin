@@ -78,6 +78,22 @@ def test_the_kind_follows_the_words_said( noun, kind ):
     assert ep.classify( f"make me a {noun} about X" ) == ep.Outcome( kind, "X" )
 
 
+@pytest.mark.parametrize( "utterance", [
+    "put make a video process explainer on my calendar for tomorrow",
+    "remind me to make an explainer",
+    "add to my todo list: make an explainer",
+    "make slides from the explainer",
+    "generate a presentation from the explainer document",
+    "create a status report from the explainer",
+    "give me a summary from the explainer",
+    "I need the explainer judge to run",
+    "I want the explainer preview",
+    "make the explainer video public",
+] )
+def test_another_command_that_names_an_explainer_goes_to_the_router( utterance ):
+    assert ep.classify( utterance ) == ep.Outcome( ep.PASS_THROUGH )
+
+
 class Asker:
     """Answers both questions from fixed values and records what was asked."""
 
@@ -166,7 +182,7 @@ def test_every_way_of_asking_starts_or_asks( utterance, kind, topic ):
 
 @pytest.mark.parametrize( "answer", [
     "cancel that", "cancel it", "no thanks", "no, never mind", "stop it", "forget it", "actually, never mind",
-    "I don't know", "I don\u2019t know", "nah", "skip", "No.", "um, not now", "nothing, thanks", "", None,
+    "I don't know", "I don\u2019t know", "cancelled", "Canceled.", "cancel the request", "I changed my mind", "I've changed my mind", "nah", "skip", "No.", "um, not now", "nothing, thanks", "", None,
 ] )
 def test_a_refusal_to_the_topic_card_starts_nothing( answer ):
     asker = Asker( topic=answer )

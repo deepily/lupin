@@ -1,9 +1,10 @@
 """
 Which spoken requests start a video process explainer, and what Lupin asks first.
 
-The rule: a sentence that asks for an explainer starts the video, asks which kind, or stays a podcast.
-It asks when a making verb governs the word explainer, or when the sentence is only the noun and a topic.
-A question, a negation, another verb, or a topic word between the verb and explainer leaves the router in charge.
+The rule is anchored on the request itself. Before the making verb come only openers and ways of asking,
+such as "can you" or "let's". Between the verb and explainer come only determiners and fillers. After it
+come only courtesy and a topic. Without a verb, the sentence is the noun and a topic. Anything else is
+left to the router.
 """
 
 import re
@@ -25,18 +26,19 @@ MAKING_VERBS = r"make|create|generate|build|produce|do|give|want|need|would\s+li
 FILLERS = ( "a", "an", "another", "new", "quick", "short", "brief", "animated" )
 
 # Words that may come before the request and change nothing.
-OPENERS = ( "hey", "okay", "ok", "so", "now", "well", "lupin", "please" )
+OPENERS = ( "hey", "okay", "ok", "so", "now", "well", "lupin", "please", "just", "also" )
+
+# Ways of asking that may stand between the openers and the verb.
+ASKING = r"(?:can|could|would|will)\s+you|i\s+(?:want|need|would\s+like)(?:\s+you)?\s+to|i'd\s+like(?:\s+you)?\s+to|let(?:'s|\s+us)|i|we"
+
+# Words that may stand between the verb and explainer.
+BETWEEN = ( "me", "us", "a", "an", "the", "another", "one more", "some", "new", "quick", "short", "brief", "animated" )
+
+# Words that may follow the request and change nothing.
+COURTESY = r"for\s+(?:me|us)|please|today|tonight|now"
 
 # Words that lead into the topic.
 TOPIC_WORDS = ( "about", "on", "for", "of", "regarding", "explaining", "covering", "that covers", "that explains" )
-
-# Between the verb and explainer, these mean the sentence is about something else.
-NOT_A_REQUEST = TOPIC_WORDS + ( "to", "you", "podcast", "fix", "redo", "delete", "remove", "open", "show", "watch",
-                                "play", "find", "send", "narrate", "review", "check", "update", "edit", "read" )
-
-# A sentence that opens with one of these is a question, not a request.
-QUESTION_WORDS = ( "how", "what", "why", "when", "where", "who", "which", "is", "are", "was", "were", "does",
-                   "did", "has", "have", "should", "do you" )
 
 # An answer to the topic card that reads as a refusal: a no, or a giving-up verb that names nothing.
 _HEDGES  = r"(?:(?:oh|um|uh|well|actually|okay|ok|sorry|lupin|no|nah|nope)\b(?!-)[\s,.!]*)"
@@ -44,7 +46,9 @@ _REFUSAL = re.compile(
     rf"^{_HEDGES}*(?:$"
     r"|(?:never\s*mind|nothing|none|neither|not\s+(?:now|sure|really|yet)|i\s+do\s*n[o']?t|i'?m\s+not|do\s*n[o']?t)\b.*"
     r"|(?:thanks|thank\s+you)"
-    r"|(?:cancel|stop|forget|skip|drop|scratch|leave|abort|quit)(?:\s+(?:that|it|this|about\s+it|the\s+whole\s+thing))?"
+    r"|i(?:'ve|\s+have)?\s+changed\s+my\s+mind\b.*"
+    r"|(?:cancel(?:led|ed)?|stop|forget|skip|drop|scratch|leave|abort|quit)"
+    r"(?:\s+(?:that|it|this|about\s+it|the\s+request|the\s+whole\s+thing))?"
     r"(?:\s+(?:please|thanks|for\s+now))?"
     r")[\s.!?]*$",
     re.IGNORECASE,
@@ -73,13 +77,13 @@ def _words( pattern ):
 
 _VERB      = _words( MAKING_VERBS )
 _NOUN      = _words( r"(?:(?:video|process)[\s-]+){0,2}explainers?(?:[\s-]+videos?)?" )
-_BLOCKED   = _words( _any_of( NOT_A_REQUEST ) )
-_QUESTION  = re.compile( rf"^(?:{_any_of( QUESTION_WORDS )})\b", re.IGNORECASE )
-_NEGATED   = _words( r"not|never|\w+n't" )
 _PODCAST   = re.compile( r"^[\s,-]*(?:(?:style|type)[\s-]+)?podcast\b", re.IGNORECASE )
 _OPENING   = re.compile( rf"^\W*(?:{_any_of( OPENERS )}\b[\s,.!;:-]*)*", re.IGNORECASE )
+_LEAD      = re.compile( rf"^(?:(?:(?:{ASKING})\b|{_any_of( OPENERS )}\b)[\s,]*)*$", re.IGNORECASE )
+_GAP       = re.compile( rf"^(?:[\s,-]*{_any_of( BETWEEN )}\b)*[\s,-]*$", re.IGNORECASE )
 _BARE_HEAD = re.compile( rf"^(?:{_any_of( FILLERS )}\s+)*$", re.IGNORECASE )
-_COURTESY  = re.compile( r"[\s,]*\b(?:for\s+(?:me|us)|please)\b", re.IGNORECASE )
+_LEADING_COURTESY  = re.compile( rf"^(?:[\s,]*\b(?:{COURTESY})\b)+", re.IGNORECASE )
+_TRAILING_COURTESY = re.compile( r"(?:[\s,]*\b(?:for\s+(?:me|us)|please)\b)+(?=\W*$)", re.IGNORECASE )
 _TOPIC     = re.compile( rf"^[\s,.;:!?-]*(?:{_any_of( TOPIC_WORDS )})\b(?P<topic>.*)$", re.IGNORECASE | re.DOTALL )
 
 
@@ -106,26 +110,22 @@ def _asked_noun( text, noun ):
         - noun is a match of the explainer noun in text
 
     Ensures:
-        - a making verb must govern the noun, or the sentence must be the noun phrase and an optional topic
-        - a question, a negation, a podcast, or another verb or topic word before the noun give None
+        - only openers and ways of asking may stand before the verb, and only fillers between it and the noun
+        - only courtesy or a topic may follow the noun; anything else, a podcast included, gives None
     """
-    head  = _COURTESY.sub( "", text[ :noun.start() ] )
-    tail  = _COURTESY.sub( "", text[ noun.end(): ] )
-    verbs = list( _VERB.finditer( head ) )
+    head  = text[ :noun.start() ]
+    tail  = _LEADING_COURTESY.sub( "", text[ noun.end(): ] )
     topic = _TOPIC.match( tail )
-    if _PODCAST.match( tail ): return None
+    if topic is None and tail.strip( " \t\n.,!?;:" ): return None
+    verbs = list( _VERB.finditer( head ) )
     if verbs:
         verb = verbs[ -1 ]
-        lead = _OPENING.sub( "", re.split( r"[.!?]\s+(?=\S)", head[ :verb.start() ] )[ -1 ] )
-        gap  = head[ verb.end(): ]
-        if _QUESTION.match( lead or head[ verb.start(): ] ) or _NEGATED.search( lead ): return None
-        if _BLOCKED.search( gap ) or re.search( r"[.!?;:]", gap ) or len( gap.split() ) > 6: return None
-    else:
-        if not _BARE_HEAD.match( _OPENING.sub( "", head ) ): return None
-        if topic is None and tail.strip( " \t\n.,!?;:" ):     return None
+        lead = _OPENING.sub( "", re.split( r"[.!?](?:\s+|$)", head[ :verb.start() ] )[ -1 ] )
+        if not _LEAD.match( lead ) or not _GAP.match( head[ verb.end(): ] ): return None
+    elif not _BARE_HEAD.match( _OPENING.sub( "", head ) ): return None
     said  = " ".join( re.split( r"[\s-]+", noun.group( 0 ).lower() ) ).replace( "explainers", "explainer" ).replace( "videos", "video" )
     kind  = START if said.startswith( ( "video process explainer", "process explainer video" ) ) else ASK_KIND
-    return Outcome( kind, _clean_topic( topic.group( "topic" ) ) if topic else None )
+    return Outcome( kind, _clean_topic( _TRAILING_COURTESY.sub( "", topic.group( "topic" ) ) ) if topic else None )
 
 
 def classify( utterance ):

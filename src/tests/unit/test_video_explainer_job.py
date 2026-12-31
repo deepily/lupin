@@ -190,14 +190,22 @@ def test_the_session_is_held_to_the_skills_files_and_program( root, said ):
     job, tasks, _ = _job( { "stopped": "x" } )
     asyncio.run( job._execute() )
     task = tasks[ 0 ]
-    assert task.permission_mode == "dontAsk"
-    assert task.allowed_tools[ :4 ] == ( "Read", "Glob", "Grep", job_mod.HOST_COMMAND )
-    writes = task.allowed_tools[ 4: ]
-    assert writes[ 0 ] == "Edit(//var/lupin/**/docs/explainer*/**)"
-    assert len( writes ) == 2 and writes[ 1 ].startswith( f"Edit(/{root}/io/video-explainer/" ) and writes[ 1 ].endswith( "/result.json)" )
-    assert not { "Bash", "Write", "Edit" } & set( task.allowed_tools )
-    assert task.cli_flags == ( "--tools", job_mod.BUILT_IN_TOOLS, "--setting-sources", "", "--strict-mcp-config", "--add-dir", "/var/lupin" )
+    run  = f"{root}/io/video-explainer/{job.id_hash}"
+    assert task.permission_mode == "dontAsk" and task.working_dir == run
+    assert task.allowed_tools == (
+        job_mod.HOST_COMMAND,
+        "Read(//var/lupin/**/docs/**)", "Read(//var/lupin/*.md)",
+        f"Read(/{root}/.claude/skills/**)", f"Read(/{root}/io/process-explainer/**)", f"Read(/{run}/**)",
+        "Edit(//var/lupin/**/docs/explainer*/**)", f"Edit(/{run}/result.json)",
+    )
+    assert task.cli_flags == ( "--tools", job_mod.BUILT_IN_TOOLS, "--setting-sources", "", "--strict-mcp-config" )
     assert set( job_mod.NO_SECRET_READS ) < set( task.disallowed_tools )
+
+
+def test_the_session_is_told_where_the_program_and_the_repos_are( root, said ):
+    job, tasks, _ = _job( { "stopped": "x" } )
+    asyncio.run( job._execute() )
+    assert dict( tasks[ 0 ].env_vars ) == { "LUPIN_ROOT": str( root ), "PYTHONPATH": f"{root}/src", "LUPIN_EXTERNAL_PROJECTS": "/var" }
 
 
 def test_only_one_session_runs_at_a_time( root, said ):

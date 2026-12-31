@@ -852,14 +852,16 @@ def test_run_bounded_refuses_the_tools_the_task_names( lupin_root, monkeypatch, 
 ] )
 def test_run_bounded_takes_the_tasks_tool_limits( lupin_root, monkeypatch, limits, tools, mode, flags ):
     """A task may narrow its tools, mode and flags, and the voice tools stay."""
-    seen = []
+    seen, env = [], {}
 
     async def _spawn( *cmd, **kwargs ):
         seen.extend( cmd )
+        env.update( kwargs[ "env" ] )
         return _FakeAsyncProcess( [], returncode=0 )
 
     monkeypatch.setattr( disp.asyncio, "create_subprocess_exec", _spawn )
-    asyncio.run( _make_dispatcher( on_message=lambda tid, data: None )._run_bounded( _bounded_task( **limits ) ) )
+    asyncio.run( _make_dispatcher( on_message=lambda tid, data: None )._run_bounded( _bounded_task( env_vars=( ( "PYTHONPATH", "/a/src" ), ), **limits ) ) )
+    assert env[ "PYTHONPATH" ] == "/a/src" and env[ "MCP_PROJECT" ]
     voice = "mcp__cosa-voice__converse,mcp__cosa-voice__notify,mcp__cosa-voice__ask_yes_no,"
     assert seen[ seen.index( "--allowedTools" ) + 1 ] == voice + tools
     assert seen[ seen.index( "--permission-mode" ) + 1 ] == mode

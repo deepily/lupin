@@ -93,6 +93,7 @@ class Task:
     allowed_tools: tuple = ()         # replaces the file and shell tools a bounded run is given; voice tools always stay
     permission_mode: str = "acceptEdits"  # "dontAsk" refuses every call that no rule allows
     cli_flags: tuple = ()             # more `claude` flags for a bounded run, such as ( "--add-dir", path )
+    env_vars: tuple = ()              # ( name, value ) pairs added to a bounded run's environment
 
     def __post_init__( self ):
         """Set working_dir from LUPIN_ROOT if not specified."""
@@ -267,6 +268,7 @@ class ClaudeCodeDispatcher:
         """
         env = os.environ.copy()
         env["MCP_PROJECT"] = task.project.lower()
+        env.update( dict( task.env_vars ) )
 
         # Use production MCP tool names (cosa-voice server)
         allowed_tools = ",".join( [
