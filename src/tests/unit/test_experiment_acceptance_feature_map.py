@@ -16,7 +16,7 @@ TEST_DIR     = REPO / "src/tests/experiment_acceptance"
 FEATURE_ROW  = re.compile( r"^\| (F\d{2})(?: \(opt\))? \|", re.M )
 CITATION     = re.compile( r"pytest\.mark\.feature\( \"(F\d{2})\" \)" )
 BANNED       = re.compile( r"get_by_test_id|get_by_placeholder|get_by_alt_text|get_by_title|\.locator\(|query_selector|xpath|css=|data-testid|set_default_timeout|get_attribute|\.or_\(|to_have_class|to_have_css|\.first\b" )
-EXPECTED_IDS = [ f"F{n:02d}" for n in range( 1, 15 ) ]
+EXPECTED_IDS = [ f"F{n:02d}" for n in range( 1, 22 ) ]
 
 
 def feature_ids( text ):
@@ -34,13 +34,13 @@ def banned_hits( text ):
     return BANNED.findall( text )
 
 
-def test_feature_list_has_the_expected_fourteen_ids():
+def test_feature_list_has_the_expected_twenty_one_ids():
     assert feature_ids( FEATURE_LIST.read_text( encoding="utf-8" ) ) == EXPECTED_IDS
 
 
 def test_every_feature_is_cited_by_at_least_one_acceptance_test():
     sources = [ p.read_text( encoding="utf-8" ) for p in sorted( TEST_DIR.glob( "test_*.py" ) ) ]
-    assert len( sources ) == 3, "the draft has three test files"
+    assert len( sources ) == 4, "the draft has four test files"
     assert sorted( cited_ids( sources ) ) == EXPECTED_IDS
 
 

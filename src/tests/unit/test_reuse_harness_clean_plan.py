@@ -38,7 +38,7 @@ def test_the_copy_names_no_arm_no_scoring_no_reuse_and_no_ruling():
 def test_the_copy_holds_every_feature_and_every_build_step_of_the_plan():
     copy = clean_plan.clean( PLAN )
     features = clean_plan.FEATURE.findall( PLAN )
-    assert features == [ "F09", "F10", "F11", "F12", "F13", "F14" ] and clean_plan.FEATURE.findall( copy ) == features
+    assert features == [ f"F{n:02d}" for n in range( 9, 22 ) ] and clean_plan.FEATURE.findall( copy ) == features
     for step in range( 1, 8 ): assert f"\n| {step} | " in copy
     for heading in ( "## 2. Things every feature shares", "## 3. Build order", "## 4. The features" ): assert heading in copy
 
@@ -85,8 +85,8 @@ def test_a_feature_a_rule_drops_is_reported_lost( monkeypatch ):
 
 
 def test_a_build_step_a_rule_drops_is_reported_lost( monkeypatch ):
-    monkeypatch.setattr( clean_plan, "DROPPED_BLOCKS", clean_plan.DROPPED_BLOCKS + ( "| 7 |", ) )
-    assert "lost the features or build steps ['7']" in refusal( PLAN )
+    monkeypatch.setattr( clean_plan, "DROPPED_BLOCKS", clean_plan.DROPPED_BLOCKS + ( "| 14 |", ) )
+    assert "lost the features or build steps ['14']" in refusal( PLAN )
 
 
 def test_a_feature_heading_the_cuts_remove_is_reported_lost():

@@ -14,8 +14,9 @@ Who owns which file (Rick's ruling of 9 December 2026, "Ready-made host"):
 | File | Belongs to | What it is for |
 |---|---|---|
 | `test_accounts.py`, `test_session.py` | the host | The sign-in, register, profile and change-password pages are given to every arm. These tests prove the host before the freeze and must stay green in every run. They do not count in a run's score |
-| `test_notifications.py` | the arms | The measured work: the notifications client, and the session rule on its page. Only this file counts in a run's score (Rick's ruling of 12 December 2026) |
+| `test_notifications.py` | the arms | The notifications area of the measured work, and the session rule on its page. Today only this file counts in a run's score (Rick's ruling of 12 December 2026); the harness has not yet been changed to score `test_queue.py` |
+| `test_queue.py` | the arms | The job queue area (F15 to F21), added 31 December 2026. It seeds jobs with the server's mock job through `POST /api/v2/submit`; the helper methods are on `Account` in `conftest.py` |
 
 Each test registers its own throwaway account through the API, so tests do not depend on each other or on order.
 
-Status 2026-12-12: collects and compiles. The host tests passed 15 of 15 against the host alone at `d5c722050` (Cheech's record of 11 December 2026; not run again since). `test_notifications.py` has not been run against any client.
+Status 2026-12-12: collects and compiles. The host tests passed 15 of 15 against the host alone at `d5c722050` (Cheech's record of 11 December 2026; not run again since). Neither `test_notifications.py` nor `test_queue.py` has been run against any client.
