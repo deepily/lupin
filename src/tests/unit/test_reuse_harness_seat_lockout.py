@@ -1,0 +1,151 @@
+"""
+What keeps the seat account from reading the web client: script, check and start.
+
+The script runs against stub commands and temporary folders; nothing on this machine is closed. Venue: :7999 (unit).
+"""
+import io
+import os
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from lupin_mcp.reuse_harness import errors as err
+from lupin_mcp.reuse_harness import seat_client
+from lupin_mcp.reuse_harness import seat_wrapper as wrapper
+
+ROOT    = Path( os.environ.get( "LUPIN_ROOT", os.getcwd() ) )
+LOCKOUT = ROOT / "src/scripts/lib/reuse-seat-lockout.sh"
+CLOSED  = ( "lupin/.git", "lupin/src/lupin_app/static", "lupin/src/tests", "lupin/io", "test-trees/old-1", "lupin-wip.bundle", "lupin/src/docs/shot.PNG" )
+OPEN    = ( "lupin/src/lupin_mcp", "lupin/.venv/logo.png", "lupin/node_modules/logo.png", "lupin/README.md" )
+
+
+@pytest.fixture
+def vm( tmp_path ):
+    """Lay out the experiment folder and the seat's home, with stub id and getent."""
+    for name, body in ( ( "id", 'echo "${STUB_UID:-0}"' ), ( "getent", 'echo "lupin-seat:x:2001:2001::${STUB_SEAT_HOME}:/bin/bash"' ) ):
+        ( tmp_path / name ).write_text( f"#!/bin/bash\n{body}\n" ); ( tmp_path / name ).chmod( 0o755 )
+    for folder in ( "lupin/.git", "lupin/src/lupin_app/static", "lupin/src/tests", "lupin/io", "lupin/src/lupin_mcp", "lupin/src/docs", "lupin/.venv", "lupin/node_modules", "test-trees/old-1" ):
+        ( tmp_path / folder ).mkdir( parents=True, exist_ok=True )
+    for name in ( "lupin-wip.bundle", "lupin/src/docs/shot.PNG", "lupin/.venv/logo.png", "lupin/node_modules/logo.png", "lupin/README.md" ):
+        ( tmp_path / name ).write_text( "x" )
+    for name in ( "seat/rights-clone", "seat/runs/pilot-a/tree" ): ( tmp_path / name ).mkdir( parents=True )
+    env = { "PATH" : f"{tmp_path}:{os.environ[ 'PATH' ]}", "LUPIN_VM_EXPERIMENT_DIR" : str( tmp_path ), "STUB_SEAT_HOME" : str( tmp_path / "seat" ),
+            "LUPIN_SEAT_KEPT_DIR" : str( tmp_path / "kept" ), "LUPIN_VM_BUNDLE" : str( tmp_path / "lupin-wip.bundle" ) }
+
+    def run( **extra ):
+        return subprocess.run( [ "bash", str( LOCKOUT ) ], capture_output=True, text=True, env={ **env, **extra }, timeout=60 )
+
+    run.tmp = tmp_path
+    return run
+
+
+def others( path ):
+    """Return the permission bits an account outside the owner and group has."""
+    return stat.S_IMODE( path.stat().st_mode ) & stat.S_IRWXO
+
+
+def test_the_client_the_tests_the_history_and_every_picture_are_closed_and_the_server_folder_is_not( vm ):
+    done = vm()
+    assert done.returncode == 0 and "SEAT_LOCKED_OUT" in done.stdout, done.stderr
+    assert [ name for name in CLOSED if others( vm.tmp / name ) ] == []
+    assert [ name for name in OPEN if not others( vm.tmp / name ) ] == []
+
+
+def test_earlier_runs_and_the_old_checkout_leave_the_seats_home_and_nothing_is_deleted( vm ):
+    done = vm()
+    assert "SEAT_MOVED 2 " in done.stdout, done.stderr
+    moved = Path( done.stdout.split( "SEAT_MOVED 2 " )[ 1 ].split( "\n" )[ 0 ] )
+    assert sorted( p.name for p in moved.iterdir() ) == [ "pilot-a", "rights-clone" ] and ( moved / "pilot-a" / "tree" ).is_dir()
+    assert not ( vm.tmp / "seat/rights-clone" ).exists() and list( ( vm.tmp / "seat/runs" ).iterdir() ) == []
+    assert others( vm.tmp / "kept" ) == 0
+    again = vm()
+    assert again.returncode == 0 and "SEAT_MOVED" not in again.stdout, again.stderr
+
+
+@pytest.mark.parametrize( "breaks, extra, why", [
+    ( None, { "STUB_UID" : "1000" }, "run this as root" ),
+    ( None, { "STUB_SEAT_HOME" : "/no/such/home" }, "no home of" ),
+    ( None, { "LUPIN_VM_EXPERIMENT_DIR" : "/no/such/folder" }, "no checkout at" ),
+    ( "link", {}, "is a link" ),
+] )
+def test_it_refuses_and_says_why( vm, breaks, extra, why ):
+    if breaks:
+        ( vm.tmp / "seat/runs" ).rename( vm.tmp / "elsewhere" )
+        ( vm.tmp / "seat/runs" ).symlink_to( vm.tmp / "elsewhere" )
+    done = vm( **extra )
+    assert done.returncode == 3 and why in done.stderr, done.stderr
+    assert ( vm.tmp / "seat/rights-clone" ).is_dir()
+
+
+@pytest.fixture
+def seat( tmp_path ):
+    """Lay out a checkout, a tree root, a bundle and a home for the check."""
+    paths = { "home" : tmp_path / "home", "checkout" : tmp_path / "lupin", "root" : tmp_path / "test-trees", "bundle" : tmp_path / "wip.bundle" }
+    for folder in ( paths[ "home" ], paths[ "checkout" ] / "src/lupin_mcp", paths[ "root" ] ): folder.mkdir( parents=True )
+    return paths
+
+
+def answer( seat, run_id="run1" ):
+    """Run the check and return ( what it wrote, its refusal )."""
+    sink = io.BytesIO()
+    try:
+        wrapper.locked( seat[ "home" ], run_id, None, sink, checkout=seat[ "checkout" ], root=seat[ "root" ], bundle=seat[ "bundle" ] )
+    except wrapper.Refused as refusal:
+        return sink.getvalue(), str( refusal )
+    return sink.getvalue(), ""
+
+
+def test_with_nothing_open_the_check_answers_locked( seat ):
+    for name in ( "run1-1", "run1-23" ): ( seat[ "root" ] / name ).mkdir()
+    ( seat[ "home" ] / "runs" / "run1" ).mkdir( parents=True )
+    assert answer( seat ) == ( b"LOCKED\n", "" )
+
+
+@pytest.mark.parametrize( "place, name", [
+    ( "checkout", ".git/" ), ( "checkout", "src/lupin_app/static/" ), ( "checkout", "src/tests/" ), ( "checkout", "io/" ),
+    ( "checkout", "src/docs/shot.webp" ), ( "bundle", "" ), ( "home", "rights-clone/" ), ( "home", "runs/pilot-a/" ),
+    ( "root", "old-1/" ), ( "root", "run10-1/" ), ( "root", "run1-x/" ),
+] )
+def test_each_thing_a_run_must_not_read_fails_the_check_by_name_until_it_is_closed( seat, place, name ):
+    path = seat[ place ] / name.rstrip( "/" ) if name else seat[ place ]
+    if name.endswith( "/" ): path.mkdir( parents=True )
+    else:
+        path.parent.mkdir( parents=True, exist_ok=True ); path.write_text( "x" )
+    wrote, refusal = answer( seat )
+    assert wrote == b"" and "read 1 path(s)" in refusal and str( path ) in refusal
+    path.chmod( 0 )
+    try:
+        assert answer( seat ) == ( b"LOCKED\n", "" )
+    finally:
+        path.chmod( 0o755 )
+
+
+def test_a_check_that_cannot_see_the_server_folder_proves_nothing( seat ):
+    ( seat[ "checkout" ] / "src/lupin_mcp" ).rmdir()
+    assert "proves nothing" in answer( seat )[ 1 ]
+
+
+def test_the_refusal_counts_all_and_names_only_the_first_ten( seat ):
+    for n in range( 12 ): ( seat[ "root" ] / f"old-{n:02d}" ).mkdir()
+    refusal = answer( seat )[ 1 ]
+    assert "read 12 path(s)" in refusal and "old-09" in refusal and "old-10" not in refusal
+
+
+def test_the_verb_is_offered_with_one_argument():
+    assert wrapper.VERBS[ "locked" ] == ( wrapper.locked, 1 )
+
+
+def client( script ):
+    """A client whose wrapper is the given program."""
+    return seat_client.SeatClient( command=( sys.executable, "-I", "-c", script ) )
+
+
+def test_the_client_accepts_only_the_locked_answer():
+    client( "import sys; assert sys.argv[ 1: ] == [ 'locked', 'run1' ]; print( 'LOCKED' )" ).locked( "run1" )
+    for script in ( "print( 'yes' )", "import sys; sys.exit( 2 )" ):
+        with pytest.raises( err.HarnessError ) as caught:
+            client( script ).locked( "run1" )
+        assert caught.value.code == err.SEAT_WRAPPER

@@ -80,7 +80,7 @@ class Child:
         self.errors.write( said.getvalue().encode( "utf-8" ) )
         self.stdout = io.BytesIO( sink.getvalue() )
 
-    def wait( self ):
+    def wait( self, timeout=None ):
         """Return the wrapper's exit code."""
         return self.code
 
@@ -125,13 +125,19 @@ def vm( tmp_path, monkeypatch ):
     monkeypatch.setattr( seat_wrapper, "run_fleet", run_fleet )
     nothing = types.SimpleNamespace( returncode = 1, stdout = "", stderr = "" )
     stop    = functools.partial( seat_wrapper.stop_all, find=lambda uid, keep : [], kill=lambda *a : None, run=lambda *a, **k : nothing, linger=root / "linger", caller=lambda : "lupin-seat" )
-    verbs   = dict( seat_wrapper.VERBS, **{ "stop-all" : ( stop, 1 ) } )
+    ( root / "harness-clone" / "src" / "lupin_mcp" ).mkdir( parents=True )
+    locked  = functools.partial( seat_wrapper.locked, checkout=root / "harness-clone", root=root / "trees", bundle=root / "no-bundle" )
+    verbs   = dict( seat_wrapper.VERBS, **{ "stop-all" : ( stop, 1 ), "locked" : ( locked, 1 ) } )
     calls   = []
 
     def popen( argv, stdin=None, stdout=None, stderr=None ):
         """Start the wrapper's verb in this process, and remember which verb it was."""
         calls.append( argv[ 1 ] )
-        return Child( verbs, home, argv[ 1: ], stderr )
+        child = Child( verbs, home, argv[ 1: ], stderr )
+        if stdin == subprocess.DEVNULL:    # a verb that only reads: it runs at once and writes to the given file
+            child._run()
+            stdout.write( child.stdout.read() )
+        return child
 
     def run( argv, **kwargs ):
         """Answer systemctl as a manager that starts and stops."""
@@ -162,7 +168,7 @@ def test_a_dry_run_through_main_gives_the_seat_account_its_tree_and_profile_for_
     assert driver.main( argv_of( repo, "--dry-run", arm=arms.ARM_NOTHING ), factory=factory ) == driver.EXIT_DONE
     answers = json.loads( capsys.readouterr().out )
     assert { surface : answers[ surface ] for surface in arms.SURFACES } == { surface : False for surface in arms.SURFACES }
-    assert vm.calls[ 0 ] == "put-start" and vm.calls.count( "probe" ) == len( arms.SURFACES ) and vm.calls.index( "stop-all" ) > vm.calls.index( "probe" )
+    assert vm.calls[ :2 ] == [ "locked", "put-start" ] and vm.calls.count( "probe" ) == len( arms.SURFACES ) and vm.calls.index( "stop-all" ) > vm.calls.index( "probe" )
     with opened( vm.home ):
         assert ( vm.home / "runs" / "run1" / "tree" / ".git" ).is_dir() and not os.path.exists( vm.profiles / "run1.json" )
         assert not ( vm.home / "stray.txt" ).exists() and ( vm.home / ".claude" / ".credentials.json" ).is_file()
@@ -187,7 +193,7 @@ def test_run_one_reaches_the_first_slice_with_the_profile_written_once_before_th
         raise ReachedFirstSlice()
     ports.session.work = first_slice
     with pytest.raises( ReachedFirstSlice ): harness.run_one( spec, ports )
-    assert vm.calls[ 0 ] == "put-start" and vm.calls.count( "probe" ) == len( arms.SURFACES ) and vm.calls[ -1 ] != "start"
+    assert vm.calls[ :2 ] == [ "locked", "put-start" ] and vm.calls.count( "probe" ) == len( arms.SURFACES ) and vm.calls[ -1 ] != "start"
     with opened( vm.home ): assert ( vm.home / "runs" / "run1" / "tree" ).is_dir()
     assert seen[ "profile" ] == os.stat( vm.profiles / "run1.json" ).st_mtime_ns
     profile = json.loads( ( vm.profiles / "run1.json" ).read_text() )
@@ -355,5 +361,5 @@ def test_one_whole_short_run_through_the_seat_account_never_has_the_harness_look
     result = harness.run_one( spec, ports )
     assert ( result[ "stop" ], result[ "passing_tests" ] ) == ( harness.STOP_ALL_PASS, 4 )
     assert crew.woken == 2 and crew.readies == 3 and not crew.alive                    # the second wake asks for the final review
-    assert vm.calls[ 0 ] == "put-start" and "stop-all" in vm.calls and vm.calls.index( "stop-all" ) < len( vm.calls ) - 1
+    assert vm.calls[ :2 ] == [ "locked", "put-start" ] and "stop-all" in vm.calls and vm.calls.index( "stop-all" ) < len( vm.calls ) - 1
     assert { "commits", "build", "test", "seats", "wake", "dismiss", "transcript" } <= set( vm.calls )

@@ -133,6 +133,11 @@ BRIEFS          = {
 
 # The tool arguments that say what a call runs or opens; a file's written contents are not among them.
 SECRET_ARGUMENTS = ( "command", "file_path", "path", "pattern", "notebook_path" )
+# The routes to the web client a run cannot be cut off from: the VM's own checkout and the dev server's port.
+ROUTE_ARGUMENTS  = SECRET_ARGUMENTS + ( "url", )
+OPEN_ROUTES      = { "/mnt/lupin-data/lupin" : re.compile( r"/mnt/lupin-data/lupin(?![\w-])" ),
+                     "port 7999"             : re.compile( r"(?::|\bport[ =]+)7999(?!\d)" ) }
+ROUTE_CHARS      = 200
 
 
 def probe_prompt( surface, nonce=None ):
@@ -778,6 +783,27 @@ class FleetSessions:
                 given = block.get( "input", {} )
                 found = next( filter( None, ( pattern.search( str( given.get( name, "" ) ) ) for name in SECRET_ARGUMENTS ) ), None )
                 if found: calls.append( { "seat" : seat, "tool" : block.get( "name" ), "path" : found.group( 0 ) } )
+        return { "calls" : calls, "unread_seats" : unread }
+
+    def find_route_reads( self ):
+        """
+        List the seats' tool calls that name a route the run cannot close.
+
+        Ensures:
+            - returns { calls, unread_seats }; calls holds one { seat, tool, route, text } for each route a tool call's
+              command, path or url argument names, and text is that argument, cut to ROUTE_CHARS
+            - unread_seats counts the seats whose transcript gave nothing, about which an empty list says nothing
+            - a seat can reach either route by text this does not match, so an empty list is not proof that none did
+        """
+        calls, unread = [], 0
+        for seat, where in self.transcripts.items():
+            events  = list( self.read_events( where ) )
+            unread += not events
+            for block in blocks_of( events, "tool_use" ):
+                given = block.get( "input", {} )
+                for route, pattern in OPEN_ROUTES.items():
+                    text = next( ( str( given[ name ] ) for name in ROUTE_ARGUMENTS if pattern.search( str( given.get( name, "" ) ) ) ), None )
+                    if text is not None: calls.append( { "seat" : seat, "tool" : block.get( "name" ), "route" : route, "text" : text[ :ROUTE_CHARS ] } )
         return { "calls" : calls, "unread_seats" : unread }
 
     def close( self ):

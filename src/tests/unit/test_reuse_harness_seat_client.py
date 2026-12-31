@@ -56,7 +56,7 @@ def test_the_default_command_is_the_wrapper_run_as_the_seat_account_through_sudo
 
 
 def test_every_verb_has_a_size_limit_and_a_time_limit():
-    assert set( seat_client.LIMITS ) == set( seat_client.SECONDS ) == { "put-start", "commits", "transcript", "usage", "stop-all", "test", "build", "start", "seats", "wake", "dismiss", "probe" }
+    assert set( seat_client.LIMITS ) == set( seat_client.SECONDS ) == { "put-start", "commits", "transcript", "usage", "stop-all", "test", "build", "start", "seats", "wake", "dismiss", "probe", "locked" }
 
 
 def test_the_verb_and_its_arguments_follow_the_command_and_the_input_goes_to_stdin_and_the_output_comes_back():

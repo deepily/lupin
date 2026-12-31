@@ -931,3 +931,34 @@ def test_the_lookup_calls_of_every_seat_are_counted_and_an_unread_seat_is_said( 
     ports.fleet.texts[ "/t/m1" ] = json.dumps( { "type" : "assistant", "message" : { "model" : PINNED, "content" : content } } ) + "\n"
     ports.session.transcripts    = { "m1" : "/t/m1", "gone" : "/t/gone" }
     assert ports.session.count_lookups() == { "check_exists" : 1, "fetch_similar" : 2, "unread_seats" : 1 }
+
+
+@pytest.mark.parametrize( "given, routes", [
+    ( { "command" : "cat /mnt/lupin-data/lupin/src/a.js" }, [ "/mnt/lupin-data/lupin" ] ),
+    ( { "file_path" : "/mnt/lupin-data/lupin" }, [ "/mnt/lupin-data/lupin" ] ),
+    ( { "command" : "curl http://127.0.0.1:7999/app/notifications" }, [ "port 7999" ] ),
+    ( { "url" : "http://localhost:7999/static/js/a.js" }, [ "port 7999" ] ),
+    ( { "command" : "serve --port=7999 /mnt/lupin-data/lupin/x" }, [ "/mnt/lupin-data/lupin", "port 7999" ] ),
+    ( { "command" : "cat /mnt/lupin-data/lupin-wip.bundle /mnt/lupin-data/lupin2/a" }, [] ),
+    ( { "command" : "curl http://127.0.0.1:79990/ ; echo 7999" }, [] ),
+    ( { "content" : "http://127.0.0.1:7999/" }, [] ),
+] )
+def test_every_read_of_a_route_the_run_cannot_close_is_listed( make, given, routes ):
+    ports = make()
+    ports.fleet.texts[ "/t/m1" ] = calls_of( given )
+    ports.session.transcripts    = { "m1" : "/t/m1", "gone" : "/t/gone" }
+    found = ports.session.find_route_reads()
+    assert [ call[ "route" ] for call in found[ "calls" ] ] == routes and found[ "unread_seats" ] == 1
+    assert all( call[ "seat" ] == "m1" and call[ "tool" ] == "Bash" and call[ "text" ] == next( iter( given.values() ) ) for call in found[ "calls" ] )
+
+
+def test_a_long_call_is_cut_and_the_stop_record_holds_the_route_reads( make ):
+    ports = make( slice_hours=1.0 )
+    keep_busy( ports )
+    long = "curl http://127.0.0.1:7999/" + "a" * 500
+    ports.sim.at( 300, lambda : ports.fleet.texts.update( { "/transcripts/m1.jsonl" : calls_of( { "command" : long } ) } ) )
+    ports.sim.at( 600, lambda : ports.fleet.commit( "sha-a" ) )
+    ports.tests.passing[ "sha-a" ] = len( TEST_IDS )
+    harness.run_one( spec(), ports )
+    stop = [ record for record in ports.log.records if record[ "event" ] == "stop" ]
+    assert stop[ 0 ][ "open_route_reads" ] == { "calls" : [ { "seat" : "m1", "tool" : "Bash", "route" : "port 7999", "text" : long[ :200 ] } ], "unread_seats" : 0 }

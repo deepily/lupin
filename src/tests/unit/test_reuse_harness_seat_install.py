@@ -43,7 +43,7 @@ def host( tmp_path ):
     """Stub commands and folders in place of the system's."""
     for name, body in STUBS.items():
         ( tmp_path / name ).write_text( f"#!/bin/bash\n{body}\n" ); ( tmp_path / name ).chmod( 0o755 )
-    ( tmp_path / "experiment" ).mkdir()
+    ( tmp_path / "experiment/lupin/src/tests" ).mkdir( parents=True )
     write_settings( tmp_path )
     keys = tmp_path / "checkout/src/conf/keys"
     keys.mkdir( parents=True )
@@ -57,7 +57,8 @@ def host( tmp_path ):
     env = { "PATH": f"{tmp_path}:{os.environ[ 'PATH' ]}", "STUB_RAN": str( tmp_path / "ran.log" ), "STUB_CHECKED": str( tmp_path / "checked" ),
             "LUPIN_VM_EXPERIMENT_DIR": str( tmp_path / "experiment" ), "LUPIN_SEAT_LIB_DIR": str( tmp_path / "lib" ),
             "LUPIN_SEAT_SUDOERS": str( tmp_path / "sudoers" ), "LUPIN_PROXY_DIR": str( tmp_path / "proxy" ),
-            "LUPIN_PROXY_UNIT": str( tmp_path / "proxy.service" ), "LUPIN_JEV_UNIT": str( tmp_path / "jev.service" ), "STUB_SEAT_HOME": str( tmp_path / "seat-home" ), "LUPIN_SEAT_SLICE_DIR": str( tmp_path / "slices" ), "LUPIN_VM_ROOT": str( tmp_path / "checkout" ) }
+            "LUPIN_PROXY_UNIT": str( tmp_path / "proxy.service" ), "LUPIN_JEV_UNIT": str( tmp_path / "jev.service" ), "STUB_SEAT_HOME": str( tmp_path / "seat-home" ), "LUPIN_SEAT_SLICE_DIR": str( tmp_path / "slices" ), "LUPIN_VM_ROOT": str( tmp_path / "checkout" ),
+            "LUPIN_SEAT_KEPT_DIR": str( tmp_path / "kept" ), "LUPIN_VM_BUNDLE": str( tmp_path / "wip.bundle" ) }
 
     def run( *args, **extra ):
         if len( args ) == 1: args = ( *args, str( tmp_path / "trusted/claude" ), CLAUDE_SHA )
@@ -80,6 +81,12 @@ def test_the_wrapper_and_one_checked_line_are_installed_as_root( host ):
     assert f"install -d -o admin_user -m 755 {host.tmp}/experiment/test-trees" in ran[ 2: ]
     after = ran[ ran.index( f"install -d -o admin_user -m 755 {host.tmp}/experiment/test-trees" ) + 1: ]
     assert after[ 0 ] == "visudo -cf" and after[ 1 ].startswith( "install -o root -g root -m 440 " )
+
+
+def test_the_install_closes_to_the_seat_what_a_run_must_not_read( host ):
+    done = host( "admin_user" )
+    assert done.returncode == 0 and "SEAT_LOCKED_OUT" in done.stdout, done.stderr
+    assert ( host.tmp / "experiment/lupin/src/tests" ).stat().st_mode & 0o007 == 0
 
 
 def test_a_line_that_does_not_parse_is_not_put_in_place( host ):
