@@ -11,7 +11,7 @@ pins:
   - src.lupin_app.static.js.multiplexer.render.HoldingAreaRenderer.planButtonId@e10e89d967
   - src.lupin_app.static.js.multiplexer.render.HoldingAreaRenderer.createHoldingAreaRenderer@1d5f9a6644
   - src.lupin_app.static.js.multiplexer.render.TaskListRenderer.createTaskListRenderer@f4640f460f
-  - src.lupin_app.static.js.multiplexer.render.JobsPaneRenderer.JobsPaneRendererImpl@c066e9edb3
+  - src.lupin_app.static.js.multiplexer.render.JobsPaneRenderer.JobsPaneRendererImpl@13902d8663
   - src.lupin_app.static.js.multiplexer.render.JobsPaneRenderer.historyWindowLabel@9fc5b246a7
   - src.lupin_app.static.js.multiplexer.render.JobsPaneRenderer.deriveErrorMessage@58879229f0
 ---
@@ -28,7 +28,7 @@ These six renderers paint the Epic Board, Finished Tasks, Fleet Status, Holding 
 - `buildSizeCapControls` builds the fleet cap slider and skeleton crew switch once. Each stays hidden until its own values arrive and re-hides on a bad payload.
 - `createFinishedTasksRenderer` builds the Finished Tasks pane from `store_finished_tasks_changed`, with pills for statuses. Only `done` is shown by default.
 - `readShown` and `writeShown` load and save the shown statuses in storage. A `null` storage means no persistence, and a throwing storage falls back to the default or is ignored.
-- `JobsPaneRendererImpl` paints the Jobs pane from `store_jobs_changed`. Deleting a card removes it at once, calls the history or queue endpoint by bucket, and treats a 404 as success.
+- `JobsPaneRendererImpl` paints the Jobs pane from `store_jobs_changed`. Deleting a card removes it at once, calls the history or queue endpoint by bucket, and treats a 404 as success. An opened card prints its times in the app zone.
 - `deriveErrorMessage` turns a failed delete into "Delete failed (HTTP n)", "Delete failed: message" or plain "Delete failed". `historyWindowLabel` returns "all time" or "last N day(s)" for confirmation text.
 
 ## How the parts work together
