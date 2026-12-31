@@ -170,6 +170,7 @@ def test_the_arms_with_the_tools_keep_every_mention_outside_the_removed_records(
     tracked = git_in( path, "ls-tree", "-r", "--name-only", real[ "head" ] ).splitlines()
     start   = arms.start_of( arm )
     removed = set( start_tree.removed_paths( tracked, start[ "remove_paths" ], start[ "start" ][ "spared" ] ) )
+    removed |= set( git_in( path, "cat-file", "blob", worktree.REMOVED_REF ).splitlines() )
     before  = { name : number for name, number in grep( path, real[ "head" ], arms.TOOL_WORDS, count=True ).items() if name not in removed }
     assert before and grep( path, "HEAD", arms.TOOL_WORDS, count=True ) == before
     assert os.path.lexists( os.path.join( path, arms.SKILL_PATH ) )
@@ -179,3 +180,23 @@ def test_the_arms_with_the_tools_keep_every_mention_outside_the_removed_records(
 def test_the_four_start_commits_differ_only_between_the_arm_without_the_tools_and_the_rest( real ):
     trees = { arm : git_in( path, "rev-parse", "HEAD^{tree}" ).strip() for arm, path in real[ "paths" ].items() }
     assert trees[ arms.ARM_EVERYTHING ] == trees[ arms.ARM_PLANNING ] == trees[ arms.ARM_TEAM ] != trees[ arms.ARM_NOTHING ]
+
+
+@pytest.mark.census
+@pytest.mark.parametrize( "arm", arms.ARMS )
+def test_no_arm_keeps_a_test_or_a_page_about_the_current_client( real, arm ):
+    path    = real[ "paths" ][ arm ]
+    tracked = git_in( path, "ls-tree", "-r", "--name-only", real[ "head" ] ).splitlines()
+    kept    = set( git_in( path, "ls-files" ).splitlines() )
+    client  = [ name for name in kept if name.startswith( worktree.CLIENT_ROOT + "/" ) ]
+    assert sorted( client ) == sorted( f"{worktree.CLIENT_ROOT}/{name}" for name in worktree.HOST_FILES )
+    for entry in start_tree.CLIENT_PATHS:
+        assert any( start_tree.matches( name, entry ) for name in tracked ), f"{entry} matches nothing, so it is stale"
+        assert not any( start_tree.matches( name, entry ) for name in kept ), entry
+    removed = git_in( path, "cat-file", "blob", worktree.REMOVED_REF ).splitlines()
+    assert start_tree.media_files( tracked ) and start_tree.media_files( kept ) == []
+    assert not any( name.startswith( ( "io/test-suite/", "io/phase2/" ) ) for name in kept )
+    assert removed and not set( removed ) & kept and any( name.startswith( start_tree.CAPABILITY_DIR ) for name in removed )
+    for name in ( "src/tests/unit/test_tasks_router.py", "src/tests/unit/test_multiplexer_route_liveness.py", "src/tests/experiment_acceptance/test_queue.py",
+                  "src/docs/websocket-architecture.md", "src/docs/rest-api-reference.md", "src/cosa/rest/routers/notifications.py" ):
+        assert name in kept, name

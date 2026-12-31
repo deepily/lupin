@@ -2,9 +2,11 @@
 Measure the unit tests a run's starting tree reddens, and write the run's deselect list.
 
 The start tree removes the client, the records and, in one arm, the reuse tools. Tests of those parts then fail for every seat.
-The list is measured, never typed. The unit tier runs twice in each arm's start tree and twice in a plain tree at the same commit.
-A test is listed when it fails in an arm on both runs and passes in the plain tree on both.
-So a flaky test never makes the list.
+The list is measured, never typed. The unit tier runs twice in each arm's start tree.
+Then the files of the tests that were red there run twice in a plain tree at the same commit.
+A test is listed when it fails in an arm on both runs and passes in that plain tree on both.
+So a test that is flaky in a start tree never makes the list.
+The plain tree never runs the whole tier, so a test that fails only in a full plain run could now be listed.
 The union over the arms is listed, so every arm leaves out the same tests.
 
 Run it with: python -m lupin_mcp.reuse_harness.start_reds --repo-root <checkout> --data-root <folder> --frozen-sha <sha>
@@ -28,7 +30,7 @@ ROOT_TOKEN   = "<ROOT>"
 RUNS         = 2
 
 # The causes, in the order their paths are put back. A test that turns green at a step is counted under it.
-CAUSES = ( ( "client",  ( worktree.CLIENT_ROOT, ) ),
+CAUSES = ( ( "client",  ( worktree.CLIENT_ROOT, ) + start_tree.CLIENT_PATHS ),
            ( "records", start_tree.RECORD_PATHS ),
            ( "harness", start_tree.EXPERIMENT_PATHS ),
            ( "tools",   arms.NO_TOOLS_PATHS ) )
@@ -177,6 +179,7 @@ def run_some( tree, report, ids, runner=commands.run_command, environ=None ):
         - HarnessError TESTS_NOT_RUN when pytest did not finish with a pass or fail code, or wrote no report
     """
     env   = dict( os.environ if environ is None else environ, LUPIN_ROOT=tree, PYTHONPATH=f"{tree}/src" )
+    env.setdefault( "LUPIN_UNIT_NETWORK", "block" )    # as the tier's runner sets it
     files = sorted( { name.split( "::", 1 )[ 0 ] for name in ids if os.path.isfile( os.path.join( tree, name.split( "::", 1 )[ 0 ] ) ) } )
     command = [ f"{tree}/.venv/bin/python", "-m", "pytest", *files, "-n", "4" ]
     return reported_reds( command, tree, report, env, runner, "the rerun in" ) & set( ids )
@@ -184,14 +187,15 @@ def run_some( tree, report, ids, runner=commands.run_command, environ=None ):
 
 def measure( trees_port, sha, data_root, tier=run_tier, count=causes_of, rerun=run_some ):
     """
-    Cut the trees, run the unit tier and write the list of the commit.
+    Cut the trees, run the unit tier in the start trees and write the list of the commit.
 
     Requires:
         - trees_port is a worktree.Worktrees of the checkout; sha is a full commit sha; data_root is a folder
 
     Ensures:
-        - one plain tree and one start tree per arm of FIRST_PAIR are cut; the other arms have the first one's tree
-        - the unit tier runs twice in each
+        - one start tree per arm of FIRST_PAIR is cut, and the unit tier runs twice in each; the other arms have the first one's tree
+        - the files of every test red in any of those runs then run twice in a plain tree; with none red, no plain tree is cut
+        - a test that fails only in a full plain run could be listed, since the plain tree runs only those files
         - writes list_path( data_root, sha ) with frozen_sha, ids, counts by cause, per_arm and the unsettled ids, and returns that dict
         - per_arm counts, by arm label, the listed ids red on every run of that arm
         - every tree it cut is removed, on every exit
@@ -203,14 +207,17 @@ def measure( trees_port, sha, data_root, tier=run_tier, count=causes_of, rerun=r
     report = os.path.join( data_root, "start-reds-report.xml" )
     cut    = []
     try:
-        control = trees_port.create_plain( f"start-reds-control", sha )
-        cut.append( control )
-        control_runs = [ tier( control, report ) for _ in range( RUNS ) ]
         trees, arm_runs = {}, {}
         for arm in arms.FIRST_PAIR:
             trees[ arm ] = trees_port.create( f"start-reds-{arms.ARM_LABELS[ arm ]}", sha, **arms.start_of( arm ) )
             cut.append( trees[ arm ] )
             arm_runs[ arm ] = [ tier( trees[ arm ], report ) for _ in range( RUNS ) ]
+        red          = sorted( set().union( *[ one for runs in arm_runs.values() for one in runs ] ) )
+        control_runs = [ set() ] * RUNS
+        if red:
+            control = trees_port.create_plain( "start-reds-control", sha )
+            cut.append( control )
+            control_runs = [ rerun( control, report, red ) for _ in range( RUNS ) ]
         ids, unsettled = settled( arm_runs, control_runs )
         per_arm = { arms.ARM_LABELS[ arm ] : len( set.intersection( *runs ).intersection( ids ) ) for arm, runs in arm_runs.items() }
         found = { "frozen_sha" : sha, "ids" : ids, "per_arm" : per_arm, "counts" : count( ids, trees, sha, report, rerun ), "unsettled" : unsettled }

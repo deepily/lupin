@@ -101,6 +101,7 @@ def test_a_rerun_takes_only_the_files_that_exist_and_only_the_asked_ids( tmp_pat
     got = start_reds.run_some( str( tmp_path ), str( tmp_path / "r.xml" ), { "a.py::test_x", "a.py::test_y", "gone.py::test_z" }, runner=runner, environ={} )
     argv = runner.calls[ 0 ][ 0 ]
     assert got == { "a.py::test_x" } and argv[ 3 ] == "a.py" and "gone.py" not in argv
+    assert runner.calls[ 0 ][ 1 ][ "LUPIN_UNIT_NETWORK" ] == "block"
 
 
 def test_restore_puts_back_the_files_under_an_entry_and_nothing_else( tmp_path ):
@@ -149,15 +150,17 @@ def test_the_measurement_runs_each_tree_twice_and_writes_the_list_of_the_commit(
     trees, runs = Trees(), []
     def tier( tree, report_path ):
         runs.append( tree )
-        if tree == "start-reds-control": return set()
         return { "f::shared" } if tree.endswith( arms.ARM_LABELS[ arms.ARM_EVERYTHING ] ) else { "f::shared", "f::second" }
-    got = start_reds.measure( trees, SHA, str( tmp_path / "data" ), tier=tier, count=lambda ids, *rest: { "other" : len( ids ) }, rerun=None )
+    def rerun( tree, report_path, ids ):
+        runs.append( ( tree, tuple( ids ) ) )
+        return set()
+    got = start_reds.measure( trees, SHA, str( tmp_path / "data" ), tier=tier, count=lambda ids, *rest: { "other" : len( ids ) }, rerun=rerun )
     first, second = ( arms.ARM_LABELS[ arm ] for arm in arms.FIRST_PAIR )
     assert got == { "frozen_sha" : SHA, "ids" : [ "f::second", "f::shared" ], "per_arm" : { first : 1, second : 2 }, "counts" : { "other" : 2 }, "unsettled" : [] }
     assert json.loads( pathlib.Path( start_reds.list_path( str( tmp_path / "data" ), SHA ) ).read_text() ) == got
     arm_trees = [ f"start-reds-{arms.ARM_LABELS[ arm ]}" for arm in arms.FIRST_PAIR ]
-    assert runs == [ "start-reds-control" ] * 2 + [ name for name in arm_trees for _ in range( 2 ) ]
-    assert trees.removed == [ "start-reds-control", *arm_trees ]
+    assert runs == [ name for name in arm_trees for _ in range( 2 ) ] + [ ( "start-reds-control", ( "f::second", "f::shared" ) ) ] * 2
+    assert trees.removed == [ *arm_trees, "start-reds-control" ]
     assert [ remove for _, remove in trees.cut ] == [ arms.start_of( arm )[ "remove_paths" ] for arm in arms.FIRST_PAIR ]
 
 
@@ -165,7 +168,19 @@ def test_the_trees_are_removed_when_a_run_fails( tmp_path ):
     trees = Trees()
     def tier( tree, report_path ): raise err.HarnessError( err.TESTS_NOT_RUN, "x" )
     assert code_of( lambda: start_reds.measure( trees, SHA, str( tmp_path ), tier=tier ) ) == err.TESTS_NOT_RUN
-    assert trees.removed == [ "start-reds-control" ]
+    assert trees.removed == [ f"start-reds-{arms.ARM_LABELS[ arms.FIRST_PAIR[ 0 ] ]}" ] and trees.plain == []
+
+
+def test_a_test_that_fails_in_the_plain_tree_too_is_left_out( tmp_path ):
+    got = start_reds.measure( Trees(), SHA, str( tmp_path ), tier=lambda tree, path: { "f::theirs", "f::broken" },
+                              count=lambda ids, *rest: {}, rerun=lambda tree, path, ids: { "f::broken" } )
+    assert got[ "ids" ] == [ "f::theirs" ]
+
+
+def test_with_nothing_red_in_the_start_trees_no_plain_tree_is_cut( tmp_path ):
+    trees = Trees()
+    got   = start_reds.measure( trees, SHA, str( tmp_path ), tier=lambda tree, path: set(), count=lambda ids, *rest: {}, rerun=None )
+    assert got[ "ids" ] == [] and trees.plain == []
 
 
 @pytest.mark.parametrize( "text", [ None, "{", '{"ids": []}', "[]", json.dumps( { "frozen_sha" : "b" * 40, "ids" : [] } ) ] )

@@ -104,7 +104,7 @@ def start_of( arm ):
 
     Ensures:
         - returns { remove_paths, start }; start is { spared, scrub, checks }, and each check is { search, keep }
-        - every arm removes start_tree's records and experiment paths, spares the command runner, scrubs the experiment words,
+        - every arm removes start_tree's records, experiment paths and client paths, spares the command runner, scrubs the experiment words,
           and checks that only EXPERIMENT_KEEP names them
         - the arm without the tools also removes NO_TOOLS_PATHS, scrubs TOOL_SCRUB, and checks that only TOOL_KEEP names TOOL_WORDS
         - the arms with the tools differ in nothing here
@@ -114,7 +114,7 @@ def start_of( arm ):
         - HarnessError BAD_ARM if arm names none of the four
     """
     check_arm( arm )
-    remove = list( start_tree.RECORD_PATHS + start_tree.EXPERIMENT_PATHS )
+    remove = list( start_tree.RECORD_PATHS + start_tree.EXPERIMENT_PATHS + start_tree.CLIENT_PATHS )
     start  = { "spared" : list( start_tree.SPARED_PATHS ), "scrub" : list( start_tree.EXPERIMENT_WORDS ),
                "checks" : [ { "search" : list( start_tree.EXPERIMENT_WORDS ), "keep" : list( start_tree.EXPERIMENT_KEEP ) } ] }
     if not SHAPES[ arm ][ "tools" ]:

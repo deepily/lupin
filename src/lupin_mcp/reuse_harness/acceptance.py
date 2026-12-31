@@ -19,7 +19,7 @@ from lupin_mcp.reuse_harness import commands
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness.freeze import TEST_DIR
 from lupin_mcp.reuse_harness.start_tree import NOTES_DIR, matches
-from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT, FROZEN_REF, START_REF
+from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT, FROZEN_REF, REMOVED_REF, START_REF
 
 # A run may change the client folder and nothing else (plan 3, section 7.2, ground rule 2), and write notes in one folder (section 13.3).
 # The rule is the whole tree, not a list of files.
@@ -117,9 +117,17 @@ class Acceptance:
         if len( chain ) != 1: raise err.HarnessError( err.TESTS_TAMPERED, f"the start commit {start} has a parent, {chain[ 1 ]}" )
         if frozen != self.commit: raise err.HarnessError( err.TESTS_TAMPERED, f"the tree was cut from {frozen}, not from {self.commit}" )
         deleted = pool_builder.run_git( path, [ "diff", "--name-only", "--no-renames", "--diff-filter=D", self.commit, start ] ).decode( "utf-8" ).splitlines()
-        stray   = [ name for name in deleted if not self._in_client( name ) and not any( matches( name, entry ) for entry in self.removed ) ]
+        listed  = self._listed_removals( path )
+        stray   = [ name for name in deleted if not self._in_client( name ) and name not in listed and not any( matches( name, entry ) for entry in self.removed ) ]
         if stray: raise err.HarnessError( err.TESTS_TAMPERED, f"the start commit {start} deletes paths the arm did not remove: {sorted( stray )[ :TAIL ]}" )
         return start
+
+    def _listed_removals( self, path ):
+        """Return the paths removed by their content; none when the tree names no list."""
+        try:
+            return set( pool_builder.run_git( path, [ "cat-file", "blob", REMOVED_REF ] ).decode( "utf-8" ).splitlines() )
+        except RuntimeError:
+            return set()
 
     def _in_client( self, name ):
         """Say whether a path is in the client folder."""
