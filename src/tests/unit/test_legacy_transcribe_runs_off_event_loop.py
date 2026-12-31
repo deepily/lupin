@@ -3,6 +3,7 @@ The legacy WAV and MP3 transcribe routes must transcribe off the event-loop thre
 
 Both routes are async. Calling the provider directly there blocked every other request.
 The v2 routes already use the threadpool, and a fake provider records its thread here.
+The MP3 route's flow call is held to the same rule, because a card it asks is answered on that loop.
 """
 
 import base64
@@ -79,3 +80,32 @@ async def test_mp3_route_transcribes_off_the_event_loop_thread( tmp_path ):
 
     assert provider.thread_id is not None, "the fake provider must have been called"
     assert provider.thread_id != loop_tid, "transcribe ran on the event-loop thread"
+
+
+@pytest.mark.asyncio
+async def test_mp3_route_asks_the_flow_off_the_event_loop_thread( tmp_path ):
+    from cosa.rest.routers.speech import upload_and_transcribe_mp3_file
+
+    seen    = []
+    flow    = MagicMock()
+    flow.ask = lambda **kw: seen.append( threading.get_ident() ) or { "answer": "ok" }
+    request = MagicMock()
+    request.body = AsyncMock( return_value=base64.b64encode( b"fake-mp3" ) )
+    munger  = MagicMock()
+    munger.is_agent.return_value = True
+    munger.transcription         = "explainer"
+    munger.get_jsons.return_value = "{}"
+
+    with patch( "cosa.rest.routers.speech.insert_stt_io_row" ):
+        with patch( "cosa.rest.routers.speech.mmm.MultiModalMunger", return_value=munger ):
+            await upload_and_transcribe_mp3_file(
+                request          = request,
+                whisper_pipeline = None,
+                provider         = _ThreadRecordingProvider(),
+                config_mgr       = _config_mgr( tmp_path ),
+                ask_flow         = flow,
+                current_user     = { "uid": "u1", "email": "t@t.com" },
+            )
+
+    assert len( seen ) == 1, "the flow must have been asked"
+    assert seen[ 0 ] != threading.get_ident(), "ask ran on the event-loop thread"

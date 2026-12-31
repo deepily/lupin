@@ -197,6 +197,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Review**: [**The approved-job door: cascade revision handoff (2026-12-02)**](v0.2.5/2026.12.02-approved-job-door-plan-handoff.md) — row `0e0e1dac`. What the cascaded review of the plan above changed, Rick's R10, the shared-state watch pairs and the task-stub manifest. Pocholo for Mr. Radio.
 
+**Code reuse review**: [**Starting a video process explainer by voice (2026-12-31)**](v0.2.6/2026.12.31-video-explainer-voice-reuse-review.md) — row `1199039d`. Lookups and outcome lines for its five new definitions.
+
 **Code reuse review**: [**The crontab unlisted job check (2026-12-30)**](v0.2.6/2026.12.30-crontab-unlisted-job-check-reuse-review.md) — row `935b652a`. Ruling and search lines for its one new function.
 
 **Code reuse review**: [**Four duplicate-check rows of 14 December (2026-12-14)**](v0.2.6/2026.12.14-duplicate-check-14-dec-reuse-review.md) — rows `1750b77a`, `f7881a65`, `3d64dc53`, `4b47808c`. Ten findings ruled, seven distinct and three extended.
