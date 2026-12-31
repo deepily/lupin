@@ -26,6 +26,7 @@ const LupinAppZone = (() => {
         } catch ( error ) {
             console.error( 'Failed to fetch client config: app_timezone is unset, so times show in UTC:', error );
         }
+        window.LUPIN_ROW_STAMP.setConfiguredZone( zoneName );
     }
 
     /** Return the zone every display uses: the server zone, else UTC. */

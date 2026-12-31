@@ -1514,6 +1514,7 @@ class NotificationsUI {
                 this.TOKEN_REFRESH_DEDUP_WINDOW_MS = config.token_refresh_dedup_window_ms;
                 this.WEBSOCKET_HEARTBEAT_INTERVAL_SECS = config.websocket_heartbeat_interval_secs;
                 this.appTimezone = config.app_timezone || null;
+                window.LUPIN_ROW_STAMP.setConfiguredZone( this.appTimezone );
                 if ( !this.appTimezone ) this.error( "Client config carries no app_timezone: times show in UTC" );
                 this.tfeAutoFixDefault = !!config.test_fix_expediter_auto_fix_enabled;
                 // Row 802c94d3: a finished podcast starts in the Play Here player by itself when this is true.
@@ -9990,7 +9991,7 @@ class NotificationsUI {
     formatJobTimestamp( timestamp ) {
         if ( !timestamp ) return '';
         // No configured zone and no offset in the text: read it as the server's UTC and say so
-        if ( !this.appTimezone && !/(Z|[+-]\d\d:?\d\d)$/.test( timestamp ) ) return window.LUPIN_ROW_STAMP.formatDateTime( timestamp, null );
+        if ( !this.appTimezone && !/(Z|[+-]\d\d:?\d\d)$/.test( timestamp ) ) return window.LUPIN_ROW_STAMP.formatDateTime( timestamp, this.appTimezone );
         // The "2026-01-14 @ 10:30:45 EST" form carries its own offset in the zone letters
         const iso = timestamp.replace( ' @ ', 'T' ).replace( ' EST', '-05:00' ).replace( ' EDT', '-04:00' );
         return window.LUPIN_ROW_STAMP.formatDateTime( iso, this.appTimezone );
@@ -14878,7 +14879,7 @@ class NotificationsUI {
          */
         const el = document.getElementById( "task-list-updated" );
         if ( !el ) return;
-        el.textContent = `updated ${this._formatFleetTimestamp( new Date(), undefined )}`;
+        el.textContent = `updated ${this._formatFleetTimestamp( new Date(), this.appTimezone )}`;
     }
 
     /**
@@ -18340,7 +18341,7 @@ class NotificationsUI {
          */
         const el = document.getElementById( "epic-board-updated" );
         if ( !el ) return;
-        el.textContent = `updated ${this._formatFleetTimestamp( new Date(), undefined )}`;
+        el.textContent = `updated ${this._formatFleetTimestamp( new Date(), this.appTimezone )}`;
     }
 
     /**
@@ -23722,45 +23723,6 @@ class NotificationsUI {
                 toggle.textContent = group.collapsed ? '▶' : '▼';
             }
         }
-    }
-
-    /**
-     * Add a message to a sender card.
-     * @param {string} senderId - Sender ID
-     * @param {object} notification - Notification data
-     * @param {boolean} isResponse - True if user response (right-aligned)
-     */
-    addMessageToSenderCard( senderId, notification, isResponse = false ) {
-        const containerId = `sender-messages-${senderId.replace( /[@.#]/g, '-' )}`;
-        const container = document.getElementById( containerId );
-        if ( !container ) return;
-
-        // Prefer backend-provided time_display (includes timezone abbreviation: "23:10 EST")
-        // Fall back to JavaScript formatting for legacy data
-        let time;
-        if ( notification.time_display ) {
-            time = notification.time_display;
-        } else {
-            const timestamp = new Date( notification.timestamp || Date.now() );
-            time = this._zonedTime( timestamp );
-        }
-
-        // Process message (remove [PREFIX] since we already show project name)
-        let displayMessage = notification.message || '';
-        const prefixMatch = displayMessage.match( /^\[([A-Z]+)\]\s*(.*)$/ );
-        if ( prefixMatch ) {
-            displayMessage = prefixMatch[2];  // Remove prefix
-        }
-
-        const messageDiv = document.createElement( 'div' );
-        messageDiv.className = `sender-message ${isResponse ? 'outgoing' : 'incoming'}`;
-        messageDiv.innerHTML = `
-            <span class="message-time">${time}${isResponse ? ' →' : ''}</span>
-            <span class="message-text">${this.renderMarkdownInline( displayMessage )}</span>
-        `;
-
-        // Prepend to container so newest messages always appear at top
-        container.insertBefore( messageDiv, container.firstChild );
     }
 
     /**

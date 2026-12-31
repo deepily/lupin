@@ -627,3 +627,20 @@ class TestContentNotJustFileTime:
         def broken( *args, **kwargs ): raise FileNotFoundError( "git" )
         monkeypatch.setattr( smc.subprocess, "run", broken )
         assert _census( committed )[ 0 ][ "stale" ] is True
+
+
+def test_format_epoch_uses_the_app_timezone_helper( monkeypatch ):
+    from cosa.config import app_timezone
+    seen = [ ]
+    monkeypatch.setattr( app_timezone, "format_app_time", lambda moment: seen.append( moment ) or "2026.01.01 at 07:00:00" )
+    assert smc.format_epoch( 0 ) == "2026.01.01 at 07:00:00"
+    assert seen[ 0 ].utcoffset().total_seconds() == 0 and seen[ 0 ].timestamp() == 0
+
+
+@pytest.mark.parametrize( "broken", [ "no_root", "no_zone", "no_module" ] )
+def test_format_epoch_says_utc_when_the_zone_cannot_be_read( monkeypatch, broken ):
+    from cosa.config import app_timezone
+    if broken == "no_root"   : monkeypatch.delenv( "LUPIN_ROOT" )
+    if broken == "no_zone"   : monkeypatch.setattr( app_timezone, "format_app_time", lambda moment: moment.isoformat() )
+    if broken == "no_module" : monkeypatch.setitem( sys.modules, "cosa.config.app_timezone", None )
+    assert smc.format_epoch( 0 ) == "1970.01.01 at 00:00:00 UTC"

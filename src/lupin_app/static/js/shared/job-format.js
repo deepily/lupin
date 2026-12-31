@@ -2,6 +2,8 @@
 /**
  * The text rules of the background-jobs lists, shared by both clients.
  *
+ * They cover the row text, a job's switch in words and the 📋 abstract.
+ *
  * Nothing here touches the DOM or the clock. Times are read off the ISO text the reader sent.
  * So a page opened in another time zone shows the same wall time as the log it points at.
  *
@@ -294,6 +296,275 @@ export function isSafeHref( href ) {
   return href !== null && href.startsWith( "/" ) && !href.startsWith( "//" ) && !href.includes( "\\" );
 }
 
+// ─── The job's switch, in words ──────────────────────────────────────
+
+/** @typedef {import( "../multiplexer/jobs/cronFormat" ).CronJobRow} CronJobRow */
+/** @typedef {( iso: string ) => string} FormatTime each client binds its own time zone */
+
+/** What a switch says when the file disagrees with the last recorded flip. */
+export const CRON_DRIFT_TEXT      = "changed outside the endpoint";
+/** What an unreadable switch says. */
+export const CRON_UNREADABLE_TEXT = "switch unreadable: the key is missing from the configuration file or holds neither true nor false";
+
+/**
+ * How a row says when its job reads the switch, by the server's `reads` field.
+ *
+ * @type {Readonly<Record<string, string>>}
+ */
+export const CRON_READS_TEXT = { run : "reads its switch at each run", tick : "reads its switch every tick" };
+
+/**
+ * The capitalised word a row shows for its switch: on, off or unknown.
+ *
+ * @param {boolean | null} enabled
+ * @returns {string}
+ */
+export function cronStateText( enabled ) {
+  if ( enabled === null ) return "UNKNOWN";
+  return enabled ? "ON" : "OFF";
+}
+
+/**
+ * How a row says its job reads the switch, from `reads` when sent, else from honoured.
+ *
+ * @param {CronJobRow} row
+ * @returns {string}
+ */
+export function cronReadsText( row ) {
+  const said = typeof row.reads === "string" ? CRON_READS_TEXT[ row.reads ] : undefined;
+  if ( said !== undefined ) return said;
+  return row.honoured ? "reads its switch" : "does not read its switch yet";
+}
+
+/**
+ * A line for a job inside another job's tick, when that host job is off; else null.
+ *
+ * @param {CronJobRow} row
+ * @param {readonly CronJobRow[]} jobs
+ * @returns {string | null}
+ */
+export function cronInsideText( row, jobs ) {
+  if ( typeof row.inside !== "string" ) return null;
+  const host = jobs.find( ( j ) => j.job === row.inside );
+  return host !== undefined && host.enabled === false ? `off while ${ row.inside } is off` : null;
+}
+
+/**
+ * "who, when" for the last flip, else the not-reported text.
+ *
+ * @param {CronJobRow} row
+ * @param {FormatTime} formatTime
+ * @returns {string}
+ */
+export function cronChangedText( row, formatTime ) {
+  if ( row.last_changed_by === null || row.last_changed_at === null ) return NOT_REPORTED;
+  return `${ row.last_changed_by }, ${ formatTime( row.last_changed_at ) }`;
+}
+
+// ─── The 📋 abstract of a job (markdown) ─────────────────────────────
+
+/**
+ * Backslash-escape the characters markdown would act on, so job text reads as written.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+export function mdText( text ) {
+  return text.replace( /[\\`*_{}[\]<>#|~]/g, ( c ) => `\\${ c }` );
+}
+
+/**
+ * A markdown link for a safe on-server path; plain escaped text for anything else.
+ *
+ * @param {string | null} href
+ * @param {string} label
+ * @returns {string}
+ */
+export function mdLink( href, label ) {
+  if ( !isSafeHref( href ) ) return mdText( label );
+  return `[${ mdText( label ) }](${ /** @type {string} */ ( href ).replace( /[() ]/g, ( c ) => `%${ c.charCodeAt( 0 ).toString( 16 ).toUpperCase() }` ) })`;
+}
+
+/** @param {string} title @param {string[]} lines @param {number} [level] */
+function section( title, lines, level = 2 ) {
+  return `${ "#".repeat( level ) } ${ title }\n\n${ lines.join( "\n" ) }\n`;
+}
+
+/**
+ * A series as text; nothing under two points.
+ *
+ * @param {string} label
+ * @param {readonly JobPoint[]} points
+ */
+function trendLine( label, points ) {
+  return points.length < 2 ? [] : [ `- Trend (${ label }): ${ points.map( ( p ) => p.value ).join( ", " ) }` ];
+}
+
+/** @param {JobEntry} job */
+function nameOf( job ) {
+  return `${ mdText( job.title ) }${ job.target === null ? "" : ` (${ mdText( job.target ) })` }`;
+}
+
+/**
+ * The entry's own description, else the switch row's; no text gives no paragraph.
+ *
+ * @param {JobEntry} job
+ */
+function descriptionBlock( job ) {
+  const text = job.description || ( job.cron?.description ?? "" );
+  return text === "" ? [] : [ `${ mdText( text ) }\n` ];
+}
+
+/** @param {JobEntry} job */
+function reasonLines( job ) {
+  if ( job.reasons.length === 0 && job.unknown_reason === null ) return [ "No rule is true: nothing to report." ];
+  const lines = job.reasons.map( ( r ) => `- ${ mdText( r.text ) }` );
+  if ( job.unknown_reason !== null ) lines.push( `- ${ mdText( job.unknown_reason ) }` );
+  if ( job.machine_was_off ) lines.push( "- Missed while the machine was off." );
+  return lines;
+}
+
+/** @param {JobEntry} job @param {string} todayIso */
+function stripLines( job, todayIso ) {
+  if ( job.strip.length === 0 ) return [ NOT_REPORTED ];
+  return job.strip.map( ( e, i ) => `${ i + 1 }. ${ formatWhen( e.at, todayIso ) } ${ e.outcome === "missed" ? "MISSED (due, no run)" : mdText( e.outcome ) }` );
+}
+
+/** @param {JobEntry} job @param {string} todayIso */
+function scanLines( job, todayIso ) {
+  const debt = job.scan_debt;
+  if ( debt === null ) return [ NOT_REPORTED ];
+  const count = debt.count === null ? NOT_REPORTED : `${ formatCount( debt.count ) } ${ debt.unit ?? "" }`.trim();
+  const trend = trendArrow( debt.points );
+  return [
+    `- Count: ${ mdText( count ) }${ trend === "" ? "" : ` ${ trend }` }`,
+    `- As of: ${ formatWhen( debt.as_of, todayIso ) }`,
+    `- Drained last run: ${ formatCount( debt.drained_last_run ) }`,
+    `- Arrived last interval: ${ formatCount( debt.arrived_last_interval ) }`,
+    `- Never checked: ${ formatCount( debt.never_checked ) }`,
+    `- Clears in: ${ clearsText( job ) || NOT_REPORTED }`,
+    ...trendLine( "scan debt", debt.points ),
+  ];
+}
+
+/** @param {JobEntry} job */
+function fixLines( job ) {
+  const debt = job.fix_debt;
+  if ( debt === null ) return [ NOT_REPORTED ];
+  if ( debt.kind === "reported" ) return [ `- Named, not acted on: ${ formatCount( debt.open_reported ) }`, ...trendLine( "rows opened", debt.points ) ];
+  const trend = trendArrow( debt.points );
+  const lines = [
+    `- Unfiled: ${ formatCount( debt.unfiled ) }${ trend === "" ? "" : ` ${ trend }` }`,
+    `- Filed in total: ${ formatCount( debt.filed_total ) }`,
+    `- Open now: ${ formatCount( debt.open_now ) }`,
+    `- Closed in window: ${ formatCount( debt.closed_in_window ) }`,
+    `- Own mark: ${ mdText( debt.own_mark ?? NOT_REPORTED ) }`,
+  ];
+  lines.push( ...trendLine( "rows opened", debt.points ) );
+  if ( isSafeHref( debt.store_href ) ) lines.push( `- ${ mdLink( debt.store_href, "Rows in the task store" ) }` );
+  return lines;
+}
+
+/** @param {JobEntry} job @param {string} todayIso */
+function scheduleLines( job, todayIso ) {
+  const s     = job.schedule;
+  const lines = [];
+  if ( job.liveness !== null ) lines.push( `- Liveness: ${ mdText( job.liveness.kind ) } unit ${ mdText( job.liveness.unit ) }` );
+  if ( job.schedule_unverified ) lines.push( "- Check: schedule unverified: the installed schedule could not be read" );
+  lines.push( `- Runs: ${ s === null || s.entries.length === 0 ? "unscheduled" : mdText( s.entries.join( "; " ) ) }` );
+  lines.push( `- Last due: ${ s === null ? NOT_REPORTED : formatWhen( s.last_due, todayIso ) }` );
+  lines.push( `- Next due: ${ s === null ? NOT_REPORTED : formatWhen( s.next_due, todayIso ) }` );
+  lines.push( `- Grace: ${ graceText( job ) }` );
+  lines.push( `- Tells Rick: ${ notifyIntervalText( job ) }` );
+  return lines;
+}
+
+/**
+ * The lines of one switch, warnings included.
+ *
+ * @param {CronJobRow} row
+ * @param {readonly CronJobRow[]} cronRows
+ * @param {FormatTime} formatTime
+ */
+function switchLines( row, cronRows, formatTime ) {
+  const lines = [
+    `- State: ${ cronStateText( row.enabled ) }`,
+    `- Cron schedule: ${ mdText( row.schedule ) }`,
+    `- Last changed: ${ mdText( cronChangedText( row, formatTime ) ) }`,
+    `- Reads: ${ cronReadsText( row ) }`,
+  ];
+  if ( row.drift ) lines.push( `- Check: ${ CRON_DRIFT_TEXT }` );
+  if ( row.honoured && row.enabled === null ) lines.push( `- Check: ${ CRON_UNREADABLE_TEXT }` );
+  const inside = cronInsideText( row, cronRows );
+  if ( inside !== null ) lines.push( `- Check: ${ mdText( inside ) }` );
+  return lines;
+}
+
+/** @param {JobEntry} job */
+function peopleLines( job ) {
+  const lines = [
+    `- Owner: ${ mdText( job.owner ) }`,
+    `- Told: ${ job.audience.length === 0 ? "the owner" : mdText( job.audience.join( ", " ) ) }`,
+  ];
+  for ( const row of job.rows ) lines.push( `- ${ mdLink( row.href, row.title ) }` );
+  if ( isSafeHref( job.detail_link ) ) lines.push( `- ${ mdLink( job.detail_link, "Open the detail page" ) }` );
+  return lines;
+}
+
+/** The sections every job has, at one heading level.
+ *
+ *  `switchPart` goes after Schedule.
+ *  @param {JobEntry} job @param {string} todayIso @param {number} level @param {string | null} switchPart */
+function jobSections( job, todayIso, level, switchPart ) {
+  const parts = [ section( "Reasons", reasonLines( job ), level ) ];
+  if ( job.liveness === null ) parts.push( section( "Last attempts", stripLines( job, todayIso ), level ) );
+  if ( job.applies.scan_debt && job.liveness === null ) parts.push( section( "Scan debt", scanLines( job, todayIso ), level ) );
+  if ( job.applies.fix_debt ) parts.push( section( "Fix debt", fixLines( job ), level ) );
+  parts.push( section( "Schedule", scheduleLines( job, todayIso ), level ) );
+  if ( switchPart !== null ) parts.push( switchPart );
+  parts.push( section( "Evidence", job.evidence.length === 0
+    ? [ NOT_REPORTED ]
+    : job.evidence.map( ( e ) => `- ${ mdLink( e.href, `${ e.label }: ${ e.path }` ) }` ), level ) );
+  parts.push( section( "People", peopleLines( job ), level ) );
+  const names = notReportedNames( job );
+  parts.push( section( "Not reported", [ names.length === 0 ? "Every figure was reported." : mdText( names.join( ", " ) ) ], level ) );
+  return parts;
+}
+
+/**
+ * The markdown abstract for one job.
+ *
+ * Requires:
+ *   - `todayIso` starts with YYYY-MM-DDTHH:MM
+ *   - `cronRows` are the rows of the switch list, so a job inside another's tick can say so
+ *
+ * Ensures:
+ *   - the headings are Reasons, Last attempts (not for a liveness job), Scan debt, Fix debt (each only when it applies),
+ *     Schedule, Switch (only for a job with one), Evidence, People and Not reported, in that order
+ *   - a debt of two or more points carries its trend as text, named "scan debt" or "rows opened"
+ *   - each target of the job follows as its own "Target:" block with the same sections
+ *   - a switch-only job (`cron_only`) carries its title, its Switch and one line saying why nothing else is reported
+ *   - job-writer text is escaped, and only an on-server path becomes a link
+ *
+ * @param {JobEntry} job
+ * @param {string} todayIso
+ * @param {readonly CronJobRow[]} cronRows
+ * @param {FormatTime} formatTime
+ * @returns {string}
+ */
+export function abstractMarkdown( job, todayIso, cronRows, formatTime ) {
+  const row   = job.cron ?? null;
+  const own   = row === null ? null : section( "Switch", switchLines( row, cronRows, formatTime ) );
+  const title = `# ${ nameOf( job ) }\n`;
+  if ( job.cron_only === true && own !== null ) return [ title, ...descriptionBlock( job ), own, "No run reports for this job: reporting is switched off.\n" ].join( "\n" );
+  const parts = [ title, ...descriptionBlock( job ), ...jobSections( job, todayIso, 2, own ) ];
+  for ( const target of job.targets ) {
+    parts.push( section( `Target: ${ nameOf( target ) }`, [] ).trimEnd() + "\n" );
+    parts.push( ...jobSections( target, todayIso, 3, null ) );
+  }
+  return parts.join( "\n" );
+}
+
 /**
  * Publish the text rules for the classic-script page.
  *
@@ -303,6 +574,7 @@ export function publishOnWindow( win ) {
   win.LUPIN_JOB_FORMAT = {
     STATE_ORDER, NOT_REPORTED, formatWhen, formatCount, trendArrow, headerLine, badgeText, lastRunText, lastFinishedText,
     scanText, freshnessText, fixText, clearsText, notReportedNames, graceText, notifyIntervalText, isSafeHref,
+    CRON_DRIFT_TEXT, CRON_UNREADABLE_TEXT, CRON_READS_TEXT, cronStateText, cronReadsText, cronInsideText, cronChangedText, mdText, mdLink, abstractMarkdown,
   };
 }
 

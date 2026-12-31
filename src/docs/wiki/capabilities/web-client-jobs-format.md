@@ -21,7 +21,7 @@ pins:
   - src.lupin_app.static.js.shared.job-format.graceText@b20eb6c272
   - src.lupin_app.static.js.shared.job-format.notifyIntervalText@4c609a33e7
   - src.lupin_app.static.js.shared.job-format.isSafeHref@0f92ed1999
-  - src.lupin_app.static.js.shared.job-format.publishOnWindow@92926cc84e
+  - src.lupin_app.static.js.shared.job-format.publishOnWindow@1641a1fe7d
 ---
 # Web client: jobs text rules
 

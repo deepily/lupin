@@ -8,7 +8,7 @@ pins: [
   lupin_mcp.reuse_harness.seat_wrapper.name_of_caller@04f74086bb, lupin_mcp.reuse_harness.seat_wrapper.processes_of@cda5c43d2d, lupin_mcp.reuse_harness.seat_wrapper.reap@92858dacdb,
   lupin_mcp.reuse_harness.seat_wrapper.run_git@d9e09451cd, lupin_mcp.reuse_harness.seat_wrapper.run_step@a20dcb2549, lupin_mcp.reuse_harness.seat_wrapper.stamps_of@53c2a31db8,
   lupin_mcp.reuse_harness.seat_wrapper.tree_of@13483cfb34, lupin_mcp.reuse_harness.seat_wrapper.tail_of@5fc589984b, lupin_mcp.reuse_harness.seat_wrapper.leave_behind@d924038bc5,
-  lupin_mcp.reuse_harness.seat_wrapper.check_no_records@943781db67
+  lupin_mcp.reuse_harness.seat_wrapper.check_no_records@09a6fb1715
 ]
 ---
 # Reuse run harness: the seat wrapper's checks
@@ -16,7 +16,7 @@ The helpers behind the verbs of [[reuse-run-harness-seat-wrapper]].
 - `hide_from_own_account` runs before any verb. Other programs of the same account then cannot read this one's streams or trace it.
 - `check_id` matches the whole id. `check_tree` finds the harness's copy of a commit, and `tree_of` the run's tree in the account's home.
 - `check_seat_account` refuses to stop anything unless the account is `lupin-seat`. `home_of_caller` and `name_of_caller` read the password file.
-- `check_no_records` refuses when the account can read earlier lookup records, in its runs folder or the shared data folder. An empty folder is no record.
+- `check_no_records` refuses when the account can read earlier lookup records, in its runs folder or the shared data folder. An empty folder is no record. It also looks in every earlier run's tree, at `.git/reuse-run`.
 - `copy_into` copies a tree and builds an environment that holds nothing of the caller's. `stamps_of` notes the size and time of each file, so a build's changes can be found.
 - `run_git` runs git with no hook and no settings but the tree's own. `run_step` runs one build step with no stream of this program, its output to a log file or discarded. `tail_of` reads the end of that log.
 - `descendants_of`, `end_descendants` and `reap` stop what a build left running. `processes_of` lists a user's processes.

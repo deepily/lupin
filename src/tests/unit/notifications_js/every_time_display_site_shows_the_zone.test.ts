@@ -120,13 +120,6 @@ for ( const zone of ZONES ) {
       ui.updateSenderProgressGroupEntry( element, { message: "new", ...notification } );
       expectZone( zone, element.querySelector( ".progress-group-head .message-time" )?.textContent, /^\d\d:\d\d$/, /^\d\d:\d\d UTC$/ );
     } );
-
-    test( `[${name}] addMessageToSenderCard stamps a legacy message ${label}`, () => {
-      const ui = makeUI( zone );
-      const container = addEl( "sender-messages-s" );
-      ui.addMessageToSenderCard( "s", { message: "m", ...notification }, false );
-      expectZone( zone, container.querySelector( ".message-time" )?.textContent, /^\d\d:\d\d$/, /^\d\d:\d\d UTC$/ );
-    } );
   }
 
   test( `[${name}] appendJobUserMessage stamps the bubble`, () => {

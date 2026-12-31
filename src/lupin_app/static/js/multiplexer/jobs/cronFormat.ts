@@ -3,9 +3,10 @@
 //
 // Row c80ef763 merged the Scheduled Jobs pane into the jobs list. Nothing here touches the DOM, the network or the clock. They were the text rules of the Scheduled
 // Jobs pane (rows 063fc1a8, c38a49bd); the jobs list now draws a job's switch on its second line.
-// The legacy client carries its own independent copy (static/js/cron-jobs.js); the two share no
-// runtime code, by Rick's no-shared-code ruling (row 87812328).
+// The words live in shared/job-format.js, which the legacy client reads too. The two clients share no renderer, store, model or
+// template (row 87812328); pure helpers may be shared (Rick, 7 December 2026: TODO.md Decisions Log, row 87812328).
 
+import { cronChangedText as sharedChangedText } from "../../shared/job-format.js";
 import { formatDateTime } from "../../shared/row-stamp.js";
 import { ApiError, apiErrorDetail } from "../api/ApiClient";
 
@@ -13,14 +14,9 @@ import { ApiError, apiErrorDetail } from "../api/ApiClient";
 export const CRON_JOBS_PATH   = "/api/cron-jobs";
 /** What a row says when no flip has ever been recorded for it. */
 export const CRON_NOT_REPORTED = "not reported";
-/** What a row says when the file disagrees with the last recorded flip. */
-export const CRON_DRIFT_TEXT   = "changed outside the endpoint";
-/** What an unreadable switch says: the job skips its ticks until the key is fixed. */
-export const CRON_UNREADABLE_TEXT = "switch unreadable: the key is missing from the configuration file or holds neither true nor false";
+export { CRON_DRIFT_TEXT, CRON_READS_TEXT, CRON_UNREADABLE_TEXT, cronInsideText, cronReadsText, cronStateText } from "../../shared/job-format.js";
 /** What an alarm job's first turn-off click says; a second click confirms. */
 export const CRON_CONFIRM_TEXT = "Turning this off also silences what would report it. Click again to confirm.";
-/** How a row says when its job reads the switch, by the server's `reads` field. */
-export const CRON_READS_TEXT: Readonly<Record<string, string>> = { run : "reads its switch at each run", tick : "reads its switch every tick" };
 
 /** One job's switch row, as GET /api/cron-jobs and the socket frame carry it. */
 export interface CronJobRow {
@@ -54,30 +50,9 @@ export function cronFlipPath( job: string ): string {
   return `${ CRON_JOBS_PATH }/${ encodeURIComponent( job ) }/enabled`;
 }
 
-/** The capitalised word a row shows for its switch: on, off or unknown. */
-export function cronStateText( enabled: boolean | null ): string {
-  if ( enabled === null ) return "UNKNOWN";
-  return enabled ? "ON" : "OFF";
-}
-
-/** How a row says its job reads the switch, from `reads` when sent, else from honoured. */
-export function cronReadsText( row: CronJobRow ): string {
-  const said = typeof row.reads === "string" ? CRON_READS_TEXT[ row.reads ] : undefined;
-  if ( said !== undefined ) return said;
-  return row.honoured ? "reads its switch" : "does not read its switch yet";
-}
-
-/** A line for a job inside another job's tick, when that host job is off; else null. */
-export function cronInsideText( row: CronJobRow, jobs: CronJobRow[] ): string | null {
-  if ( typeof row.inside !== "string" ) return null;
-  const host = jobs.find( ( j ) => j.job === row.inside );
-  return host !== undefined && host.enabled === false ? `off while ${ row.inside } is off` : null;
-}
-
 /** "who, 2026.11.13 at 21:05:44" in the app zone, else the not-reported text. */
 export function cronChangedText( row: CronJobRow, appTimezone?: string ): string {
-  if ( row.last_changed_by === null || row.last_changed_at === null ) return CRON_NOT_REPORTED;
-  return `${ row.last_changed_by }, ${ formatDateTime( row.last_changed_at, appTimezone ) }`;
+  return sharedChangedText( row, ( at ) => formatDateTime( at, appTimezone ) );
 }
 
 /** The `detail` sentence of a refusal body, or null. */
