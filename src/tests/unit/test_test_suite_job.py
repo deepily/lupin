@@ -2413,4 +2413,5 @@ def test_two_runs_finishing_in_one_minute_each_keep_their_report( mock_voice_io,
         report = tmp_path / "io" / job.artifacts[ "report_path" ]
         assert job.id_hash.split( "::" )[ 0 ] in report.name
         assert f"**Total**: {passed} passed" in report.read_text()
+        assert "**Date**: 2026.12.08 at 12:26:05  \n" in report.read_text()
 
