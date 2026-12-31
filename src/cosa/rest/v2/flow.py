@@ -533,8 +533,21 @@ class AskFlow:
             - a video starts the video explainer job, and a podcast goes to the podcast generator as an explainer
             - with nobody to ask (interactive is false) an open question is returned and nothing starts
             - silence or a refusal on either card starts nothing
+            - no card is asked for a user who is not an admin, or while a video explainer session runs
         """
+        from cosa.agents.video_explainer.job import BUSY, session_running
+        from cosa.rest.agentic_job_factory import _require_admin_person
+
         trace.set( "explainer_phrase", explainer.kind )
+        refusal = BUSY if session_running() else None
+        try:
+            _require_admin_person( ctx[ 1 ], reason="a video explainer runs a Claude session that writes files" )
+        except ValueError:
+            refusal = "Only an admin can start a video explainer. For a podcast, ask for an explainer podcast."
+        if refusal is not None:
+            self._speak( trace, refusal, None, ctx )
+            return self._emit( trace, path="rejected", status="rejected", route_reason="explainer_refused",
+                               answer=refusal, answer_raw=None, command=None, ctx=ctx )
         if not interactive and ( explainer.kind == explainer_phrases.ASK_KIND or explainer.topic is None ):
             asked = explainer_phrases.KIND_QUESTION if explainer.kind == explainer_phrases.ASK_KIND else explainer_phrases.TOPIC_QUESTION
             return self._emit( trace, path="needs_input", status="needs_input", route_reason="explainer_needs_input",

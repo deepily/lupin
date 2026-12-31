@@ -843,3 +843,24 @@ def test_run_bounded_refuses_the_tools_the_task_names( lupin_root, monkeypatch, 
     assert "--max-turns" in seen
     if flag is None: assert "--disallowedTools" not in seen
     else: assert seen[ seen.index( "--disallowedTools" ) + 1 ] == flag
+
+
+@pytest.mark.parametrize( "limits,tools,mode,flags", [
+    ( {}, "Read,Write,Bash", "acceptEdits", [] ),
+    ( { "allowed_tools": ( "Read", "Edit(//a/**)" ), "permission_mode": "dontAsk", "cli_flags": ( "--add-dir", "/a" ) },
+      "Read,Edit(//a/**)", "dontAsk", [ "--add-dir", "/a" ] ),
+] )
+def test_run_bounded_takes_the_tasks_tool_limits( lupin_root, monkeypatch, limits, tools, mode, flags ):
+    """A task may narrow its tools, mode and flags, and the voice tools stay."""
+    seen = []
+
+    async def _spawn( *cmd, **kwargs ):
+        seen.extend( cmd )
+        return _FakeAsyncProcess( [], returncode=0 )
+
+    monkeypatch.setattr( disp.asyncio, "create_subprocess_exec", _spawn )
+    asyncio.run( _make_dispatcher( on_message=lambda tid, data: None )._run_bounded( _bounded_task( **limits ) ) )
+    voice = "mcp__cosa-voice__converse,mcp__cosa-voice__notify,mcp__cosa-voice__ask_yes_no,"
+    assert seen[ seen.index( "--allowedTools" ) + 1 ] == voice + tools
+    assert seen[ seen.index( "--permission-mode" ) + 1 ] == mode
+    assert seen[ seen.index( "--max-turns" ) + 2: ] == flags

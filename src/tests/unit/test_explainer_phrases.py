@@ -53,17 +53,29 @@ def test_an_unclear_kind_asks( utterance, topic ):
     "narrate my demo video",
     "redo the explainer video",
     "the process explainer video for the queue is broken",
-    "video process explainer about the queue",
+    "do not make me an explainer",
+    "I didn't ask you to make an explainer video",
+    "can you fix the explainer video",
+    "I want you to delete that explainer",
+    "did you make the explainer video",
+    "do you have an explainer on holds",
+    "what should I make the explainer about",
+    "make me a presentation about the explainer judge",
+    "cancel the explainer video",
+    "explainer videos are fun",
     "",
 ] )
 def test_near_misses_go_to_the_router( utterance ):
     assert ep.classify( utterance ) == ep.Outcome( ep.PASS_THROUGH )
 
 
-def test_every_noun_in_the_table_is_recognised():
-    assert len( ep.NOUN_PHRASES ) > 0
-    for noun, kind in ep.NOUN_PHRASES.items():
-        assert ep.classify( f"make me a {noun} about X" ) == ep.Outcome( kind, "X" ), noun
+@pytest.mark.parametrize( "noun, kind", [
+    ( "video process explainer", ep.START ), ( "process explainer video", ep.START ), ( "process explainer", ep.ASK_KIND ),
+    ( "explainer video", ep.ASK_KIND ), ( "video explainer", ep.ASK_KIND ), ( "explainer", ep.ASK_KIND ),
+    ( "process video explainer", ep.ASK_KIND ),
+] )
+def test_the_kind_follows_the_words_said( noun, kind ):
+    assert ep.classify( f"make me a {noun} about X" ) == ep.Outcome( kind, "X" )
 
 
 class Asker:
@@ -130,3 +142,38 @@ def test_no_choice_starts_nothing( kind ):
     asker = Asker( kind=kind, topic="holds" )
     assert _resolve( "explainer", asker ) == ep.Outcome( ep.NOTHING )
     assert asker.asked == [ ( ep.KIND_QUESTION, ep.KIND_OPTIONS ) ]
+
+
+@pytest.mark.parametrize( "utterance, kind, topic", [
+    ( "Hey, Lupin. Make me a video process explainer about holds.", ep.START, "holds" ),
+    ( "Okay, so make me a video process explainer about holds",     ep.START, "holds" ),
+    ( "Lupin, I want you to make a video process explainer about holds", ep.START, "holds" ),
+    ( "Let's make a video process explainer about holds",           ep.START, "holds" ),
+    ( "do a video process explainer about holds",                   ep.START, "holds" ),
+    ( "make me a video process explainer. About holds.",            ep.START, "holds" ),
+    ( "make me a video process explainer that covers holds",        ep.START, "holds" ),
+    ( "I\u2019d like a video process explainer about holds",       ep.START, "holds" ),
+    ( "make me the video process explainer about holds",            ep.START, "holds" ),
+    ( "make me video process explainers about holds",               ep.START, "holds" ),
+    ( "make me an animated explainer about holds",                  ep.ASK_KIND, "holds" ),
+    ( "video process explainer about holds",                        ep.START, "holds" ),
+    ( "I watched it. Make me an explainer about holds",             ep.ASK_KIND, "holds" ),
+    ( "make me an explainer today",                                 ep.ASK_KIND, None ),
+] )
+def test_every_way_of_asking_starts_or_asks( utterance, kind, topic ):
+    assert ep.classify( utterance ) == ep.Outcome( kind, topic )
+
+
+@pytest.mark.parametrize( "answer", [
+    "cancel that", "cancel it", "no thanks", "no, never mind", "stop it", "forget it", "actually, never mind",
+    "I don't know", "I don\u2019t know", "nah", "skip", "No.", "um, not now", "nothing, thanks", "", None,
+] )
+def test_a_refusal_to_the_topic_card_starts_nothing( answer ):
+    asker = Asker( topic=answer )
+    assert ep.resolve( "make me a video process explainer", asker.choose, asker.ask_topic ) == ep.Outcome( ep.NOTHING )
+
+
+@pytest.mark.parametrize( "answer", [ "stop hooks", "cancel tokens in the queue", "no-op jobs", "forget gates", "skipped tests" ] )
+def test_a_topic_that_opens_like_a_refusal_still_starts( answer ):
+    asker = Asker( topic=answer )
+    assert ep.resolve( "make me a video process explainer", asker.choose, asker.ask_topic ) == ep.Outcome( ep.START, answer )

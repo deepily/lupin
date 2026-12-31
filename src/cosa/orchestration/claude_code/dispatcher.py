@@ -90,6 +90,9 @@ class Task:
     timeout_seconds: int = 3600
     working_dir: str = None  # Will default to LUPIN_ROOT if not specified
     disallowed_tools: tuple = ()      # tool patterns a bounded run is refused, such as "Bash(git commit:*)"
+    allowed_tools: tuple = ()         # replaces the file and shell tools a bounded run is given; voice tools always stay
+    permission_mode: str = "acceptEdits"  # "dontAsk" refuses every call that no rule allows
+    cli_flags: tuple = ()             # more `claude` flags for a bounded run, such as ( "--add-dir", path )
 
     def __post_init__( self ):
         """Set working_dir from LUPIN_ROOT if not specified."""
@@ -270,19 +273,20 @@ class ClaudeCodeDispatcher:
             "mcp__cosa-voice__converse",
             "mcp__cosa-voice__notify",
             "mcp__cosa-voice__ask_yes_no",
-            "Read", "Write", "Bash"
+            *( task.allowed_tools or ( "Read", "Write", "Bash" ) )
         ] )
 
         cmd = [
             "claude", "-p", task.prompt,
             "--mcp-config", self.mcp_config_path,
             "--allowedTools", allowed_tools,
-            "--permission-mode", "acceptEdits",
+            "--permission-mode", task.permission_mode,
             "--output-format", "stream-json",
             "--verbose",  # Required when using stream-json with -p
             "--max-turns", str( task.max_turns )
         ]
         if task.disallowed_tools: cmd += [ "--disallowedTools", ",".join( task.disallowed_tools ) ]
+        cmd += list( task.cli_flags )
 
         start_time = datetime.now()
         final_result = None

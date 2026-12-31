@@ -68,7 +68,7 @@ def test_the_task_carries_the_topic_limits_and_refusals( root, said ):
     asyncio.run( job._execute() )
     task = tasks[ 0 ]
     assert ( task.max_turns, task.timeout_seconds, task.project ) == ( 7, 9, "lupin" )
-    assert task.disallowed_tools == job_mod.NO_COMMIT_TOOLS and "Bash(git commit:*)" in task.disallowed_tools
+    assert task.disallowed_tools[ :4 ] == job_mod.NO_COMMIT_TOOLS and "Bash(git commit:*)" in task.disallowed_tools
     for part in ( "<topic>\nthe queue\n</topic>", job_mod.SKILL_PATH, job.id_hash, "    lupin: /var/lupin", "Never run git commit" ):
         assert part in task.prompt, part
 
@@ -184,3 +184,40 @@ def test_the_factory_builds_the_job( monkeypatch ):
 def test_the_factory_refuses( monkeypatch, args, admin ):
     with pytest.raises( SubmitRefused ):
         _build( args, monkeypatch, admin=admin )
+
+
+def test_the_session_is_held_to_the_skills_files_and_program( root, said ):
+    job, tasks, _ = _job( { "stopped": "x" } )
+    asyncio.run( job._execute() )
+    task = tasks[ 0 ]
+    assert task.permission_mode == "dontAsk"
+    assert task.allowed_tools[ :4 ] == ( "Read", "Glob", "Grep", job_mod.HOST_COMMAND )
+    writes = task.allowed_tools[ 4: ]
+    assert writes[ 0 ] == "Edit(//var/lupin/**/docs/explainer*/**)"
+    assert len( writes ) == 2 and writes[ 1 ].startswith( f"Edit(/{root}/io/video-explainer/" ) and writes[ 1 ].endswith( "/result.json)" )
+    assert not { "Bash", "Write", "Edit" } & set( task.allowed_tools )
+    assert task.cli_flags == ( "--tools", job_mod.BUILT_IN_TOOLS, "--setting-sources", "", "--strict-mcp-config", "--add-dir", "/var/lupin" )
+    assert set( job_mod.NO_SECRET_READS ) < set( task.disallowed_tools )
+
+
+def test_only_one_session_runs_at_a_time( root, said ):
+    first, _, queued = _job( { "scene_file": "lupin/x.scenes.json" } )
+    second, tasks, _ = _job( { "stopped": "x" } )
+    inner = first.run_session
+
+    async def _while_held( task ):
+        assert job_mod.session_running()
+        with pytest.raises( RuntimeError, match=job_mod.BUSY ):
+            await second._execute()
+        return await inner( task )
+
+    first.run_session = _while_held
+    asyncio.run( first._execute() )
+    assert queued == [ "lupin/x.scenes.json" ] and tasks == [] and not job_mod.session_running()
+
+
+def test_a_failed_session_frees_the_slot( root, said ):
+    job, _, _ = _job( success=False )
+    with pytest.raises( RuntimeError ):
+        asyncio.run( job._execute() )
+    assert not job_mod.session_running()

@@ -28,6 +28,15 @@ class Confirmer:
         return types.SimpleNamespace( status=status, response_value=answer )
 
 
+@pytest.fixture( autouse=True )
+def account( monkeypatch ):
+    """The speaker's account, an admin person unless a test changes its roles."""
+    from cosa.rest import user_service
+    held = { "roles": [ "admin" ] }
+    monkeypatch.setattr( user_service, "get_user_by_email", lambda email: held )
+    return held
+
+
 def test_a_card_answer_is_read_bare_or_from_an_answers_object():
     for answer in ( ep.KIND_VIDEO, json.dumps( { "answers": { "kind": ep.KIND_VIDEO } } ) ):
         confirmer = Confirmer( f" {answer} " )
@@ -129,3 +138,23 @@ def test_the_real_submit_path_builds_the_video_job( tmp_path ):
     result  = flow.ask( "make me a video process explainer about holds", **CTX )
     assert [ ( c[ "command" ], c[ "args_dict" ] ) for c in factory.calls ] == [ ( flow_mod.VIDEO_EXPLAINER_COMMAND, { "topic": "holds" } ) ]
     assert result[ "command" ] == flow_mod.VIDEO_EXPLAINER_COMMAND and result[ "status" ] != "failed"
+
+
+@pytest.mark.parametrize( "question", [ "explainer", "make me a video process explainer", "make me a video process explainer about holds" ] )
+def test_a_non_admin_is_refused_before_any_card( tmp_path, account, question ):
+    account[ "roles" ] = [ "user" ]
+    confirmer = Confirmer( "ok" )
+    flow      = _make_flow( tmp_path, FakeCache(), FakeRouter(), FakeExpeditor(), FakeExecutor(), FakePending(), confirmer )
+    result    = flow.ask( question, **CTX )
+    assert result[ "status" ] == "rejected"
+    assert [ r.message for r in confirmer.requests ] == [ result[ "answer" ] ]   # the spoken refusal, no card
+    assert result[ "answer" ].startswith( "Only an admin" )
+
+
+def test_a_second_request_is_refused_while_a_session_runs( tmp_path ):
+    from cosa.agents.video_explainer import job as job_mod
+    confirmer = Confirmer( "ok" )
+    flow      = _make_flow( tmp_path, FakeCache(), FakeRouter(), FakeExpeditor(), FakeExecutor(), FakePending(), confirmer )
+    with job_mod._SESSION:
+        result = flow.ask( "explainer", **CTX )
+    assert [ r.message for r in confirmer.requests ] == [ job_mod.BUSY ] and result[ "answer" ] == job_mod.BUSY
