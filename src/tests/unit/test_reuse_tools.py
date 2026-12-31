@@ -1056,3 +1056,38 @@ def test_an_empty_data_override_means_the_default_directory( tmp_path, monkeypat
     monkeypatch.setenv( "LUPIN_REUSE_DATA_DIR", "" ); monkeypatch.setattr( rt, "data_dir", lambda top: tmp_path / "fleet" )
     c = rt.context_from_environment( root )
     assert c.data == tmp_path / "fleet" and c.data_source == "default"
+
+
+# --- seconds per stage ----------------------------------------------------------------------------------------------------------------------
+
+class TimedStage:
+    """A candidate stage that keeps every entry and reports what its two inner steps took."""
+
+    arm, K = "B1", 128
+
+    def __init__( self, clock ): self.clock = clock
+
+    def shortlist( self, ranking_text, entries, index_sha, pages, **kw ):
+        self.clock.now += 9.0
+        return { "ids": sorted( e[ "id" ] for e in entries ), "manifest_hash": "m", "embed_models": {}, "lists": {}, "widened": False, "K": 128,
+                 "ranking_hash": "r", "stage_key": "s", "wiki": 0, "wiki_ids": [], "seconds": { "vector_refresh": 2.5, "expansion": 5.0 } }
+
+
+class Ticks:
+    """A clock that moves only when a fake stage or transport moves it."""
+
+    def __init__( self ): self.now = 100.0
+
+    def __call__( self ): return self.now
+
+
+def test_the_answer_says_what_each_stage_took_and_the_stored_receipt_does_not( env ):
+    clock = Ticks()
+    class SlowJev( FakeJev ):
+        def post( self, body ):
+            clock.now += 0.5
+            return super().post( body )
+    r = rt.check_exists_impl( N( "timed" ), ctx_for( env, SlowJev( need=N( "timed" ) ), clock=clock, candidate_stage=TimedStage( clock ) ), language="all" )
+    assert r[ "stats" ][ "seconds" ] == { "index": 0.0, "candidates": 9.0, "vector_refresh": 2.5, "expansion": 5.0, "judging": 1.5, "total": 10.5 }
+    stored = json.loads( receipts( env )[ 0 ].read_text( encoding="utf-8" ) )
+    assert "seconds" not in stored[ "stats" ]
