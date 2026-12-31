@@ -34,7 +34,7 @@ def test_lupins_filed_row_has_this_project_title_and_key_prefix( tmp_path ):
     filing.file_findings( [ finding() ], tmp_path, store, "Cheech", [ "Cheech" ], DAY, context=context )
     row = store.created[ 0 ]
     assert row[ "project" ] == "lupin"
-    assert row[ "title" ] == "[LUPIN] Duplicate check 7 Nov: decide whether 1 new function(s) should reuse existing ones"
+    assert row[ "title" ] == "[LUPIN] Duplicate check 2026.11.07: decide whether 1 new function(s) should reuse existing ones"
     assert row[ "correlation_key" ].startswith( "epic:dupcheck-run-" )
     assert ( row[ "owner_persona" ], row[ "accountable_manager" ], row[ "priority" ] ) == ( "cheech", "cheech", "P5" )
     assert filing.correlation_key( "d-1", "def a(): pass" ).startswith( "epic:dupcheck-" )
