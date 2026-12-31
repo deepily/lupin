@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import vm from "node:vm";
 
+import { publishOnWindow } from "../../../lupin_app/static/js/shared/row-stamp.js";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 const HERE = dirname( fileURLToPath( import.meta.url ) );
@@ -18,6 +19,7 @@ const NOTIFICATIONS_JS = resolve( HERE, "../../../lupin_app/static/js/notificati
 
 before( () => {
   if ( typeof globalThis.document === "undefined" ) GlobalRegistrator.register();
+  publishOnWindow( window );
   const source  = readFileSync( NOTIFICATIONS_JS, "utf8" );
   const initIdx = source.indexOf( "// Initialize when DOM is ready" );
   assert.ok( initIdx > 0, "bottom-of-file init marker must be found" );

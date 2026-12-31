@@ -41,7 +41,7 @@ test("dateAccordion: header carries date-text + count + toggle; root has data-id
   assert.equal(el.getAttribute("data-id-hash"), "2026-05-05");
   assert.equal(el.getAttribute("data-date-key"), "2026-05-05");
   assert.equal(el.getAttribute("data-collapsed"), "false");
-  assert.equal(el.querySelector(".date-text")!.textContent, "2026-05-05");
+  assert.equal(el.querySelector(".date-text")!.textContent, "2026.05.05");
   assert.equal(el.querySelector(".date-count")!.textContent, "(2)");
   assert.equal(el.querySelector(".date-toggle")!.textContent, "▼");
 });

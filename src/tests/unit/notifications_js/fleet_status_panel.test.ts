@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import vm from "node:vm";
 
+import { publishOnWindow } from "../../../lupin_app/static/js/shared/row-stamp.js";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 const HERE = dirname( fileURLToPath( import.meta.url ) );
@@ -29,6 +30,7 @@ const NOTIFICATIONS_JS = resolve( HERE, "../../../lupin_app/static/js/notificati
 before( () => {
   if ( typeof globalThis.document === "undefined" ) {
     GlobalRegistrator.register();
+    publishOnWindow( window );
   }
   const fullSource = readFileSync( NOTIFICATIONS_JS, "utf8" );
   const initIdx    = fullSource.indexOf( "// Initialize when DOM is ready" );
@@ -479,7 +481,7 @@ test( "renderFleetStatus: populated → grouped table, count set, last-updated s
   const container = document.getElementById( "fleet-status-container" )!;
   assert.match( container.innerHTML, /fleet-status-table/ );
   assert.equal( document.getElementById( "fleet-status-count" )!.textContent, "3" );
-  assert.match( document.getElementById( "fleet-status-updated" )!.textContent, /updated \d{2}:\d{2}:\d{2}/ );
+  assert.match( document.getElementById( "fleet-status-updated" )!.textContent, /updated \d{2}:\d{2}$/ );
 } );
 
 test( "renderFleetStatus: joins the context_pressure section → % Window + Window cells populated", () => {
@@ -559,24 +561,23 @@ test( "renderFleetStatus: unreachable with container but no count element → no
 
 // ─────────────────────────── timestamp formatting (§4.1 / D4) ───────────────────────────
 
-test( "_formatFleetTimestamp: configured IANA zone renders HH:MM:SS + short TZ", () => {
+test( "_formatFleetTimestamp: configured IANA zone renders 24-hour HH:MM", () => {
   const ui = newUI();
   const d = new Date( "2026-06-09T18:32:07Z" );
   const out = ui._formatFleetTimestamp( d, "America/New_York" );
-  assert.match( out, /^\d{2}:\d{2}:\d{2}\s+\w/ );   // "14:32:07 EDT"
-  assert.match( out, /14:32:07/ );                  // EDT = UTC-4 in June
+  assert.equal( out, "14:32" );   // EDT = UTC-4 in June
 } );
 
 test( "_formatFleetTimestamp: invalid zone falls back to UTC (no throw)", () => {
   const ui = newUI();
   const out = ui._formatFleetTimestamp( new Date( "2026-06-09T18:32:07Z" ), "Not/AZone" );
-  assert.equal( out, "18:32:07 UTC" );
+  assert.equal( out, "18:32 UTC" );
 } );
 
 test( "_formatFleetTimestamp: absent zone shows UTC", () => {
   const ui = newUI();
   const out = ui._formatFleetTimestamp( new Date( "2026-06-09T18:32:07Z" ), null );
-  assert.equal( out, "18:32:07 UTC" );
+  assert.equal( out, "18:32 UTC" );
 } );
 
 test( "_stampFleetStatusUpdated: no span → no-op (no throw)", () => {

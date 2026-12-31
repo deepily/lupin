@@ -917,8 +917,8 @@ test( "times are shown in the server's zone, asked for once", async () => {
   const net  = fakeApi( { app_timezone: "America/New_York" } );
   const said = await logged( async () => {
     const format = await loadTimeFormatter( net.api );
-    assert.equal( format( "2001-01-02T15:04:00Z" ), "Jan 2 2001 10:04" );
-    assert.equal( format( "2001-07-02T15:04:00Z" ), "Jul 2 2001 11:04" );
+    assert.equal( format( "2001-01-02T15:04:00Z" ), "2001.01.02 at 10:04:00" );
+    assert.equal( format( "2001-07-02T15:04:00Z" ), "2001.07.02 at 11:04:00" );
   } );
   assert.deepEqual( net.calls, [ { method: "GET", path: "/api/config/client" } ] );
   assert.deepEqual( said, [] );
@@ -931,7 +931,7 @@ for ( const [ name, reply, says ] of [
   test( `with ${name} times show in labelled UTC and the reason is logged`, async () => {
     const said = await logged( async () => {
       const format = await loadTimeFormatter( fakeApi( reply ).api );
-      assert.equal( format( "2001-01-02T15:04:00Z" ), "Jan 2 2001 15:04 UTC" );
+      assert.equal( format( "2001-01-02T15:04:00Z" ), "2001.01.02 at 15:04:00 UTC" );
     } );
     assert.equal( said.length, 1 );
     assert.match( said[ 0 ]!, says );

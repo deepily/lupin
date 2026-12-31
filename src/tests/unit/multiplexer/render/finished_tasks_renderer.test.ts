@@ -470,8 +470,8 @@ test( "the updated stamp is in the server zone, or in labelled UTC without one",
     unmount();
     return text;
   };
-  assert.equal( stampOf(), "updated 8:00:00 PM UTC" );
-  assert.equal( stampOf( () => "Asia/Tokyo" ), "updated 5:00:00 AM" );
+  assert.equal( stampOf(), "updated 20:00 UTC" );
+  assert.equal( stampOf( () => "Asia/Tokyo" ), "updated 05:00" );
 } );
 
 // ---------------------------------------------------------------------------

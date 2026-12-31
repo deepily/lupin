@@ -762,7 +762,7 @@ export class WebSocketDiagnosticTool {
 
     // The page has no authenticated session, so it cannot read the server zone: it shows labelled UTC.
     private timeLabel(): string {
-        return new Date( this.deps.now() ).toLocaleTimeString( undefined, { timeZone: "UTC" } ) + " UTC";
+        return new Date( this.deps.now() ).toISOString().slice( 11, 16 ) + " UTC";
     }
     /* c8 ignore next */ // tsx phantom-branch artifact on the trailing class-close line.
 }

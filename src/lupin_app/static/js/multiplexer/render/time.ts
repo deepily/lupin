@@ -16,6 +16,8 @@
 // absence of a configured server timezone, every formatter shows UTC and the
 // clock formatters label it UTC. The browser's own zone is never used.
 
+import { formatTimeOfDay } from "../../shared/row-stamp.js";
+
 /**
  * Return the zone every time display uses: the server zone, else UTC.
  *
@@ -43,18 +45,13 @@ export function zoneLabel(appTimezone?: string | null): string {
  * Format the time of day of a date in the display zone, labelled when that zone is UTC.
  *
  * Requires:
- *   - `date` is a valid Date; `locale` and `options` are as for `toLocaleTimeString`
+ *   - `date` is a Date or a ms epoch
  *
  * Ensures:
- *   - the formatter's own `timeZone` option is always the display zone
+ *   - returns 24-hour "HH:MM", plus " UTC" without a usable server zone
  */
-export function formatClock(
-  date        : Date,
-  appTimezone?: string | null,
-  locale?     : string,
-  options     : Intl.DateTimeFormatOptions = {},
-): string {
-  return date.toLocaleTimeString(locale, { ...options, timeZone: displayZone(appTimezone) }) + zoneLabel(appTimezone);
+export function formatClock(date: Date | number, appTimezone?: string | null): string {
+  return formatTimeOfDay(date, appTimezone);
 }
 
 /**
@@ -114,7 +111,7 @@ export function formatCountdown(ms: number): string {
  */
 export function formatHM(ts: number, appTimezone?: string): string {
   if (!Number.isFinite(ts)) return "--:--";
-  return formatClock(new Date(ts), appTimezone, "en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
+  return formatClock(ts, appTimezone);
 }
 
 /**

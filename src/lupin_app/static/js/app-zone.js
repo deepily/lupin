@@ -38,19 +38,19 @@ const LupinAppZone = (() => {
         return zoneName ? '' : ' UTC';
     }
 
-    /** Format the time of day of a date in the display zone. */
-    function time( date, locale, options ) {
-        return date.toLocaleTimeString( locale, { ...options, timeZone: zone() } ) + label();
+    /** Format the time of day of a date as "11:20" in the server zone. */
+    function time( date ) {
+        return window.LUPIN_ROW_STAMP.formatTimeOfDay( date, zoneName );
     }
 
-    /** Format the calendar date of a date in the display zone. */
-    function day( date, locale, options ) {
-        return date.toLocaleDateString( locale, { ...options, timeZone: zone() } ) + label();
+    /** Format the calendar date of a date as "2026.12.31" in the server zone. */
+    function day( date ) {
+        return window.LUPIN_ROW_STAMP.formatDay( date, zoneName );
     }
 
-    /** Format the date and time of a date in the display zone. */
-    function dateTime( date, locale, options ) {
-        return date.toLocaleString( locale, { ...options, timeZone: zone() } ) + label();
+    /** Format a date and time as "2026.12.31 at 11:20:36" in the server zone. */
+    function dateTime( date ) {
+        return window.LUPIN_ROW_STAMP.formatDateTime( date, zoneName );
     }
 
     return { load, zone, label, time, day, dateTime };

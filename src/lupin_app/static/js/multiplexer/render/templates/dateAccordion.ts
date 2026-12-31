@@ -57,7 +57,7 @@ export function renderDateAccordion(
   /* c8 ignore next 7 */ // tagged-template literal: c8 reports phantom branches on interpolation positions ($-expressions); the runtime path is straight-line and exercised by every test that invokes renderDateAccordion.
   const headerFrag = html`
     <div class="date-accordion-header" role="button" tabindex="0">
-      <span class="date-text">${dateKey}</span>
+      <span class="date-text">${dateKey.replaceAll("-", ".")}</span>
       <span class="date-count">(${count})</span>
       <button class="date-delete-btn" type="button" title="Delete this day">×</button>
       <span class="date-toggle">▼</span>

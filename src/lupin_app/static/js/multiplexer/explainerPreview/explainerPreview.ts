@@ -395,7 +395,7 @@ export async function loadTimeFormatter( api: ApiClient ): Promise<( iso: string
   } catch ( error ) {
     console.error( "explainer preview: the client config fetch failed, so times show in UTC", error );
   }
-  return ( iso ) => formatShortStamp( iso, zone, Date.now() );
+  return ( iso ) => formatShortStamp( iso, zone );
 }
 
 /**
