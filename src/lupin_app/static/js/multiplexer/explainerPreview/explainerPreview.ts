@@ -20,7 +20,7 @@
 import { ApiError } from "../api/ApiClient";
 import type { ApiClient } from "../api/ApiClient";
 import { ownLookup } from "../shared/ownLookup";
-import { formatShortStamp } from "../../shared/row-stamp.js";
+import { formatShortStamp, readAppTimezone } from "../../shared/row-stamp.js";
 
 /** The client settings, read for the server's time zone. */
 const CONFIG_URL = "/api/config/client";
@@ -388,13 +388,10 @@ export interface ExplainerPreview {
  *   - the browser's own zone is never used
  */
 export async function loadTimeFormatter( api: ApiClient ): Promise<( iso: string ) => string> {
-  let zone: string | undefined = undefined;
-  try {
-    zone = ( await api.get<{ app_timezone?: string }>( CONFIG_URL ) ).app_timezone;
-    if ( !zone ) console.error( "explainer preview: the client config carries no app_timezone, so times show in UTC" );
-  } catch ( error ) {
-    console.error( "explainer preview: the client config fetch failed, so times show in UTC", error );
-  }
+  const zone = await readAppTimezone(
+    () => api.get<{ app_timezone?: string }>( CONFIG_URL ),
+    ( message, ...rest ) => console.error( `explainer preview: ${ String( message ) }`, ...rest ),
+  );
   return ( iso ) => formatShortStamp( iso, zone );
 }
 

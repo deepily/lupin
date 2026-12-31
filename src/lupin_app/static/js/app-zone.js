@@ -18,14 +18,7 @@ const LupinAppZone = (() => {
      *     - the zone is the server's value, or null after any failure
      */
     async function load() {
-        zoneName = null;
-        try {
-            const config = await apiCall( '/api/config/client' );
-            zoneName = config && config.app_timezone ? config.app_timezone : null;
-            if ( !zoneName ) console.error( 'Client config carries no app_timezone: times show in UTC' );
-        } catch ( error ) {
-            console.error( 'Failed to fetch client config: app_timezone is unset, so times show in UTC:', error );
-        }
+        zoneName = await window.LUPIN_ROW_STAMP.readAppTimezone( () => apiCall( '/api/config/client' ), ( ...said ) => console.error( ...said ) );
         window.LUPIN_ROW_STAMP.setConfiguredZone( zoneName );
     }
 
