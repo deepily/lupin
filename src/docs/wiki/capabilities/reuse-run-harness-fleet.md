@@ -3,7 +3,7 @@ capability: reuse-run-harness-fleet
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.reuse_harness.session.FleetLauncher@baf32c6255
-  - lupin_mcp.reuse_harness.session.FleetSessions@14ea57f5af
+  - lupin_mcp.reuse_harness.session.FleetSessions@53383fb1c8
   - lupin_mcp.reuse_harness.session.tree_head@953248c324
   - lupin_mcp.reuse_harness.session.transcript_stamp@979d10efb1
   - lupin_mcp.reuse_harness.measure.CrewMeter@4178c6c505
