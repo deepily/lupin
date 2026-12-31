@@ -37,8 +37,22 @@ def _planted( *answers ):
     return [ _case( f"c{i}", answer, SPREAD[ i ] ) for i, answer in enumerate( answers ) ]
 
 
+class _ClockAtAsked( datetime ):
+    """
+    A datetime whose `now()` is `ASKED`.
+
+    The vote weighs each planted answer by its age at the ask. On the real clock the answers age,
+    the prior takes over and the confidence falls: this file failed from late December 2026.
+    """
+
+    @classmethod
+    def now( cls, tz=None ):
+        return ASKED
+
+
 @pytest.fixture
 def engine( monkeypatch ):
+    monkeypatch.setattr( "cosa.agents.prediction_engine.prediction_engine.datetime", _ClockAtAsked )
     PredictionEngine.reset()
     built = PredictionEngine( debug=False )
     built.lookup_neither_forecast_enabled = True
@@ -65,6 +79,13 @@ def test_neither_wins_and_is_forecast_with_its_own_probability( engine, monkeypa
     assert ( result.predicted_value, result.strategy ) == ( "neither", STRATEGY_CBR_MAJORITY )
     assert result.confidence == result.metadata[ "probabilities" ][ "neither" ] and result.confidence > 0.5
     assert result.metadata[ "three_way" ] is True
+
+
+def test_the_vote_is_asked_at_the_planted_moment_not_today( engine, monkeypatch ):
+    seen = {}
+    monkeypatch.setattr( three_way_stance, "three_way_forecast", lambda ask, cases, half: seen.update( ask ) or { "neighbour_ids": [] } )
+    _vote( engine, monkeypatch, [] )
+    assert seen[ "asked_at" ] == ASKED
 
 
 def test_yes_and_no_still_win_when_the_planted_votes_say_so( engine, monkeypatch ):

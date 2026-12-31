@@ -1321,3 +1321,12 @@ def test_a_view_at_the_bottom_right_corner_ends_at_the_bottom_and_right_edges_of
 def test_a_view_too_wide_or_too_tall_alone_shows_the_whole_drawing( names ):
     seen, whole = camera_of( names )
     assert seen == pytest.approx( whole, abs=0.01 )
+
+
+# ---------------------------------------------------------------- the travelling dot
+
+@pytest.mark.parametrize( "progress", [ 0, 0.5, 1 ] )
+@pytest.mark.parametrize( "backwards", [ False, True ] )
+def test_a_dot_on_a_line_of_no_length_stays_on_its_one_point( progress, backwards ):
+    """Repeated points are one point, so there is no leg to travel along."""
+    assert draw_module._find_dot( [ ( 3, 4 ), ( 3, 4 ) ], progress, backwards ) == ( 3, 4 )

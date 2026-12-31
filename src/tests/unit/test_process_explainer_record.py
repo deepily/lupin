@@ -535,3 +535,52 @@ def test_a_fault_in_the_scene_file_stops_the_stills_before_the_browser_starts( t
     bad = { **CHART, "elements": { **CHART[ "elements" ], "b": { "one": at( 5, "Incomprehensibilities" ) } } }
     with pytest.raises( ScriptError, match="element 'b' in state 'one'" ): mod.write_stills( bad, TIMES, tmp_path, 0.2 )
     assert list( tmp_path.iterdir() ) == []
+
+
+# ---------------------------------------------------------------- the stills
+
+def test_each_still_is_taken_just_before_its_scene_ends( tmp_path, fake_page ):
+    paths = mod.write_stills( CHART, TIMES, tmp_path, 0.25 )
+
+    assert paths == [ tmp_path / f"scene-{number}.png" for number in ( 1, 2, 3 ) ]
+    assert fake_page.shown == [ draw( CHART, TIMES, time[ "end" ] - 0.25 ) for time in TIMES ]
+    assert [ Image.open( path ).getpixel( ( 0, 0 ) )[ 0 ] for path in paths ] == [ 4, 8, 12 ]   # each file holds its own picture
+
+
+def test_a_lead_longer_than_a_scene_takes_the_still_at_its_start( tmp_path, fake_page ):
+    mod.write_stills( CHART, TIMES, tmp_path, 60 )
+
+    assert fake_page.shown == [ draw( CHART, TIMES, time[ "start" ] ) for time in TIMES ]
+
+
+@pytest.mark.parametrize( "reason, said", [ ( None, "the page closed" ), ( "one frame took too long", "one frame took too long" ) ] )
+def test_a_still_that_cannot_be_drawn_names_its_scene( tmp_path, monkeypatch, reason, said ):
+    """A deadline that stopped the browser is named over the error the dead browser raised."""
+    class Breaking( FakePage ):
+        def screenshot( self ):
+            if len( self.shown ) < 2: return super().screenshot()
+            self.deadline.reason = reason
+            raise RuntimeError( "the page closed" )
+
+    page = Breaking()
+
+    def open_page( deadline ):
+        page.deadline = deadline
+        return contextlib.nullcontext( page )
+
+    monkeypatch.setattr( mod, "_open_page", open_page )
+
+    with pytest.raises( compose.ComposeError, match=f"^The still of scene 2 could not be drawn: {said}$" ): mod.write_stills( CHART, TIMES, tmp_path, 0.25 )
+    assert [ path.name for path in tmp_path.iterdir() ] == [ "scene-1.png" ]
+
+
+def test_the_real_browser_draws_the_stills_the_video_shows( tmp_path, recorded ):
+    before  = set( offspring() )
+    moments = [ 0.5, 1.3, 2.1 ]                                # each scene's end less 0.3 s, on a frame of the video
+    paths   = mod.write_stills( CHART, TIMES, tmp_path, 0.3 )
+    stills  = [ Image.open( path ).convert( "RGB" ) for path in paths ]
+
+    assert [ still.size for still in stills ] == [ ( WIDTH, HEIGHT ) ] * 3
+    assert all( distance( still, frame_of( recorded[ "video" ], round( moment * compose.FRAME_RATE ) ) ) < 1 for still, moment in zip( stills, moments, strict=True ) )
+    assert distance( stills[ 0 ], stills[ 1 ] ) > 1 and distance( stills[ 1 ], stills[ 2 ] ) > 1   # so a swapped moment would show
+    assert set( offspring() ) == before
