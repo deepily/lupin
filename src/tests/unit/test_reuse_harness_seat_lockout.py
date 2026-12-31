@@ -174,7 +174,8 @@ def test_the_client_accepts_only_the_locked_answer():
 
 def test_the_shared_projects_data_folder_is_closed_to_the_seat_account_alone( vm ):
     assert vm().returncode == 0 and not ( vm.tmp / "acl.log" ).exists()      # no folder, nothing to close
-    ( vm.tmp / "shared" ).mkdir( mode=0o755 )
+    ( vm.tmp / "shared" ).mkdir()
+    ( vm.tmp / "shared" ).chmod( 0o755 )                                   # whatever the umask
     assert vm().returncode == 0
     assert ( vm.tmp / "acl.log" ).read_text() == f"-m u:lupin-seat:--- {vm.tmp / 'shared'}\n"
     assert others( vm.tmp / "shared" ) == 5                                  # the servers that write there keep their access
