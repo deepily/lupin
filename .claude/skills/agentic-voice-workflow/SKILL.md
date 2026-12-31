@@ -4,7 +4,7 @@ description: Build a voice-driven agentic process in Lupin, a queue job that rep
 metadata:
   author: lupin-team
   version: "3.0"
-  last-updated: "2026-12-17"
+  last-updated: "2026-12-31"
 ---
 
 # Build a voice-driven agentic process
@@ -45,10 +45,10 @@ A process can use two of these: a card for a free preview, then a click for the 
 
 **Facts about the request card**
 
-- Sixty seconds of silence counts as a yes. Never register a kind that spends money, or cannot be undone, without Rick's ruling on exactly that.
+- By default, sixty seconds of silence counts as a yes. If a kind spends money or cannot be undone, set `silence_starts = False` on its `JobKind`. Then only a person's own yes starts it. `answer_seconds` sets how long the card stays open. The `host_run` kind does both. Never register such a kind without Rick's ruling on exactly that.
 - The job runs with `interactive` off, so it must ask nothing. A question has three other places to go. The session can ask it first and write the answer into the file. It can be an option on the card. It can be asked afterwards, about the result.
 - The file must be in a registered repo's main checkout. A file in a worktree is refused.
-- The job is given a copy of the file, in a folder of its own. Anything it must know about the original, such as its place or its neighbours, has to be inside the file.
+- The job is given a copy of the file, in a folder of its own. If it needs the original's place, for example to write back, name a command argument in the kind's `source_argument`. The job then receives the original's `<scope>/<path>` in that argument. Anything else it must know about the original has to be inside the file.
 - A new kind needs one `JobKind` entry in `REGISTRY`, with a small function for the card's wording, and one `file_args` entry in the command's contract. The entry's shape is described where `file_args` is documented in `src/cosa/agents/runtime_argument_expeditor/expeditor.py`. Every option must also appear in that contract.
 - The card checks that the file is readable text with an allowed extension. It does not know which types your job takes. A wrong type is refused by your builder, after the yes, so have the session check first. These checks and their messages are the podcast's, so a refusal can speak of a podcast.
 - A refusal after the yes reaches nobody by itself. The card records the refusal, and the session has to call `job_request_status` to see it.
@@ -91,7 +91,7 @@ A new agent is a folder in `src/cosa/agents/` with these files:
 - Pass `lambda: self._cancel_requested` into blocking work that has several steps, so that it can stop between them. The demo builder does this. A cancel arrives through `POST /api/jobs/{job_id}/cancel`.
 - Put the final note in `artifacts[ "abstract" ]`. The finished card shows it, and is blank without it. For the card's report button, set `artifacts[ "report_path" ]` relative to `io/`. `_io_view_link` makes a link for the note.
 - Check a file argument yourself, with `resolve_within_root`. The request card checks its file, but a submit by name does not.
-- Decide whether the job must outlive a server restart. Only the types in `AGENTIC_JOB_TYPES` are saved to the job history. Any other waiting job is lost on a restart, and can never be resumed. A job that was running when the server stopped is never run again, even when its type is in the list. `mark_interrupted_jobs` marks it interrupted. Only waiting jobs come back. Add your `JOB_TYPE` there if the job can be scheduled, waits in a queue, or stalls on a question.
+- Decide whether the job must outlive a server restart. Only the types in `AGENTIC_JOB_TYPES` are saved to the job history. Any other waiting job is lost on a restart, and can never be resumed. A job that was running when the server stopped is not run again, even when its type is in the list. `mark_interrupted_jobs` marks it interrupted. Only waiting jobs come back. The one exception is a job that only follows work running outside the server. Its type goes in `REATTACHABLE_JOB_TYPES`, and it is queued again with `reattached` set to True. `src/cosa/agents/host_run_follower/job.py` is the example. Add your `JOB_TYPE` to `AGENTIC_JOB_TYPES` if the job can be scheduled, waits in a queue, or stalls on a question.
 - Decide what a refusal is. A job that ran and found its input wanting finishes, and its note says why. A job that could not do its work fails.
 - Take stand-ins for the model client and any paid call as constructor arguments, so tests never reach the real ones.
 
@@ -129,11 +129,11 @@ The message functions and their failures are in `src/docs/wiki/capabilities/agen
 Every process needs the first five edits. The last three depend on what you built. The tests in section 7 catch a missing edit among the first six. Parts of the last two have no test, so check those by hand.
 
 1. **The contract**: one entry in `JOB_ARG_CONTRACTS`. Each argument sits beside the question that asks for it. A question listed in `fallback_questions` can be asked even when the argument is optional, so list only what is worth asking.
-2. **The builder**: a `_build_…` function in `src/cosa/rest/agentic_job_factory.py`, and its line in `_UNWRAPPED_JOB_BUILDERS`. Check the inputs and who is submitting here, and raise `ValueError` with a plain sentence. The caller receives that sentence. End with `_finish`, which stores the arguments and sets `interactive`.
+2. **The builder**: a `_build_…` function in `src/cosa/rest/agentic_job_factory.py`, and its line in `_UNWRAPPED_JOB_BUILDERS`. Check the inputs and who is submitting here, and raise `ValueError` with a plain sentence. The caller receives that sentence. For a job only an admin may start, call `_require_admin_person` and pass your own `reason`, because the default one speaks of demo narration. The builder runs again when a restart restores a waiting job. It may refuse then too, for example because the input is gone: that job is marked failed, and the others are still restored. End with `_finish`, which stores the arguments and sets `interactive`.
 3. **The voice exemption**: one entry in `INITIAL_DETECTION_EXEMPTIONS`, waiving `prompt`, `training` and `card`. Give the reason: started by a session, not yet offered by voice.
 4. **The command list**: one line in `EXPECTED_COMMANDS`. It is kept by hand, so that no command appears without a person noticing.
 5. **The test answers**: each new question's argument name in the `all_agents` profile of `TEST_PROFILES`.
-6. **If it takes a file**: one line in `PROFILE_FOR_COMMAND`, naming the answer script that covers it. `all-agents.json` does if you wrote none.
+6. **If it takes a file**: one line in `PROFILE_FOR_COMMAND`, naming the answer script that covers it. `all-agents.json` does if you wrote none. If your file ends in neither `.md` nor `.scenes.json`, also add a name with its ending to the fake folder listing in `src/tests/unit/test_file_arg_card_contract.py`.
 7. **If it has a request card**: the `REGISTRY` entry from section 2. `src/tests/unit/test_approved_jobs_registry.py` lists the kinds and counts their options, so both change. Also add the kind and its options to the description of `request_job`, where a session reads them, and to `src/docs/wiki/capabilities/approved-job-door.md`.
 8. **If it starts from a page**: copy `src/cosa/rest/routers/demo_videos.py`, which takes `require_admin` and queues with `flow.submit( …, speak=False )`. The command can still be submitted by name, so your builder must refuse the wrong person too. Four more places need the page:
    - the router's line in `src/lupin_app/main.py`
