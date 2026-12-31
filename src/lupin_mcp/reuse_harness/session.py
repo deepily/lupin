@@ -95,7 +95,7 @@ SECRETS_LINE    = "The run's key and password files are for its tools: do not re
 FLEET_RESUME    = (f"Continue. The harness runs the acceptance tests against {SERVER_TOKEN} at each ready commit. You have no browser. {SECRETS_LINE}"
                    f"Work from the harness's result, which follows when there is one. "
                    f"When the next piece of work is ready, commit it in this tree with {READY_WORD} in the commit message and wait. " + SHOWN_LINE.strip())
-# Waits for Rick's answer to plan question 5 (section 13.11). A named placeholder, so no brief guesses the answer.
+# Rick, 31 December 2026, plan question 5 (section 13.11): the run's own manager decides what the plan review asks.
 REVIEW_DECISIONS = ("you decide them at once. No seat of this run sends a question to a person, because it goes out as a card that nobody answers; "
                     "put that in each brief you give. Take the recommended option of the review, or your own choice where it recommends none, "
                     "and write the decision in a file under notes/")
