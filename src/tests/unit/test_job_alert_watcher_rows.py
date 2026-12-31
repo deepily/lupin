@@ -141,7 +141,7 @@ def test_the_real_promotion_record_opens_one_row_on_17_nov_updates_it_through_21
                      18: ( 1, 1, 1, 0 ), 19: ( 1, 1, 2, 0 ), 20: ( 1, 1, 3, 0 ), 21: ( 1, 1, 4, 0 ),      # updated each day, never a second row
                      22: ( 1, 1, 4, 1 ) }           # healthy again: the row is closed
     row = store.rows[ "row-1" ]
-    assert row[ "status" ] == "dropped" and "healthy again as of 2026-11-22T18:31" in row[ "reason" ]
+    assert row[ "status" ] == "dropped" and "healthy again as of 2026.11.22 at 18:31:00" in row[ "reason" ]
     assert row[ "correlation_key" ] == "job-health:test-promotion" and row[ "priority" ] == "P5" and row[ "owner" ] == row[ "accountable" ] == "mr radio" and row[ "project" ] == "lupin"
     assert row[ "title" ] == "[LUPIN] Job health: Daily test promotion is failing" and "Owner: mr radio (confirmed)." in row[ "body" ] and "closes by itself" in row[ "body" ]
     assert [ "rollback-failed" in n for n in row[ "notes" ] ] == [ True, False, False, True ]            # 18 Nov, 19, 20 and 21 each carry their own day's reason
@@ -178,7 +178,7 @@ def test_a_job_that_missed_its_run_is_silent_and_gets_a_row_naming_the_missed_ti
     clock.t = datetime.datetime( 2026, 11, 19, 19, 31, tzinfo=NY )
     loop.poll_once()
     row = next( iter( store.rows.values() ) )
-    assert row[ "title" ].endswith( "is silent" ) and "Due 2026-11-19T19:00-05:00, nothing since." in row[ "body" ]
+    assert row[ "title" ].endswith( "is silent" ) and "Due 2026.11.19 at 19:00:00, nothing since." in row[ "body" ]
 
 
 def test_behind_unknown_and_unlisted_states_are_left_alone_and_cost_no_store_call():

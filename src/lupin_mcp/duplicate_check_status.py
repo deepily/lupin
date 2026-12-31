@@ -13,6 +13,7 @@ import os
 import pathlib
 import statistics
 
+from cosa.config.app_timezone import format_app_time
 from cosa.repo import code_health_settings as chs
 from cosa.rest import job_cron
 from cosa.rest import job_registry
@@ -378,7 +379,7 @@ def render_html( snap ):
              f"<h2>Recent runs</h2><table><tr>{head}</tr>{runs}</table>"
              f"<h2>By day</h2><table><tr><th>day</th><th>runs</th><th>calls</th><th>in</th><th>out</th><th>cache write</th><th>cache read</th><th>notional USD</th></tr>{days}</table>"
              f"<p>Schedule read from the crontab: {esc( ', '.join( snap[ 'schedule' ][ 'cron' ] ) if snap[ 'schedule' ][ 'verified' ] else 'unknown, so lateness is not judged' )}.</p>"
-             f"<p>As of {esc( snap[ 'as_of' ] )}. Tokens are what the Claude Code SDK reported; USD is its list-price figure, not a charge.</p></body></html>" )
+             f"<p>As of {esc( format_app_time( snap[ 'as_of' ] ) )}. Tokens are what the Claude Code SDK reported; USD is its list-price figure, not a charge.</p></body></html>" )
 
 
 def folder_of( root ):

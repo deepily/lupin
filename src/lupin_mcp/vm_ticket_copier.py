@@ -41,6 +41,7 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 
+from cosa.config.app_timezone import format_app_time
 from cosa.repo.symindex import librarian_tick as config_io
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from cosa.rest import task_store_rules as rules
@@ -181,7 +182,7 @@ def to_create( row, filer, now ):
         - owner and accountable manager are left empty, because the VM's personas need not exist on dev
         - created_by is "<filer> (vm-propagator)", origin_ref names the VM row, status is not_approved
     """
-    header = ( f"Copied from test VM row {row[ 'id' ]} by {rules.VM_PROPAGATOR_TOOL} at {now.isoformat( timespec='seconds' )}. "
+    header = ( f"Copied from test VM row {row[ 'id' ]} by {rules.VM_PROPAGATOR_TOOL} at {format_app_time( now )}. "
                f"VM status {row.get( 'status' )}, VM priority {row.get( 'priority' )}." )
     key    = ( row.get( "correlation_key" ) or "" ).strip()
     return {

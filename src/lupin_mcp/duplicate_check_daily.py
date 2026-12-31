@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 
+from cosa.config.app_timezone import format_app_time
 import cosa.utils.util as cu
 from cosa.config import app_timezone
 from cosa.repo import code_health_settings as chs
@@ -760,7 +761,7 @@ def refusal_message( refusal, command, repo=chs.DEFAULT_REPO, job=status_mod.JOB
         what = f"it last judged `{refusal['previous']}` and now chooses `{name}`" if refusal[ "refusal" ] == BRANCH_CHANGED else f"its last judged commit is not on `{name}`"
         return ( f"The duplicate check on {repo} refused to run: {what.replace('`', '')}.",
                  f"Progress is recorded per branch, and {what}.\n\nTo keep going on the old branch, set `--branch {refusal['previous']}` on the {job} entry in src/conf/job-registry.json. To carry the recorded progress to `{name}` when the content is unchanged, as after a squash merge, run `python -m lupin_mcp.duplicate_check_daily --carry-progress --branch {name} --to-commit <commit>{where}`; it refuses unless that commit's tree equals the last judged commit's tree. To start `{name}` fresh instead, delete last-success.json and baseline.json in the check's folder.\n\n{link}" )
-    if refusal[ "refusal" ] == STALE_BRANCH: spoken, why = f"The daily duplicate check on {repo} refused to run: its branch {name} has been idle {refusal[ 'idle_days' ]} days.", f"Pinned branch `{name}` has not moved in {refusal[ 'idle_days' ]} days and `{refusal[ 'newest' ]}` has a newer commit ({refusal[ 'newest_at' ]})."
+    if refusal[ "refusal" ] == STALE_BRANCH: spoken, why = f"The daily duplicate check on {repo} refused to run: its branch {name} has been idle {refusal[ 'idle_days' ]} days.", f"Pinned branch `{name}` has not moved in {refusal[ 'idle_days' ]} days and `{refusal[ 'newest' ]}` has a newer commit ({format_app_time( refusal[ 'newest_at' ] )})."
     else:                                      spoken, why = f"The daily duplicate check on {repo} refused to run: its branch {name} no longer exists.", f"Pinned branch `{name}` does not resolve to a commit."
     fix = f"Move the check to the newest branch:\n\n    {command}" if command is not None else "No other local branch exists, so there is nothing to reinstall for; restore the branch or pin another."
     return spoken, f"{why}\n\n{fix}\n\n{link}"
@@ -947,7 +948,7 @@ def run( root, now, trigger, cap, cli_path, parts, branch=BRANCH, parallel=proof
     held     = [ backoff_until( f, now ) for f in history_folders( folder, settings_of( parts ) ) ]       # one account: a limit any repo hit holds every repo
     until    = max( ( h for h in held if h is not None ), key=datetime.datetime.fromisoformat, default=None )
     if until is not None:
-        return record( folder, stem, { **base, "status": SKIPPED, "note": f"backing off after a rate limit until {until}", "judge_calls": 0, "elapsed_seconds": round( clock() - started, 3 ) }, now )
+        return record( folder, stem, { **base, "status": SKIPPED, "note": f"backing off after a rate limit until {format_app_time( until )}", "judge_calls": 0, "elapsed_seconds": round( clock() - started, 3 ) }, now )
     miss    = failed_prerequisite( parts[ "client" ], cli_path, parts[ "verify" ], parts[ "version_fn" ] )
     if miss is not None:
         doc = { **base, "status": "failed", **miss, "judge_calls": 0, "elapsed_seconds": round( clock() - started, 3 ) }

@@ -20,15 +20,25 @@ import time
 
 def _iso( milliseconds ):
     """
-    Render a millisecond epoch as an ISO 8601 UTC string.
+    Render a millisecond epoch as the time a person reads.
 
     Requires:
         - milliseconds is a positive integer
 
     Ensures:
-        - returns the instant in UTC with an explicit offset
+        - returns "YYYY.MM.DD at HH:MM:SS" in the app timezone when LUPIN_ROOT and the configuration can be read
+        - otherwise returns the instant as ISO 8601 UTC with an explicit offset
     """
-    return datetime.datetime.fromtimestamp( milliseconds / 1000, datetime.timezone.utc ).isoformat()
+    moment = datetime.datetime.fromtimestamp( milliseconds / 1000, datetime.timezone.utc )
+    root   = os.environ.get( "LUPIN_ROOT" )
+    if root is None: return moment.isoformat()
+    source = os.path.join( root, "src" )
+    if source not in sys.path: sys.path.insert( 0, source )
+    try:
+        from cosa.config.app_timezone import format_app_time
+    except ImportError:
+        return moment.isoformat()
+    return format_app_time( moment )
 
 
 def classify( raw, now_ms, refresh_len="" ):

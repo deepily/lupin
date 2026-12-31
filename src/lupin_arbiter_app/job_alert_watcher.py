@@ -22,6 +22,7 @@ import os
 import threading
 from typing import Any, Callable, Dict, List, Set, Tuple
 
+from cosa.config.app_timezone import format_app_time
 from cosa.agents.heartbeat_arbiter.arbiter_journal import DELIVERED_OUTCOMES
 from cosa.agents.heartbeat_arbiter.operator_gate_routing import digest_due
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
@@ -198,7 +199,7 @@ def sync_job_rows( jobs: List[ dict ], owners: Dict[ str, Tuple[ str, bool ] ], 
             found = store.find_open( key )
             if entry[ "state" ] == "healthy":
                 if found:
-                    store.drop( found, f"The job is healthy again as of {now.isoformat( timespec='minutes' )}; the job alert watcher closes the row." )
+                    store.drop( found, f"The job is healthy again as of {format_app_time( now )}; the job alert watcher closes the row." )
                     out[ "closed" ].append( job )
                 keep.pop( job, None )
                 continue

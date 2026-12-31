@@ -11,7 +11,9 @@ Created 2026-05-31 (CoSA coverage campaign, shared package — Tiffany 💍). Ne
 """
 
 import os
+import datetime
 import tempfile
+import zoneinfo
 import unittest
 from unittest.mock import patch
 
@@ -114,7 +116,9 @@ class TestReportWriter( unittest.TestCase ):
             path = ReportWriter( user_email="u@x.com" ).write( agent="a", slug="s", title="T", body_md="b" )
             self.assertIn( "-IST-", path )
             self.assertNotRegex( path, r"-(EST|EDT)-" )
-            self.assertTrue( open( path ).read().split( "**Generated**: " )[ 1 ].split( "\n" )[ 0 ].endswith( "+05:30" ) )
+            stamp = open( path ).read().split( "**Generated**: " )[ 1 ].split( "\n" )[ 0 ]
+            then  = datetime.datetime.strptime( stamp, "%Y.%m.%d at %H:%M:%S" )
+            self.assertLess( abs( ( datetime.datetime.now( zoneinfo.ZoneInfo( "Asia/Kolkata" ) ).replace( tzinfo=None ) - then ).total_seconds() ), 60 )
 
     def test_an_unknown_configured_zone_stops_the_writer( self ):
         with _configured( "Mars/Olympus_Mons" ), self.assertRaises( InvalidAppTimezoneError ):

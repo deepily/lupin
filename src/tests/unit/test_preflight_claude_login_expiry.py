@@ -12,6 +12,7 @@ Nothing here touches a real container.
 """
 
 import datetime
+import zoneinfo
 import importlib.util
 import os
 import stat
@@ -38,8 +39,11 @@ def _helper():
     return module
 
 
+ZONE_STAMP = "%Y.%m.%d at %H:%M:%S"
+
+
 def _iso( ms ):
-    return datetime.datetime.fromtimestamp( ms / 1000, datetime.timezone.utc ).isoformat()
+    return datetime.datetime.fromtimestamp( ms / 1000, zoneinfo.ZoneInfo( "America/New_York" ) ).strftime( ZONE_STAMP )
 
 
 def test_a_past_expiry_is_expired_and_names_the_date():
