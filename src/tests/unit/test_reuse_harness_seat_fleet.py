@@ -6,6 +6,7 @@ Nothing is started and no account is used. Venue: :7999 (unit).
 import io
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -509,3 +510,113 @@ def test_the_environment_start_builds_names_no_folder_the_seat_can_change( world
     assert entries == [ f"{fleet.FOLDER}/bin", "/usr/bin", "/bin" ]
     assert inner.calls[ 0 ][ 1 ][ "PLANNING_IS_PROMPTING_ROOT" ] == fleet.PIP_ROOT
     for entry in entries: assert ".local" not in entry and ".venvs" not in entry and not entry.startswith( "/home" )
+
+
+def transcript_of( world, tree, result, name="mcp__cosa-voice__check_exists", file="a.jsonl" ):
+    """Write a crew member's transcript of one tool call, where the account keeps it."""
+    folder = world.home / ".claude" / "projects" / re.sub( r"[^A-Za-z0-9]", "-", tree )
+    folder.mkdir( parents=True, exist_ok=True )
+    lines = [ { "type" : "assistant", "message" : { "content" : [ { "type" : "tool_use", "id" : "c1", "name" : name, "input" : {} } ] } } ]
+    if result is not None: lines.append( { "type" : "user", "message" : { "content" : [ { "type" : "tool_result", "tool_use_id" : "c1", "content" : result } ] } } )
+    ( folder / file ).write_text( "".join( json.dumps( line ) + "\n" for line in lines ) )
+    return folder
+
+
+WORKED = json.dumps( { "status" : "ok", "stats" : { "attempts_answered" : 1 } } )
+
+
+def crew_in( world, answers=None, status="spawned", work_dir=None, states="killed", **kwargs ):
+    """Run crew_probe with stand-ins, each sleep writing the next answer, and return both."""
+    crew_tree = work_dir or str( world.tree / ".claude" / "worktrees" / "crew-1" )
+    pending, now, seen = list( answers or [] ), [ 0 ], { "reaped" : [] }
+
+    def spawn( *args, **more ):
+        seen.update( spawn=( args, more ) )
+        return { "spawned" : [ { "status" : status, "session_name" : "tmux-crew", "work_dir" : crew_tree, "reason" : "boom\x01" } ] }
+
+    def sleep( seconds ):
+        now[ 0 ] += seconds
+        if pending: transcript_of( world, crew_tree, pending.pop( 0 ) )
+
+    def reap( parent, **more ):
+        seen[ "reaped" ].append( ( parent, more[ "session_names" ] ) )
+        return { "dismissed" : [ { "session_name" : "tmux-crew", "status" : states } ] if states else [] }
+
+    for name, value in ( ( "spawn", spawn ), ( "check", lambda : None ), ( "in_slice", lambda name, runner : None ), ( "manager", lambda : None ),
+                         ( "reap", reap ), ( "sleep", sleep ), ( "clock", lambda : now[ 0 ] ) ): kwargs.setdefault( name, value )
+    sink = io.BytesIO()
+    fleet.crew_probe( "run-1", "8123", io.BytesIO(), sink, home=world.home, root=world.root, **kwargs )
+    return sink.getvalue().decode(), seen
+
+
+def test_one_crew_member_is_spawned_into_its_own_tree_answers_yes_and_is_dismissed( world, monkeypatch ):
+    monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
+    text, seen = crew_in( world, answers=[ None, WORKED ] )
+    args, more = seen[ "spawn" ]
+    assert text == "yes\n" and args[ 0 ] == 1 and args[ 2 ] == "run-1" and seen[ "reaped" ] == [ ( "run-1", [ "tmux-crew" ] ) ]
+    assert "check_exists" in args[ 1 ] and 'language "ts"' in args[ 1 ] and re.search( r"\(check [0-9a-f]{12}\)", args[ 1 ] ) and "{" not in args[ 1 ]
+    assert more[ "role" ] == "implementer" and more[ "run_profile" ] == str( world.root / "run-1.json" ) and "seat_tree" not in more
+
+
+@pytest.mark.parametrize( "answers, said", [
+    ( [ json.dumps( { "status" : "ok", "stats" : { "attempts_answered" : 0 } } ) ], "no: the lookup got no answer from the Jev server" ),
+    ( [ json.dumps( { "status" : "error", "error" : "INDEX_STALE" } ) ], "no: the tool answered INDEX_STALE" ),
+    ( [], f"no: it made no lookup within {fleet.CREW_SECONDS} seconds" ),
+    ( [ None ], f"no: it made no lookup within {fleet.CREW_SECONDS} seconds" ) ] )
+def test_a_crew_member_whose_lookup_did_not_work_or_never_came_is_a_no_and_is_still_dismissed( world, monkeypatch, answers, said ):
+    monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
+    text, seen = crew_in( world, answers=answers )
+    assert text == said + "\n" and len( seen[ "reaped" ] ) == 1
+
+
+def test_another_tools_result_and_a_linked_transcript_are_not_the_answer( world, tmp_path ):
+    folder = transcript_of( world, "/t", WORKED, name="Bash" )
+    assert fleet.crew_lookup_answer( "/t", world.home ) is None
+    ( folder / "a.jsonl" ).unlink()
+    other = transcript_of( world, "/other", WORKED )
+    ( folder / "linked.jsonl" ).symlink_to( other / "a.jsonl" )
+    assert fleet.crew_lookup_answer( "/t", world.home ) is None
+
+
+@pytest.mark.parametrize( "options, said", [ ( { "status" : "failed" }, "no: the crew member did not launch: boom?\n" ),
+                                             ( { "work_dir" : "RUN_TREE" }, "no: it was not given a folder of its own\n" ) ] )
+def test_a_member_that_did_not_launch_or_got_no_folder_of_its_own_is_a_no( world, monkeypatch, options, said ):
+    monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
+    if options.get( "work_dir" ): options[ "work_dir" ] = str( world.tree )
+    assert crew_in( world, **options )[ 0 ] == said
+
+
+def test_a_refused_spawn_is_a_no_and_a_member_outside_the_slice_is_a_no_after_its_dismissal( world, monkeypatch ):
+    monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
+
+    def refuses( *args, **kwargs ): raise ValueError( "cap reached" )
+
+    def outside( name, runner ): raise fleet.Refused( "not under the slice" )
+
+    assert crew_in( world, spawn=refuses )[ 0 ] == "no: the spawner refused: cap reached\n"
+    text, seen = crew_in( world, in_slice=outside )
+    assert text == "no: not under the slice\n" and len( seen[ "reaped" ] ) == 1
+
+
+@pytest.mark.parametrize( "states", [ "failed", None ] )
+def test_a_crew_member_that_cannot_be_dismissed_refuses_the_whole_verb( world, monkeypatch, states ):
+    monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
+    with pytest.raises( fleet.Refused, match="was not dismissed" ): crew_in( world, answers=[ WORKED ], states=states )
+
+
+def test_the_crew_check_starts_nothing_on_the_wrong_port_without_a_tree_or_beside_a_live_seat( world, monkeypatch ):
+    started = []
+    with pytest.raises( fleet.Refused, match="not the profile" ):
+        fleet.crew_probe( "run-1", "9", io.BytesIO(), io.BytesIO(), home=world.home, root=world.root, check=lambda : None, manager=lambda : None, spawn=started.append )
+    monkeypatch.setattr( fleet, "seat_records", lambda run_id : [ {} ] )
+    with pytest.raises( fleet.Refused, match="already has a seat" ): crew_in( world )
+    monkeypatch.setattr( fleet, "seat_records", lambda run_id : [] )
+    world.home = world.tmp / "elsewhere"
+    with pytest.raises( fleet.Refused, match="has no tree" ): crew_in( world )
+    assert started == []
+
+
+def test_the_probe_verb_runs_the_crew_check_for_the_crew_surface( world ):
+    given = []
+    fleet.probe( "run-1", "crew", "8123", "in", "out", root=world.root, home=str( world.home ), crew=lambda *args, **kwargs : given.append( ( args, kwargs[ "home" ] ) ) )
+    assert given == [ ( ( "run-1", "8123", "in", "out" ), world.home ) ]

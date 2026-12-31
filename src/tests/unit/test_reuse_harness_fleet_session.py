@@ -968,3 +968,11 @@ def test_a_long_call_is_cut_and_the_stop_record_holds_the_route_reads( make ):
     harness.run_one( spec(), ports )
     stop = [ record for record in ports.log.records if record[ "event" ] == "stop" ]
     assert stop[ 0 ][ "open_route_reads" ] == { "calls" : [ { "seat" : "m1", "tool" : "Bash", "route" : "port 7999", "text" : long[ :200 ] } ], "unread_seats" : 0 }
+
+
+def test_the_crew_check_writes_the_profile_first_and_is_left_out_where_no_crew_member_can_be_started( make ):
+    ports  = make()
+    config = arms.build_session_config( arms.ARM_EVERYTHING, PINNED )
+    assert ports.session.probe_crew( config ) is None and not os.path.exists( ports.profile )
+    ports.session.probes.probe_crew = lambda : "yes" if os.path.exists( ports.profile ) else "no: no profile"
+    assert ports.session.probe_crew( config ) == "yes"

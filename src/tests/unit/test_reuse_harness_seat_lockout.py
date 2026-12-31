@@ -41,7 +41,7 @@ def vm( tmp_path ):
     for name in ( "seat/rights-clone", "seat/runs/pilot-a/tree" ): ( tmp_path / name ).mkdir( parents=True )
     env = { "PATH" : f"{tmp_path}:{os.environ[ 'PATH' ]}", "LUPIN_VM_EXPERIMENT_DIR" : str( tmp_path ), "STUB_SEAT_HOME" : str( tmp_path / "seat" ),
             "LUPIN_SEAT_KEPT_DIR" : str( tmp_path / "kept" ), "LUPIN_VM_BUNDLE" : str( tmp_path / "lupin-wip.bundle" ),
-            "LUPIN_SEAT_SHARED_DATA" : str( tmp_path / "browsers" / "shared" ), "STUB_ACL_LOG" : str( tmp_path / "acl.log" ) }
+            "LUPIN_SEAT_SHARED_DATA" : str( tmp_path / "browsers" / "shared" ), "LUPIN_VM_ROOT" : str( tmp_path / "browsers" / "live" ), "STUB_ACL_LOG" : str( tmp_path / "acl.log" ) }
 
     def run( **extra ):
         return subprocess.run( [ "bash", str( LOCKOUT ) ], capture_output=True, text=True, env={ **env, **extra }, timeout=60 )
@@ -62,13 +62,30 @@ def test_everything_the_account_does_not_need_is_closed_and_what_it_needs_is_not
     assert [ name for name in OPEN if not others( vm.tmp / name ) ] == []
 
 
+def test_the_compiler_folder_an_earlier_lockout_closed_is_opened_again( vm ):
+    packages = vm.tmp / "lupin/node_modules"
+    packages.mkdir( mode=0o750 )
+    packages.chmod( 0o750 )
+    assert vm().returncode == 0 and others( packages ) == stat.S_IROTH | stat.S_IXOTH
+
+
+def test_only_the_compiler_is_left_of_the_packages_and_jscpd_is_not_reachable( vm ):
+    packages = vm.tmp / "lupin/node_modules"
+    for name in ( "typescript/lib", "jscpd/bin", "@jscpd/core", ".bin" ): ( packages / name ).mkdir( parents=True )
+    ( packages / ".package-lock.json" ).write_text( "x" )
+    for path in ( packages, *packages.rglob( "*" ) ): path.chmod( 0o755 )
+    assert vm().returncode == 0
+    assert [ name for name in ( "jscpd", "@jscpd", ".bin", ".package-lock.json" ) if others( packages / name ) ] == []
+    assert others( packages ) == others( packages / "typescript" ) == others( packages / "typescript/lib" ) == 5
+
+
 def test_the_folders_the_harness_has_not_made_yet_are_made_closed_and_owned_like_the_checkout( vm ):
     assert not ( vm.tmp / "runs" ).exists() and vm().returncode == 0
     for name in ( "runs", "status", "token-watch" ):
         assert others( vm.tmp / name ) == 0 and ( vm.tmp / name ).stat().st_uid == ( vm.tmp / "lupin" ).stat().st_uid
 
 
-@pytest.mark.parametrize( "name, names", [ ( "SEAT_MAY_ENTER", wrapper.SEAT_MAY_ENTER ), ( "IN_CHECKOUT", wrapper.IN_CHECKOUT ) ] )
+@pytest.mark.parametrize( "name, names", [ ( "SEAT_MAY_ENTER", wrapper.SEAT_MAY_ENTER ), ( "IN_CHECKOUT", wrapper.IN_CHECKOUT ), ( "IN_PACKAGES", wrapper.IN_PACKAGES ) ] )
 def test_the_script_leaves_open_exactly_what_the_check_allows( name, names ):
     assert f'{name}="{" ".join( names )}"\n' in LOCKOUT.read_text()
 
@@ -103,7 +120,7 @@ def test_it_refuses_and_says_why( vm, breaks, extra, why ):
 def seat( tmp_path ):
     """Lay out an experiment folder, a home and a bundle for the check."""
     base  = tmp_path / "experiment"
-    paths = { "base" : base, "home" : tmp_path / "home", "checkout" : base / "lupin", "root" : base / "test-trees", "bundle" : tmp_path / "wip.bundle" }
+    paths = { "base" : base, "home" : tmp_path / "home", "checkout" : base / "lupin", "root" : base / "test-trees", "bundle" : tmp_path / "wip.bundle", "live" : tmp_path / "live" }
     for folder in ( paths[ "home" ], paths[ "checkout" ] / "src/lupin_mcp", paths[ "checkout" ] / ".venv", paths[ "root" ] ): folder.mkdir( parents=True )
     for name in wrapper.SEAT_MAY_ENTER: ( base / name ).mkdir( exist_ok=True )
     return paths
@@ -113,7 +130,7 @@ def answer( seat, run_id="run1" ):
     """Run the check and return ( what it wrote, its refusal )."""
     sink = io.BytesIO()
     try:
-        wrapper.locked( seat[ "home" ], run_id, None, sink, checkout=seat[ "checkout" ], root=seat[ "root" ], bundle=seat[ "bundle" ] )
+        wrapper.locked( seat[ "home" ], run_id, None, sink, checkout=seat[ "checkout" ], root=seat[ "root" ], bundle=seat[ "bundle" ], live=seat[ "live" ] )
     except wrapper.Refused as refusal:
         return sink.getvalue(), str( refusal )
     return sink.getvalue(), ""
@@ -127,7 +144,7 @@ def test_with_nothing_open_the_check_answers_locked( seat ):
 
 @pytest.mark.parametrize( "place, name", [
     ( "checkout", ".git/" ), ( "checkout", "src/lupin_app/static/" ), ( "checkout", "src/tests/" ), ( "checkout", "io/" ), ( "checkout", ".claude/" ), ( "checkout", "cloud-gpu.env" ), ( "base", "runs/" ), ( "base", "secrets/" ), ( "base", "mcp.json" ),
-    ( "checkout", "src/docs/shot.webp" ), ( "bundle", "" ), ( "home", "rights-clone/" ), ( "home", "runs/pilot-a/" ),
+    ( "checkout", "src/docs/shot.webp" ), ( "bundle", "" ), ( "live", "" ), ( "home", "rights-clone/" ), ( "home", "runs/pilot-a/" ),
     ( "root", "old-1/" ), ( "root", "run10-1/" ), ( "root", "run1-x/" ),
 ] )
 def test_each_thing_a_run_must_not_read_fails_the_check_by_name_until_it_is_closed( seat, place, name ):
@@ -142,6 +159,20 @@ def test_each_thing_a_run_must_not_read_fails_the_check_by_name_until_it_is_clos
         assert answer( seat ) == ( b"LOCKED\n", "" )
     finally:
         path.chmod( 0o755 )
+
+
+def test_the_check_names_each_package_but_the_compiler( seat ):
+    packages = seat[ "checkout" ] / "node_modules"
+    for name in ( "typescript", "jscpd", ".bin" ): ( packages / name ).mkdir( parents=True )
+    refusal = answer( seat )[ 1 ]
+    assert "read 2 path(s)" in refusal and str( packages / "jscpd" ) in refusal and str( packages / ".bin" ) in refusal
+    for name in ( "jscpd", ".bin" ): ( packages / name ).chmod( 0 )
+    try:
+        assert answer( seat ) == ( b"LOCKED\n", "" )
+        packages.chmod( 0o111 )    # entered by name and not listed, so what is in it cannot be checked
+        assert str( packages ) in answer( seat )[ 1 ]
+    finally:
+        for path in ( packages, packages / "jscpd", packages / ".bin" ): path.chmod( 0o755 )
 
 
 def test_a_check_that_cannot_see_the_server_folder_proves_nothing( seat ):
@@ -182,3 +213,19 @@ def test_the_shared_projects_data_folder_is_closed_to_the_seat_account_alone( vm
     assert others( shared ) == 5                                  # the servers that write there keep their access
     done = vm( STUB_ACL_RC="1" )
     assert done.returncode != 0 and "SEAT_LOCKED_OUT" not in done.stdout
+
+
+def test_the_live_checkout_is_closed_to_the_seat_account_alone( vm ):
+    live = vm.tmp / "browsers" / "live"                                    # a folder the script otherwise leaves alone
+    live.mkdir()
+    live.chmod( 0o775 )
+    assert vm().returncode == 0
+    assert ( vm.tmp / "acl.log" ).read_text() == f"-m u:lupin-seat:--- {live}\n"
+    assert stat.S_IMODE( live.stat().st_mode ) == 0o775          # the live server and every other account keep their access
+    done = vm( STUB_ACL_RC="1" )
+    assert done.returncode != 0 and "SEAT_LOCKED_OUT" not in done.stdout
+
+
+def test_the_check_looks_at_the_live_checkout_the_script_closes():
+    assert f'LIVE="${{LUPIN_VM_ROOT:-{wrapper.LIVE_CHECKOUT}}}"\n' in LOCKOUT.read_text()
+    assert f"Undo: setfacl -x u:lupin-seat {wrapper.LIVE_CHECKOUT}\n" in LOCKOUT.read_text()

@@ -24,6 +24,7 @@ SESSION_ID     = re.compile( r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}" )
 NUMBER         = re.compile( r"[0-9]{1,5}" )
 BRANCH         = "run"
 SHARED_DATA    = Path( "/mnt/lupin-data/projects-data" )
+LIVE_CHECKOUT  = "/mnt/lupin-data/lupin"    # the live server's checkout: the original client and jscpd, closed to the seat account by the lockout
 RECORDS_FOLDER = "reuse-review"    # the INI key `reuse review data subdir`; this program reads no settings
 RUN_RECORDS    = ".git/reuse-run"  # in a run's tree, where that run's own lookups write
 TEST_ROOT      = Path( "/mnt/lupin-data/reuse-experiment/test-trees" )
@@ -34,7 +35,8 @@ TEST_SECONDS   = 1800
 CLIENT_ROOT    = "src/lupin_app/static"
 # What the seat account must not read during a run. reuse-seat-lockout.sh closes these.
 SEAT_MAY_ENTER = ( "lupin", "browsers", "uv-python", "uv-cache", "profiles", "test-trees" )    # of the experiment folder; every other entry is closed
-IN_CHECKOUT    = ( ".venv", "src" )    # of the harness's checkout; every other entry is closed
+IN_CHECKOUT    = ( ".venv", "src", "node_modules" )    # of the harness's checkout; every other entry is closed
+IN_PACKAGES    = ( "typescript", )    # of its node_modules; every other package is closed, the duplicate detector jscpd among them
 CLOSED_IN_SRC  = ( CLIENT_ROOT, "src/tests" )
 PICTURES       = ( ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4" )
 BUNDLE         = Path( "/mnt/lupin-data/lupin-wip.bundle" )
@@ -52,7 +54,7 @@ MOVE_ALWAYS    = ( ".local/share/systemd", )
 # The fleet verbs run a module of the harness's own checkout, which the seat account cannot write, as the seat account.
 CHECKOUT       = "/mnt/lupin-data/reuse-experiment/lupin"
 FLEET_MODULE   = "lupin_mcp.reuse_harness.seat_fleet"
-SURFACE        = re.compile( r"check_exists|fetch_similar|read_capability|reuse-reviewer" )
+SURFACE        = re.compile( r"check_exists|fetch_similar|read_capability|reuse-reviewer|crew" )
 INPUT_BYTES    = 40 * 1024
 USAGE_FIELDS   = ( "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens" )
 USAGE_SECONDS  = 60    # the usage verb ends itself, because a kill from the harness reaches only sudo
@@ -553,19 +555,23 @@ def readable( path ):
     return os.access( path, os.R_OK ) or ( os.path.isdir( path ) and os.access( path, os.X_OK ) )
 
 
-def open_to_seat( home, run_id, checkout, root, bundle ):
+def open_to_seat( home, run_id, checkout, root, bundle, live ):
     """
     List what a run must not read and the running account still can.
 
     Ensures:
         - every entry of the experiment folder, the checkout's parent, but those in SEAT_MAY_ENTER
         - every entry of the checkout but those in IN_CHECKOUT, the folders CLOSED_IN_SRC, and pictures outside .venv and node_modules
+        - every entry of node_modules but those in IN_PACKAGES, and node_modules itself when it can be entered and not listed
         - the pushed git bundle, every copy of a tree under root that is not this run's, and every other run in the home
-        - the old full checkout in the home
+        - the old full checkout in the home, and the live checkout
     """
     closed  = [ path for path in sorted( checkout.parent.iterdir() ) if path.name not in SEAT_MAY_ENTER ]
     closed += [ path for path in sorted( checkout.iterdir() ) if path.name not in IN_CHECKOUT ]
-    closed += [ checkout / name for name in CLOSED_IN_SRC ] + [ bundle, home / "rights-clone" ]
+    closed += [ checkout / name for name in CLOSED_IN_SRC ] + [ bundle, home / "rights-clone", Path( live ) ]
+    packages = checkout / "node_modules"
+    if os.access( packages, os.R_OK ): closed += [ path for path in sorted( packages.iterdir() ) if path.name not in IN_PACKAGES ]
+    elif os.access( packages, os.X_OK ): closed.append( packages )
     found   = [ path for path in closed if readable( path ) ]
     for where, folders, names in os.walk( checkout ):
         folders[ : ] = sorted( name for name in folders if name not in ( ".venv", "node_modules" ) and Path( where, name ) not in found )
@@ -577,7 +583,7 @@ def open_to_seat( home, run_id, checkout, root, bundle ):
     return found
 
 
-def locked( home, run_id, source, sink, checkout=CHECKOUT, root=TEST_ROOT, bundle=BUNDLE ):
+def locked( home, run_id, source, sink, checkout=CHECKOUT, root=TEST_ROOT, bundle=BUNDLE, live=LIVE_CHECKOUT ):
     """
     Answer that the account is locked out only when it can read nothing a run must not read.
 
@@ -588,7 +594,7 @@ def locked( home, run_id, source, sink, checkout=CHECKOUT, root=TEST_ROOT, bundl
     check_id( RUN_ID, run_id, "run id" )
     checkout = Path( checkout )
     if not readable( checkout / "src" / "lupin_mcp" ): raise Refused( f"{checkout}/src/lupin_mcp cannot be read, so this check proves nothing" )
-    found = open_to_seat( home, run_id, checkout, root, bundle )
+    found = open_to_seat( home, run_id, checkout, root, bundle, live )
     if found:
         named = ", ".join( str( path ) for path in found[ :NAMED_AT_MOST ] )
         raise Refused( f"the seat account can read {len( found )} path(s) it must not; run reuse-seat-lockout.sh: {named}" )

@@ -154,6 +154,10 @@ class SeatProbes:
         """Keep the run server's port; the seat account derives its own tree."""
         self.port = urlparse( handle[ "url" ] ).port
 
+    def probe_crew( self ):
+        """Return the seat account's claim about one crew member's lookup: yes, or no and why."""
+        return self.seat.probe( self.run_id, session.CREW_SURFACE, self.port ).strip()
+
     def probe( self, config, surface ):
         """
         Try the surface in a short session and judge it as the arm needs.
