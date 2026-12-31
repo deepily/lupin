@@ -146,6 +146,14 @@ def leaks( found, keep ):
     return sorted( path for path in found if not any( matches( path, entry ) for entry in keep ) )
 
 
+# Unit tests that import or open what CLIENT_PATHS removes. Left in place they fail to import, and no list of start reds can name them.
+CLIENT_TOOL_TESTS = ( "test_ab_visual_report_classify", "test_agent_select_contract_control", "test_answer_attrition_table", "test_dom_assert_lint",
+                      "test_draft_at_reveal_real_producers", "test_e2e_cached_login", "test_e2e_first_click_names_its_own_row",
+                      "test_height_tolerant_fixture_reports_forgiven", "test_live_dom_check", "test_planted_doc_link_click_ignores_ambient_anchors",
+                      "test_poke_mute_served_state_compare", "test_rerun_phases_7_to_11", "test_rerun_script_uses_the_shared_helpers",
+                      "test_visual_aa_scatter_tolerant", "test_visual_content_shift", "test_visual_forgiven_count", "test_visual_height_tolerance",
+                      "test_visual_pixel_comparator_strictness", "test_visual_pixel_tolerance" )
+
 # The current web client is what an arm builds, so no arm keeps a test, fixture, test page or page about it (Rick, 31 December 2026).
 CLIENT_PATHS = ( "src/tests/unit/multiplexer", "src/tests/unit/notifications_js", "src/tests/unit/shared", "src/tests/unit/nav",
                  "src/tests/unit/broadcast_panel_js", "src/tests/unit/hybrid_tts_js", "src/tests/unit/background_jobs_js", "src/tests/unit/cron_jobs_js",
@@ -154,7 +162,7 @@ CLIENT_PATHS = ( "src/tests/unit/multiplexer", "src/tests/unit/notifications_js"
                  "src/tests/*.html", "src/tests/smoke/test_multiplexer_*", "src/tests/websocket_smoke/test_multiplexer_transport.py",
                  "src/scripts/build-*.sh", "src/scripts/check_bundle_freshness.py", "src/docs/lupin-mpa-frontend-architecture",
                  "src/docs/plan-stubs", "src/docs/rnd-ledger.tsv",
-                 "io/test-suite", "io/phase2" )
+                 "io/test-suite", "io/phase2" ) + tuple( f"src/tests/unit/{name}.py" for name in CLIENT_TOOL_TESTS )
 
 # A text search reads no picture, so every picture, video, PDF and archive leaves every arm, and a start that keeps one is refused.
 # The server and the sign-in pages need none of them, so the keep list is empty.
