@@ -22,8 +22,8 @@ DONE   = { **STATUS, "phase": "finished" }
 END    = { "service_result": "success", "exit_status": "0", "cleanup": "not_needed", "problems": [ ] }
 
 
-def view( status=None, end=None, alive=True, refusal=None, watcher=True ):
-    return { "status": status, "end": end, "alive": alive, "refusal": refusal, "watcher": watcher }
+def view( status=None, end=None, alive=True, refusal=None, watcher=True, nothing_left=False ):
+    return { "status": status, "end": end, "alive": alive, "refusal": refusal, "nothing_left": nothing_left, "watcher": watcher }
 
 
 NOTHING = view( alive=False )
@@ -111,6 +111,30 @@ def test_a_refused_start_fails_with_the_watchers_reason( cards ):
     host = Host( NOTHING, view( alive=False, refusal="a run holds the VM" ) )
     with pytest.raises( ValueError, match="not started: a run holds the VM" ):
         make( host ).do_all()
+
+
+def test_a_start_refused_because_of_the_cancel_ends_the_job_cancelled( cards ):
+    host = Host( NOTHING, view( alive=False, refusal="this run was cancelled" ) )
+    job  = make( host )
+    host.on_read = lambda count: job.request_cancel() if count == 2 else None
+    assert job.do_all() == "Cancelled. No run had started."
+    assert job.state == JobState.CANCELLED and host.stopped == [ "hr-1a2b3c4d" ]
+
+
+def test_a_cancelled_run_with_nothing_left_on_the_host_ends_cancelled( cards ):
+    host = Host( view( STATUS ), view( STATUS, alive=False, nothing_left=True ) )
+    job  = make( host, reattached=True )
+    job.request_cancel()
+    assert job.do_all() == "Cancelled. The host has nothing left of the run."
+    assert job.state == JobState.CANCELLED
+
+
+def test_nothing_left_of_a_run_nobody_cancelled_fails_without_waiting( cards ):
+    host = Host( view( STATUS ), view( STATUS, alive=False, nothing_left=True ) )
+    job  = make( host, reattached=True )
+    with pytest.raises( ValueError, match="nothing is left of the run hr-1a2b3c4d" ):
+        job.do_all()
+    assert job.clock.now < module.GONE_SECONDS
 
 
 # ---- after a restart ----

@@ -49,6 +49,14 @@ SERVICES = {
 # An absence NOT listed here fails. An entry listed here that is actually
 # PRESENT also fails (stale exemption).
 KNOWN_DIVERGENT_MOUNTS = {
+    "/mnt/lupin-data/projects-data/lupin/reuse-harness/requests": {
+        "dev-dev"   : "2026-12-30 — the folder is shared with a watcher that runs on the cloud VM only (row a38f4c8b).",
+        "dev-test"  : "2026-12-30 — same.",
+    },
+    "/mnt/lupin-data/projects-data/lupin/reuse-harness/status": {
+        "dev-dev"   : "2026-12-30 — the folder is shared with a watcher that runs on the cloud VM only (row a38f4c8b).",
+        "dev-test"  : "2026-12-30 — same.",
+    },
     # ── the repo root itself (row 1661ece3, 2026-09-23) ──────────────────
     # dev + test bind the WHOLE checkout at /var/lupin, because a hand list of
     # root files had gone 127 files short and CLAUDE.md was one of them — two

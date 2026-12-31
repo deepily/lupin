@@ -72,6 +72,10 @@ def read_order_file( path ):
     return check_order( values )
 
 
+# The reason on an accepted stop that means no unit and no hold file: no new end record will come.
+NOTHING_LEFT = "nothing_left"
+
+
 class HostRunFiles:
     """The host port of the follower job: the requests folder and the status folder."""
 
@@ -96,10 +100,12 @@ class HostRunFiles:
         What the host last wrote about one run.
 
         Ensures:
-            - returns { status, end, alive, refusal, watcher }
+            - returns { status, end, alive, refusal, nothing_left, watcher }
             - watcher is True when the heartbeat is fresh; alive is None when it is not, and otherwise
               whether the heartbeat lists the run among the active ones
             - refusal is the watcher's reason for refusing the start, or None
+            - nothing_left is True when the watcher answered a stop with no unit and no hold file left
+            - the stop answer is read before the end record, so an end written first is in the same view
 
         Raises:
             - HostRunFileError when a file is there and cannot be read
@@ -107,11 +113,13 @@ class HostRunFiles:
         beat     = files.read_heartbeat( self.status_dir )
         watching = files.is_watching( beat, self.now() )
         answer   = files.read_answer( self.status_dir, run_id, files.START )
+        stopped  = files.read_answer( self.status_dir, run_id, files.STOP )
         refused  = answer is not None and answer.get( "outcome" ) == files.REFUSED
         return { "status"  : files.read_status( self.status_dir, run_id ),
                  "end"     : files.read_end( self.status_dir, run_id ),
                  "alive"   : run_id in beat.get( "runs", [ ] ) if watching else None,
                  "refusal" : ( answer.get( "reason" ) or "no reason given" ) if refused else None,
+                 "nothing_left" : stopped is not None and stopped.get( "outcome" ) == files.ACCEPTED and stopped.get( "reason" ) == NOTHING_LEFT,
                  "watcher" : watching }
 
     def request_start( self, run_id, order ):

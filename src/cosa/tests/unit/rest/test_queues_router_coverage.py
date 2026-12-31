@@ -74,7 +74,7 @@ def database( monkeypatch, request ):
 # would reject the instance-only attrs the handler reads).
 # ---------------------------------------------------------------------------
 class _FakeAgenticJob:
-    pass
+    reattached = False
 
 AgenticJobBase.register( _FakeAgenticJob )
 

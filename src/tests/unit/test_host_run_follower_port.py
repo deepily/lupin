@@ -13,7 +13,7 @@ from cosa.agents.host_run_follower import host_port
 from cosa.utils import host_run_files as files
 
 NOW   = datetime.datetime( 2026, 12, 31, 12, 0, tzinfo=datetime.timezone.utc )
-ORDER = { "arm": "nothing", "model_id": "claude-opus-5-6", "frozen_sha": "a" * 40, "start_reds": "reds.txt", "pilot": True }
+ORDER = { "arm": "nothing", "model_id": "some-model", "frozen_sha": "a" * 40, "start_reds": "reds.txt", "pilot": True }
 FULL  = { **ORDER, "cap_working_days": None }
 
 
@@ -82,7 +82,7 @@ def test_the_folder_comes_from_the_ini_key_when_none_is_given( monkeypatch ):
 
 
 def test_an_empty_folder_reads_as_no_watcher_and_an_unknown_run( folder ):
-    assert _port( folder ).read( "hr-1" ) == { "status": None, "end": None, "alive": None, "refusal": None, "watcher": False }
+    assert _port( folder ).read( "hr-1" ) == { "status": None, "end": None, "alive": None, "refusal": None, "nothing_left": False, "watcher": False }
 
 
 def test_a_stale_heartbeat_leaves_alive_unknown( folder ):
@@ -123,3 +123,13 @@ def test_a_start_and_a_stop_are_written_where_the_watcher_reads_them( folder ):
     stop  = files.read_request( str( folder / "requests" / "hr-1.stop.request.json" ) )
     assert ( start[ "arm" ], start[ "frozen_sha" ], start[ "requested_at" ] ) == ( "nothing", "a" * 40, NOW.isoformat() )
     assert stop[ "verb" ] == "stop"
+
+
+@pytest.mark.parametrize( "outcome, reason, nothing_left", [
+    ( files.ACCEPTED, "nothing_left", True ),
+    ( files.ACCEPTED, "cleaning", False ),
+    ( files.REFUSED, "nothing_left", False ),
+] )
+def test_only_an_accepted_stop_saying_nothing_left_is_nothing_left( folder, outcome, reason, nothing_left ):
+    files.write_answer( str( folder / "status" ), "hr-1", files.STOP, outcome, NOW, reason=reason )
+    assert _port( folder ).read( "hr-1" )[ "nothing_left" ] is nothing_left

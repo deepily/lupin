@@ -229,7 +229,16 @@ class HostRunFollowerJob( AgenticJobBase ):
             await self._report( view )
             status, end = view[ "status" ], view[ "end" ]
             if end is not None: return await self._finish_from( status, end )
-            if view[ "refusal" ] is not None: raise ValueError( f"the run was not started: {view[ 'refusal' ]}" )
+            if view[ "refusal" ] is not None:
+                # A stop written before the watcher took the start refuses it, which is the cancel working.
+                if not self._cancel_requested: raise ValueError( f"the run was not started: {view[ 'refusal' ]}" )
+                self._ended_by_cancel = True
+                return "Cancelled. No run had started."
+            if view[ "nothing_left" ]:
+                if not self._cancel_requested:
+                    raise ValueError( f"nothing is left of the run {self.run_id} on the host, and no end was recorded" )
+                self._ended_by_cancel = True
+                return "Cancelled. The host has nothing left of the run."
             if status is None:
                 # Unknown is not gone: with no watcher answering, the job only waits.
                 if view[ "alive" ] is False and self._clock() - asked_at >= START_WAIT_SECONDS:
