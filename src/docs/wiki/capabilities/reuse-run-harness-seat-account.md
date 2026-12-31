@@ -27,7 +27,7 @@ The test VM has a separate account for a run's seats, `lupin-seat`. This page co
 
 ## The client
 - `SeatClient.call` runs one verb through `sudo` and counts only a clean exit. Output has a size limit and each verb a time limit. Past either, the account's processes are stopped.
-- `put_start`, `commits`, `transcript`, `build`, `test` and `stop_all` are its verbs; `stop_all` takes the run id, which `stop_seats` passes. `NotBuilt` means the client did not install or build, which is a result and not a fault.
+- `put_start`, `commits`, `transcript`, `build`, `test` and `stop_all` are its verbs; `stop_all` takes the run id, which `stop_seats` passes. `NotBuilt` means the client did not install or build, which is a result and not a fault. `put_start` refuses while the seat can read a file in any `<repo>/reuse-review` folder of either projects-data folder.
 - `usage` returns one session's token totals through `read_only`. A failed or slow read raises and never stops the account.
 
 ## Built files

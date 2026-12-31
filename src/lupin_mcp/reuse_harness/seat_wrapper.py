@@ -23,6 +23,8 @@ RUN_ID         = re.compile( r"[a-z0-9][a-z0-9-]{0,39}" )
 SESSION_ID     = re.compile( r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}" )
 NUMBER         = re.compile( r"[0-9]{1,5}" )
 BRANCH         = "run"
+SHARED_DATA    = Path( "/mnt/lupin-data/projects-data" )
+RECORDS_FOLDER = "reuse-review"    # the INI key `reuse review data subdir`; this program reads no settings
 TEST_ROOT      = Path( "/mnt/lupin-data/reuse-experiment/test-trees" )
 TEST_DIR       = "src/tests/experiment_acceptance"
 PYTHON         = "/mnt/lupin-data/reuse-experiment/lupin/.venv/bin/python"
@@ -94,14 +96,36 @@ def run_git( tree, args, **kwargs ):
     return done.stdout
 
 
+def check_no_records( home ):
+    """
+    Refuse when this account can already read records of an earlier lookup.
+
+    Requires:
+        - the program runs as the seat account, so a folder it cannot open holds nothing the seat can read
+
+    Ensures:
+        - looks in <repo>/reuse-review of the projects-data folder beside the run folders, and of the shared one
+        - an empty folder is not a record
+
+    Raises:
+        - Refused naming every folder that holds a file
+    """
+    held = []
+    for root in ( home / "runs" / "projects-data", SHARED_DATA ):
+        for folder in sorted( root.glob( f"*/{RECORDS_FOLDER}" ) ):
+            if any( names for _, _, names in os.walk( folder ) ): held.append( str( folder ) )
+    if held: raise Refused( f"the seat account can read earlier lookup records, move them away first: {', '.join( held )}" )
+
+
 def put_start( home, run_id, source, sink ):
     """
     Make the run's tree from the start commit, which arrives as a git bundle on source.
 
     Raises:
-        - Refused if the run already has a tree, or the bundle cannot be fetched
+        - Refused if the run already has a tree, the account can read earlier lookup records, or the bundle cannot be fetched
     """
     tree = tree_of( home, run_id )
+    check_no_records( home )
     if tree.exists(): raise Refused( f"run {run_id} already has a tree" )
     tree.mkdir( parents=True )
     run_git( tree, [ "init", "-q" ] )
