@@ -27,6 +27,7 @@ PRECONDITIONS:
 Cost: ~$0 in dry-run / ~$2-8 in full live with real Claude Agent SDK runs.
 """
 
+import glob
 import os
 import json
 import time
@@ -35,9 +36,10 @@ import uuid
 import pytest
 import requests
 
+import cosa.utils.util as cu
 from cosa.rest.db.database import get_db
 from cosa.rest.job_state import JobState
-from cosa.rest.postgres_models import JobHistory
+from cosa.rest.postgres_models import JobHistory, Notification
 
 # time is used by _poll_job_state helper below
 
@@ -193,18 +195,70 @@ def test_authentication_required():
 # 4. Happy path — resume a seeded stalled TFE job
 # ---------------------------------------------------------------------------
 
-def _remove_job( job_id, auth_headers ):
+def _delete_queued( queue_name, job_id, auth_headers ):
     """
-    Remove a job from whichever queue holds it, then its job_history row.
+    Delete a job from one in-memory queue.
 
     Ensures:
-        - job_id is in no queue and has no job_history row
+        - returns True when it was there and is gone, False when it was not there
+
+    Raises:
+        - AssertionError on any other answer
     """
-    for queue_name in ( "todo", "run", "done", "dead" ):
-        resp = requests.delete( f"{BASE_URL}/api/queue/{queue_name}/{job_id}", headers=auth_headers, timeout=10 )
-        assert resp.status_code in ( 200, 404 ), f"could not clear {job_id} from {queue_name}: {resp.status_code} {resp.text}"
+    resp = requests.delete( f"{BASE_URL}/api/queue/{queue_name}/{job_id}", headers=auth_headers, timeout=10 )
+    assert resp.status_code in ( 200, 404 ), f"could not clear {job_id} from {queue_name}: {resp.status_code} {resp.text}"
+    return resp.status_code == 200
+
+
+def _stop_job( job_id, auth_headers, timeout_s=90, sleep_s=1.0 ):
+    """
+    Take a resumed job out of the queues without cutting it off.
+
+    Under a monopolize test run the job is held in todo and never starts. Otherwise it starts
+    at once, and it writes a notification and a report before it reaches done or dead.
+
+    Ensures:
+        - the job is in no queue, and if it had started, it had finished
+
+    Raises:
+        - AssertionError when a started job does not finish within timeout_s
+    """
+    if _delete_queued( "todo", job_id, auth_headers ): return
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if any( [ _delete_queued( name, job_id, auth_headers ) for name in ( "done", "dead" ) ] ): return
+        time.sleep( sleep_s )
+    raise AssertionError( f"job {job_id} did not finish within {timeout_s}s" )
+
+
+def _delete_rows( job_ids ):
+    """Delete the notification and job_history rows of these jobs."""
     with get_db() as session:
-        session.query( JobHistory ).filter( JobHistory.id_hash == job_id ).delete( synchronize_session=False )
+        session.query( Notification ).filter( Notification.job_id.in_( job_ids ) ).delete( synchronize_session=False )
+        session.query( JobHistory ).filter( JobHistory.id_hash.in_( job_ids ) ).delete( synchronize_session=False )
+
+
+def _delete_reports( email, source_id ):
+    """Delete the report files a resumed job wrote; their names carry its source suite id."""
+    pattern = os.path.join( cu.get_project_root(), "io", "swe-team", "reports", email, f"*{source_id}*" )
+    for path in glob.glob( pattern ): os.remove( path )
+
+
+def _clean_up( steps ):
+    """
+    Run every cleanup step, whether or not an earlier one failed.
+
+    Requires:
+        - steps is a list of zero-argument callables
+
+    Raises:
+        - AssertionError naming every failure, after the last step has run
+    """
+    failures = []
+    for step in steps:
+        try: step()
+        except Exception as e: failures.append( f"{type( e ).__name__}: {e}" )
+    assert not failures, "cleanup failed: " + "; ".join( failures )
 
 
 @pytest.fixture
@@ -218,12 +272,14 @@ def stalled_tfe_job( auth_headers ):
     Ensures:
         - the job resumes as a dry run, so no model is called
         - yields { "id_hash", "created" }; a test appends each job id its resume creates to "created"
-        - on teardown the seeded job and every created one leave the queues and job_history
+        - on teardown the seeded job and every created one leave the queues, job_history and notifications
+        - any report file a created job wrote is deleted
     """
     me = requests.get( f"{BASE_URL}/auth/me", headers=auth_headers, timeout=10 )
     me.raise_for_status()
     user    = me.json()
     id_hash = f"tfe-{uuid.uuid4().hex[ :8 ]}::{user[ 'email' ]}"
+    source  = f"ts-{uuid.uuid4().hex[ :8 ]}"
     with get_db() as session:
         session.add( JobHistory(
             id_hash         = id_hash,
@@ -235,7 +291,7 @@ def stalled_tfe_job( auth_headers ):
             status          = JobState.STALLED.value,
             question_text   = "Seeded stalled TFE job for the resume test",
             metadata_json   = {
-                "original_args" : { "dry_run": "yes", "source_test_suite_job_id": "ts-00000000" },
+                "original_args" : { "dry_run": "yes", "source_test_suite_job_id": source },
                 "checkpoint"    : { "phase_ordinal": 2, "phase_name": "seeded", "resume_count": 0 },
             },
         ) )
@@ -243,8 +299,9 @@ def stalled_tfe_job( auth_headers ):
     try:
         yield seeded
     finally:
-        for job_id in seeded[ "created" ] + [ id_hash ]:
-            _remove_job( job_id, auth_headers )
+        created = seeded[ "created" ]
+        _clean_up( [ lambda job_id=job_id: _stop_job( job_id, auth_headers ) for job_id in created ]
+                   + [ lambda: _delete_rows( created + [ id_hash ] ), lambda: _delete_reports( user[ "email" ], source ) ] )
 
 
 def test_resume_from_checkpoint_happy_path_if_available( auth_headers, stalled_tfe_job ):
