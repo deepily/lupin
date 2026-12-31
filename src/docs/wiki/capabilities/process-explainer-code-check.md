@@ -3,13 +3,13 @@ capability: process-explainer-code-check
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins: [
   cosa.agents.process_explainer.code_check.read_code_sources@dd00cf3dc6, cosa.agents.process_explainer.code_check.read_commit@5d37668f9e,
-  cosa.agents.process_explainer.code_check.read_repo_index@77db5562a5, cosa.agents.process_explainer.code_check.check_code@f24f153a1c,
+  cosa.agents.process_explainer.code_check.read_repo_index@a709c43da3, cosa.agents.process_explainer.code_check.check_code@f24f153a1c,
   cosa.agents.process_explainer.code_check.read_clean@915ae729d3,
   cosa.agents.process_explainer.scenes.read_sources@aab507d2a8
 ]
 ---
 # Process explainer: the code check
-An architecture drawing says where each box and arrow comes from. A `code` source is `<repo>:<dotted name>`, such as `unified-headless-wrapper:uhw_kernel.gate.decide`. This check looks each one up in that repo's symbol index ([[symbol-index]]), and the scene file's own reader, [[process-explainer]], has already checked its shape.
+An architecture drawing says where each box and arrow comes from. A `code` source is `<repo>:<dotted name>`, such as `unified-headless-wrapper:uhw_kernel.gate.decide`. This check looks each one up in that repo's symbol index ([[symbol-index]]), and the scene file's own reader, [[process-explainer]], has already checked its shape. Index ids are compared in that same form, also for the lupin tree, whose ids carry no repo prefix.
 
 - `code_check.check_code( data, repos, approved=None, config=None )` checks every `code` source of a scene file that passed `scenes.check_scenes`. `repos` is the same map of `ScopeConfig` the reader takes. `approved` maps a code name to the pin approved for it. It writes nothing.
 - It returns a dict. `refused` holds one sentence for each name the index lacks, and says whether an element or an arrow holds it. `changed` holds each name whose pin differs from the approved one, with both pins. `pins` holds the pin of every name found, and `unpinned` the names found with no approved pin.

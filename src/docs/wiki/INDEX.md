@@ -383,6 +383,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[demo-video-recording]] — the silent video and action timeline of the test that proves a P0 or P1 UI fix, and the seat's narration file. `cosa` (demo_recording), `lupin_mcp` (demo_video)
 - [[demo-builder]] — turns a brief into a clarification card and a scene list in the demo's own folder, on bounded Claude Code. `cosa.agents.demo_builder` (job, card, scenes)
 - [[demo-builder-exploration]] — tries a demo's scenes in the live app and writes the script, the talk track and the stills. `cosa.agents.demo_builder` (explore)
+- [[video-explainer-job]] — the queue job that drafts a process explainer from a spoken topic in a bounded Claude Code session and queues its preview. `cosa.agents.video_explainer`
 - [[process-explainer]] — the scene file of a process explainer video and the reader that checks it. `cosa.agents.process_explainer` (scenes)
 - [[process-explainer-checks]] — the quote check and the judge a process explainer passes before its narration is bought, and a person's acceptance of a refused line. `cosa.agents.process_explainer` (checks, judge)
 - [[process-explainer-architecture-check]] — checks an architecture drawing's code and settings in checks.json, and writes its pins at approval. `cosa.agents.process_explainer` (architecture_check)

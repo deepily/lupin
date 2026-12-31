@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.process_explainer.narrate.copy_back_note@6e1e72ed0e
   - cosa.agents.process_explainer.narrate.make_compose@be46568acf
-  - cosa.agents.process_explainer.narrate.spoken_text@5af289451b
+  - cosa.agents.process_explainer.narrate.spoken_text@8df11a79e9
   - cosa.agents.process_explainer.notes.NotesRefused@c63b415dc9
   - cosa.agents.process_explainer.notes.claude_is_working@b2461144c8
   - cosa.agents.process_explainer.notes.is_unanswered@4347ce13d3
@@ -21,7 +21,7 @@ What runs after a preview: narrating it, or sending notes about its charts. Both
 ## Narration (`narrate.py`)
 - `make_compose( job, directory )` builds the function the demo narration job runs ([[demo-video-gallery-and-narration]]). It checks the run again and buys nothing if it may not be narrated.
 - It renews the claim after the checks, each sentence, the drawing and the joining. Progress updates one line in place for voicing and one for drawing.
-- `spoken_text` gives the words from the scene copy, so a hand-edited `narration.txt` changes nothing.
+- `spoken_text` gives the words from the scene copy through `list_sentences`, so a hand-edited `narration.txt` changes nothing.
 - `copy_back_note` names the copy-back command on the finished card when edited words are not copied back.
 
 ## Chart notes (`notes.py`)

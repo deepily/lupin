@@ -2,7 +2,7 @@
 capability: process-explainer-preview
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins: [
-  cosa.agents.process_explainer.job.draw_stills@57e06a0c0c,
+  cosa.agents.process_explainer.job.draw_stills@57e06a0c0c, cosa.agents.process_explainer.job.check_with_stills@76f1b677a8,
   cosa.agents.process_explainer.job.ProcessExplainerJob@7658a79af5, cosa.agents.process_explainer.job.ClaimLost@f8dd80a6ab, cosa.agents.process_explainer.job.page_link@50d4ced0e8,
   cosa.agents.process_explainer.run_folder.RunNotFound@a01e863982, cosa.agents.process_explainer.run_folder.served_repos@4f64b5088b, cosa.agents.process_explainer.run_folder.find_run_folder@c7771945b5,
   cosa.agents.process_explainer.run_folder.start_run@d625cf5a18, cosa.agents.process_explainer.run_folder.update_run@fd64af27eb, cosa.agents.process_explainer.run_folder.record_claim_lost@3de509694f, cosa.agents.process_explainer.run_folder.narration_refusal@abe454d246,
@@ -21,7 +21,7 @@ A queue job that turns an approved scene file ([[process-explainer]]) into a che
 ## What it does
 1. Reads the scene file, then makes a folder under `io/demo-videos/<release>/` and claims it in its own job id ([[demo-video-folder]]).
 2. `start_run` writes `run.json`, with the source and its hash, then the exact bytes as `explainer.scenes.json`.
-3. Draws one still per scene (`draw_stills`), then runs `check_explainer` ([[process-explainer-checks]]) and the architecture check in a thread. A refusal ends the job as done, with the faults on the card; nothing is drawn.
+3. `check_with_stills` draws one still per scene (`draw_stills`), then runs `check_explainer` ([[process-explainer-checks]]) and the architecture check, in a thread. A refusal ends the job as done, with the faults on the card; nothing is drawn.
 4. Draws with `make_video` ([[process-explainer-video]]) and a new `PacingVoice`. It writes `preview.mp4`, `scene-<n>.svg` and `scene-<n>.mmd`, never `video.webm`.
 - The claim is renewed in every callback of the checks, the voicing and the drawing, and once just before the joining. A lost claim raises `ClaimLost`, and `record_claim_lost` notes it in `run.json` as `claim_lost`. The claim is released however the run ends.
 - The card links `/app/explainers/preview?id=<run id>` (`page_link`) and says which part runs, at most every 20 seconds. The queue speaks the end.
