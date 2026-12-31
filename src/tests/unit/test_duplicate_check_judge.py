@@ -10,6 +10,7 @@ from claude_agent_sdk import AssistantMessage, TextBlock
 from cosa.repo.doc_lint import harness_runner as hr
 from cosa.repo.doc_lint import model_transport as mt
 from cosa.repo.duplicate_check import blind as bl
+from cosa.repo.duplicate_check import ledger_reuse as lr
 from cosa.repo.duplicate_check import config as cf
 from cosa.repo.duplicate_check import errors as err
 from cosa.repo.duplicate_check import extract as ex
@@ -573,9 +574,61 @@ def test_a_ledgered_ruling_names_the_candidate_by_the_id_the_run_has_now_not_the
     assert [ v[ "verdict" ] for v in second[ "verdicts" ] ] == [ v[ "verdict" ] for v in first[ "verdicts" ] ]
 
 
-def test_rehomed_drops_a_ruling_naming_a_definition_the_run_does_not_hold_and_leaves_an_unreadable_value_alone():
+def moved( records, file="elsewhere/moved.py" ):
+    return [ { **c, "file": file, "id": ex.definition_id( c[ "origin" ], file, c[ "name" ], c[ "text" ] ) } for c in records ]
+
+
+@pytest.mark.parametrize( "old_ledger", [ False, True ], ids=[ "saved with a content hash", "saved before it" ] )
+def test_a_saved_ruling_is_still_found_after_its_candidate_moves_to_another_file( tmp_path, old_ledger ):
+    news, cands = world()
+    saved       = cands[ news[ 0 ][ "id" ] ][ :1 ]
+    path        = str( tmp_path / "l" )
+    ledger      = hr.Ledger( path )
+    first       = run( news[ :1 ], { news[ 0 ][ "id" ]: saved }, FakeBackend(), ledger )
+    if old_ledger:
+        for key, value in list( ledger.entries.items() ): ledger.put( key, { "rulings": [ { k: v for k, v in r.items() if k not in ( "content_hash", "text_hash" ) } for r in value[ "rulings" ] ] } )
+    now         = moved( saved )
+    backend     = FakeBackend()
+    second      = run( news[ :1 ], { news[ 0 ][ "id" ]: now }, backend, hr.Ledger( path ) )
+    assert backend.calls == []
+    assert [ ( v[ "candidate" ], v[ "verdict" ] ) for v in second[ "verdicts" ] ] == [ ( now[ 0 ][ "id" ], first[ "verdicts" ][ 0 ][ "verdict" ] ) ]
+
+
+def test_two_candidates_that_both_move_keep_their_own_verdicts():
+    one, two = [ definition( n, f"def {n}( x ):\n    return x", origin="server" ) for n in ( "one", "two" ) ]
+    rulings  = [ { "candidate": c[ "id" ], "content_hash": lr.content_hash( c[ "name" ], c[ "text" ] ), "verdict": v, "reason": "r" } for c, v in ( ( two, "related" ), ( one, "duplicate" ) ) ]
+    now      = moved( [ one, two ] )
+    out      = jd.rehomed( { "rulings": rulings }, now )[ "rulings" ]
+    assert [ ( r[ "candidate" ], r[ "verdict" ] ) for r in out ] == [ ( now[ 1 ][ "id" ], "related" ), ( now[ 0 ][ "id" ], "duplicate" ) ]
+
+
+def test_two_identical_methods_of_two_classes_cost_one_call_over_four_runs( tmp_path ):
+    one, two = [ definition( n, "def run( self ):\n    return self.x", origin="server", file=f"pkg/{n[ 0 ].lower()}.py" ) for n in ( "A.run", "B.run" ) ]
+    news     = [ { **d, "origin": "new", "id": ex.definition_id( "new", d[ "file" ], d[ "name" ], d[ "text" ] ) } for d in ( one, two ) ]
+    cands    = { news[ 0 ][ "id" ]: [ two ], news[ 1 ][ "id" ]: [ one ] }
+    calls    = []
+    for _ in range( 4 ):
+        backend = FakeBackend()
+        out     = run( news, cands, backend, hr.Ledger( str( tmp_path / "l" ) ) )
+        calls.append( len( backend.calls ) )
+        assert [ ( v[ "id" ], v[ "candidate" ] ) for v in out[ "verdicts" ] ] == [ ( news[ 0 ][ "id" ], two[ "id" ] ), ( news[ 1 ][ "id" ], one[ "id" ] ) ]
+    assert calls == [ 1, 0, 0, 0 ]
+
+
+def test_an_old_ruling_that_cannot_be_placed_is_asked_again_and_not_dropped( tmp_path ):
+    news, cands = world()
+    saved       = [ definition( n, f"def {n}( x ):\n    return x", origin="server" ) for n in ( "one", "two" ) ]
+    ledger      = hr.Ledger( str( tmp_path / "l" ) )
+    run( news[ :1 ], { news[ 0 ][ "id" ]: saved }, FakeBackend(), ledger )
+    for key, value in list( ledger.entries.items() ): ledger.put( key, { "rulings": [ { k: v for k, v in r.items() if k not in ( "content_hash", "text_hash" ) } for r in value[ "rulings" ] ] } )
+    backend     = FakeBackend()
+    second      = run( news[ :1 ], { news[ 0 ][ "id" ]: moved( saved ) }, backend, hr.Ledger( str( tmp_path / "l" ) ) )
+    assert len( backend.calls ) == 1 and { v[ "candidate" ] for v in second[ "verdicts" ] } == { c[ "id" ] for c in moved( saved ) }
+
+
+def test_rehomed_refuses_a_ruling_naming_a_definition_the_run_does_not_hold_and_leaves_an_unreadable_value_alone():
     held = definition( "held", "def held( x ):\n    return x", origin="server" )
     value = { "rulings": [ { "candidate": held[ "id" ], "verdict": "related", "reason": "r" }, { "candidate": "d-0000000000", "verdict": "duplicate", "reason": "r" } ] }
-    assert jd.rehomed( value, [ held ] ) == { "rulings": [ value[ "rulings" ][ 0 ] ] }
+    assert jd.rehomed( value, [ held ] ) is None
     unreadable = { "unreadable": { "code": "x", "detail": "y" } }
     assert jd.rehomed( unreadable, [ held ] ) is unreadable

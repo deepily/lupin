@@ -370,18 +370,24 @@ def rehomed( value, records ):
 
     Requires:
         - value is a ledger value; records are the full candidate records of the run
+        - value was saved for these candidates' text, so a candidate's path or name may differ from the saved one and its text does not
     Ensures:
-        - the ledger key holds the candidates' text, not their ids, and an id carries its origin: a ruling saved by a daily run names a function as "server", the baseline reads the same function as "new"
-        - a candidate id the run has now stays; one that is that record's id under the other origin becomes the record's id
-        - a ruling whose candidate is neither is dropped, since it names a definition the run does not hold
+        - the ledger key holds the candidates' text, not their ids, and an id carries its origin and its path: a ruling saved by a daily run names a function as "server", the baseline reads the same function as "new"
+        - each ruling is found as ledger_reuse.placed finds it
+        - a ruling saved without "content_hash" whose file moved takes the one record left, when it is the only ruling left
+        - returns None when a ruling still names no record, so the definition is asked again and the ruling is never dropped in silence
         - a value with no rulings is returned as it is
     """
     if "rulings" not in value: return value
-    now = { }
-    for c in records:
-        for origin in extract.ORIGINS: now.setdefault( extract.definition_id( origin, c[ "file" ], c[ "name" ], c[ "text" ] ), c[ "id" ] )
-        now[ c[ "id" ] ] = c[ "id" ]
-    return { **value, "rulings": [ { **r, "candidate": now[ r[ "candidate" ] ] } for r in value[ "rulings" ] if r[ "candidate" ] in now ] }
+    rulings = ledger_reuse.placed( value[ "rulings" ], records )
+    lost    = [ i for i, r in enumerate( rulings ) if r is None ]
+    if not lost: return { **value, "rulings": rulings }
+    taken = { r[ "candidate" ] for r in rulings if r is not None }
+    left  = [ c[ "id" ] for c in records if c[ "id" ] not in taken ]
+    only  = value[ "rulings" ][ lost[ 0 ] ]
+    if len( lost ) > 1 or len( left ) != 1 or "content_hash" in only: return None
+    rulings[ lost[ 0 ] ] = { **only, "candidate": left[ 0 ] }
+    return { **value, "rulings": rulings }
 
 
 async def judge_run( defs, cands, backend, ledger, slot, cfg, scrub, parallel, max_calls=None, skip_breaching=False, redact_tools=False ):
@@ -405,7 +411,8 @@ async def judge_run( defs, cands, backend, ledger, slot, cfg, scrub, parallel, m
           definitions go on, and nothing is ledgered for it, so a resume asks it again; any other error still stops the run
         - when the ledger holds no call under this model for a definition, a saved ruling of any model is used instead, as ledger_reuse.lookup finds it, with no call and no cap spent: the whole ruling when the candidates' text is the same, else one verdict per candidate when every candidate has one
         - every row names the model that ruled it in "model"; a reused row also carries "reused_from_model", the same id, so a Fable ruling never reads as an Opus one
-        - a finished definition is never asked again: the ledger key holds the candidates' text, the definition's text, the prompt version, the
+        - a saved ruling that names a candidate the run cannot find, as rehomed reports it, is not used: the definition is asked again, or carried at the cap
+        - a finished definition is otherwise never asked again: the ledger key holds the candidates' text, the definition's text, the prompt version, the
           model id and the slot
         - the calls run through harness_runner.run_parallel, keyed on the definition's text, so byte-equal definitions run one after another
         - with no max_calls no call cap is set; with one, a definition that would need a call past the cap is left unjudged with code JUDGE_CAP_REACHED and nothing ledgered, so a later run asks it
@@ -427,9 +434,11 @@ async def judge_run( defs, cands, backend, ledger, slot, cfg, scrub, parallel, m
         records = cands[ d[ "id" ] ]
         key     = harness_runner.ledger_key( STAGE, _pair( d, records ), cfg[ "prompt_version" ], cfg[ "model_id" ], slot )
         done    = ledger.get( key )
-        if done is not None: return rehomed( done, records )
+        held    = None if done is None else rehomed( done, records )
+        if held is not None: return held
         reused  = ledger_reuse.lookup( saved, STAGE, _pair( d, records ), cfg[ "prompt_version" ], slot, records )
-        if reused is not None: return rehomed( reused, records )
+        held    = None if reused is None else rehomed( reused, records )
+        if held is not None: return held
         capped  = { "unreadable": { "code": err.JUDGE_CAP_REACHED, "detail": f"the cap of {max_calls} calls was reached" } }
         if max_calls is not None and made[ 0 ] >= max_calls: return capped
         try: mine = blind.blind_definition( d, scrub, redact_tools )
@@ -443,6 +452,7 @@ async def judge_run( defs, cands, backend, ledger, slot, cfg, scrub, parallel, m
         by_seen = {}
         for c in records: by_seen.setdefault( blind.opaque_id( c ), [] ).append( c[ "id" ] )
         order   = [ by_seen[ b[ "id" ] ].pop( 0 ) for b in shown ]
+        hashes  = { c[ "id" ]: { "content_hash": ledger_reuse.content_hash( c[ "name" ], c[ "text" ] ), "text_hash": harness_runner.text_hash( c[ "text" ] ) } for c in records }
         failure = None
         for _ in range( ATTEMPTS ):
             if max_calls is not None and made[ 0 ] >= max_calls: return capped
@@ -457,7 +467,8 @@ async def judge_run( defs, cands, backend, ledger, slot, cfg, scrub, parallel, m
             except err.DuplicateCheckError as e:
                 failure = e
                 continue
-            value = { "rulings": [ { "candidate": order[ labels.index( r[ "candidate" ] ) ], "verdict": r[ "verdict" ], "reason": r[ "reason" ] } for r in rulings ] }
+            named = [ ( order[ labels.index( r[ "candidate" ] ) ], r ) for r in rulings ]
+            value = { "rulings": [ { "candidate": i, **hashes[ i ], "verdict": r[ "verdict" ], "reason": r[ "reason" ] } for i, r in named ] }
             break
         else:
             value = { "unreadable": { "code": failure.code, "detail": failure.detail } }
