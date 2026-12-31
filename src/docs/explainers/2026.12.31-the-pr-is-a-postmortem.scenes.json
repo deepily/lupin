@@ -1,0 +1,1091 @@
+{
+  "title": "Your PR is a postmortem",
+  "explainer": "lupin/src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-the-pr-is-a-postmortem.md",
+  "target_seconds": 150,
+  "grid": {
+    "columns": 7,
+    "rows": 4,
+    "canvas": {
+      "width": 2200,
+      "height": 990
+    }
+  },
+  "title_card": {
+    "heading": "Your PR is a postmortem",
+    "lines": [
+      "Where human attention goes, before and after"
+    ]
+  },
+  "closing_card": {
+    "heading": "The human moved to the two ends",
+    "lines": [
+      "The plan, and the use"
+    ]
+  },
+  "misreadings": [
+    "the gate is gone",
+    "the human is out of the loop",
+    "using the software is testing under another name",
+    "the second pipeline is proven to produce better code",
+    "new features cost nothing at all"
+  ],
+  "states": [
+    "before",
+    "after"
+  ],
+  "elements": {
+    "developer": {
+      "before": {
+        "column": 2,
+        "row": 1,
+        "label": "Developer",
+        "kind": "person",
+        "width": 1,
+        "height": 1
+      },
+      "after": {
+        "column": 1,
+        "row": 1,
+        "label": "Operator",
+        "kind": "person",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "reviewer": {
+      "before": {
+        "column": 4,
+        "row": 1,
+        "label": "Reviewer",
+        "kind": "person",
+        "width": 1,
+        "height": 1
+      },
+      "after": {
+        "column": 4,
+        "row": 1,
+        "label": "Manager agent",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "tester": {
+      "before": {
+        "column": 6,
+        "row": 1,
+        "label": "Tester",
+        "kind": "person",
+        "width": 1,
+        "height": 1
+      },
+      "after": {
+        "column": 6,
+        "row": 1,
+        "label": "Operator",
+        "kind": "person",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "ticket": {
+      "before": {
+        "column": 1,
+        "row": 2,
+        "label": "Ticket arrives",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "code": {
+      "before": {
+        "column": 2,
+        "row": 2,
+        "label": "Write the code",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "open-pr": {
+      "before": {
+        "column": 3,
+        "row": 2,
+        "label": "Open the PR",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "gate": {
+      "before": {
+        "column": 4,
+        "row": 2,
+        "label": "The gate: pull request",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      },
+      "after": {
+        "column": 4,
+        "row": 2,
+        "label": "The gate: merge",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "deploy": {
+      "before": {
+        "column": 5,
+        "row": 2,
+        "label": "Merge, CI, deploy",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      },
+      "after": {
+        "column": 5,
+        "row": 2,
+        "label": "Push to test",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "use-slot": {
+      "before": {
+        "column": 6,
+        "row": 2,
+        "label": "Test by hand",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      },
+      "after": {
+        "column": 6,
+        "row": 2,
+        "label": "Use",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "release": {
+      "before": {
+        "column": 7,
+        "row": 2,
+        "label": "People use it",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "bug": {
+      "before": {
+        "column": 4,
+        "row": 4,
+        "label": "Bug ticket",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-code": {
+      "before": {
+        "column": 2,
+        "row": 3,
+        "label": "Attention",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-open": {
+      "before": {
+        "column": 3,
+        "row": 3,
+        "label": "Attention",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-gate": {
+      "before": {
+        "column": 4,
+        "row": 3,
+        "label": "Attention",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-test": {
+      "before": {
+        "column": 6,
+        "row": 3,
+        "label": "Attention",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "plan": {
+      "after": {
+        "column": 1,
+        "row": 2,
+        "label": "Write the plan",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "cascade": {
+      "after": {
+        "column": 2,
+        "row": 2,
+        "label": "Cascade review",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "build": {
+      "after": {
+        "column": 3,
+        "row": 2,
+        "label": "Agents build",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "tests": {
+      "after": {
+        "column": 3,
+        "row": 3,
+        "label": "Tests run",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-plan": {
+      "after": {
+        "column": 1,
+        "row": 3,
+        "label": "Attention",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-use": {
+      "after": {
+        "column": 6,
+        "row": 3,
+        "label": "Attention",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-small": {
+      "after": {
+        "column": 2,
+        "row": 3,
+        "label": "A little",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "record": {
+      "after": {
+        "column": 5,
+        "row": 1,
+        "label": "Pull request: a record",
+        "kind": "group",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "small-ticket": {
+      "after": {
+        "column": 5,
+        "row": 4,
+        "label": "Ticket",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "dev-agents": {
+      "after": {
+        "column": 3,
+        "row": 4,
+        "label": "Agents on dev",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "reuse-check": {
+      "after": {
+        "column": 6,
+        "row": 4,
+        "label": "Background reuse check",
+        "kind": "group",
+        "width": 2,
+        "height": 1
+      }
+    },
+    "open-box": {
+      "after": {
+        "column": 2,
+        "row": 1,
+        "label": "Inside one box: cascade review",
+        "kind": "group",
+        "width": 4,
+        "height": 4
+      }
+    },
+    "part-1": {
+      "after": {
+        "column": 2,
+        "row": 2,
+        "label": "Plan section 1",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "part-2": {
+      "after": {
+        "column": 3,
+        "row": 2,
+        "label": "Plan section 2",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "part-3": {
+      "after": {
+        "column": 4,
+        "row": 2,
+        "label": "Plan section 3",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "part-4": {
+      "after": {
+        "column": 5,
+        "row": 2,
+        "label": "Plan section 4",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "rev-1": {
+      "after": {
+        "column": 2,
+        "row": 3,
+        "label": "Reviewer",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "rev-2": {
+      "after": {
+        "column": 3,
+        "row": 3,
+        "label": "Reviewer",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "rev-3": {
+      "after": {
+        "column": 4,
+        "row": 3,
+        "label": "Reviewer",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "judges": {
+      "after": {
+        "column": 3,
+        "row": 4,
+        "label": "Voting judges",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "op-small": {
+      "after": {
+        "column": 5,
+        "row": 4,
+        "label": "Operator",
+        "kind": "person",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "idea": {
+      "after": {
+        "column": 1,
+        "row": 2,
+        "label": "An idea between tasks",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "ask": {
+      "after": {
+        "column": 3,
+        "row": 2,
+        "label": "One easy question",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "grew": {
+      "after": {
+        "column": 5,
+        "row": 2,
+        "label": "A plan",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "made": {
+      "after": {
+        "column": 7,
+        "row": 2,
+        "label": "The tool behind this video",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    }
+  },
+  "arrows": {
+    "before": [
+      {
+        "name": "t-c",
+        "from": "ticket",
+        "to": "code"
+      },
+      {
+        "name": "c-o",
+        "from": "code",
+        "to": "open-pr"
+      },
+      {
+        "name": "o-g",
+        "from": "open-pr",
+        "to": "gate"
+      },
+      {
+        "name": "g-d",
+        "from": "gate",
+        "to": "deploy"
+      },
+      {
+        "name": "d-t",
+        "from": "deploy",
+        "to": "use-slot"
+      },
+      {
+        "name": "t-r",
+        "from": "use-slot",
+        "to": "release"
+      },
+      {
+        "name": "t-b",
+        "from": "use-slot",
+        "to": "bug"
+      },
+      {
+        "name": "b-t",
+        "from": "bug",
+        "to": "ticket"
+      },
+      {
+        "name": "g-c",
+        "from": "gate",
+        "to": "code"
+      }
+    ],
+    "after": [
+      {
+        "name": "p-c",
+        "from": "plan",
+        "to": "cascade"
+      },
+      {
+        "name": "c-b",
+        "from": "cascade",
+        "to": "build"
+      },
+      {
+        "name": "b-t",
+        "from": "build",
+        "to": "tests"
+      },
+      {
+        "name": "t-g",
+        "from": "tests",
+        "to": "gate"
+      },
+      {
+        "name": "g-d",
+        "from": "gate",
+        "to": "deploy"
+      },
+      {
+        "name": "d-u",
+        "from": "deploy",
+        "to": "use-slot"
+      },
+      {
+        "name": "u-t",
+        "from": "use-slot",
+        "to": "small-ticket"
+      },
+      {
+        "name": "t-b",
+        "from": "small-ticket",
+        "to": "dev-agents"
+      },
+      {
+        "name": "j-o",
+        "from": "judges",
+        "to": "op-small",
+        "label": "strategic issues"
+      },
+      {
+        "name": "r1-j",
+        "from": "rev-1",
+        "to": "judges"
+      },
+      {
+        "name": "r2-j",
+        "from": "rev-2",
+        "to": "judges"
+      },
+      {
+        "name": "r3-j",
+        "from": "rev-3",
+        "to": "judges"
+      },
+      {
+        "name": "i-a",
+        "from": "idea",
+        "to": "ask"
+      },
+      {
+        "name": "a-g",
+        "from": "ask",
+        "to": "grew"
+      },
+      {
+        "name": "g-m",
+        "from": "grew",
+        "to": "made"
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "name": "the-old-way",
+      "motion": "build",
+      "state": "before",
+      "shows": [
+        "ticket",
+        "developer",
+        "code",
+        "open-pr"
+      ],
+      "quote": "The developer writes the code on a branch in dev.",
+      "lines": [
+        {
+          "text": "Here is the old way: a ticket arrives, and a developer plans briefly, often in their head.",
+          "on": [
+            "ticket",
+            "developer"
+          ]
+        },
+        {
+          "text": "They write the code on a branch.",
+          "on": [
+            "code"
+          ]
+        },
+        {
+          "text": "Then they open a pull request, and they wait.",
+          "on": [
+            "open-pr"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the-gate",
+      "motion": "build",
+      "state": "before",
+      "shows": [
+        "ticket",
+        "developer",
+        "code",
+        "open-pr",
+        "reviewer",
+        "gate"
+      ],
+      "quote": "This loops until approval.",
+      "lines": [
+        {
+          "text": "A human reviewer reads the changes and comments.",
+          "on": [
+            "reviewer",
+            "gate"
+          ]
+        },
+        {
+          "text": "The developer revises, and this loops until approval.",
+          "on": [
+            "code",
+            "gate"
+          ]
+        },
+        {
+          "text": "The pull request is the gate, with work queued in front of it.",
+          "on": [
+            "gate"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the-tester",
+      "motion": "build",
+      "state": "before",
+      "shows": [
+        "ticket",
+        "developer",
+        "code",
+        "open-pr",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot",
+        "release",
+        "bug"
+      ],
+      "quote": "The tester files a bug ticket.",
+      "lines": [
+        {
+          "text": "After approval, automated tests run, and the change goes to the test server.",
+          "on": [
+            "deploy"
+          ]
+        },
+        {
+          "text": "There, a human tester works through the screens by hand.",
+          "on": [
+            "tester",
+            "use-slot"
+          ]
+        },
+        {
+          "text": "Every bug becomes a ticket, waits in a queue, and goes back to the start.",
+          "on": [
+            "bug",
+            "ticket"
+          ]
+        },
+        {
+          "text": "What survives testing finally reaches the people who use the software.",
+          "on": [
+            "release"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "where-attention-goes",
+      "motion": "build",
+      "state": "before",
+      "shows": [
+        "ticket",
+        "developer",
+        "code",
+        "open-pr",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot",
+        "release",
+        "bug",
+        "att-code",
+        "att-open",
+        "att-gate",
+        "att-test"
+      ],
+      "quote": "Human attention is spent on mechanics as much as on judgment.",
+      "lines": [
+        {
+          "text": "Look at where human attention goes: writing, opening, reviewing, testing.",
+          "on": [
+            "att-code",
+            "att-open",
+            "att-gate",
+            "att-test"
+          ]
+        },
+        {
+          "text": "It is spent on mechanics as much as on judgment, and there is a wait at every handoff."
+        }
+      ]
+    },
+    {
+      "name": "the-human-moves",
+      "motion": "morph",
+      "state": "after",
+      "shows": [
+        "plan",
+        "developer",
+        "cascade",
+        "build",
+        "tests",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot"
+      ],
+      "quote": "the human moved from the middle of the pipeline to its two ends",
+      "lines": [
+        {
+          "text": "In the new way, the human moves from the middle to the two ends.",
+          "on": [
+            "developer",
+            "tester"
+          ]
+        },
+        {
+          "text": "The gate is still there, in the same place, but a manager agent stands in it.",
+          "on": [
+            "reviewer",
+            "gate"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the-new-way",
+      "motion": "trace",
+      "state": "after",
+      "shows": [
+        "plan",
+        "developer",
+        "cascade",
+        "build",
+        "tests",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot",
+        "att-plan",
+        "att-use",
+        "att-small"
+      ],
+      "quote": "The plan is the prompt, and nearly all human judgment about the change is spent here.",
+      "lines": [
+        {
+          "text": "The human writes the plan with planning agents, and nearly all the human judgment goes in here.",
+          "on": [
+            "plan",
+            "developer",
+            "att-plan"
+          ]
+        },
+        {
+          "text": "Reviewers attack the plan before anything is built, and only strategic issues come back to the operator.",
+          "on": [
+            "cascade",
+            "att-small"
+          ]
+        },
+        {
+          "text": "A team of agents builds it, and has to prove every claim it makes.",
+          "on": [
+            "build"
+          ]
+        },
+        {
+          "text": "Tests run, scaled to how much the change could affect.",
+          "on": [
+            "tests"
+          ]
+        },
+        {
+          "text": "The manager agent reviews the result and merges it.",
+          "on": [
+            "gate",
+            "reviewer"
+          ]
+        },
+        {
+          "text": "A few times a day, the merged work goes to the test server.",
+          "on": [
+            "deploy"
+          ]
+        },
+        {
+          "text": "And where the tester once stood, the human simply uses the software for real work.",
+          "on": [
+            "use-slot",
+            "tester",
+            "att-use"
+          ]
+        }
+      ],
+      "route": [
+        "plan",
+        "cascade",
+        "build",
+        "tests",
+        "gate",
+        "deploy",
+        "use-slot"
+      ]
+    },
+    {
+      "name": "inside-one-box",
+      "motion": "build",
+      "state": "after",
+      "shows": [
+        "open-box",
+        "part-1",
+        "part-2",
+        "part-3",
+        "part-4",
+        "rev-1",
+        "rev-2",
+        "rev-3",
+        "judges",
+        "op-small"
+      ],
+      "quote": "The chart draws all of that as one box",
+      "lines": [
+        {
+          "text": "That chart hides a great deal: the cascade review is drawn as one box.",
+          "on": [
+            "open-box"
+          ]
+        },
+        {
+          "text": "Inside it, the plan is split into sections.",
+          "on": [
+            "part-1",
+            "part-2",
+            "part-3",
+            "part-4"
+          ]
+        },
+        {
+          "text": "Reviewers with different questions work on different sections at the same time.",
+          "on": [
+            "rev-1",
+            "rev-2",
+            "rev-3"
+          ]
+        },
+        {
+          "text": "Voting judges settle most of what they find, and only the strategic issues reach the operator.",
+          "on": [
+            "judges",
+            "op-small"
+          ]
+        },
+        {
+          "text": "It has a video of its own, called How a cascaded plan review works."
+        }
+      ]
+    },
+    {
+      "name": "the-smallest-line",
+      "motion": "trace",
+      "state": "after",
+      "shows": [
+        "plan",
+        "developer",
+        "cascade",
+        "build",
+        "tests",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot",
+        "att-plan",
+        "att-use",
+        "att-small",
+        "small-ticket",
+        "dev-agents"
+      ],
+      "quote": "The smallest line carries the biggest change",
+      "lines": [
+        {
+          "text": "The smallest line on the chart carries the biggest change.",
+          "on": [
+            "use-slot",
+            "tester"
+          ]
+        },
+        {
+          "text": "The operator is using the software, has an idea, and says it once to an agent there.",
+          "on": [
+            "tester",
+            "use-slot"
+          ]
+        },
+        {
+          "text": "The agent files the ticket.",
+          "on": [
+            "small-ticket"
+          ]
+        },
+        {
+          "text": "The ticket travels back by itself, and the agents on dev pick it up.",
+          "on": [
+            "dev-agents"
+          ]
+        }
+      ],
+      "route": [
+        "use-slot",
+        "small-ticket",
+        "dev-agents"
+      ],
+      "dot": true,
+      "dim": true
+    },
+    {
+      "name": "almost-free",
+      "motion": "build",
+      "state": "after",
+      "shows": [
+        "idea",
+        "ask",
+        "grew",
+        "made"
+      ],
+      "quote": "What became almost free is the asking.",
+      "lines": [
+        {
+          "text": "The tool that made this video started that way, as an idea between larger tasks.",
+          "on": [
+            "idea"
+          ]
+        },
+        {
+          "text": "The operator asked one easy question: what would it look like to turn a process into a video?",
+          "on": [
+            "ask"
+          ]
+        },
+        {
+          "text": "That question grew into a plan.",
+          "on": [
+            "grew"
+          ]
+        },
+        {
+          "text": "The plan became a working feature.",
+          "on": [
+            "made"
+          ]
+        },
+        {
+          "text": "The agents still spend time and tokens; what became almost free is the asking."
+        }
+      ]
+    },
+    {
+      "name": "the-pr-is-a-postmortem",
+      "motion": "build",
+      "state": "after",
+      "shows": [
+        "plan",
+        "developer",
+        "cascade",
+        "build",
+        "tests",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot",
+        "att-plan",
+        "att-use",
+        "att-small",
+        "record",
+        "reuse-check"
+      ],
+      "quote": "The pull request survives as a record of what merged.",
+      "lines": [
+        {
+          "text": "The charts show where attention goes; they do not prove that the code is better.",
+          "on": [
+            "plan",
+            "att-plan",
+            "att-use"
+          ]
+        },
+        {
+          "text": "A background check for duplicate code also runs off to the side, and it gets a video of its own.",
+          "on": [
+            "reuse-check"
+          ]
+        },
+        {
+          "text": "The pull request is still there, off to the side too.",
+          "on": [
+            "record"
+          ]
+        },
+        {
+          "text": "The decision it used to carry is made earlier now, in the plan.",
+          "on": [
+            "plan"
+          ]
+        },
+        {
+          "text": "It records what merged, and it gates nothing: the PR is a postmortem.",
+          "on": [
+            "record"
+          ]
+        }
+      ]
+    }
+  ]
+}

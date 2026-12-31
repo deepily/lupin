@@ -6,6 +6,7 @@ test says what the host showed, and reads what the job asked and how it ended.
 """
 
 import asyncio
+import zoneinfo
 
 import pytest
 
@@ -15,6 +16,7 @@ from cosa.agents.host_run_follower import job as module
 from cosa.rest.job_state import JobState
 from cosa.utils.host_run_files import HostRunFileError
 
+NEW_YORK = zoneinfo.ZoneInfo( "America/New_York" )
 ORDER  = { "arm": "nothing", "model_id": "m", "frozen_sha": "abcdef0123" + "0" * 30, "start_reds": "r", "pilot": True, "cap_working_days": None }
 TOKENS = { "total": { "input_tokens": 1200, "cache_creation_input_tokens": 3, "cache_read_input_tokens": 4000000, "output_tokens": None, "stale": True } }
 STATUS = { "arm_label": "B", "phase": "working", "phase_since": "18:00", "slice": 2, "live_seats": 3, "tests": None, "tokens": None, "written_at": "18:05" }
@@ -60,6 +62,7 @@ class Clock:
 def settings( monkeypatch ):
     values = { module.POLL_KEY: 10, module.CLEANUP_WAIT_KEY: 1200 }
     monkeypatch.setattr( module, "required_positive_int", values.__getitem__ )
+    monkeypatch.setattr( module, "get_app_timezone", lambda config_mgr: "America/New_York" )
 
 
 @pytest.fixture
@@ -277,7 +280,7 @@ def test_the_four_token_figures_are_named_apart_and_marked_stale():
 
 
 def test_the_progress_line_names_the_phase_figures_and_their_age():
-    line = module.progress_words( { **STATUS, "tests": "3 failed", "tokens": TOKENS }, False, True )
+    line = module.progress_words( { **STATUS, "tests": "3 failed", "tokens": TOKENS }, False, True, NEW_YORK )
     assert line.startswith( "arm B, working since 18:00; slice 2, 3 live seats; tests 3 failed; seat tokens (stale)" )
     assert line.endswith( "as of 18:05" )
 
@@ -292,6 +295,56 @@ def test_the_card_line_is_updated_in_place_and_only_when_it_changes( cards ):
     assert { kwargs[ "progress_group_id" ] for _, kwargs in lines } == { "pg-1a2b3c4d" }
     assert { ( kwargs[ "job_id" ], kwargs[ "priority" ] ) for _, kwargs in lines } == { ( "hr-1a2b3c4d::u1", "low" ) }
     assert "seat tokens" in job.artifacts[ "abstract" ]
+
+
+RAW    = "2026-12-31T16:20:36.026157+00:00"
+SHOWN  = "2026.12.31 at 11:20:36"
+TIMED  = { **STATUS, "arm_label": "arm-label-with-9c41e7", "phase_since": RAW, "written_at": "2026-07-01T16:20:36Z" }
+
+
+def test_the_progress_line_shows_its_times_in_the_app_zone_and_names_the_arm_once():
+    line = module.progress_words( TIMED, False, True, NEW_YORK )
+    assert line.startswith( f"arm-label-with-9c41e7, working since {SHOWN}; " )
+    assert line.endswith( "as of 2026.07.01 at 12:20:36" )
+
+
+@pytest.mark.parametrize( "raw", [ "not a time", "2026-13-45T99:00:00+00:00", "2026-12-31T16:20:36", None, 1234 ] )
+def test_a_time_that_cannot_be_read_is_shown_as_written( raw ):
+    line = module.progress_words( { **STATUS, "phase_since": raw, "written_at": raw }, False, True, NEW_YORK )
+    assert f"working since {raw}; " in line and line.endswith( f"as of {raw}" )
+
+
+def test_a_time_too_early_to_convert_is_left_as_written():
+    assert module.local_words( "0001-01-01T00:00:00+00:00", NEW_YORK ) == "0001-01-01T00:00:00+00:00"
+
+
+def test_the_card_and_the_end_summary_of_a_job_show_app_zone_times( cards ):
+    done = { **TIMED, "phase": "finished" }
+    host = Host( view( TIMED ), view( TIMED ), view( done, END, alive=False ) )
+    job  = make( host, reattached=True )
+    job.do_all()
+    assert f"working since {SHOWN}" in cards[ 0 ][ 0 ]
+    assert job.artifacts[ "abstract" ].startswith( "run hr-1a2b3c4d, arm-label-with-9c41e7, last phase finished\n" )
+    assert done[ "phase_since" ] == RAW
+
+
+@pytest.mark.parametrize( "shown_view, words", [
+    ( view( alive=False, refusal=f"held since {RAW}" ), "not started: held since" ),
+    ( view( { **STATUS, "phase": "failed", "error": f"died at {RAW}" }, END, alive=False ), "did not finish: died at" ),
+    ( view( STATUS, { **END, "cleanup": "failed", "problems": [ f"hold since {RAW}" ] }, alive=False ), "its cleanup was failed: hold since" ),
+] )
+def test_an_error_note_shows_its_time_in_the_app_zone( cards, shown_view, words ):
+    job = make( Host( shown_view ), reattached=True )
+    with pytest.raises( ValueError, match=f"{words} {SHOWN}" ):
+        job.do_all()
+    assert SHOWN in job.error and RAW not in job.error
+
+
+def test_the_zone_is_the_configured_app_timezone_read_once( monkeypatch ):
+    asked = [ ]
+    monkeypatch.setattr( module, "get_app_timezone", lambda config_mgr: asked.append( config_mgr ) or "Asia/Tokyo" )
+    job = make( Host( NOTHING ) )
+    assert ( str( job.zone ), str( job.zone ), len( asked ) ) == ( "Asia/Tokyo", "Asia/Tokyo", 1 )
 
 
 def test_the_queue_listing_names_the_run_and_its_commit():
