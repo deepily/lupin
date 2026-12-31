@@ -4888,16 +4888,17 @@ def job_request_status( card_id: str ) -> dict:
         card_id: the id `request_job` returned.
 
     Returns:
-        { card_id, job_kind, scope_path, name, size, sha256, asked_by_session, state, code, expires_at, spent, job_id },
+        { card_id, job_kind, scope_path, name, size, sha256, asked_by_session, state, code, reason, expires_at, spent, job_id },
         or the error the server sent (404 no_card for an id that names no approved-job card).
         state is one of these words:
         - waiting: no answer yet, or a yes whose job is being started
-        - started: the job runs, and job_id names it
+        - started: the job was queued or runs, and job_id names it; a later read can still turn refused
         - declined: the recipient said no or neither
         - expired: nobody answered, and the card's default did not start it
         - refused: nothing will start, and code says why
         A refused code is api_key_yes, not_recipient, timeout_needs_person, recipient_inactive, no_recipient, too_old or start_lost.
         Or it is a recorded start refusal: hash_mismatch, not_found, unreadable, wrong_kind, credential, bad_path or queue_failed.
+        follower_busy means the job was queued and then refused: another run was being followed, and reason names it.
 
     Example:
         job_request_status( card_id="4288dd53-6779-460a-88bd-a7365fb734b2" )

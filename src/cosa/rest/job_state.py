@@ -17,6 +17,10 @@ Ensures:
 
 from enum import Enum
 
+# What the follow lane's refusal of a second follower says. The queue writes it into the job's error,
+# and the approved-job card reads it back, so both take the words from here.
+FOLLOW_BUSY_REFUSAL = "is still following a run, and only one can be followed at a time"
+
 
 class JobState( str, Enum ):
     """

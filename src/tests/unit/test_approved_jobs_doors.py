@@ -92,6 +92,7 @@ def world( monkeypatch, tmp_path ):
         monkeypatch.setattr( module, "get_voice_persona", lambda sid: PERSONA if sid == SESSION_ID else None )
         monkeypatch.setattr( module, "find_session_by_id", lambda sid, check_pid=True: { "sender_id": f"claude.code@lupin.deepily.ai#{sid}" } if sid == SESSION_ID else None )
         monkeypatch.setattr( module, "datetime", clock )
+    monkeypatch.setattr( aj, "get_job_by_id_hash", lambda job_id: None )     # no job record: a queued job reads started
     lookups = [ ]
     def by_email( email ):
         lookups.append( email )

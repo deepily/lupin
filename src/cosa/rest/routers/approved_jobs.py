@@ -182,8 +182,9 @@ def approved_job_card_status(
 
     Ensures:
         - 404 no_card when the id names no card, or a card this door did not write
-        - otherwise returns { card_id, job_kind, scope_path, name, size, sha256, asked_by_session, state, code, expires_at, spent, job_id }
+        - otherwise returns { card_id, job_kind, scope_path, name, size, sha256, asked_by_session, state, code, reason, expires_at, spent, job_id }
         - state and code come from approved_card_state; spent and job_id from the spent record, None and False before any start
+        - reason is the queue's own sentence when code is follower_busy, and None otherwise
         - every value comes from the stored payload, the stored answer and the spent record
     """
     with get_db() as session:
@@ -195,9 +196,10 @@ def approved_job_card_status(
         state, code = jobs.approved_card_state( card, datetime.now( timezone.utc ), spent=spent, max_age=proxy.max_age_seconds() )
         expires     = card.expires_at.isoformat() if card.expires_at is not None else None
         job_id      = spent.job_id if spent is not None else None
+        reason      = jobs.follow_refusal_reason( job_id ) if code == jobs.FOLLOWER_BUSY_CODE else None
     return { "card_id": str( card_id ), "job_kind": stored[ "job_kind" ], "scope_path": stored[ "scope_path" ], "name": stored[ "name" ],
              "size": stored[ "size" ], "sha256": stored[ "sha256" ], "asked_by_session": stored[ "asked_by_session" ],
-             "state": state, "code": code, "expires_at": expires, "spent": spent is not None, "job_id": job_id }
+             "state": state, "code": code, "reason": reason, "expires_at": expires, "spent": spent is not None, "job_id": job_id }
 
 
 # The only job kind the viewer's button offers today.
