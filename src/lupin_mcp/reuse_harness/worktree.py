@@ -166,6 +166,12 @@ class Worktrees:
         words = tuple( start[ "scrub" ] ) + start_tree.link_words( removed + found )
         for relative in tracked:
             if relative.endswith( start_tree.MARKDOWN ): self._scrub( path, relative, words, pattern )
+        # An index entry outlives its page: it names the page by a short link, which no scrub word matches.
+        index = start_tree.WIKI_DIR + "INDEX.md"
+        pages = { os.path.basename( name )[ :-3 ] for name in set( tracked ) - set( removed + found ) if name.startswith( start_tree.WIKI_DIR ) }
+        lines = self._text( path, index ).splitlines( keepends=True )
+        kept  = [ line for line in lines if ( entry := start_tree.WIKI_ENTRY.match( line ) ) is None or entry[ 1 ] in pages ]
+        if kept != lines: self._write( path, index, "".join( kept ).encode( "utf-8" ) )
         self._write( path, clean_plan.CLEAN_PATH, plan.encode( "utf-8" ) )
         self._write( path, start_tree.NOTES_README, start_tree.NOTES_TEXT.encode( "utf-8" ) )
         self._set_run_switches( path )

@@ -184,6 +184,9 @@ CLIENT_DESCRIPTIONS = (
     "src/tests/unit/test_tfe_to_cc_phase3_live_harness.py",
 )
 
+# One entry of the wiki index; the group is the page it links to.
+WIKI_ENTRY = re.compile( r"- \[\[([^\]|#]+)" )
+
 # The current web client is what an arm builds, so no arm keeps a test, fixture, test page or page about it (Rick, 31 December 2026).
 CLIENT_PATHS = ( "src/tests/unit/multiplexer", "src/tests/unit/notifications_js", "src/tests/unit/shared", "src/tests/unit/nav",
                  "src/tests/unit/broadcast_panel_js", "src/tests/unit/hybrid_tts_js", "src/tests/unit/background_jobs_js", "src/tests/unit/cron_jobs_js",

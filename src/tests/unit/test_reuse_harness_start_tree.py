@@ -200,3 +200,13 @@ def test_no_arm_keeps_a_test_or_a_page_about_the_current_client( real, arm ):
     for name in ( "src/tests/unit/test_tasks_router.py", "src/tests/unit/test_multiplexer_route_liveness.py", "src/tests/experiment_acceptance/test_queue.py",
                   "src/docs/websocket-architecture.md", "src/docs/rest-api-reference.md", "src/cosa/rest/routers/notifications.py" ):
         assert name in kept, name
+
+
+@pytest.mark.census
+@pytest.mark.parametrize( "arm", arms.ARMS )
+def test_every_wiki_index_entry_left_in_a_start_tree_has_its_page( real, arm ):
+    wiki    = os.path.join( real[ "paths" ][ arm ], start_tree.WIKI_DIR )
+    pages   = { name[ :-3 ] for _, _, names in os.walk( wiki ) for name in names if name.endswith( ".md" ) }
+    with open( os.path.join( wiki, "INDEX.md" ), encoding="utf-8" ) as f:
+        linked = [ entry[ 1 ] for entry in map( start_tree.WIKI_ENTRY.match, f ) if entry ]
+    assert len( linked ) > 100 and not [ slug for slug in linked if slug not in pages ]
