@@ -88,6 +88,10 @@ def host( tmp_path ):
     pip = tmp_path / "planning-is-prompting"
     ( pip / "workflow" ).mkdir( parents=True )
     ( pip / "workflow" / "plan-review-cascaded.md" ).write_text( "the playbook" )
+    harness = experiment / "lupin"
+    ( harness / "node_modules" / "typescript" ).mkdir( parents=True, exist_ok=True )
+    ( harness / "node_modules" / "typescript" / "package.json" ).write_text( '{ "version": "5.9.3" }' )
+    ( harness / "package-lock.json" ).write_text( '{ "packages": { "node_modules/typescript": { "version": "5.9.3" } } }' )
     # A copy of the account script beside a stand-in for the close script, which has tests of its own.
     lib = tmp_path / "lib"
     lib.mkdir()
@@ -247,7 +251,7 @@ def test_the_secrets_read_by_default_are_every_secret_file_the_vm_holds():
 def test_a_correct_account_passes_every_check( host ):
     done = host( RIGHTS )
     assert done.returncode == 0 and failed( done ) == [], done.stdout + done.stderr
-    assert len( done.stdout.splitlines() ) == 38
+    assert len( done.stdout.splitlines() ) == 39
 
 
 @pytest.mark.parametrize( "extra, check", [
@@ -455,3 +459,12 @@ def test_the_slice_limits_pass_in_the_order_the_real_systemctl_prints_them_and_i
 def test_a_seat_that_cannot_read_the_cascaded_reviews_workflow_fails_its_own_check( host ):
     done = host( RIGHTS, LUPIN_VM_PIP_ROOT="/nowhere/planning-is-prompting" )
     assert done.returncode == 1 and failed( done ) == [ "reads the cascaded review's workflow" ], done.stdout + done.stderr
+
+
+@pytest.mark.parametrize( "installed", [ '{ "version": "5.7.0" }', None ] )
+def test_a_clone_without_the_pinned_typescript_compiler_fails_its_own_check( host, installed ):
+    package = host.experiment / "lupin" / "node_modules" / "typescript" / "package.json"
+    if installed is None: package.unlink()
+    else: package.write_text( installed )
+    done = host( RIGHTS )
+    assert done.returncode == 1 and failed( done ) == [ "finds the pinned TypeScript compiler" ], done.stdout + done.stderr

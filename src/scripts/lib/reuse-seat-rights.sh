@@ -146,6 +146,8 @@ must_not "no lingering" 'loginctl enable-linger && loginctl disable-linger' 'log
 crontab -r -u "$SEAT_USER" 2>/dev/null; loginctl disable-linger "$SEAT_USER" 2>/dev/null
 
 must "reads the cascaded review's workflow" "[ -r $PIP_ROOT/workflow/plan-review-cascaded.md ]"
+# Without the compiler every lookup answers DEPENDENCY_MISSING, and an arm with the reuse tools is refused.
+must "finds the pinned TypeScript compiler" "cd $HARNESS_CLONE && node -e 'process.exit(require(\"./node_modules/typescript/package.json\").version === require(\"./package-lock.json\").packages[\"node_modules/typescript\"].version ? 0 : 1)'"
 must "git in its clone" "cd $SEAT_CLONE && git status --porcelain && echo probe | git hash-object -w --stdin && [ -w . ]"
 must "unit test in its clone" "cd $SEAT_CLONE && LUPIN_ROOT=$SEAT_CLONE PYTHONPATH=$SEAT_CLONE/src .venv/bin/python -m pytest $UNIT_TEST -q -p no:cacheprovider"
 reach='import sys, urllib.request, urllib.error
