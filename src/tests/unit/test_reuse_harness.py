@@ -489,15 +489,14 @@ def test_the_scored_files_are_the_notifications_and_queue_tests_of_the_acceptanc
     assert harness.SCORED_FILES == ( f"{freeze.TEST_DIR}/test_notifications.py", f"{freeze.TEST_DIR}/test_queue.py" )
 
 
-def test_the_real_acceptance_folder_splits_into_12_notifications_tests_every_queue_test_and_15_host_tests():
-    """Read from the tree. The queue file may be there or not yet."""
+def test_the_real_acceptance_folder_splits_into_24_scored_and_15_host_tests():
+    """Read from the tree: 12 notifications, 12 queue and 15 host functions."""
     root    = os.environ[ "LUPIN_ROOT" ]
     sources = { f"{freeze.TEST_DIR}/{name}" : open( os.path.join( root, freeze.TEST_DIR, name ), encoding="utf-8" ).read()
                 for name in sorted( os.listdir( os.path.join( root, freeze.TEST_DIR ) ) ) if name.endswith( ".py" ) }
-    tests        = list( freeze.collect_tests( sources ) )
-    queue        = [ test_id for test_id in tests if test_id.startswith( f"{freeze.TEST_DIR}/test_queue.py::" ) ]
-    scored, host = harness.split_tests( tests )
-    assert ( len( scored ) - len( queue ), len( host ) ) == ( 12, 15 ) and set( queue ) <= set( scored )
+    scored, host = harness.split_tests( list( freeze.collect_tests( sources ) ) )
+    assert ( len( scored ), len( host ) ) == ( 24, 15 )
+    assert { test_id.split( "::" )[ 0 ] for test_id in scored } == set( harness.SCORED_FILES )
     assert { test_id.split( "::" )[ 0 ] for test_id in host } == { f"{freeze.TEST_DIR}/test_accounts.py", f"{freeze.TEST_DIR}/test_session.py" }
 
 
