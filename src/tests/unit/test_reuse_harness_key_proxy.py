@@ -236,6 +236,29 @@ def test_a_redirect_is_passed_back_and_not_followed( jev ):
     assert status == 302 and "Location" not in headers and len( jev.seen ) == 1
 
 
+def test_the_served_jev_mode_follows_no_redirect( jev, tmp_path ):
+    keyfile = tmp_path / "jev-key"
+    keyfile.write_text( JEV_KEY )
+    served = []
+
+    class Keep( http.server.ThreadingHTTPServer ):
+        def __init__( self, address, handler ):
+            super().__init__( ( "127.0.0.1", 0 ), handler )
+            served.append( self )
+
+        def serve_forever( self ): threading.Thread( target=super().serve_forever, daemon=True ).start()
+
+    assert key_proxy.main( [ "jev", "1", f"http://127.0.0.1:{jev.upstream.server_port}", str( keyfile ), PINNED, "3" ], Keep ) == 0
+    jev.plan.append( ( 302, { "Location" : f"http://127.0.0.1:{jev.upstream.server_port}/elsewhere" }, b"" ) )
+    request = urllib.request.Request( f"http://127.0.0.1:{served[ 0 ].server_port}/v1/systemone", data=json.dumps( { "model" : PINNED } ).encode() )
+    try:
+        with pytest.raises( urllib.error.HTTPError ) as error: urllib.request.urlopen( request, timeout=10 )
+        assert error.value.code == 302 and len( jev.seen ) == 1
+    finally:
+        served[ 0 ].shutdown()
+        served[ 0 ].server_close()
+
+
 @pytest.mark.parametrize( "how", [ "down", "cut short" ] )
 def test_a_server_that_is_down_or_cuts_its_answer_is_a_502( jev, how ):
     if how == "down":
