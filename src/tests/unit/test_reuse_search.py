@@ -323,3 +323,13 @@ def test_a_check_exists_receipt_that_names_a_definition_to_leave_out_never_retur
     assert rt.load_receipt( ctx, rid )[ "exclude_id" ] == "cosa.feeds.parse_feed"                          # the premise: the receipt names it
     assert search( tree, rid )[ "candidates" ] == []
     assert ids( search( tree, receipt_for( tree ) ) ) == [ "cosa.feeds.parse_feed" ]                         # the control: the same need without the exclusion finds it
+
+
+def test_with_the_folder_setting_the_term_search_reads_that_folder_and_does_not_answer_stale( tree, monkeypatch ):
+    folder = "src/lupin_app/static/js"
+    ( tree[ 0 ] / folder ).mkdir( parents=True )
+    ( tree[ 0 ] / folder / "senders.js" ).write_text( "/** Parse the feed address list. */\nexport function listedSenders( rows ) { return rows; }\n", encoding="utf-8" )
+    monkeypatch.setenv( rt.ONLY_FOLDER_VARIABLE, folder )
+    out = search( tree, receipt_for( tree ), extra_terms=[ "feed", "address", "list" ] )
+    assert out[ "status" ] == "ok", out
+    assert [ c[ "file" ] for c in out[ "candidates" ] ] == [ f"{folder}/senders.js" ]

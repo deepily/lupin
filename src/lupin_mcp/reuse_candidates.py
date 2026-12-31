@@ -201,7 +201,10 @@ class CandidateStage:
         """
         if not ranking_text.strip(): raise CandidateError( EMPTY_NEED, "the need holds no word once the redacted spans are removed" )
         check    = self._refresher is not None and index_manifest is not None and not cache_only
+        took     = {}
+        began    = time.monotonic()
         fresh    = ( self.freshen( index_manifest ) if refresh else { "state": "fresh" } ) if check else { "state": "unchecked" }
+        if check and refresh: took[ "vector_refresh" ] = round( time.monotonic() - began, 1 )
         wiki     = ( wiki_list.wiki_ranked_ids( ranking_text, pages ) if wiki_ids is None else list( wiki_ids ) ) if self.arm in WIKI_ARMS else []
         purposes = cs_search.read_purposes( self.purposes_path ) if self.purposes_path is not None and pathlib.Path( self.purposes_path ).is_file() else {}
         key      = self._stage_key( index_sha, entries, purposes )
@@ -218,7 +221,10 @@ class CandidateStage:
             vectors  = self._vectors( ranking_text, manifest, cache_only )
             body     = { "stage_key": key, "need": ranking_text, "K": asked, "vectors_dir": self.vectors_dir, "query_vectors": vectors, "wiki": wiki,
                          "expect_manifest_hash": manifest[ "manifest_hash" ] }
-            if attempt == 1 and expansion is None and self._expander is not None and not cache_only: expansion = self._expander( ranking_text )
+            if attempt == 1 and expansion is None and self._expander is not None and not cache_only:
+                began     = time.monotonic()
+                expansion = self._expander( ranking_text )
+                took[ "expansion" ] = round( time.monotonic() - began, 1 )
             if expansion is not None:
                 body[ "extra_queries" ] = [ { "need": text, "query_vectors": self._vectors( text, manifest, cache_only ) } for text in expansion_replay.queries_for( ranking_text, expansion )[ 1: ] ]
                 if protected_head is None: protected_head = 0 if cache_only else ( self._protected_head or 0 )
@@ -246,6 +252,7 @@ class CandidateStage:
                 "embed_models": { kind: manifest[ "engines" ][ kind ][ "model" ] for kind in ( "code", "prose" ) },
                 "arm": self.arm, "K": K, "widened": False, "stage_key": key, "wiki": len( wiki ), "wiki_ids": wiki,
                 "ranking_hash": hashlib.sha256( ranking_text.encode( "utf-8" ) ).hexdigest(), "freshness": fresh }
+        if took: out[ "seconds" ] = took
         if expansion is not None: out[ "expansion" ] = expansion
         if expansion is not None: out[ "protected_head" ] = protected_head
         return out

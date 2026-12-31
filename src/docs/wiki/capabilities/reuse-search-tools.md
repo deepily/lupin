@@ -6,7 +6,7 @@ pins:
   - lupin_mcp.reuse_mcp_server.fetch_similar@695d9a3845
   - lupin_mcp.reuse_mcp_server.read_capability@a0df5720ce
   - lupin_mcp.reuse_mcp_server.replay@73ac8251a1
-  - lupin_mcp.reuse_tools.prepare@2ce11bf97f
+  - lupin_mcp.reuse_tools.prepare@b19b002bab
   - lupin_mcp.reuse_tools.sendable@42a71ac125
   - lupin_mcp.reuse_tools.sweep@44b940e6aa
   - lupin_mcp.reuse_tools.LiveJevTransport.post@05ba74d3cf
