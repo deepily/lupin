@@ -39,7 +39,7 @@ import sys
 from typing import Any, Dict, List, Optional, Tuple
 
 from cosa.utils import atomic_json
-from cosa.utils.main_checkout import run_git
+from cosa.utils.main_checkout import git_in as _git
 from lupin_cli.claude_code.hooks.lib.cron_switch_guard import INI_BASENAME, changed_places, new_line_problem, own_sections, switch_places
 
 STATE_ENV      = "LUPIN_CRON_SWITCH_STATE"
@@ -78,12 +78,6 @@ def read_state( path ) -> Dict[ str, Any ]:
         - never raises
     """
     return atomic_json.load_json_dict( path )
-
-
-def _git( repo_root, *args ) -> Tuple[ int, str ]:
-    """Run git in repo_root and return ( exit code, stdout )."""
-    done = run_git( [ "git", "-C", repo_root, *args ], timeout=None )
-    return done.returncode, done.stdout
 
 
 def staged_ini_paths( repo_root ) -> List[ str ]:

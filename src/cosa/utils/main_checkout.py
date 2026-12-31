@@ -31,6 +31,18 @@ def run_git( argv, cwd=None, timeout=10, env=None, encoding=None, errors=None ):
     )
 
 
+def git_in( repo, *args ):
+    """
+    Run one git command in repo and return ( exit code, stdout ).
+
+    Ensures:
+        - git may take as long as it needs
+        - a non-zero exit does not raise; the caller decides what it means
+    """
+    done = run_git( [ "git", "-C", str( repo ), *args ], timeout=None )
+    return done.returncode, done.stdout
+
+
 def main_checkout_of( path, run=None, timeout=10 ) -> str | None:
     """
     Name the main checkout that owns path, or the path itself when it is one.

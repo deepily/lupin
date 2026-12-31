@@ -367,7 +367,7 @@ def test_the_host_command_asks_the_architecture_check_after_the_judge_and_a_refu
         failure        = checks.ChecksFailed( "the code 'x:y.z' is not in the index" )
         failure.checks = json.loads( ( Path( folder ) / "checks.json" ).read_text( encoding="utf-8" ) )
         raise failure
-    monkeypatch.setattr( hc.architecture_check, "check_architecture", refuse )
+    monkeypatch.setattr( job_mod.architecture_check, "check_architecture", refuse )
     out  = tmp_path / "out"
     code = hc.run_checks( site.scene, site.repos, out, check=checker( site, Looker( json.dumps( rulings( "ok", "ok", "ok" ) ) ) ) )
     assert code == hc.REFUSED and asked == [ ( site.scene, str( out ) ) ]
@@ -376,7 +376,7 @@ def test_the_host_command_asks_the_architecture_check_after_the_judge_and_a_refu
 
 def test_the_host_command_prints_the_record_the_architecture_check_returns( site, tmp_path, capsys, monkeypatch ):
     record = { "result": "pass", "quotes": [], "lines": [], "architecture": {} }
-    monkeypatch.setattr( hc.architecture_check, "check_architecture", lambda *args, **kwargs: record )
+    monkeypatch.setattr( job_mod.architecture_check, "check_architecture", lambda *args, **kwargs: record )
     code = hc.run_checks( site.scene, site.repos, tmp_path / "out", check=checker( site, Looker( json.dumps( rulings( "ok", "ok", "ok" ) ) ) ) )
     assert code == hc.OK and "checks: pass" in capsys.readouterr().out
 
