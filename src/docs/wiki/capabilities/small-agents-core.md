@@ -10,7 +10,7 @@ pins:
   - cosa.agents.receptionist_agent.ReceptionistAgent@3c22dc244c
   - cosa.agents.calculator.agent.CalculatorAgent@1a9871fddf
   - cosa.agents.calculator.agent.CalculatorAgent.run_code@0b641aec1b
-  - cosa.rest.v2.flow.AskFlow.ask@57c5527ac0
+  - cosa.rest.v2.flow.AskFlow.ask@f9f45ca4e9
   - cosa.utils.util_code_runner.assemble_and_run_solution@84dbc3d3b4
 ---
 # Small agents core
@@ -32,7 +32,7 @@ Seven small agents answer one voice or text request each. All extend `AgentBase`
 - The calculator hands off to a `MathAgent` when the intent will not parse, the operation is unsupported, or a unit is missing or unknown. A bad operand raises `CodeGenerationFailedException`.
 
 ## Routing
-- `AskFlow.ask` checks the question, asks the LLM router for a command, then looks it up. An unknown command goes to the receptionist. The old `TodoFifoQueue.push_job` has no caller outside tests.
+- `AskFlow.ask` checks the question and tries the explainer phrases ([[v2-explainer-front-door]]). It then asks the LLM router for a command and looks it up. An unknown command goes to the receptionist. The old `TodoFifoQueue.push_job` has no caller outside tests.
 - A registry lookup builds math, calculator, datetime, todo, calendar and weather. Calendar and todo become CRUD forks, as shipped. The receptionist comes from the flow's own factory.
 
 ## When code fails

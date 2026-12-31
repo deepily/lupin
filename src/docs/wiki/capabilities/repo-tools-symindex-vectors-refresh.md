@@ -4,12 +4,12 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.symindex.vector_refresh.refresh_dir@d7b011dc87
   - cosa.repo.symindex.vector_refresh.missing_purpose_lines@473bc17736
-  - cosa.repo.symindex.vector_refresh.check_fresh@fd6cd9bee2
+  - cosa.repo.symindex.vector_refresh.check_fresh@cfe45a3ec2
   - cosa.repo.symindex.vector_refresh.run_refresh@7c5dabb172
   - cosa.repo.symindex.vector_refresh.cron_lines@09adf82286
   - cosa.repo.symindex.vector_refresh.live_closer@4f274f6f87
-  - cosa.repo.symindex.vector_refresh.write_status@774b1c8b11
-  - cosa.repo.symindex.vector_refresh.main@e7c75c73c6
+  - cosa.repo.symindex.vector_refresh.write_status@1f41e62962
+  - cosa.repo.symindex.vector_refresh.main@91a0f5a52c
   - cosa.repo.symindex.vector_refresh.env_file_path@6220714314
   - cosa.repo.symindex.vector_refresh.carried_env@97e4d23411
   - cosa.repo.symindex.candidate_build.run@3459cdca1e
@@ -24,8 +24,8 @@ pins:
 Keeps the stored vector set current. The staleness check is on [[repo-tools-symindex-vectors-status]].
 ## Daily job (`vector_refresh`)
 - `python -m cosa.repo.symindex.vector_refresh [--force] [--root R]` runs once per local day from 10:00. `--force`, or a run started by hand (`LUPIN_JOB_TRIGGER` is `hand`, as Run now sets it), skips that check. Its switch is the key `reuse vector refresh enabled`; off exits 3.
-- `check_fresh` says the set needs no work only when four things hold. The set has build info and its recorded index manifest equals the index's. Its own manifest is readable and its engines match the server. Every sendable pin has a stored purpose line or is listed as settled. `missing_purpose_lines` counts the distinct sendable pins with no stored line that the last build did not list as settled.
-- `run_refresh` reads the searchable entries of the index. Otherwise it calls `candidate_build.run`, twice at most, retrying only a `TimeoutError`. `last_run_date` is recorded only for a fresh set or a finished build. An info reply of the wrong shape (`KeyError` or `TypeError`) is a failed run, exit 1.
+- `check_fresh` says the set needs no work only when four things hold. The set has build info and its recorded index manifest equals the index's. Its own manifest is readable and its engines match the server. A switched-off model server leaves them unchecked and is not switched on. Every sendable pin has a stored purpose line or is listed as settled. `missing_purpose_lines` counts the distinct sendable pins with no stored line that the last build did not list as settled.
+- `run_refresh` reads the searchable entries of the index. Otherwise it calls `candidate_build.run`, twice at most, retrying only a `TimeoutError`. `last_run_date` is recorded only for a fresh set or a finished build. An info reply of the wrong shape (`KeyError` or `TypeError`) is a failed run, exit 1. `main` also repairs and releases the model server ([[repo-tools-model-server-power]]); a failed restore turns exit 0 into 1.
 - Exits: 0 done, fresh or not due, 1 failed, 2 a named candidate error, 3 off, 4 another build holds the lock. State is `refresh-state.json` under `refresh_dir`. `main` calls `vector_status.check` with no librarian, which writes `vector-status.json` beside it and files no row. The process entry point passes `live_closer`, so a fresh set also drops the open stale row ([[repo-tools-symindex-vectors-status]]). A closer that cannot be built is logged. `main` called without `closer_factory` closes nothing. A check error is logged and leaves the exit code alone. `write_status` is that call: it logs an `OSError`, `ValueError` or `CandidateError` from the check and never raises. The status is written on every exit past the folder lookup. A switched-off run, a worktree or credential refusal and a `run_refresh` exception (written before it is re-raised) all leave one. A `refresh_dir` refusal writes none. Every run record carries the row counts of `set_counts`. That includes a switched-off run and a named-error run (a worktree root or a missing credential). `main` takes `counts_fn`, a callable standing in for it.
 - `cron_lines` give a daily `47 10 * * *` line and an `@reboot sleep 240` line tagged `# reuse-vector-refresh-lupin`, built with the librarian's `cron_lines_for`. Each line runs the wrapper script with `REUSE_VECTOR_REFRESH_ENV` set to the credential file, which the wrapper sources. Both lines also carry `DEEPILY_DATA_DIR` and `PLANNING_IS_PROMPTING_ROOT` when the installing shell has them (`carried_env`), because cron reads no `~/.bashrc`. The wrapper script runs the job with the first Python that imports it. It tries `REUSE_VECTOR_REFRESH_PYTHON`, the checkout's `.venv`, `~/.venv-lupin-mcp`, then `python3`. When none imports it, the script exits 1 and names what it tried. `lupin-vm.sh install-refresh-cron [local|vm]` installs with all of that set from known paths. `lupin-vm.sh deploy` refreshes the VM's planning-is-prompting copy.
 - Lupin's job row is `vector-refresh-lupin`; its `cron_replaces` makes an install remove the lines named `vector-refresh` and keep the mobile app's.

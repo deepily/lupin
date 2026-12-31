@@ -3,7 +3,8 @@ capability: process-explainer-video
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.process_explainer.timing.times_for@1c4bdff937
-  - cosa.agents.process_explainer.video.make_video@19788d112d
+  - cosa.agents.process_explainer.video.make_video@bcdda32594
+  - cosa.agents.process_explainer.video.list_sentences@3834ee6a0c
 ---
 # Process explainer: the video
 `make_video` (`src/cosa/agents/process_explainer/video.py`) turns a checked scene file ([[process-explainer]]) into a captioned video. A preview and a narrated video are the same call with another voice ([[process-explainer-voices]]) and another file name.
@@ -11,7 +12,7 @@ pins:
 `make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop )` does this, in order:
 
 1. Check that the video's place is allowed and that the chart can be drawn. Make a working folder in the run folder, and write `narration.txt` and `cards.json` there from the scene file. Check that ffmpeg, ffprobe and Chromium are there. Nothing is bought before all that.
-2. Voice every sentence, and stop at the first that fails. `on_voiced( sentence, sentence count )` follows each one.
+2. Voice every sentence of `list_sentences`, each line with single spaces, and stop at the first that fails. `on_voiced( sentence, sentence count )` follows each one.
 3. Work out the times from the lengths of the speech, with `times_for`.
 4. Draw the chart to those times with `record_video`, which calls `on_progress`.
 5. Join everything in the working folder with `compose()` ([[demo-video]]). Then move the files in: `narration.txt` and `cards.json` only when their bytes changed, and the video last.

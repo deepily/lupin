@@ -11,6 +11,7 @@ pins:
   - cosa.agents.shared.worktree_context.WorktreeCollisionError@0f0064309e
   - cosa.utils.main_checkout.main_checkout_of@a5013b0b01
   - cosa.utils.main_checkout.run_git@2753931b0f
+- cosa.utils.main_checkout.git_in@b4ffedbef2
 ---
 # Seat teardown and liveness
 
@@ -27,6 +28,7 @@ A seat removes its own worktree and merged branch when it ends. The janitor uses
 - `seat_is_alive` is false only when tmux reports the session absent and `/proc` was readable. No process may stand inside the tree.
 - `main_checkout_of` names the main checkout that owns a path, from the parent of git's common dir. It answers `None` when git cannot say or the runner raises. Teardown and seat provisioning both ask it.
 - `run_git` runs one git command and captures its text output, with a ten second default limit. `main_checkout_of` uses it, and so do the stamp helpers of [[worktree-straggler-tickets]], which pass their own sixty. An optional `env` dict is laid over the inherited environment. Optional `encoding` and `errors` pass to `subprocess.run`. The reaper's `_default_run` and the spawner's `default_runner` call it too.
+- `git_in` runs one git command in a repo and returns the exit code and stdout, with no time limit. The cron switch commit check uses it.
 - `WorktreeCollisionError` is raised when the target worktree path already exists on entry.
 
 ## Invariants

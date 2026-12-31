@@ -5,18 +5,18 @@ pins: [
   cosa.agents.demo_narration.video_folder.claim_holder@7df42671e2, cosa.agents.process_explainer.edits.EditsRefused@6cbc423163, cosa.agents.process_explainer.edits.apply_edits@839aa891b3,
   cosa.agents.process_explainer.run_folder.save_words@1ae2eaf990, cosa.rest.routers.explainers.AcceptIn@6fef3cf271, cosa.rest.routers.explainers.RedrawIn@a24bb54d9f,
   cosa.rest.routers.explainers.SceneWords@577f50a91c, cosa.rest.routers.explainers.accept_explainer_line@187814ff8e, cosa.rest.routers.explainers.busy_refusal@c5110c6a18,
-  cosa.rest.routers.explainers.redraw_explainer@105b523ae4, cosa.rest.routers.pages.page_explainer_preview@2e7905d0b8, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.bindExplainerPreview@5bb1139c12,
+  cosa.rest.routers.explainers.redraw_explainer@105b523ae4, cosa.rest.routers.pages.page_explainer_preview@2e7905d0b8, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.bindExplainerPreview@f302765fe0,
   src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.canAccept@d94d586984, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.lineAt@7aed523daa, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.refusalOf@500f1c67b1,
-  src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.stageText@888ee0e76b, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.verdictText@9821e0894c, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.videoLoader@dc587978ff,
+  src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.stageText@1196a9cdec, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.verdictText@db486da461, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.videoLoader@dc587978ff,
   src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.narrateWords@f2992a1bd1, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.notesText@534d8b149a, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.playingWords@5baa4db06f, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.spanOf@d1ae859c80, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.videoChoice@b5e31c3798,
-  cosa.rest.routers.explainers.NotesIn@63c5c263eb, cosa.rest.routers.explainers.SceneNote@ee14d6b1e0, cosa.rest.routers.explainers.narrate_explainer@89676a472b, cosa.rest.routers.explainers.send_chart_notes@1f44dd17dc,
+  cosa.rest.routers.explainers.NotesIn@63c5c263eb, cosa.rest.routers.explainers.SceneNote@ee14d6b1e0, cosa.rest.routers.explainers.narrate_explainer@89676a472b, cosa.rest.routers.explainers.send_chart_notes@1f44dd17dc, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.loadTimeFormatter@ff3f587d50,
 ]
 ---
 # Process explainer: the preview viewer
 The page where Rick reads a preview run ([[process-explainer-preview]]), edits its words, redraws it and accepts a judged line.
 
 ## The page
-- `/app/explainers/preview?id=<run id>` (`page_explainer_preview`) shows the video beside one box per sentence. The logic is `explainerPreview.ts` (`bindExplainerPreview`); its bundle is built by `src/scripts/build-explainer-preview.sh`.
+- `/app/explainers/preview?id=<run id>` (`page_explainer_preview`) shows the video beside one box per sentence. The logic is `explainerPreview.ts` (`bindExplainerPreview`); its bundle is built by `src/scripts/build-explainer-preview.sh`. Times show in the server's zone, or labelled UTC, never the browser's (`loadTimeFormatter`).
 - A narrated run plays its narrated video, and a button switches to the silent preview (`videoChoice`). An out-of-date narrated video is not played. `playingWords` says which is playing.
 - The sentence being shown is lit (`lineAt`), and a box's play button plays from its start, by the playing video's own times (`spanOf`). While a run works, the page looks again every 3 seconds and its boxes are read-only.
 - `POST /api/explainers/redraw?id=` (`redraw_explainer`, admin only) takes `{ scenes_sha256, scenes: [ { name, boxes } ] }`. In order, it:

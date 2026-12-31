@@ -10,6 +10,7 @@ Drafted from the symbol index built at lupin `a7f2af593` (7,240 public symbols, 
 - [[host-run-follower]] — the queue job that starts, follows and cancels a run on the VM host. `cosa.agents.host_run_follower`
 - [[cj-flow-queue]] — the todo, running, done and dead queues, the agentic pool, the ghost-job sweeper and job persistence. `cosa.rest` (fifo_queue, todo_fifo_queue, running_fifo_queue, queue_consumer, queue_protocol, job_persistence, dead_queue_watchdog), `cosa.agents.agentic_job_base`
 - [[agent-llm-clients]] — the shared LLM client layer: model registry, client factory, completion and chat clients, token counting, prompt formatting, LLM exceptions. `cosa.agents` (llm_client, llm_client_factory, model_registry, base_llm_client, completion_client, token_counter, prompt_formatter, llm_exceptions)
+- [[util-host-run-files]] — the request, answer, status and heartbeat files a queue job and the host's run watcher exchange. `cosa.utils` (host_run_files)
 - [[util-process-group-and-port]] — stop a subprocess with its whole process group, and ask whether a local port has a listener. `cosa.utils` (process_group, local_port)
 - [[util-warning-filters]] — silence a warning from third-party code we cannot edit, one named module at a time. `cosa.utils` (warning_filters)
 - [[util-model-tiers]] — turn a tier name or a full model id from the INI into the model to call. `cosa.utils` (model_spec)
@@ -318,6 +319,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[reuse-real-stage-check]] — the command that ranks five seeded targets with the real candidate stage and a negative control. `lupin_mcp` (reuse_real_stage_check)
 - [[reuse-run-harness]] — one reuse-experiment run: the arm switch for the four surfaces, its own server and database, the cap in working days and the stop. `lupin_mcp.reuse_harness`
 - [[reuse-run-harness-status]] — the file that says how a run is doing now, written at each poll and change of phase. `lupin_mcp.reuse_harness` (status)
+- [[reuse-run-harness-watcher]] — the VM host service that starts and stops harness runs, and the systemd unit starter it uses. `lupin_mcp.reuse_harness` (host_watcher, unit_start)
 - [[reuse-run-harness-fleet]] — driving a run through real fleet seats, waking and dismissing them, and measuring the crew. `lupin_mcp.reuse_harness` (session, measure)
 - [[reuse-run-harness-start-tree]] — what a run's tree leaves out and the clean copy of the build plan. `lupin_mcp.reuse_harness` (start_tree, clean_plan)
 - [[reuse-run-harness-start]] — start a reuse-experiment run or dry-run its arm: the command, the run folder, the log and the result file. `lupin_mcp.reuse_harness`
@@ -382,6 +384,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[demo-video-recording]] — the silent video and action timeline of the test that proves a P0 or P1 UI fix, and the seat's narration file. `cosa` (demo_recording), `lupin_mcp` (demo_video)
 - [[demo-builder]] — turns a brief into a clarification card and a scene list in the demo's own folder, on bounded Claude Code. `cosa.agents.demo_builder` (job, card, scenes)
 - [[demo-builder-exploration]] — tries a demo's scenes in the live app and writes the script, the talk track and the stills. `cosa.agents.demo_builder` (explore)
+- [[video-explainer-job]] — the queue job that drafts a process explainer from a spoken topic in a bounded Claude Code session and queues its preview. `cosa.agents.video_explainer`
 - [[process-explainer]] — the scene file of a process explainer video and the reader that checks it. `cosa.agents.process_explainer` (scenes)
 - [[process-explainer-checks]] — the quote check and the judge a process explainer passes before its narration is bought, and a person's acceptance of a refused line. `cosa.agents.process_explainer` (checks, judge)
 - [[process-explainer-architecture-check]] — checks an architecture drawing's code and settings in checks.json, and writes its pins at approval. `cosa.agents.process_explainer` (architecture_check)
@@ -527,6 +530,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[voice-persona-allocation]] — how each Claude Code session gets a named voice, the speakerphone switch beside it, and the name normalization every persona lookup shares. `cosa.rest` (voice_persona_helpers), `cosa.rest.routers` (voice_persona, speakerphone), `lupin_mcp` (persona_normalization, commons_persona_matcher, commons_llm_disambiguator)
 - [[commons-persona-disambiguation]] — the XML envelope and LLM disambiguator that resolve an ambiguous persona name. `lupin_mcp` (commons_xml_models, commons_llm_disambiguator, commons_persona_matcher)
 - [[task-store]] — the store of owed work: one row per task, decision, review request, bug or gate, with an append-only event trail, served through `/api/tasks`. `cosa.rest` (task_store_rules, task_store_owed, task_store_rejoin, task_chase_consumer, task_store_change_notifier, task_store_epic_keys, task_store_prose_refs)
+- [[v2-explainer-front-door]] — which spoken requests start a video process explainer, and the cards Lupin asks first. `cosa.rest.v2` (explainer_phrases, explainer_front_door)
 - [[v2-ask-flow]] — the v2 door onto CJ Flow. `AskFlow` takes a question or a decided command and returns one result, over `/api/v2/ask`, `ask-audio`, `transcribe`, `submit`, `resume`, `resume-job` and `agents`. `cosa.rest.v2` (flow, registry), `cosa.rest.routers` (v2_ask)
 - [[model-server]] — the standalone FastAPI app that holds Whisper and two text encoders on one GPU, which compute containers call over HTTP. `lupin_model_server` (main)
 - [[speech-to-text-routing]] — how `SpeechToTextProvider` sends audio to in-process Whisper or to the model server, and the four routes that call it. `cosa.memory` (speech_to_text_provider), `cosa.rest.routers` (speech)
@@ -826,6 +830,7 @@ Pages with two passes at one sha, one line each: `[[slug]]`, what it covers, the
 - [[repo-tools-symindex-repair-check]] — replaying a missed reuse receipt before and after a summary rewrite. `cosa.repo.symindex` (repair_check)
 - [[repo-tools-symindex-vectors-refresh]] — the daily vector refresh job and the purpose-line and vector build it runs. `cosa.repo.symindex` (vector_refresh, candidate_build)
 - [[repo-tools-symindex-purpose-writers]] — the bounded Claude Code or agy purpose-line writer and the reply reader. `cosa.repo.symindex` (candidate_build)
+- [[repo-tools-model-server-power]] — switching the Cloud Run model server on for a scheduled embed job and putting it back. `cosa.repo.symindex` (model_server_power)
 - [[repo-tools-symindex-vectors-status]] — the stale-vector-set check and its status file and store row. `cosa.repo.symindex` (vector_status)
 - [[repo-tools-candidate-ranking]] — candidate shortlist ranking: identifier splitting, BM25, rank fusion, the wiki page list and error codes. `cosa.repo.symindex.candidates` (bm25, rank_fusion, identifier_split, wiki_list, errors)
 - [[repo-tools-candidate-vector-store]] — the sealed on-disk vector set, its hashes, swap-in and load checks. `cosa.repo.symindex.candidates` (vector_store)

@@ -2,11 +2,11 @@
 capability: agy-runtime
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins: [
-  cosa.orchestration.agy.runtime.run_agy@59d5f76e80, cosa.orchestration.agy.runtime.build_argv@d3c0856e3f, cosa.orchestration.agy.runtime.build_stdin@b3f14c6fa5, cosa.orchestration.agy.runtime.parse_result@4cf0b9da85,
-  cosa.orchestration.agy.runtime.check_success_fields@117fc9e710, cosa.orchestration.agy.runtime.binary_fingerprint@cf6824ae86, cosa.orchestration.agy.runtime.agy_version@e95ea20cd0, cosa.orchestration.agy.runtime.agy_models@ff8cd918f5,
+  cosa.orchestration.agy.runtime.run_agy@8a121c96e9, cosa.orchestration.agy.runtime.build_argv@d3c0856e3f, cosa.orchestration.agy.runtime.build_stdin@b3f14c6fa5, cosa.orchestration.agy.runtime.parse_result@4cf0b9da85,
+  cosa.orchestration.agy.runtime.check_success_fields@117fc9e710, cosa.orchestration.agy.runtime.binary_fingerprint@cf6824ae86, cosa.orchestration.agy.runtime.agy_version@762389ee5d, cosa.orchestration.agy.runtime.agy_models@45a922aca2,
   cosa.orchestration.agy.runtime.AgyResult@3d9baf386d, cosa.orchestration.agy.runtime.AgyCallError@61dd254280, cosa.orchestration.agy.runtime.AgyUnavailable@9449e90231, cosa.orchestration.agy.runtime.AgyBinaryChanged@a400e6d663,
   cosa.orchestration.agy.runtime.read_picture@dfbd649ea1, cosa.orchestration.agy.runtime.copied_pictures@aa51f2c428, cosa.orchestration.agy.runtime.picture_settings@df98ac1f61, cosa.orchestration.agy.runtime.picture_prompt@c916b804a6,
-  cosa.orchestration.agy.runtime.write_picture_agent@61712f52c6, cosa.orchestration.agy.runtime.check_pictures_read@5916322605 cosa.orchestration.agy.runtime.picture_read_infos@7f00c435d3, cosa.orchestration.agy.runtime.stream_events@279c526f68, cosa.orchestration.agy.runtime.remove_old_picture_folders@047ade2ddb, cosa.orchestration.agy.closed_call.ClosedCallError@8cc65b5d6d, cosa.orchestration.agy.closed_call.FolderChanged@b7ba80c94a, cosa.orchestration.agy.closed_call.ActionDenied@8024b57f6d, cosa.orchestration.agy.closed_call.run_closed_agy@5a2e99b582,
+  cosa.orchestration.agy.runtime.write_picture_agent@61712f52c6, cosa.orchestration.agy.runtime.check_pictures_read@5916322605 cosa.orchestration.agy.runtime.picture_read_infos@7f00c435d3, cosa.orchestration.agy.runtime.stream_events@279c526f68, cosa.orchestration.agy.runtime.remove_old_picture_folders@047ade2ddb, cosa.orchestration.agy.closed_call.ClosedCallError@8cc65b5d6d, cosa.orchestration.agy.closed_call.FolderChanged@b7ba80c94a, cosa.orchestration.agy.closed_call.ActionDenied@8024b57f6d, cosa.orchestration.agy.closed_call.run_closed_agy@5a2e99b582, cosa.orchestration.agy.runtime.agy_env@0582ebf655,
 ]
 ---
 # Agy runtime

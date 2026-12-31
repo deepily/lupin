@@ -11,6 +11,7 @@ pins:
   - cosa.rest.job_registry.resolve_path@ac25cf83ea
   - cosa.rest.job_registry.row_of_run@5e0a1745ba
   - cosa.rest.job_registry.every_seconds_of@7064ab2f2e
+  - cosa.rest.job_registry.unlisted_crontab_jobs@c14a363911
 ---
 # Job registry and run-time overrides
 
@@ -29,5 +30,6 @@ pins:
 ## Installed schedule
 - `crontab_schedule( text, tag )` reads the schedule off `crontab -l`. A five-field line ending in the tag becomes a cron entry. An `@reboot` line becomes a boot delay taken from its leading sleep, else 0. Commented-out lines are ignored, and so is a catch-up line carrying `--catch-up-hours`, which would make the job look due every hour.
 - `with_installed_schedule` swaps in those lines for a job with a `cron_tag`. When the crontab is unreadable or has no tagged line, it keeps the registry schedule and marks it unverified.
+- `unlisted_crontab_jobs` names the jobs `crontab -l` asks for that the registry lacks, each once. Former names count as listed, and `cron_generate` reports them.
 - `resolve_path` fills a leading `{root}`, `{data}` or `{code_health}` in a registry path, and treats any other path as relative to the root. With a `target` checkout, `{code_health}` is that repo's folder instead of the root's; `{root}` and relative paths stay under the root.
 - `row_of_run` finds the row a scheduled run belongs to: the one `LUPIN_JOB_NAME` names, else Lupin's own. With no name, a run whose root is another repo raises, as does an unknown name.

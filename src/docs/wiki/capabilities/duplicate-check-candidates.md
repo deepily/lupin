@@ -4,7 +4,7 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.repo.duplicate_check.body_vectors.body_text@c765892c19
   - cosa.repo.duplicate_check.body_vectors.engine_tag@73eaf52263
-  - cosa.repo.duplicate_check.body_vectors.ensure_vectors@488ebf13cd
+  - cosa.repo.duplicate_check.body_vectors.ensure_vectors@2d53d3b675
   - cosa.repo.duplicate_check.candidates.build_pool@5aa79c432f
   - cosa.repo.duplicate_check.candidates.candidate_rows@3ff3492f07
   - cosa.repo.duplicate_check.candidates.candidates_for@ae0ccf4fb7
@@ -25,7 +25,7 @@ pins:
 # Duplicate checker: candidate stage
 For each new definition, three ranked lists are joined by rank fusion into a short candidate row for the judge.
 - `body_text` returns the text that is embedded and whether it was cut. `engine_tag` names the engine, so another engine's vectors are never reused.
-- `ensure_vectors` embeds every definition and reads earlier embeddings from a cache keyed by text sha. Each batch is written to the cache as it returns, so a crash part way keeps the batches already done. It passes `REFUSAL_LIMIT` (32) to `embed_all`, so a saturated embeddings service stops the check with `SERVICE_SATURATED` instead of halving and retrying batch after batch.
+- `ensure_vectors` embeds every definition and reads earlier embeddings from a cache keyed by text sha. Each batch is written to the cache as it returns, so a crash part way keeps the batches already done. It passes `REFUSAL_LIMIT` (32) to `embed_all`, so a saturated embeddings service stops the check with `SERVICE_SATURATED` instead of halving and retrying batch after batch. With the model server switched off and every vector cached, it reuses that folder and switches nothing on. A missing vector switches the server on ([[repo-tools-model-server-power]]).
 - `build_pool` gathers the definitions a candidate may come from, with unit-length vectors. `same_slot` says whether two are one definition or its redefinition.
 - `embedding_list` lists the nearest by cosine. `word_index` and `word_list` rank by shared words with BM25. Each takes `same_language=False`, and with it True drops candidates in another language.
 - `structural_list` lists structural clones, with the same `same_language` flag. `partner_map` turns clone pairs into partners, and `outside_pool` counts partners not in the pool.

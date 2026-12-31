@@ -2,7 +2,7 @@
 capability: v2-ask-flow
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.rest.v2.flow.AskFlow.ask@57c5527ac0
+  - cosa.rest.v2.flow.AskFlow.ask@f9f45ca4e9
   - cosa.rest.v2.flow.AskFlow.submit@76e1b6886f
   - cosa.rest.v2.flow.AskFlow.resume@111474020a
   - cosa.rest.v2.registry.resolve@57c59b916b
@@ -18,7 +18,7 @@ pins:
 The v2 door onto CJ Flow: `AskFlow` takes a question, or a command that is already decided, and returns one result dict. The HTTP surface is `routers.v2_ask` (`/api/v2/ask`, `ask-audio`, `transcribe`, `submit`, `resume`, `resume-job`, and `GET /api/v2/agents`). Jobs it builds run in [[cj-flow-queue]]; the old submission doors are in [[retired-queue-doors]].
 
 ## What it does
-- `ask` runs in this order: a fitness check on the question, then the router, then the cache, then arguments. The router comes before the cache, so the flow knows the command when it looks up. An agentic command leaves right after the router, for `_ask_agentic`. It skips the cache, still extracts its arguments, parks a missing one when the call is interactive, and then submits.
+- `ask` runs in this order: a fitness check on the question, then the explainer phrases, then the router, then the cache, then arguments. A phrase match goes to [[v2-explainer-front-door]]. The router comes before the cache, so the flow knows the command when it looks up. An agentic command leaves right after the router, for `_ask_agentic`. It skips the cache, still extracts its arguments, parks a missing one when the call is interactive, and then submits.
 - A cache exact hit replays the stored answer. A near match at or above `similarity threshold confirmation` (90.0 by default) is checked in this order. A different quantity or an unservable row routes on. With `similarity confirmation enabled` false, it replays with no ask. Otherwise a non-interactive call is declined unasked, and an interactive call asks and replays only on a yes. The INI sets the key true in Development and false in Testing. A command with a CRUD factory skips the cache while `crud for dataframes agents enabled` is on.
 - Missing arguments return the first question at once. An interactive call parks the request in `PendingRequests` and answers `parked`; `resume` fills the next argument from a second call. A non-interactive call answers `needs_input` and parks nothing.
 - `submit` is the door beside `ask` for a command that is already named: no routing, no cache, no argument extraction. It never parks. `scheduled_at`, `monopolize` and `parent_id_hash` are queue directives, not agent arguments.

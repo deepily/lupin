@@ -11,7 +11,7 @@ pins:
   - lupin_mcp.reuse_harness.seat_wrapper.find_transcript@1c6c4b65cd
   - lupin_mcp.reuse_harness.seat_wrapper.total_usage@390656a5cf
   - lupin_mcp.reuse_harness.seat_wrapper.usage@7f23ec051c
-  - lupin_mcp.reuse_harness.seat_wrapper.build@dc24a1b48f
+  - lupin_mcp.reuse_harness.seat_wrapper.build@feac3ca78e
   - lupin_mcp.reuse_harness.seat_wrapper.test@b84e99bea5
   - lupin_mcp.reuse_harness.seat_wrapper.stop_all@3ae6001bea
   - lupin_mcp.reuse_harness.seat_wrapper.queued_jobs@8e653f02a5
@@ -30,7 +30,7 @@ pins:
 ## The verbs
 - `put_start` makes the run's tree from a git bundle, and refuses when the run already has one. `commits` writes the run branch out as a bundle. `transcript` writes one session's transcript; `find_transcript` picks the file.
 - `usage` writes one session's token totals, counted once per reply by `total_usage`. It ends itself after 60 seconds.
-- `build` builds the client from its lockfile on a copy. It returns a tar of what changed, found by size and time.
+- `build` builds the client from its lockfile on a copy. It returns a tar of what changed, found by size and time. A failed step raises `NotBuilt` with the last 1500 bytes of its output.
 - `test` runs the acceptance tests on a fresh copy, with an empty home folder and a cleared environment.
 - `stop_all` takes the run id. It removes the account's crontab and queued jobs, then stops its processes, then moves what a run left in the home aside ([[reuse-run-harness-seat-wrapper-checks]]). A host without `atq` has no queued jobs (`queued_jobs` returns an empty text for it). A failure while clearing the crontab or queued jobs does not stop the kill: the processes are stopped first, then the call refuses. It answers only after a look finds none of them.
 
