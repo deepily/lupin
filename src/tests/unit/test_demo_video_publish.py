@@ -63,9 +63,10 @@ class TestSettings:
         assert pv.check_folder_name( settings[ "folder" ], settings[ "podcast_folder" ] ) == "Lupin Public Videos"
 
     @pytest.mark.parametrize( "folder", [ "", " ", "A/B", "lupin af mobile" ] )
-    def test_a_folder_that_could_expose_more_is_refused( self, folder ):
+    @pytest.mark.parametrize( "podcasts", [ "Lupin AF Mobile/Podcasts", "/Lupin AF Mobile/Podcasts", " / Lupin AF Mobile " ] )
+    def test_a_folder_that_could_expose_more_is_refused( self, folder, podcasts ):
         with pytest.raises( pv.PublishRefused ):
-            pv.check_folder_name( folder, "Lupin AF Mobile/Podcasts" )
+            pv.check_folder_name( folder, podcasts )
 
 
 class TestWhatMayBePublished:
@@ -178,37 +179,143 @@ class TestPublishCommand:
         assert _run( [ "publish", KEY, "--apply" ], tmp_path, make ) == 1
 
 
-class TestTakedownAndClose:
+def _published( tmp_path, make ):
+    _video( tmp_path )
+    page = _page( tmp_path, f"{pv.marker_for( KEY )}\n" )
+    assert _run( [ "publish", KEY, "--apply" ], tmp_path, make ) == 0
+    return page
 
-    def test_takedown_dry_run_changes_nothing( self, tmp_path ):
+
+def _saved( root ): return pv.read_record( str( root ) )
+
+
+class TestSavedIds:
+
+    def test_publish_saves_the_folder_and_file_ids( self, tmp_path, drive ):
+        service, make = drive
+        _published( tmp_path, make )
+        [ file_id ] = service.uploads
+        record = _saved( tmp_path )
+        folder_id = service.uploads[ file_id ][ "parent" ]
+        assert record[ "folders" ] == [ folder_id ]
+        assert record[ "videos" ] == { "v1--demo-a.mp4": { "file_id": file_id, "folder_id": folder_id, "link": f"https://drive.example/file/{file_id}" } }
+
+    def test_a_renamed_folder_keeps_the_link( self, tmp_path, drive ):
+        service, make = drive
+        _published( tmp_path, make )
+        [ file_id ] = service.uploads
+        service.folders[ service.uploads[ file_id ][ "parent" ] ][ "name" ] = "Renamed by hand"
+        assert _run( [ "publish", KEY, "--apply" ], tmp_path, make ) == 0
+        assert list( service.uploads ) == [ file_id ] and len( service.folders ) == 1
+
+    def test_an_unreadable_record_is_never_overwritten( self, tmp_path, drive ):
+        _service, make = drive
+        _video( tmp_path )
+        path = tmp_path / pv.RECORD_REL_PATH.lstrip( "/" )
+        path.parent.mkdir( parents=True )
+        path.write_text( "not json" )
+        assert _run( [ "publish", KEY, "--apply" ], tmp_path, make ) == 2
+        assert path.read_text() == "not json"
+
+
+class TestTakedown:
+
+    def test_dry_run_changes_nothing( self, tmp_path ):
         assert _run( [ "takedown", KEY ], tmp_path, _never ) == 0
 
-    def test_takedown_deletes_the_file_and_the_link_even_with_publishing_off( self, tmp_path, drive ):
+    def test_deletes_the_file_and_the_link_even_with_publishing_off( self, tmp_path, drive ):
         service, make = drive
-        _video( tmp_path )
-        page = _page( tmp_path, f"{pv.marker_for( KEY )}\n" )
-        _run( [ "publish", KEY, "--apply" ], tmp_path, make )
+        page = _published( tmp_path, make )
         assert _run( [ "takedown", KEY, "--apply" ], tmp_path, make, dict( SETTINGS, enabled=False ) ) == 0
-        assert service.uploads == {}
+        assert service.uploads == {} and _saved( tmp_path )[ "videos" ] == {}
         assert "Watch" not in page.read_text()
 
-    def test_takedown_of_what_was_never_published( self, tmp_path, drive, capsys ):
-        _service, make = drive
-        assert _run( [ "takedown", KEY, "--apply" ], tmp_path, make ) == 0
-        assert "is not on Drive" in capsys.readouterr().out
-
-    def test_close_removes_public_access( self, tmp_path, drive, capsys ):
+    def test_finds_a_trashed_file_in_a_renamed_trashed_folder_by_its_saved_id( self, tmp_path, drive ):
         service, make = drive
-        _video( tmp_path )
-        _run( [ "publish", KEY, "--apply" ], tmp_path, make )
-        assert _run( [ "close" ], tmp_path, _never ) == 0
-        assert _run( [ "close", "--apply" ], tmp_path, make ) == 0
-        assert all( permissions == [] for permissions in service.permissions_by_id.values() )
-        assert "Removed 1" in capsys.readouterr().out
+        _published( tmp_path, make )
+        [ file_id ] = service.uploads
+        service.folders[ service.uploads[ file_id ][ "parent" ] ].update( name="Old", trashed=True )
+        service.uploads[ file_id ].update( name="other.mp4", trashed=True )
+        assert _run( [ "takedown", KEY, "--apply" ], tmp_path, make, dict( SETTINGS, folder="New name" ) ) == 0
+        assert service.uploads == {}
 
-    def test_close_with_no_folder( self, tmp_path, drive ):
+    def test_without_a_record_the_file_is_found_by_name( self, tmp_path, drive ):
+        service, make = drive
+        _published( tmp_path, make )
+        ( tmp_path / pv.RECORD_REL_PATH.lstrip( "/" ) ).unlink()
+        assert _run( [ "takedown", KEY, "--apply" ], tmp_path, make ) == 0
+        assert service.uploads == {}
+
+    def test_nothing_found_is_a_failure_and_changes_nothing( self, tmp_path, drive, capsys ):
         _service, make = drive
+        page = _page( tmp_path, f"{pv.marker_for( KEY )}\n▶ [Watch the video](u)\n" )
+        assert _run( [ "takedown", KEY, "--apply" ], tmp_path, make ) == 1
+        assert "NOT PROVEN" in capsys.readouterr().out and "Watch" in page.read_text()
+
+    @pytest.mark.parametrize( "how", [ "kept", "invisible" ] )
+    def test_an_unproven_delete_fails_with_the_link_and_keeps_it( self, tmp_path, drive, capsys, how ):
+        service, make = drive
+        page = _published( tmp_path, make )
+        [ file_id ] = service.uploads
+        if how == "kept": service.undeletable.add( file_id )
+        else: del service.uploads[ file_id ]
+        assert _run( [ "takedown", KEY, "--apply" ], tmp_path, make ) == 1
+        assert f"https://drive.google.com/file/d/{file_id}/view" in capsys.readouterr().out
+        assert "Watch" in page.read_text() and _saved( tmp_path )[ "videos" ]
+
+
+class TestClose:
+
+    def test_dry_run( self, tmp_path ):
+        assert _run( [ "close" ], tmp_path, _never ) == 0
+
+    def test_removes_public_access_from_a_renamed_trashed_folder_and_reads_it_back( self, tmp_path, drive, capsys ):
+        service, make = drive
+        _published( tmp_path, make )
+        [ folder_id ] = service.folders
+        service.folders[ folder_id ].update( name="Old", trashed=True )
         assert _run( [ "close", "--apply" ], tmp_path, make ) == 0
+        assert service.permissions_by_id[ folder_id ] == []
+        out = capsys.readouterr().out
+        assert "Removed 1" in out and "nothing this command published is public" in out
+
+    def test_nothing_found_is_a_failure( self, tmp_path, drive ):
+        _service, make = drive
+        assert _run( [ "close", "--apply" ], tmp_path, make ) == 1
+
+    def test_a_folder_still_public_after_the_delete_fails_with_the_link( self, tmp_path, drive, capsys ):
+        service, make = drive
+        _published( tmp_path, make )
+        [ folder_id ] = service.folders
+        service.sticky.add( folder_id )
+        assert _run( [ "close", "--apply" ], tmp_path, make ) == 1
+        out = capsys.readouterr().out
+        assert f"folders/{folder_id}" in out and "v1--demo-a.mp4 is still public" in out
+
+    def test_a_video_shared_on_its_own_is_reported( self, tmp_path, drive, capsys ):
+        service, make = drive
+        _published( tmp_path, make )
+        [ file_id ] = service.uploads
+        service.permissions_by_id[ file_id ] = [ { "id": "own", "type": "anyone", "role": "reader" } ]
+        assert _run( [ "close", "--apply" ], tmp_path, make ) == 1
+        assert "is still public" in capsys.readouterr().out
+
+    def test_a_drive_error_on_the_folder_or_a_video_fails_with_the_link( self, tmp_path, drive, monkeypatch, capsys ):
+        service, make = drive
+        _published( tmp_path, make )
+        def boom( self, *args ): raise DrivePublishError( "boom" )
+        monkeypatch.setattr( DrivePublisher, "unshare_anyone", boom )
+        monkeypatch.setattr( DrivePublisher, "file_state", boom )
+        assert _run( [ "close", "--apply" ], tmp_path, make ) == 1
+        out = capsys.readouterr().out
+        assert "Check the folder" in out and "Check the video" in out
+
+    def test_a_drive_error_on_delete_fails( self, tmp_path, drive, monkeypatch ):
+        _service, make = drive
+        _published( tmp_path, make )
+        def boom( self, file_id ): raise DrivePublishError( "boom" )
+        monkeypatch.setattr( DrivePublisher, "delete_file", boom )
+        assert _run( [ "takedown", KEY, "--apply" ], tmp_path, make ) == 1
 
 
 class TestTheRealPublisher:

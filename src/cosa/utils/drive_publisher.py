@@ -433,6 +433,31 @@ class DrivePublisher:
         """
         return self._find_only( name, "root" )
 
+    def file_state( self, file_id ):
+        """
+        Say what Drive holds under a saved id, a file or a folder.
+
+        Ensures:
+            - returns "live", "trashed", or None when Drive answered 404
+
+        Raises:
+            - DrivePublishError on any other API error
+        """
+        try:
+            found = self._call( f"check {file_id}", self.service.files().get( fileId=file_id, fields="id,trashed" ) )
+        except DriveNotFound:
+            return None
+        return "trashed" if found.get( "trashed" ) else "live"
+
+    def public_permission_count( self, file_id ):
+        """
+        Count the "anyone" permissions Drive reports on a file or folder, inherited ones included.
+
+        Raises:
+            - DrivePublishError on an API error
+        """
+        return len( self._anyone_permissions( file_id ) )
+
     def share_with_anyone( self, folder_id ):
         """
         Let anyone with the link read a folder and what is in it.

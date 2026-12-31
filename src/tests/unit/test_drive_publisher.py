@@ -24,6 +24,11 @@ class _Request:
     def execute( self ): return self.fn()
 
 
+class _NotFound( RuntimeError ):
+    """The shape of a googleapiclient 404."""
+    resp = types.SimpleNamespace( status=404 )
+
+
 class FakeFiles:
     """Fake `files()`: records calls in `service.calls`, keeps folders in `service.folders`."""
 
@@ -44,8 +49,9 @@ class FakeFiles:
     def get( self, fileId, fields ):
         self.service.calls.append( ( "get", fileId ) )
         def run():
-            if fileId not in self.service.folders: raise RuntimeError( "404 not found" )
-            return { "id": fileId, "trashed": self.service.folders[ fileId ][ "trashed" ] }
+            held = { **self.service.folders, **self.service.uploads }
+            if fileId not in held: raise _NotFound( "404 not found" )
+            return { "id": fileId, "trashed": held[ fileId ][ "trashed" ] }
         return _Request( run )
 
     def create( self, body, fields, media_body=None ):
@@ -75,7 +81,11 @@ class FakeFiles:
 
     def delete( self, fileId ):
         self.service.calls.append( ( "delete", fileId ) )
-        return _Request( lambda: self.service.uploads.pop( fileId ) and "" )
+        def run():
+            if fileId not in self.service.uploads: raise _NotFound( "404 not found" )
+            if fileId not in self.service.undeletable: del self.service.uploads[ fileId ]
+            return ""
+        return _Request( run )
 
 
 class FakePermissions:
@@ -84,7 +94,10 @@ class FakePermissions:
     def __init__( self, service ): self.service = service
 
     def list( self, fileId, fields ):
-        return _Request( lambda: { "permissions": list( self.service.permissions_by_id.get( fileId, [] ) ) } )
+        def run():
+            parent = self.service.uploads.get( fileId, {} ).get( "parent" )
+            return { "permissions": self.service.permissions_by_id.get( fileId, [] ) + self.service.permissions_by_id.get( parent, [] ) }
+        return _Request( run )
 
     def create( self, fileId, body, fields ):
         self.service.calls.append( ( "share", fileId, body ) )
@@ -96,6 +109,7 @@ class FakePermissions:
     def delete( self, fileId, permissionId ):
         self.service.calls.append( ( "unshare", fileId, permissionId ) )
         def run():
+            if fileId in self.service.sticky: return ""
             self.service.permissions_by_id[ fileId ] = [ p for p in self.service.permissions_by_id[ fileId ] if p[ "id" ] != permissionId ]
             return ""
         return _Request( run )
@@ -107,6 +121,8 @@ class FakeDriveService:
         self.folders     = {}
         self.uploads     = {}
         self.permissions_by_id = {}
+        self.undeletable = set()      # ids whose delete is accepted and does nothing
+        self.sticky      = set()      # ids whose permission delete is accepted and does nothing
         self.counter     = 0
         self.fail_upload = set( fail_upload )
         self.fail_create = set( fail_create )
@@ -520,3 +536,17 @@ class TestPublicFolder:
         assert svc.uploads[ first[ "file_id" ] ][ "description" ] == "two"
         pub.delete_file( first[ "file_id" ] )
         assert svc.uploads == {}
+
+    def test_file_state_tells_live_trashed_and_gone_apart( self, svc, cache_path ):
+        pub    = _publisher( svc, cache_path )
+        folder = pub.ensure_folder( "Public", parent_id="root" )
+        assert pub.file_state( folder ) == "live"
+        svc.folders[ folder ][ "trashed" ] = True
+        assert pub.file_state( folder ) == "trashed"
+        assert pub.file_state( "nope" ) is None
+
+    def test_public_permission_count( self, svc, cache_path ):
+        pub = _publisher( svc, cache_path )
+        assert pub.public_permission_count( "F" ) == 0
+        pub.share_with_anyone( "F" )
+        assert pub.public_permission_count( "F" ) == 1

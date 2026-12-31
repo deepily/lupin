@@ -6,6 +6,9 @@ A person names each video. Nothing is published without --apply, and --apply ref
 write. A second publish replaces the same Drive file, so its link does not change. Takedown deletes
 the Drive copy for good, never the local video.
 
+The Drive ids of the folder and of each video are saved in RECORD_REL_PATH. Takedown and close work
+from those ids, so a renamed or trashed folder is still found, and both read the result back.
+
 A documentation page asks for a link with a line holding `<!-- public-video: <release>/<name> -->`.
 Publishing writes the link on the next line and takedown removes it. Commit the changed pages.
 
@@ -23,6 +26,7 @@ from types import SimpleNamespace
 
 import cosa.utils.util as cu
 from cosa.agents.demo_narration import video_folder as folders
+from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 
 VIDEO_MIME_TYPE    = "video/mp4"
 ENABLED_KEY        = "video publish to google drive"
@@ -32,6 +36,8 @@ TOKEN_KEY          = "podcast drive token path"
 DEFAULT_TOKEN_PATH = "/src/conf/keys/google-drive-oauth-token.json"
 PODCAST_FOLDER_KEY = "podcast drive folder name"
 DEFAULT_PODCASTS   = "Lupin AF Mobile/Podcasts"
+RECORD_REL_PATH    = "/src/conf/keys/google-drive-video-ids.json"
+FILE_LINK          = "https://drive.google.com/file/d/{file_id}/view"
 DOCS_DIR           = "src/docs"
 LINK_PREFIX        = "▶ [Watch the video]("
 KEY_RE             = re.compile( r"[A-Za-z0-9_-][A-Za-z0-9._-]*/[A-Za-z0-9_-][A-Za-z0-9._-]*" )
@@ -75,10 +81,11 @@ def check_folder_name( folder, podcast_folder ):
     Raises:
         - PublishRefused when folder is empty, has more than one level, or is the podcasts' top folder
     """
+    from cosa.utils.drive_publisher import DrivePublisher
     name = folder.strip()
     if not name or "/" in name:
         raise PublishRefused( f"'{FOLDER_KEY}' must name one folder at the top of Drive, got {folder!r}" )
-    if name.casefold() == podcast_folder.split( "/" )[ 0 ].strip().casefold():
+    if name.casefold() in [ level.casefold() for level in DrivePublisher._split_levels( podcast_folder )[ :1 ] ]:
         raise PublishRefused( f"'{FOLDER_KEY}' is the podcasts' folder {name!r}; a public permission there would expose them" )
     return name
 
@@ -186,23 +193,52 @@ def write_links( key, url, project_root ):
     return changed
 
 
-def publish_video( publisher, folder_id, entry, key, project_root ):
+def read_record( project_root ):
+    """
+    Read the saved Drive ids.
+
+    Ensures:
+        - returns { "folders": [ id ], "videos": { drive name: { file_id, folder_id, link } } }, empty when there is no file
+
+    Raises:
+        - PublishRefused when the file is there and unreadable, so its ids are never overwritten
+    """
+    path  = Path( project_root + RECORD_REL_PATH )
+    saved = load_json_dict( path, default=None )
+    if saved is None and path.exists(): raise PublishRefused( f"the saved Drive ids in {path} cannot be read" )
+    return { "folders": [], "videos": {}, **( saved or {} ) }
+
+
+def write_record( project_root, record ):
+    """Save the Drive ids, replacing the file whole."""
+    write_json_atomic( project_root + RECORD_REL_PATH, record, indent=2 )
+
+
+def publish_video( publisher, folder_id, entry, key, project_root, record ):
     """
     Upload one video under key's Drive name, replacing that file when it exists.
 
     Requires:
-        - entry came from video_entry; folder_id is the public folder's id
+        - entry came from video_entry; folder_id is the public folder's id; record came from read_record
 
     Ensures:
+        - the saved file id is reused while that file is live, even after its folder was renamed
+        - the file's ids and link are saved before any page is written
         - returns { link, replaced, pages }; pages are the documentation pages rewritten
 
     Raises:
         - DrivePublishError on a Drive failure
     """
-    name     = drive_name( key )
-    existing = publisher.find_file( name, folder_id )
+    name  = drive_name( key )
+    saved = record[ "videos" ].get( name )
+    if saved and publisher.file_state( saved[ "file_id" ] ) == "live":
+        existing, folder_id = saved[ "file_id" ], saved[ "folder_id" ]
+    else:
+        existing = publisher.find_file( name, folder_id )
     uploaded = publisher.upload( str( entry[ "path" ] ), VIDEO_MIME_TYPE, folder_id, name=name, file_id=existing, description=entry[ "title" ] )
-    pages    = write_links( key, uploaded[ "web_view_link" ], project_root )
+    record[ "videos" ][ name ] = { "file_id": uploaded[ "file_id" ], "folder_id": folder_id, "link": uploaded[ "web_view_link" ] }
+    write_record( project_root, record )
+    pages = write_links( key, uploaded[ "web_view_link" ], project_root )
     return { "link": uploaded[ "web_view_link" ], "replaced": existing is not None, "pages": pages }
 
 
@@ -234,43 +270,107 @@ def _publish( args, settings, project_root, make_publisher ):
     if not args.apply:
         print( "Dry run: nothing was sent to Drive." )
         return 0
+    record    = read_record( project_root )
     publisher = make_publisher( settings[ "drive" ] )
-    folder_id = publisher.ensure_folder( settings[ "folder" ], parent_id="root" )
+    folder_id = next( ( saved for saved in reversed( record[ "folders" ] ) if publisher.file_state( saved ) == "live" ), None )
+    if folder_id is None: folder_id = publisher.ensure_folder( settings[ "folder" ], parent_id="root" )
+    if folder_id not in record[ "folders" ]:
+        record[ "folders" ].append( folder_id )
+        write_record( project_root, record )      # saved before it is shared, so close can always find it
     if publisher.share_with_anyone( folder_id ): print( "Folder is now readable by anyone with the link." )
     for entry, target in plan:
-        done = publish_video( publisher, folder_id, entry, target, project_root )
+        done = publish_video( publisher, folder_id, entry, target, project_root, record )
         print( f"{'Replaced' if done[ 'replaced' ] else 'Published'} {entry[ 'key' ]}: {done[ 'link' ]}" )
         for page in done[ "pages" ]: print( f"    wrote the link into {page.relative_to( project_root )} (commit it)" )
     return 0
+
+
+def _known_folders( publisher, settings, record ):
+    """The saved public folder ids, plus the folder found by the configured name."""
+    found = publisher.find_root_folder( settings[ "folder" ] )
+    return record[ "folders" ] + ( [ found ] if found and found not in record[ "folders" ] else [] )
+
+
+def _delete_and_check( publisher, file_id ):
+    """
+    Delete one Drive file and read back that it is gone.
+
+    Ensures:
+        - returns None when this call deleted it and Drive then answered 404, else why that is not proven
+    """
+    from cosa.utils.drive_publisher import DrivePublishError
+    try:
+        publisher.delete_file( file_id )
+        state = publisher.file_state( file_id )
+    except DrivePublishError as e:
+        return str( e )
+    return None if state is None else f"Drive still holds it ({state})"
 
 
 def _takedown( args, settings, project_root, make_publisher ):
     """Run `takedown`; return the exit code."""
     for key in args.keys: check_key( key )
     if not args.apply:
-        for key in args.keys: print( f"Would delete {drive_name( key )} from '{settings[ 'folder' ]}' and remove its links." )
+        for key in args.keys: print( f"Would delete {drive_name( key )} from Drive and remove its links." )
         print( "Dry run: nothing was changed." )
         return 0
+    record    = read_record( project_root )
     publisher = make_publisher( settings[ "drive" ] )
-    folder_id = publisher.find_root_folder( settings[ "folder" ] )
+    folder_ids, failed = _known_folders( publisher, settings, record ), False
     for key in args.keys:
-        file_id = publisher.find_file( drive_name( key ), folder_id ) if folder_id else None
-        if file_id: publisher.delete_file( file_id )
-        print( f"Deleted {key} from Drive." if file_id else f"{key} is not on Drive." )
+        name  = drive_name( key )
+        saved = record[ "videos" ].get( name )
+        ids   = [ saved[ "file_id" ] ] if saved else []
+        ids  += [ found for found in ( publisher.find_file( name, folder ) for folder in folder_ids ) if found and found not in ids ]
+        if not ids:
+            print( f"NOT PROVEN {key}: no saved id and no file of that name was found. Nothing was changed; check Drive." )
+            failed = True
+            continue
+        problems = [ ( file_id, why ) for file_id in ids if ( why := _delete_and_check( publisher, file_id ) ) ]
+        for file_id, why in problems: print( f"NOT PROVEN {key}: {why}. It may still be public: {FILE_LINK.format( file_id=file_id )}" )
+        if problems:
+            failed = True
+            continue
+        record[ "videos" ].pop( name, None )
+        write_record( project_root, record )
+        print( f"Deleted {key} from Drive, and Drive no longer has it." )
         for page in write_links( key, None, project_root ): print( f"    removed the link from {page.relative_to( project_root )} (commit it)" )
-    return 0
+    return 1 if failed else 0
 
 
 def _close( args, settings, project_root, make_publisher ):
-    """Run `close`; return the exit code."""
+    """
+    Run `close`; return the exit code.
+
+    Ensures:
+        - returns 0 only when every known folder, and every saved video still on Drive, reads back with no public permission
+    """
+    from cosa.utils.drive_publisher import FOLDER_LINK_TEMPLATE, DrivePublishError
     if not args.apply:
-        print( f"Would remove public access to '{settings[ 'folder' ]}'. Dry run: nothing was changed." )
+        print( "Would remove public access to the video folder. Dry run: nothing was changed." )
         return 0
+    record    = read_record( project_root )
     publisher = make_publisher( settings[ "drive" ] )
-    folder_id = publisher.find_root_folder( settings[ "folder" ] )
-    removed   = publisher.unshare_anyone( folder_id ) if folder_id else 0
-    print( f"Removed {removed} public permission(s) from '{settings[ 'folder' ]}'." )
-    return 0
+    folder_ids, removed, problems = _known_folders( publisher, settings, record ), 0, []
+    if not folder_ids: problems.append( f"no saved folder id and no folder named '{settings[ 'folder' ]}' was found" )
+    for folder_id in folder_ids:
+        link = FOLDER_LINK_TEMPLATE.format( folder_id=folder_id )
+        try:
+            removed += publisher.unshare_anyone( folder_id )
+            if publisher.public_permission_count( folder_id ): problems.append( f"the folder is still public: {link}" )
+        except DrivePublishError as e:
+            problems.append( f"{e}. Check the folder: {link}" )
+    for name, saved in record[ "videos" ].items():
+        link = FILE_LINK.format( file_id=saved[ "file_id" ] )
+        try:
+            if publisher.file_state( saved[ "file_id" ] ) and publisher.public_permission_count( saved[ "file_id" ] ):
+                problems.append( f"{name} is still public: {link}" )
+        except DrivePublishError as e:
+            problems.append( f"{e}. Check the video: {link}" )
+    print( f"Removed {removed} public permission(s)." )
+    for problem in problems: print( f"NOT PROVEN: {problem}" )
+    if not problems: print( "Read back: nothing this command published is public." )
+    return 1 if problems else 0
 
 
 def main( argv=None, settings=None, make_publisher=None, project_root=None ):
@@ -279,6 +379,7 @@ def main( argv=None, settings=None, make_publisher=None, project_root=None ):
 
     Ensures:
         - returns 0 on success; 2 when refused, with nothing sent to Drive; 1 when Drive failed
+        - takedown and close return 1 when Drive cannot show that public access is gone, printing the link
         - without --apply nothing is sent to Drive and no Google module is imported
         - `publish --apply` is refused while publishing is off; takedown and close work with it off
     """

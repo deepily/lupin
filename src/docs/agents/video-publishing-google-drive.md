@@ -32,14 +32,16 @@ python -m cosa.agents.demo_narration.publish close --apply                      
 - Publishing the same video again replaces the same Drive file, so its link does not change.
 - `takedown` deletes the Drive copy for good, because a trashed file can still be opened by its link. The local video stays.
 - `close` removes the folder's public permission. The next `publish --apply` adds it again.
-- Exit codes: 0 done, 1 Drive failed, 2 refused.
+- The Drive ids are saved in `src/conf/keys/google-drive-video-ids.json`, which is not committed. `takedown` and `close` use them, so renaming or trashing the folder does not hide it.
+- `takedown` and `close` read the result back. When they cannot show that public access is gone, they say `NOT PROVEN`, print the Drive link and exit 1. Open the link in a private window to check.
+- Exit codes: 0 done, 1 Drive failed or nothing proven, 2 refused.
 
 ## Links in documentation
 
 Put this line in a page under `src/docs/`, where the link should go:
 
 ```text
-<!-- public-video: v0.2.6/demo-20261230T192339Z-2bec -->
+<!-- public-video: <release>/<folder> -->
 ```
 
 `publish --apply` writes the link on the next line and `takedown` removes it. Commit the changed pages. `close` leaves the links in place, and they stop working for other people.
