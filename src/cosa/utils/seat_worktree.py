@@ -89,14 +89,15 @@ def _parse_keys( stdout ):
     return keys
 
 
-def provision_seat_worktree( main_root, seat_name, debug=False, base_tree=None ):
+def provision_seat_worktree( main_root, seat_name, debug=False, base_tree=None, script_root=None ):
     """
     Ensure the seat named `seat_name` has a private worktree of `main_root`.
 
     Requires:
         - main_root is a repository path, or falsy
         - seat_name is the spawn's session name, or falsy
-        - base_tree is None, or a working tree of the same repository (a run's tree)
+        - base_tree is None, or a working tree of main_root's repository (a run's tree)
+        - script_root is None for main_root, or the checkout whose provisioning script is run
 
     Ensures:
         - returns a dict with keys: provisioned (bool), status (str), work_dir (str or
@@ -141,7 +142,7 @@ def provision_seat_worktree( main_root, seat_name, debug=False, base_tree=None )
                  "drift_behind": None, "exit_code": None,
                  "message": f"{REFUSE_ROOT_ENV} forbids provisioning into {refused_root}" }
 
-    script = os.path.join( main_root, _SCRIPT_REL_PATH )
+    script = os.path.join( script_root or main_root, _SCRIPT_REL_PATH )
     if not os.path.isfile( script ):
         return { "provisioned": False, "status": "script_absent", "work_dir": None,
                  "drift_behind": None, "exit_code": None,
