@@ -126,6 +126,31 @@ export function formatDateTime( value, appTimezone ) {
   return `${at.year}.${at.month}.${at.day} at ${at.hour}:${at.minute}:${at.second}${label}`;
 }
 
+// The two dividers the task store writes above an amendment note; each is a whole line.
+const AMENDMENT_STAMP = /^(\[amendment · [^\n\]]+? · )(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?[+-]\d{2}:\d{2})(\])$/gm;
+const ADDENDUM_STAMP  = /^(\[post-terminal addendum · [^\n\]]+? · )(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?[+-]\d{2}:\d{2})( · row was '[a-z_]+' at write — added after close, not a reopening\])$/gm;
+
+/**
+ * Show a ticket body with the times in its amendment dividers as a person reads them.
+ *
+ * Requires:
+ *   - `body` is the stored ticket text; the caller shows the result and never writes it back
+ *
+ * Ensures:
+ *   - only a whole divider line in one of the store's two exact forms changes, and only its time
+ *   - every other character, including any other ISO time, is returned as it was
+ *   - without a usable zone the time is UTC and says so; while the zone is still pending it stays as stored
+ *
+ * @param {string} body
+ * @param {string | null | undefined} appTimezone
+ * @returns {string}
+ */
+export function formatAmendmentStamps( body, appTimezone ) {
+  /** @type {( line: string, head: string, iso: string, tail: string ) => string} */
+  const shown = ( line, head, iso, tail ) => head + ( formatDateTime( iso, appTimezone ) || iso ) + tail;
+  return body.replace( AMENDMENT_STAMP, shown ).replace( ADDENDUM_STAMP, shown );
+}
+
 /** @type {string | null} */
 let configuredZone = null;
 let zonePending = false;
@@ -160,7 +185,7 @@ export function setConfiguredZone( name ) {
  * @param {any} win
  */
 export function publishOnWindow( win ) {
-  win.LUPIN_ROW_STAMP = { formatShortStamp, formatDateTime, formatTimeOfDay, formatDay, reportRejectedZone, setConfiguredZone };
+  win.LUPIN_ROW_STAMP = { formatShortStamp, formatDateTime, formatTimeOfDay, formatDay, formatAmendmentStamps, reportRejectedZone, setConfiguredZone };
 }
 
 /* c8 ignore next */ // load-time bridge: a node test has no window, a browser always does.

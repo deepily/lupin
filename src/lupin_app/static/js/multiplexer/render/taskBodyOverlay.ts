@@ -5,6 +5,8 @@
 // It was a private method of TaskRowController and moved here unchanged.
 // The card link and the task list open the same overlay, so the two cannot drift.
 
+import { formatAmendmentStamps } from "../../shared/row-stamp.js";
+
 /** The document-level Escape listener for the open overlay; null when none is open. */
 let overlayKeyListener : ( ( e: KeyboardEvent ) => void ) | null = null;
 
@@ -17,6 +19,7 @@ let overlayKeyListener : ( ( e: KeyboardEvent ) => void ) | null = null;
  *
  * Ensures:
  *   - any prior overlay is removed first (single instance)
+ *   - the times in amendment dividers show in the app timezone
  *   - the overlay carries an id header + the text in a <pre> (whitespace kept)
  *   - a backdrop click or Escape removes the overlay and detaches its keydown listener
  */
@@ -36,7 +39,7 @@ export function openTaskBodyOverlay( bodyText: string, idLabel: string ): void {
 
   const pre = document.createElement( "pre" );
   pre.className = "task-body-overlay-body";
-  pre.textContent = bodyText;
+  pre.textContent = formatAmendmentStamps( bodyText, null );
 
   panel.appendChild( header );
   panel.appendChild( pre );

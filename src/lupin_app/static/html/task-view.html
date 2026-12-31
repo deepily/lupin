@@ -105,6 +105,24 @@
                 listEl.hidden = false;
             }
 
+            // The server zone for the amendment times; without it they show in UTC and say so.
+            async function loadZone() {
+                try {
+                    const resp = await authedGet( "/api/config/client" );
+                    window.LUPIN_ROW_STAMP.setConfiguredZone( resp.ok ? ( await resp.json() ).app_timezone : null );
+                } catch ( e ) { console.error( "Failed to fetch client config, so times show in UTC:", e ); }
+            }
+
+            // row-stamp.js is a module, so it has run once the document is parsed; if it failed, show the stored text.
+            async function shownBody( body ) {
+                if ( !window.LUPIN_ROW_STAMP && document.readyState === "loading" ) {
+                    await new Promise( ( done ) => document.addEventListener( "DOMContentLoaded", done, { once: true } ) );
+                }
+                if ( !window.LUPIN_ROW_STAMP ) return body;
+                await loadZone();
+                return window.LUPIN_ROW_STAMP.formatAmendmentStamps( body, null );
+            }
+
             async function load() {
                 if ( new URLSearchParams( window.location.search ).has( "rows" ) ) { await loadBatch(); return; }
                 if ( !rowId || !ROW_ID_RE.test( rowId ) ) { showError( "This link does not name a full ticket id." ); return; }
@@ -115,7 +133,7 @@
                 document.getElementById( "task-view-priority" ).textContent = row.priority || "";
                 document.getElementById( "task-view-owner" ).textContent    = row.owner_persona || "unowned";
                 document.getElementById( "task-view-status" ).textContent   = row.status;
-                document.getElementById( "task-view-body" ).textContent     = row.body || "";
+                document.getElementById( "task-view-body" ).textContent     = await shownBody( row.body || "" );
                 rowEl.hidden = false;
                 await loadDemoVideo();
             }
@@ -123,5 +141,6 @@
             load();
         } )();
     </script>
+    <script type="module" src="/static/js/shared/row-stamp.js"></script>
 </body>
 </html>
