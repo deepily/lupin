@@ -1068,7 +1068,7 @@ def announce( parts, folder, docs, now, zero_before ):
         elif ( line[ "judge_calls" ] or 0 ) >= ALL_FAILED_CALLS and not line[ "judged" ]: todo.append( ( "urgent", f"The duplicate check {line[ 'mode' ]} run on {repo} made {line[ 'judge_calls' ]} calls and judged none.", link ) )
         note = f"Duplicate check on {repo}: slot skipped: {doc[ 'note' ]}." if line[ "status" ] == SKIPPED else status_mod.note_of( line, snap )
         if note is not None: todo.append( ( "noter", note, link ) )
-    if status_mod.slipped( zero_before, snap[ "projected_zero" ] ): todo.append( ( "urgent", f"The duplicate check backlog of {repo} now reaches zero on {snap[ 'projected_zero' ]}, after {zero_before}.", link ) )
+    if status_mod.slipped( zero_before, snap[ "projected_zero" ] ): todo.append( ( "urgent", f"The duplicate check backlog of {repo} now reaches zero on {str( snap[ 'projected_zero' ] ).replace( '-', '.' )}, after {str( zero_before ).replace( '-', '.' )}.", link ) )
     for hook, spoken, abstract in todo:
         try: send( hook, spoken, abstract )
         except Exception: pass       # a broken notifier must not change what the run recorded
