@@ -7,7 +7,7 @@ pins:
   - lupin_mcp.duplicate_check_status.write_job_summary@40d6538c0f
   - lupin_mcp.duplicate_check_status.note_of@561caf72b8
   - lupin_mcp.duplicate_check_status.number@0044f93728
-  - lupin_mcp.duplicate_check_status.render_html@39d59c1165
+  - lupin_mcp.duplicate_check_status.render_html@1c1e984296
   - lupin_mcp.duplicate_check_status.folder_of@75dee1c79a
   - lupin_mcp.duplicate_check_status.subdir_of@9c74e74620
   - lupin_mcp.duplicate_check_status.zero_text@7699210898
@@ -25,5 +25,5 @@ The second half of `lupin_mcp.duplicate_check_status`. The rate and health funct
 - `write_job_summary( folder, now, rows, own_mark )` writes `job-summary.json` beside the ledger by temporary file and rename. So a reader sees the old file or the new one. The record's job is `LUPIN_JOB_NAME` when the run set it, else Lupin's name, `duplicate-check-lupin`.
 - `zero_text( snap )` is what the page and the note show for the projected zero. It returns the date when there is one, written as `2026.11.09`. It returns `stalled` when work is left and the clearing rate, drain less inflow with an unknown inflow taken as 0, is not above 0. Otherwise it returns `not at the present rates`, the case where the backlog or the rate is unknown.
 - `note_of( line, snap )` is one sentence on a run, naming the repo: definitions judged, calls, the backlog left and the zero date. When `zero_text` says stalled, it reads `stalled, no zero at the present rates` instead of a date. It returns None for a quiet run that judged nothing, made no call and left no backlog.
-- `render_html( snap )` makes one HTML page with no script and no outside file. Its title and heading name the repo. It shows the backlog, the projected zero (through `zero_text`), the recent runs, the tokens by day and the installed schedule. Every history value is escaped.
+- `render_html( snap )` makes one HTML page with no script and no outside file. Its title and heading name the repo. It shows the backlog, the projected zero (through `zero_text`), the recent runs, the tokens by day and the installed schedule. Every history value is escaped, and the day column is dotted.
 - `number( value, spec )` formats a value or gives a dash for None. `folder_of( root )` is the run folder `duplicate-check-daily` under the code-health data folder of a project root. `subdir_of( folder )` names that code-health folder from the path, for the evidence label.

@@ -25,6 +25,7 @@
 
 import { html } from "../html";
 import { formatDuration } from "../time";
+import { formatDateTime } from "../../../shared/row-stamp.js";
 import type { Job, JobStatus } from "../../shared/types";
 
 interface RenderOptions {
@@ -42,6 +43,9 @@ interface RenderOptions {
 // Default cap (256 KB). Overridden at boot via configureMetaDisplayCap once
 // the FastAPI client-config endpoint resolves.
 let MAX_META_BYTES = 256_000;
+
+// An ISO-8601 date and time inside a meta string, with or without seconds and offset.
+const ISO_TIME = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g;
 
 /**
  * Override the meta-display byte cap from a server-config payload.
@@ -156,15 +160,18 @@ export function _formatBytesForTesting(n: number): string {
  *
  * Ensures:
  *   - returns a non-empty string suitable for `<pre>.innerText`.
+ *   - every ISO time in a string value reads as formatDateTime gives it in `appTimezone`; `meta` is not changed.
  *   - never throws — all error paths return a human-readable placeholder.
  */
-export function safeStringifyMeta(meta: unknown): string {
+export function safeStringifyMeta(meta: unknown, appTimezone?: string): string {
   const estimated = estimateSize(meta, MAX_META_BYTES);
   if (estimated > MAX_META_BYTES) {
     return `[meta too large to display — ${formatBytes(estimated)}]`;
   }
   try {
-    const out = JSON.stringify(meta, null, 2);
+    const out = JSON.stringify(meta, (_key, value: unknown) => typeof value === "string"
+      ? value.replace(ISO_TIME, (found) => formatDateTime(found, appTimezone))
+      : value, 2);
     if (out !== undefined && out.length > MAX_META_BYTES) {
       return "[meta too large to display]";
     }
@@ -194,16 +201,16 @@ const expandedMetaCache = new WeakSet<HTMLPreElement>();
  *
  * Ensures:
  *   - On first call for a given card: populates `<pre>.innerText` with
- *     safeStringifyMeta(meta), removes the `hidden` attribute, and adds the
+ *     safeStringifyMeta(meta, appTimezone), removes the `hidden` attribute, and adds the
  *     `<pre>` element to the WeakSet cache.
  *   - On subsequent calls for the same card: no-op (returns early).
  *   - If the card has no `<pre.job-meta-json>` child, no-op.
  */
-export function populateJobMetaIfNeeded(card: HTMLElement, meta: unknown): void {
+export function populateJobMetaIfNeeded(card: HTMLElement, meta: unknown, appTimezone?: string): void {
   const pre = card.querySelector(".job-meta-json") as HTMLPreElement | null;
   if (pre === null) return;
   if (expandedMetaCache.has(pre)) return;
-  pre.innerText = safeStringifyMeta(meta);
+  pre.innerText = safeStringifyMeta(meta, appTimezone);
   pre.removeAttribute("hidden");
   expandedMetaCache.add(pre);
 }

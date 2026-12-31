@@ -7,11 +7,12 @@ pins: [
   src.lupin_app.static.js.shared.card-splitter.publishOnWindow@80ea196edd, src.lupin_app.static.js.shared.operator-message.operatorMessagePath@d6f64eb037,
   src.lupin_app.static.js.shared.operator-message.operatorMessageReceipt@269aed43f0, src.lupin_app.static.js.shared.operator-message.publishOnWindow@b3bbcf6655,
   src.lupin_app.static.js.shared.pane-title.paneTitle@aeb4ff8bdb, src.lupin_app.static.js.shared.pane-title.publishOnWindow@2436e1b875,
-  src.lupin_app.static.js.shared.row-stamp.formatShortStamp@e9d18ccbbb, src.lupin_app.static.js.shared.row-stamp.publishOnWindow@24fc32fb5f,
+  src.lupin_app.static.js.shared.row-stamp.formatShortStamp@e9d18ccbbb, src.lupin_app.static.js.shared.row-stamp.publishOnWindow@4907c2f3d5,
   src.lupin_app.static.js.shared.reply-format.formatMultipleChoiceResponse@c7a5e01790, src.lupin_app.static.js.shared.reply-format.formatReplyText@b2f8de608c,
-  src.lupin_app.static.js.shared.reply-format.publishOnWindow@3fd760421e, src.lupin_app.static.js.shared.row-stamp.formatDateTime@e982f26109,
+  src.lupin_app.static.js.shared.reply-format.publishOnWindow@3fd760421e, src.lupin_app.static.js.shared.row-stamp.formatDateTime@254886ee30,
   src.lupin_app.static.js.shared.row-stamp.formatDay@c1b54d5dcc, src.lupin_app.static.js.shared.row-stamp.formatTimeOfDay@c82d35180b,
-  src.lupin_app.static.js.shared.row-stamp.reportRejectedZone@67e0185d5f
+  src.lupin_app.static.js.shared.row-stamp.reportRejectedZone@67e0185d5f, src.lupin_app.static.js.shared.row-stamp.expectConfiguredZone@fea3ca2148,
+  src.lupin_app.static.js.shared.row-stamp.setConfiguredZone@d06fc293fd, src.lupin_app.static.js.shared.row-stamp.formatAmendmentStamps@423ededaa7
 ]
 ---
 # Web client: helpers shared by both clients
@@ -24,7 +25,8 @@ Small modules in `static/js/shared/` that the multiplexer imports and `notificat
 - `answerFloor` is the least slot height that keeps the answer row in view. `cardHeight` clamps a drag between that floor and the content minimum.
 
 ## Task rows
-- `formatShortStamp( iso, zone )` reads as "2026.12.08 at 10:48:00", in the app zone or labelled UTC. Bad input gives "—". `formatTimeOfDay` gives "11:20" and `formatDay` gives "2026.12.31". All three use `formatDateTime`; `reportRejectedZone` tells the caller about a bad zone name.
+- `formatShortStamp( iso, zone )` reads as "2026.12.08 at 10:48:00", in the app zone or labelled UTC. Bad input gives "—". `formatTimeOfDay` gives "11:20" and `formatDay` gives "2026.12.31". All three use `formatDateTime`; `reportRejectedZone` tells the caller about a bad zone name. `formatAmendmentStamps( body, zone )` shows a ticket body's two amendment divider times that way, for display only.
+- `setConfiguredZone` keeps the server's zone for a caller that passes none. After `expectConfiguredZone`, such a caller gets no time until that call.
 
 ## Messages to a seat
 - `operatorMessagePath` builds the `/api/notify` request with `direction=human_to_ai`.

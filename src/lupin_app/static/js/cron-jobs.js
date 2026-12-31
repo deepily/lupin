@@ -15,8 +15,8 @@
  * A switch the server could not read shows as a red "switch unreadable" note (row c38a49bd).
  *
  * Every text goes in through textContent, never innerHTML. The multiplexer has its own copy
- * (jobs/cronFormat.ts and render/BackgroundJobsRenderer.ts): no shared runtime code between the two
- * clients, ruling 87812328.
+ * (jobs/cronFormat.ts and render/BackgroundJobsRenderer.ts): the two share no renderer or store
+ * (row 87812328), and its pure text rules are shared/job-format.js's (Rick, 7 December 2026).
  *
  * The queue socket's `cron_job_switch_changed` frame reaches applyEvent through notifications.js.
  * Exposes window.cronJobs for background-jobs.js, the unit tests and the console.
@@ -26,11 +26,6 @@
     "use strict";
 
     const LIST_URL      = "/api/cron-jobs";
-    const NOT_REPORTED  = "not reported";
-    const DRIFT_TEXT    = "changed outside the endpoint";
-    const STATE_TEXT    = { true : "ON", false : "OFF", null : "UNKNOWN" };
-    const READS_TEXT    = { run : "reads its switch at each run", tick : "reads its switch every tick" };
-    const UNREADABLE    = "switch unreadable: the key is missing from the configuration file or holds neither true nor false";
     const CONFIRM_TEXT  = "Turning this off also silences what would report it. Click again to confirm.";
 
     let current        = { jobs : [], caller_is_admin : false };
@@ -39,24 +34,12 @@
 
     // ─── Text rules (no DOM, no clock) ─────────────────────────────────
 
-    function stateText( enabled ) { return STATE_TEXT[ String( enabled ) ]; }
-
-    function readsText( row ) {
-        if ( row.reads in READS_TEXT ) return READS_TEXT[ row.reads ];
-        return row.honoured ? "reads its switch" : "does not read its switch yet";
-    }
-
-    // A job that runs inside another job's tick is off while that job is off, whatever its own switch says.
-    function insideText( row, jobs ) {
-        if ( typeof row.inside !== "string" ) return null;
-        const host = jobs.find( ( j ) => j.job === row.inside );
-        return host !== undefined && host.enabled === false ? "off while " + row.inside + " is off" : null;
-    }
-
-    function changedText( row ) {
-        if ( row.last_changed_by === null || row.last_changed_at === null ) return NOT_REPORTED;
-        return row.last_changed_by + ", " + window.LUPIN_ROW_STAMP.formatDateTime( row.last_changed_at, window.notificationsUI?.appTimezone );
-    }
+    // The words are shared/job-format.js's. It is a module and runs after this script, so each call reads it from the window.
+    function stateText( enabled ) { return window.LUPIN_JOB_FORMAT.cronStateText( enabled ); }
+    function readsText( row ) { return window.LUPIN_JOB_FORMAT.cronReadsText( row ); }
+    function insideText( row, jobs ) { return window.LUPIN_JOB_FORMAT.cronInsideText( row, jobs ); }
+    function formatChangedAt( at ) { return window.LUPIN_ROW_STAMP.formatDateTime( at, window.notificationsUI?.appTimezone ); }
+    function changedText( row ) { return window.LUPIN_JOB_FORMAT.cronChangedText( row, formatChangedAt ); }
 
     function flipFailureText( status, detail ) {
         if ( status === 403 ) return "Only an administrator can flip a job's switch.";
@@ -85,8 +68,8 @@
         item.appendChild( el( "span", "cron-state cron-state-" + stateText( row.enabled ).toLowerCase(), stateText( row.enabled ), "cron-state" ) );
         item.appendChild( el( "span", "cron-changed", changedText( row ), "cron-changed" ) );
         item.appendChild( el( "span", "cron-honoured", readsText( row ), "cron-honoured" ) );
-        if ( row.drift ) item.appendChild( el( "span", "cron-drift", DRIFT_TEXT, "cron-drift" ) );
-        if ( unreadable ) item.appendChild( el( "span", "cron-unreadable-note", UNREADABLE, "cron-unreadable" ) );
+        if ( row.drift ) item.appendChild( el( "span", "cron-drift", window.LUPIN_JOB_FORMAT.CRON_DRIFT_TEXT, "cron-drift" ) );
+        if ( unreadable ) item.appendChild( el( "span", "cron-unreadable-note", window.LUPIN_JOB_FORMAT.CRON_UNREADABLE_TEXT, "cron-unreadable" ) );
         const inside = insideText( row, current.jobs );
         if ( inside !== null ) item.appendChild( el( "span", "cron-inside", inside, "cron-inside" ) );
         const button = el( "button", "cron-flip", row.enabled === true ? "Turn off" : "Turn on", "cron-flip" );

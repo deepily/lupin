@@ -12,7 +12,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import * as shared from "../../../lupin_app/static/js/shared/job-format.js";
-import * as mux from "../../../lupin_app/static/js/multiplexer/jobs/jobsFormat";
+import * as jobsFormat from "../../../lupin_app/static/js/multiplexer/jobs/jobsFormat";
+import * as cronFormat from "../../../lupin_app/static/js/multiplexer/jobs/cronFormat";
+import * as abstractText from "../../../lupin_app/static/js/multiplexer/jobs/abstractText";
 
 const HTML = readFileSync( new URL( "../../../lupin_app/static/html/notifications.html", import.meta.url ), "utf8" );
 
@@ -21,13 +23,15 @@ const NAMES = Object.keys( shared ).filter( ( n ) => n !== "publishOnWindow" ).s
 test( "publishOnWindow puts every rule where the classic script reads it", () => {
   const win: { LUPIN_JOB_FORMAT?: Record<string, unknown> } = {};
   shared.publishOnWindow( win );
-  assert.equal( NAMES.length, 17 );
+  assert.equal( NAMES.length, 27 );
   assert.deepEqual( Object.keys( win.LUPIN_JOB_FORMAT! ).sort(), NAMES );
   for ( const name of NAMES ) assert.equal( win.LUPIN_JOB_FORMAT![ name ], ( shared as Record<string, unknown> )[ name ] );
 } );
 
 test( "the multiplexer re-exports the shared rules, not a copy", () => {
-  for ( const name of NAMES ) assert.equal( ( mux as Record<string, unknown> )[ name ], ( shared as Record<string, unknown> )[ name ], name );
+  const mux: Record<string, unknown> = { ...jobsFormat, ...cronFormat, ...abstractText };
+  const bound = [ "abstractMarkdown", "cronChangedText" ];     // the multiplexer wraps these two to bind its time zone
+  for ( const name of NAMES ) if ( !bound.includes( name ) ) assert.equal( mux[ name ], ( shared as Record<string, unknown> )[ name ], name );
 } );
 
 // A module script and a deferred classic script run in document order; a plain classic script would run first.

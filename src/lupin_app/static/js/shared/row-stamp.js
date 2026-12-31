@@ -101,8 +101,9 @@ export function formatDay( value, appTimezone ) {
  * @returns {string}
  */
 export function formatDateTime( value, appTimezone ) {
+  const zone = appTimezone || configuredZone;
   const text = value ?? "";
-  if ( text === "" ) return "";
+  if ( text === "" || ( zonePending && !zone ) ) return "";
   if ( typeof text === "string" && !/\d[T ]\d{2}:/.test( text ) ) return text;
   const naive = typeof text === "string" && !/[zZ]$|[+-]\d{2}:?\d{2}$/.test( text );
   const date  = new Date( naive ? `${text}Z` : text );
@@ -113,9 +114,9 @@ export function formatDateTime( value, appTimezone ) {
   } );
   let format;
   let label = " UTC";
-  if ( appTimezone ) {
+  if ( zone ) {
     try {
-      format = formatIn( appTimezone );
+      format = formatIn( zone );
       label  = "";
     } catch {
       format = undefined;
@@ -125,13 +126,66 @@ export function formatDateTime( value, appTimezone ) {
   return `${at.year}.${at.month}.${at.day} at ${at.hour}:${at.minute}:${at.second}${label}`;
 }
 
+// The two dividers the task store writes above an amendment note; each is a whole line.
+const AMENDMENT_STAMP = /^(\[amendment · [^\n\]]+? · )(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?[+-]\d{2}:\d{2})(\])$/gm;
+const ADDENDUM_STAMP  = /^(\[post-terminal addendum · [^\n\]]+? · )(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?[+-]\d{2}:\d{2})( · row was '[a-z_]+' at write — added after close, not a reopening\])$/gm;
+
+/**
+ * Show a ticket body with the times in its amendment dividers as a person reads them.
+ *
+ * Requires:
+ *   - `body` is the stored ticket text; the caller shows the result and never writes it back
+ *
+ * Ensures:
+ *   - only a whole divider line in one of the store's two exact forms changes, and only its time
+ *   - every other character, including any other ISO time, is returned as it was
+ *   - without a usable zone the time is UTC and says so; while the zone is still pending it stays as stored
+ *
+ * @param {string} body
+ * @param {string | null | undefined} appTimezone
+ * @returns {string}
+ */
+export function formatAmendmentStamps( body, appTimezone ) {
+  /** @type {( line: string, head: string, iso: string, tail: string ) => string} */
+  const shown = ( line, head, iso, tail ) => head + ( formatDateTime( iso, appTimezone ) || iso ) + tail;
+  return body.replace( AMENDMENT_STAMP, shown ).replace( ADDENDUM_STAMP, shown );
+}
+
+/** @type {string | null} */
+let configuredZone = null;
+let zonePending = false;
+
+/**
+ * Say that this page has asked the server for its zone and has no answer yet.
+ *
+ * Ensures:
+ *   - until `setConfiguredZone` is called, a caller with no zone of its own gets no time at all
+ */
+export function expectConfiguredZone() {
+  zonePending = true;
+}
+
+/**
+ * Keep the server's zone, for a caller that passes none.
+ *
+ * Ensures:
+ *   - every formatter here uses it when its own zone argument is missing or empty
+ *   - a missing or empty name forgets it, and such callers show labelled UTC
+ *
+ * @param {string | null | undefined} name
+ */
+export function setConfiguredZone( name ) {
+  configuredZone = name || null;
+  zonePending    = false;
+}
+
 /**
  * Publish the formatter for the classic-script page.
  *
  * @param {any} win
  */
 export function publishOnWindow( win ) {
-  win.LUPIN_ROW_STAMP = { formatShortStamp, formatDateTime, formatTimeOfDay, formatDay, reportRejectedZone };
+  win.LUPIN_ROW_STAMP = { formatShortStamp, formatDateTime, formatTimeOfDay, formatDay, formatAmendmentStamps, reportRejectedZone, setConfiguredZone };
 }
 
 /* c8 ignore next */ // load-time bridge: a node test has no window, a browser always does.

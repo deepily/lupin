@@ -276,6 +276,7 @@ export function fleetHeatClass( pct: number | null | undefined ): string {
  * Ensures:
  *   - an invalid or absent zone shows UTC and says so, and nothing is thrown
  */
+/* c8 ignore next */ // tsx phantom-branch artifact: the never-run CJS export annotation maps onto the last function; its body is tested.
 export function formatFleetTimestamp( date: Date, ianaZone: string | null | undefined ): string {
   return formatTimeOfDay( date, ianaZone );
 }

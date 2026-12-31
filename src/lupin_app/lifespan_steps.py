@@ -474,11 +474,13 @@ def schedule_all_clear( config_mgr, commons_store, label_fn, root_fn, run_fn, st
     if config_mgr.get( "commons enabled", default=True, return_type="boolean" ) and commons_store is not None:
         try:
             from cosa.rest.managed_bounce_broadcast import next_boot_id, boot_counter_path
+            from cosa.config.app_timezone import get_app_zone
+            from cosa.utils.edt_timestamp import format_outreach_ts
             boot_id = next_boot_id( boot_counter_path( root_fn(), label_fn() ) )
             task = create_task_fn(
                 run_fn(
                     boot_id       = boot_id,
-                    boot_started  = now_fn().isoformat( timespec="seconds" ),
+                    boot_started  = format_outreach_ts( now_fn().astimezone(), get_app_zone( config_mgr ) ),
                     startup_began = startup_began,
                 )
             )

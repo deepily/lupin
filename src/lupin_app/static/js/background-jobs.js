@@ -26,16 +26,13 @@
 
     const SUMMARY_URL   = "/api/jobs/summary";
     const POLL_MS       = 60 * 1000;
-    const DRIFT_TEXT      = "changed outside the endpoint";                  // the words cron-jobs.js shows on the switch, repeated for the abstract
-    const UNREADABLE_TEXT = "switch unreadable: the key is missing from the configuration file or holds neither true nor false";
     const DEFAULT_SORT  = { id : null, direction : "asc" };   // no header picked: service name A to Z
 
     // ─── Text rules (no DOM, no clock) ─────────────────────────────────
 
     // Shared with the multiplexer (row d9058afa).
     const {
-        NOT_REPORTED, formatWhen, formatCount, trendArrow, headerLine, badgeText, lastRunText, lastFinishedText,
-        scanText, fixText, clearsText, notReportedNames, graceText, notifyIntervalText, isSafeHref,
+        formatWhen, headerLine, badgeText, lastRunText, lastFinishedText, scanText, fixText, clearsText, isSafeHref,
     } = window.LUPIN_JOB_FORMAT;
 
     // The states by urgency, least urgent first (Rick, 11 Nov, row 4b807ffd): failing is the most urgent. Not STATE_ORDER, which orders the header line.
@@ -91,133 +88,10 @@
 
     // ─── The 📋 abstract (markdown; no DOM, no clock) ──────────────────
 
-    function mdText( text ) { return text.replace( /[\\`*_{}[\]<>#|~]/g, ( c ) => "\\" + c ); }
-
-    function mdLink( href, label ) {
-        if ( !isSafeHref( href ) ) return mdText( label );
-        return "[" + mdText( label ) + "](" + href.replace( /[() ]/g, ( c ) => "%" + c.charCodeAt( 0 ).toString( 16 ).toUpperCase() ) + ")";
-    }
-
-    function mdSection( title, lines, level = 2 ) { return "#".repeat( level ) + " " + title + "\n\n" + lines.join( "\n" ) + "\n"; }
-
-    // The series the old sparkline drew, as the text its aria-label carried ("scan debt: 1, 2, 3"). Nothing under two points.
-    function trendLines( label, points ) {
-        return points.length < 2 ? [] : [ "- Trend (" + label + "): " + points.map( ( p ) => p.value ).join( ", " ) ];
-    }
-
-    function reasonLines( job ) {
-        if ( job.reasons.length === 0 && job.unknown_reason === null ) return [ "No rule is true: nothing to report." ];
-        const lines = job.reasons.map( ( r ) => "- " + mdText( r.text ) );
-        if ( job.unknown_reason !== null ) lines.push( "- " + mdText( job.unknown_reason ) );
-        if ( job.machine_was_off ) lines.push( "- Missed while the machine was off." );
-        return lines;
-    }
-
-    function stripLines( job, todayIso ) {
-        if ( job.strip.length === 0 ) return [ NOT_REPORTED ];
-        return job.strip.map( ( e, i ) => ( i + 1 ) + ". " + formatWhen( e.at, todayIso ) + " " + ( e.outcome === "missed" ? "MISSED (due, no run)" : mdText( e.outcome ) ) );
-    }
-
-    function scanLines( job, todayIso ) {
-        const debt = job.scan_debt;
-        if ( debt === null ) return [ NOT_REPORTED ];
-        const count = debt.count === null ? NOT_REPORTED : ( formatCount( debt.count ) + " " + ( debt.unit ?? "" ) ).trim();
-        const trend = trendArrow( debt.points );
-        return [
-            "- Count: " + mdText( count ) + ( trend === "" ? "" : " " + trend ),
-            "- As of: " + formatWhen( debt.as_of, todayIso ),
-            "- Drained last run: " + formatCount( debt.drained_last_run ),
-            "- Arrived last interval: " + formatCount( debt.arrived_last_interval ),
-            "- Never checked: " + formatCount( debt.never_checked ),
-            "- Clears in: " + ( clearsText( job ) || NOT_REPORTED ),
-            ...trendLines( "scan debt", debt.points ),
-        ];
-    }
-
-    function fixLines( job ) {
-        const debt = job.fix_debt;
-        if ( debt === null ) return [ NOT_REPORTED ];
-        if ( debt.kind === "reported" ) return [ "- Named, not acted on: " + formatCount( debt.open_reported ), ...trendLines( "rows opened", debt.points ) ];
-        const trend = trendArrow( debt.points );
-        const lines = [
-            "- Unfiled: " + formatCount( debt.unfiled ) + ( trend === "" ? "" : " " + trend ),
-            "- Filed in total: " + formatCount( debt.filed_total ),
-            "- Open now: " + formatCount( debt.open_now ),
-            "- Closed in window: " + formatCount( debt.closed_in_window ),
-            "- Own mark: " + mdText( debt.own_mark ?? NOT_REPORTED ),
-        ];
-        lines.push( ...trendLines( "rows opened", debt.points ) );
-        if ( isSafeHref( debt.store_href ) ) lines.push( "- " + mdLink( debt.store_href, "Rows in the task store" ) );
-        return lines;
-    }
-
-    function scheduleLines( job, todayIso ) {
-        const s     = job.schedule;
-        const lines = [];
-        if ( job.liveness !== null ) lines.push( "- Liveness: " + mdText( job.liveness.kind ) + " unit " + mdText( job.liveness.unit ) );
-        if ( job.schedule_unverified ) lines.push( "- Check: schedule unverified: the installed schedule could not be read" );
-        lines.push( "- Runs: " + ( s === null || s.entries.length === 0 ? "unscheduled" : mdText( s.entries.join( "; " ) ) ) );
-        lines.push( "- Last due: " + ( s === null ? NOT_REPORTED : formatWhen( s.last_due, todayIso ) ) );
-        lines.push( "- Next due: " + ( s === null ? NOT_REPORTED : formatWhen( s.next_due, todayIso ) ) );
-        lines.push( "- Grace: " + graceText( job ) );
-        lines.push( "- Tells Rick: " + notifyIntervalText( job ) );
-        return lines;
-    }
-
-    // What the old Scheduled Jobs row showed: state, schedule, who flipped it and when, how it reads the switch, and the three warnings.
-    // The text rules are cron-jobs.js's, which must load first.
-    function switchLines( row, cronRows ) {
-        const cron  = window.cronJobs;
-        const lines = [
-            "- State: " + cron.stateText( row.enabled ),
-            "- Cron schedule: " + mdText( row.schedule ),
-            "- Last changed: " + mdText( cron.changedText( row ) ),
-            "- Reads: " + cron.readsText( row ),
-        ];
-        if ( row.drift ) lines.push( "- Check: " + DRIFT_TEXT );
-        if ( row.honoured && row.enabled === null ) lines.push( "- Check: " + UNREADABLE_TEXT );
-        const inside = cron.insideText( row, cronRows );
-        if ( inside !== null ) lines.push( "- Check: " + mdText( inside ) );
-        return lines;
-    }
-
-    function peopleLines( job ) {
-        const lines = [ "- Owner: " + mdText( job.owner ), "- Told: " + ( job.audience.length === 0 ? "the owner" : mdText( job.audience.join( ", " ) ) ) ];
-        for ( const row of job.rows ) lines.push( "- " + mdLink( row.href, row.title ) );
-        if ( isSafeHref( job.detail_link ) ) lines.push( "- " + mdLink( job.detail_link, "Open the detail page" ) );
-        return lines;
-    }
-
-    // The sections every job has, at a heading level; a target's block uses the same ones one level down. `switchPart` goes after Schedule.
-    function jobSections( job, todayIso, level, switchPart ) {
-        const parts = [ mdSection( "Reasons", reasonLines( job ), level ) ];
-        if ( job.liveness === null ) parts.push( mdSection( "Last attempts", stripLines( job, todayIso ), level ) );
-        if ( job.applies.scan_debt && job.liveness === null ) parts.push( mdSection( "Scan debt", scanLines( job, todayIso ), level ) );
-        if ( job.applies.fix_debt ) parts.push( mdSection( "Fix debt", fixLines( job ), level ) );
-        parts.push( mdSection( "Schedule", scheduleLines( job, todayIso ), level ) );
-        if ( switchPart !== null ) parts.push( switchPart );
-        parts.push( mdSection( "Evidence", job.evidence.length === 0 ? [ NOT_REPORTED ] : job.evidence.map( ( e ) => "- " + mdLink( e.href, e.label + ": " + e.path ) ), level ) );
-        parts.push( mdSection( "People", peopleLines( job ), level ) );
-        const names = notReportedNames( job );
-        parts.push( mdSection( "Not reported", [ names.length === 0 ? "Every figure was reported." : mdText( names.join( ", " ) ) ], level ) );
-        return parts;
-    }
-
-    // The markdown abstract for one job: what the old fold showed, behind the 📋. Its switch (Switch section), a Target block per target, and its trends as text.
-    // A switch-only job (cron_only) carries its title, its Switch and one line saying why nothing else is reported.
+    // The builder is shared/job-format.js's. Its switch times are this page's app zone, through the row-stamp module.
     function abstractMarkdown( job, todayIso, cronRows = [] ) {
-        const title = "# " + mdText( job.title ) + ( job.target === null ? "" : " (" + mdText( job.target ) + ")" ) + "\n";
-        const row   = job.cron ?? null;
-        const own   = row === null ? null : mdSection( "Switch", switchLines( row, cronRows ) );
-        const said  = job.description || ( row === null ? "" : row.description ) || "";   // the job's own text, else its switch row's
-        const about = said === "" ? [] : [ mdText( said ) + "\n" ];
-        if ( job.cron_only === true && own !== null ) return [ title, ...about, own, "No run reports for this job: reporting is switched off.\n" ].join( "\n" );
-        const parts = [ title, ...about, ...jobSections( job, todayIso, 2, own ) ];
-        for ( const target of job.targets ) {
-            parts.push( "## Target: " + mdText( target.title ) + ( target.target === null ? "" : " (" + mdText( target.target ) + ")" ) + "\n" );
-            parts.push( ...jobSections( target, todayIso, 3, null ) );
-        }
-        return parts.join( "\n" );
+        const zone = window.notificationsUI?.appTimezone;
+        return window.LUPIN_JOB_FORMAT.abstractMarkdown( job, todayIso, cronRows, ( at ) => window.LUPIN_ROW_STAMP.formatDateTime( at, zone ) );
     }
 
     // ─── DOM ───────────────────────────────────────────────────────────

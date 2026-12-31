@@ -2,7 +2,7 @@
 capability: host-run-follower
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins: [
-  cosa.agents.host_run_follower.job.HostRunFollowerJob@9e7f537e40, cosa.agents.host_run_follower.job.HostRunFollowerJob.do_all@287f3c0afa,
+  cosa.agents.host_run_follower.job.HostRunFollowerJob@6d48f37021, cosa.agents.host_run_follower.job.HostRunFollowerJob.do_all@287f3c0afa,
   cosa.agents.host_run_follower.job.HostRunFollowerJob.host@16bb5687a0, cosa.agents.host_run_follower.job.HostRunFollowerJob.last_question_asked@893c1a7cf6,
   cosa.agents.host_run_follower.job.HostRunFollowerJob.request_cancel@69dd103f98, cosa.agents.host_run_follower.job.HostRunFollowerJob.run_id@64a14146cc,
   cosa.agents.host_run_follower.job.progress_words@42e39a7ab5, cosa.agents.host_run_follower.job.token_words@2403a324df, cosa.agents.host_run_follower.host_port.HostRunFiles@8164812697,

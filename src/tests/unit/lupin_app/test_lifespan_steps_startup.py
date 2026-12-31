@@ -7,6 +7,7 @@ are what an operator and the next boot stage see.
 """
 
 import asyncio
+import datetime
 import io
 
 import pytest
@@ -22,6 +23,9 @@ class FakeConfig:
 
     def get( self, key, default=None, return_type=None, silent=False ):
         return self.values.get( key, default )
+
+    def get_required( self, key ):
+        return self.values.get( key, "America/New_York" )
 
 
 # ── print_migration_banner ───────────────────────────────────────────────────
@@ -169,9 +173,9 @@ def test_receipt_defaults_to_stderr( capsys ):
 
 # ── schedule_all_clear ───────────────────────────────────────────────────────
 
-class _Clock:
-    def isoformat( self, timespec ):
-        return f"2026-10-26T14:00:00[{timespec}]"
+def _Clock():
+    """Return one fixed instant, 14:00:00 UTC, which New York reads as 10:00:00."""
+    return datetime.datetime( 2026, 10, 26, 14, 0, 0, tzinfo=datetime.timezone.utc )
 
 
 class _Task:
@@ -184,7 +188,7 @@ def _schedule( config, store, tmp_path, scheduled, label_fn=lambda: ":8000", **k
         scheduled.append( coro )
         return _Task()
     return steps.schedule_all_clear(
-        config, store, label_fn, lambda: tmp_path, run_fn, 12.5, lambda: _Clock(),
+        config, store, label_fn, lambda: tmp_path, run_fn, 12.5, _Clock,
         create_task_fn=create, **kw
     )
 
@@ -195,13 +199,13 @@ def test_all_clear_is_scheduled_with_a_numbered_boot( tmp_path ):
     assert _schedule( FakeConfig(), object(), tmp_path, scheduled ) is True
     assert _schedule( FakeConfig(), object(), tmp_path, scheduled ) is True
     assert [ kw[ "boot_id" ] for _coro, kw in scheduled ] == [ 1, 2 ]
-    assert scheduled[ 0 ][ 1 ] == { "boot_id": 1, "boot_started": "2026-10-26T14:00:00[seconds]", "startup_began": 12.5 }
+    assert scheduled[ 0 ][ 1 ] == { "boot_id": 1, "boot_started": "2026.10.26 at 10:00:00", "startup_began": 12.5 }
 
 
 def test_the_all_clear_task_is_held_until_it_is_done( tmp_path ):
     """The loop holds tasks weakly, and this one sleeps until its second fire."""
     task = _Task()
-    steps.schedule_all_clear( FakeConfig(), object(), lambda: ":8000", lambda: tmp_path, lambda **kw: None, 0.0, lambda: _Clock(),
+    steps.schedule_all_clear( FakeConfig(), object(), lambda: ":8000", lambda: tmp_path, lambda **kw: None, 0.0, _Clock,
                               create_task_fn=lambda coro: task )
     assert task in steps._ALL_CLEAR_TASKS
     task.done( task )

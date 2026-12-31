@@ -6,19 +6,39 @@ The narratives for earlier releases are archived at the end of [VERSION-HISTORY.
 
 ---
 
-## What's New in v0.2.5 — code health in a second repo, code health as a package, and a map of the fleet
+## What's New in v0.2.6 — demo videos and process explainers that narrate themselves, and a reuse experiment that runs on its own
 
-v0.2.5 ran from 29 November to 6 December 2026: 825 commits (790 without merges) across 1,924 files. It took Lupin's code-health tools out of Lupin. They now run on the lupin-mobile app and on the kernel repos, and any registered repo can install them with one command. Alongside that it added a fleet map, retired the trust system, and replaced the podcast-for-Rick doors with one approved-job door.
+v0.2.6 ran from 6 to 31 December 2026: 1,387 commits (983 without merges) across 1,466 files. It taught Lupin to show its work. A P0 or P1 UI fix now ships with a recorded, narrated video, and a process can be turned into a short animated explainer. It also built the test harness for the reuse experiment and connected the seats on the two servers by message. The job queue's restarts and resets are fixed.
 
-- **The code-health tools run on a second repo.** They run on lupin-mobile as well as Lupin, with Dart support. They are the duplicate check, reuse review, wiki librarian, search vectors, shadow audit and doc lint. Every job card names the repo it serves.
-- **Code health is an installable package.** One command, `python -m lupin_mcp.code_health_onboard`, registers a repo and sets up its hooks and scheduled jobs. The steps are in [code-health-onboarding.md](src/docs/code-health-onboarding.md). A per-repo merge gate runs doc lint and the reuse gate on the `:8000` test server.
-- **Kernel onboarding.** The unified-headless-wrapper kernel and its builder come under the code-health tools. A pre-deploy check blocks a test-VM deploy whose settings lack one the kernel requires.
-- **Fleet map.** Each seat publishes a short report of what it is doing. An overlay in both web clients matches those reports against fleet state and the task store, and a "blocked on me" pop-up messages the manager.
-- **Trust system retired.** Its code, pages, settings, tests, docs and two database tables are gone ([decision record](src/docs/decisions/2026.11.29-trust-system-removed.md)).
-- **One approved-job door.** It replaces `podcast_for_rick` and its three old doors: a yes on a card starts that card's job.
-- **Action-required cards sit above the open pane** in horizontal layout, instead of replacing the abstract or document, in both clients.
-- **Tests and gates.** Flaky and order-dependent tests were fixed. The PR gate runs 15 steps, and its coverage now includes the test server's own start-up code.
+**Videos**
+
+- **▶ [Your PR is a postmortem](https://drive.google.com/file/d/1k9y0h2Kk5tfaf6tbngPEAgzSPTBWsIXg/view?usp=drivesdk)**: human attention before and after Lupin AF, in 3 minutes 35 seconds. Lupin drew, checked and narrated it.
+- **▶ [How a cascaded plan review works](https://drive.google.com/file/d/1jr66gDvEuAmYrWB8C8NwnEw0A2gMn51W/view?usp=drivesdk)**: the plan review from inside, in 79 seconds.
+- **Process explainers.** A scene file becomes a drawn, narrated video of a process or an architecture. An outside model checks its facts against the source, and a preview page shows it before anything is voiced. It can draw Lupin's own code. The capability page is [process-explainer.md](src/docs/wiki/capabilities/process-explainer.md), and the story of the build is in the [post-game](src/docs/post-games/v0.2.6/2026.12.30-process-explainer-build-post-game.md).
+- **Demo videos of UI fixes.** The browser test that proves a fix is recorded, narrated with captions, and listed on a gallery page ([demo-video.md](src/docs/wiki/capabilities/demo-video.md)). A P0 or P1 UI fix now ships with one.
+- **A demo builder** plans, clarifies, records and replays a demo from a short brief, on a tidy demo account ([demo-builder.md](src/docs/wiki/capabilities/demo-builder.md)).
+- **Mr. Radio narrates by default.** The voice is a setting, and a scene file can name another.
+
+**The reuse experiment**
+
+- **The question.** Do agents that have the reuse tools write fewer duplicate functions than agents that do not?
+- **The harness.** It gives a run its own seat account, code, server and database on the test VM, and scores it with tests. The first control build, without the tools, passed all 12 scored tests on its third attempt.
+- **Runs from the queue.** A harness run can be started, followed and cancelled as a CJ Flow job, with token counts. The server's start routes accept only an admin login or a card Rick approves. Its live proof passed on 31 December, on a later version than this release.
+
+**Two servers, one fleet**
+
+- **Messages between hosts.** Seats on the dev server and the test VM can write to each other. A daily check of the path exists and is switched off. On one server, a notice to a seat with no listener is answered as not received.
+- **Test VM deploys** install their own packages and warn the seats before a restart. They keep the switches Rick set by hand. The model server turns itself on for an index build and off again.
+- **The kernel** gets its settings from Lupin. They cover the gate box and a gate reader that acts, and it denies by default when the gate cannot be reached.
+
+**Fixes you would notice**
+
+- **The queue.** Waiting demo jobs survive a restart, cleared jobs stay cleared, and a slow database no longer stalls the server while jobs are removed.
+- **Settings.** A block's own value now overrides `[default]`, as anyone would expect.
+- **Cards.** A queued card counts down to the server's deadline, and an answered card shows its prompt and reply. Login pages show their own form errors.
+- **Models.** Workers run on Sonnet 5.6 and managers on Opus 5.6.
+- **Dropped.** The principle learner was stopped on 17 December, on Rick's word.
 
 **The full pyramid**
 
-All 15 rows of the merge pyramid passed on 6 December. Unit gave 52,022 passed, cosa 10,969, TypeScript 7,187, e2e half A 617, half B 607 and integration 494. Coverage was 100% of 124,863 Python statements and 36,506 branches, including the test server's start-up code.
+All 15 rows of the merge pyramid passed on 31 December. Unit gave 57,922 passed, cosa 11,337, TypeScript 7,412, e2e half A 648, half B 649 and integration 499, with coverage at 100%. After each late fix, the rows it touched were run again. One exception: half B was not rerun after a test file shared by both halves changed.

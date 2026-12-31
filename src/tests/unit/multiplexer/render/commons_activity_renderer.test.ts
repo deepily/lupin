@@ -18,6 +18,7 @@ import type { CommonsActivityRenderer, CommonsActivityApiClient } from "../../..
 import type { CommonsStore } from "../../../../lupin_app/static/js/multiplexer/stores/CommonsStore";
 import type { CommonsActivityEntry } from "../../../../lupin_app/static/js/multiplexer/shared/types";
 import type { EventBus } from "../../../../lupin_app/static/js/multiplexer/shared/EventBus";
+import { setConfiguredZone } from "../../../../lupin_app/static/js/shared/row-stamp.js";
 
 before(() => {
   if (typeof globalThis.document === "undefined") {
@@ -684,4 +685,20 @@ test("persona dropdown population that resolves AFTER unmount is a no-op", async
   h.renderer.unmount();   // unmount before the pool fetch resolves
   await flush();
   assert.ok(true);   // late resolve hit the null-guard, no throw
+});
+
+test("repaint draws the entries again in a server zone that arrived after them", () => {
+  const h = makeHarness({ appTimezone: undefined });
+  h.bus.emit({ type: "notification_queue_update", payload: { notification: { type: "commons_activity", payload: makeEntry() } }, source: "t", ts: 0 } as never);
+  const shown = () => h.scaffold.root.querySelector("#commons-activity-entries")!.textContent ?? "";
+  assert.match(shown(), / UTC/);
+  setConfiguredZone(TZ);
+  try {
+    h.renderer.repaint();
+    assert.doesNotMatch(shown(), / UTC/);
+  } finally {
+    setConfiguredZone(null);
+  }
+  h.renderer.unmount();
+  h.renderer.repaint();
 });
