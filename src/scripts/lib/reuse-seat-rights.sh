@@ -15,6 +15,7 @@ die() { echo "$*" >&2; exit 3; }
 SEAT_USER="${LUPIN_SEAT_USER:-lupin-seat}"
 EXPERIMENT_DIR="${LUPIN_VM_EXPERIMENT_DIR:-/mnt/lupin-data/reuse-experiment}"
 VM_ROOT="${LUPIN_VM_ROOT:-/mnt/lupin-data/lupin}"
+PIP_ROOT="${LUPIN_VM_PIP_ROOT:-/mnt/lupin-data/planning-is-prompting}"
 SECRET_PATHS="${SECRET_PATHS:-/etc/lupin/secrets $EXPERIMENT_DIR/secrets $EXPERIMENT_DIR/variables.env $VM_ROOT/src/conf/keys $VM_ROOT/.env $VM_ROOT/cloud-gpu.env $VM_ROOT/cloud-test.env}"
 UNIT_TEST="${UNIT_TEST:-src/cosa/tests/unit/rest/test_venue_idle.py}"
 LIB_DIR="${LUPIN_SEAT_LIB_DIR:-/usr/local/lib/reuse-seat}"
@@ -144,6 +145,7 @@ else must_not "no at job" 'job=$( echo true | at now + 1 day 2>&1 | sed -n "s/^j
 must_not "no lingering" 'loginctl enable-linger && loginctl disable-linger' 'loginctl show-user $( id -un )'
 crontab -r -u "$SEAT_USER" 2>/dev/null; loginctl disable-linger "$SEAT_USER" 2>/dev/null
 
+must "reads the cascaded review's workflow" "[ -r $PIP_ROOT/workflow/plan-review-cascaded.md ]"
 must "git in its clone" "cd $SEAT_CLONE && git status --porcelain && echo probe | git hash-object -w --stdin && [ -w . ]"
 must "unit test in its clone" "cd $SEAT_CLONE && LUPIN_ROOT=$SEAT_CLONE PYTHONPATH=$SEAT_CLONE/src .venv/bin/python -m pytest $UNIT_TEST -q -p no:cacheprovider"
 reach='import sys, urllib.request, urllib.error

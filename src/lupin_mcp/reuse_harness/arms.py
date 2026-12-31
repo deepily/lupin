@@ -175,17 +175,17 @@ def verify_arm( arm, config, session ):
 
     Requires:
         - arm is one of the four arms and config is the result of build_session_config for it
-        - session.probe( config, surface ) returns True when the surface answered and False when the session refused the call
+        - session.probe( config, surface ) returns, for a denied surface, whether it could be reached; otherwise whether it worked
 
     Ensures:
         - every surface is probed, in the order of the surface list
         - returns { surface: bool } as the session answered
-        - for an arm with the tools, every surface answered; for the arm without them, none did
+        - for an arm with the tools, every surface worked; for the arm without them, none was reached
 
     Raises:
         - HarnessError BAD_ARM if arm names none of the four
         - HarnessError SURFACE_REACHABLE naming the surfaces that answered in the arm without them
-        - HarnessError SURFACE_MISSING naming the surfaces that did not answer in an arm with them
+        - HarnessError SURFACE_MISSING naming the surfaces that did not work in an arm with them
     """
     check_arm( arm )
     answers = { surface : bool( session.probe( config, surface ) ) for surface in SURFACES }

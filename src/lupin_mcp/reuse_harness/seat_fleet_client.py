@@ -156,13 +156,13 @@ class SeatProbes:
 
     def probe( self, config, surface ):
         """
-        Try the surface in a short session and say whether it answered.
+        Try the surface in a short session and judge it as the arm needs.
 
         Ensures:
-            - the model, deny rules and files are the run profile's, not config's; the answer is the seat's claim
+            - the model, deny rules and files are the run profile's; config's deny rules choose the judgement, and the answer is the seat's claim
 
         Raises:
             - HarnessError PROBE_BLIND if the output has no init event with a tool list
         """
         self.last_output = self.seat.probe( self.run_id, surface, self.port )
-        return session.surface_answered( self.last_output, surface )
+        return session.probe_verdict( config, self.last_output, surface )

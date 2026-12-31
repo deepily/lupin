@@ -45,7 +45,9 @@ TEXT_LIMIT      = 64
 SEAT_IDS        = 8
 PROBE_BYTES     = 16 * 1024 * 1024
 PROBE_SECONDS   = session.PROBE_TIMEOUT
-ENVIRONMENT     = { "PATH" : f"{FOLDER}/bin:/usr/bin:/bin", "PYTHONNOUSERSITE" : "1" }
+# The VM's copy of planning-is-prompting, which lupin-vm.sh deploys; the cascaded review reads its workflow files there.
+PIP_ROOT        = "/mnt/lupin-data/planning-is-prompting"
+ENVIRONMENT     = { "PATH" : f"{FOLDER}/bin:/usr/bin:/bin", "PYTHONNOUSERSITE" : "1", "PLANNING_IS_PROMPTING_ROOT" : PIP_ROOT }
 NOT_WRITABLE    = stat.S_IWGRP | stat.S_IWOTH
 SCOPE           = ( "systemd-run", "--user", "--scope", "--quiet", "--collect" )
 
@@ -312,7 +314,7 @@ def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_se
     trust_tree( home, tree )
     write_private( tree.parent / "key", key )
     write_private( tree.parent / "config", credentials_text( port, password ) )
-    scoped = scoped_runner( runner, extra={ "LUPIN_CONFIG_FILE" : str( tree.parent / "config" ), "PATH" : ENVIRONMENT[ "PATH" ] } )
+    scoped = scoped_runner( runner, extra={ "LUPIN_CONFIG_FILE" : str( tree.parent / "config" ), **{ name : ENVIRONMENT[ name ] for name in ( "PATH", "PLANNING_IS_PROMPTING_ROOT" ) } } )
     try:
         result = spawn( 1, brief, run_id, script_path=str( Path( os.environ[ "LUPIN_ROOT" ] ) / LAUNCHER ), role=session.SEAT_ROLE, run_profile=profile[ "path" ], seat_tree=str( tree ), runner=scoped )
     except ValueError as error:

@@ -85,6 +85,9 @@ def host( tmp_path ):
     keys.mkdir( parents=True )
     write_settings( experiment )
     admin.chmod( 0 ); secret.chmod( 0 ); keys.chmod( 0 )
+    pip = tmp_path / "planning-is-prompting"
+    ( pip / "workflow" ).mkdir( parents=True )
+    ( pip / "workflow" / "plan-review-cascaded.md" ).write_text( "the playbook" )
     # A copy of the account script beside a stand-in for the close script, which has tests of its own.
     lib = tmp_path / "lib"
     lib.mkdir()
@@ -111,7 +114,7 @@ chmod +x "$HOME/.venvs/claude-agent-sdk/bin/python" "$HOME/bundled-claude"
                 "SEAT_CLONE": str( clone ), "ADMIN_HOME": str( admin ), "SECRET_PATHS": str( secret ),
                 "RUN_SERVER_URL": "http://run", "MODEL_SERVER_URL": "http://model", "LUPIN_VM_EXPERIMENT_DIR": str( experiment ),
                 "LUPIN_SEAT_LIB_DIR": str( tmp_path / "seatlib" ), "LUPIN_SEAT_SUDOERS": str( tmp_path / "sudoers" ),
-                "LUPIN_PROXY_DIR": str( tmp_path / "proxy" ), **extra }
+                "LUPIN_PROXY_DIR": str( tmp_path / "proxy" ), "LUPIN_VM_PIP_ROOT": str( pip ), **extra }
         env.setdefault( "LUPIN_ETC_DIR", str( etc ) )
         if script == ACCOUNT: script = lib / ACCOUNT.name
         return subprocess.run( [ "bash", str( script ), *args ], capture_output=True, text=True, env=env, timeout=60 )
@@ -244,7 +247,7 @@ def test_the_secrets_read_by_default_are_every_secret_file_the_vm_holds():
 def test_a_correct_account_passes_every_check( host ):
     done = host( RIGHTS )
     assert done.returncode == 0 and failed( done ) == [], done.stdout + done.stderr
-    assert len( done.stdout.splitlines() ) == 37
+    assert len( done.stdout.splitlines() ) == 38
 
 
 @pytest.mark.parametrize( "extra, check", [
@@ -447,3 +450,8 @@ def test_the_slice_limits_pass_in_the_order_the_real_systemctl_prints_them_and_i
     for shown in ( "MemoryMax=25769803776\\nTasksMax=4096\\n", "TasksMax=4096\\nMemoryMax=25769803776\\n" ):
         done = host( RIGHTS, STUB_SHOW=shown )
         assert done.returncode == 0 and failed( done ) == [], done.stdout + done.stderr
+
+
+def test_a_seat_that_cannot_read_the_cascaded_reviews_workflow_fails_its_own_check( host ):
+    done = host( RIGHTS, LUPIN_VM_PIP_ROOT="/nowhere/planning-is-prompting" )
+    assert done.returncode == 1 and failed( done ) == [ "reads the cascaded review's workflow" ], done.stdout + done.stderr
