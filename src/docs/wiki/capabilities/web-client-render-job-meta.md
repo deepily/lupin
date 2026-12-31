@@ -7,8 +7,8 @@ pins:
   - src.lupin_app.static.js.multiplexer.render.templates.jobCard.estimateSize@19619fe59c
   - src.lupin_app.static.js.multiplexer.render.templates.jobCard.formatBytes@fc959aff1d
   - src.lupin_app.static.js.multiplexer.render.templates.jobCard._formatBytesForTesting@703017b21a
-  - src.lupin_app.static.js.multiplexer.render.templates.jobCard.safeStringifyMeta@95e03c2d55
-  - src.lupin_app.static.js.multiplexer.render.templates.jobCard.populateJobMetaIfNeeded@da7d04b2ba
+  - src.lupin_app.static.js.multiplexer.render.templates.jobCard.safeStringifyMeta@7759374656
+  - src.lupin_app.static.js.multiplexer.render.templates.jobCard.populateJobMetaIfNeeded@8f88777a30
   - src.lupin_app.static.js.multiplexer.render.templates.jobCard.renderJobCard@485624a384
 ---
 # Job meta display cap
@@ -23,7 +23,8 @@ These functions keep a job's meta JSON from freezing the page. `populateJobMetaI
 - `formatBytes( n )` returns `NB` under 1024, `x.xKB` under one megabyte, and `x.xMB` above. `_formatBytesForTesting` calls it directly.
 - `safeStringifyMeta( meta )` never throws. Over the estimate it returns "[meta too large to display — size]".
 - Otherwise it pretty-prints with 2 spaces. A result over the cap gives "[meta too large to display]", a failure gives "[meta serialization failed: message]", and `undefined` gives `{}`.
-- `populateJobMetaIfNeeded( card, meta )` fills the card's `.job-meta-json` on the first call, removes `hidden`, and remembers that element.
+- ISO times in string values print as `2026.12.31 at 11:20:36` in the zone passed in. The meta itself is not changed.
+- `populateJobMetaIfNeeded( card, meta, appTimezone )` fills the card's `.job-meta-json` on the first call, removes `hidden`, and remembers that element.
 
 ## How the parts work together
 The pane's card-header click handler and `reopenExpandedCards` call `populateJobMetaIfNeeded`. It runs `safeStringifyMeta`, which checks `estimateSize` first and so avoids a large `JSON.stringify`. Boot calls `configureMetaDisplayCap` once with the server config it fetches at startup.

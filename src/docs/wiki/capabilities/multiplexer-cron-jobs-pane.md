@@ -20,7 +20,7 @@ The words a job's on/off switch shows in the multiplexer's jobs list. The Schedu
 - `cronStateText` is the word on, off or unknown.
 - `cronReadsText` says when the job reads its switch, at each run or every tick.
 - `cronInsideText` notes a job that runs inside another job's tick, when that other job is off.
-- `cronChangedText` is who flipped the switch and when, or `not reported`. The switch words live in `shared/job-format.js`, which both clients read.
+- `cronChangedText` is who flipped the switch and when, in the app timezone, or `not reported`. The switch words live in `shared/job-format.js`, which both clients read.
 - `cronFlipFailureText` turns a refused flip into one sentence for the row. It uses `refusalDetail` to take the server's `detail`. `refusalDetail` cuts the body out of the `ApiError` message and hands it to `apiErrorDetail` ([[web-client-auth-and-api]]). The Run now refusal text in [[web-client-jobs-pane]] uses it too.
 
 ## Turning a job off

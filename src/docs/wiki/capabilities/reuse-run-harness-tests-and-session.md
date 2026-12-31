@@ -2,7 +2,7 @@
 capability: reuse-run-harness-tests-and-session
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins: [
-  lupin_mcp.reuse_harness.acceptance.Acceptance@394dd0c537, lupin_mcp.reuse_harness.acceptance.Acceptance.run@54eb8e0275, lupin_mcp.reuse_harness.session.events_of@121a323880,
+  lupin_mcp.reuse_harness.acceptance.Acceptance@86be329e96, lupin_mcp.reuse_harness.acceptance.Acceptance.run@54eb8e0275, lupin_mcp.reuse_harness.session.events_of@121a323880,
   lupin_mcp.reuse_harness.session.blocks_of@e8adeb7fdd, lupin_mcp.reuse_harness.session.init_of@2a5948dc75, lupin_mcp.reuse_harness.session.surface_listed@0ce85043be,
   lupin_mcp.reuse_harness.session.surface_answered@2072ae9a48, lupin_mcp.reuse_harness.session.Sessions@6d32810076, lupin_mcp.reuse_harness.session.Sessions.bind@8cb4a647b1,
   lupin_mcp.reuse_harness.session.Sessions.probe@abb1fed41e, lupin_mcp.reuse_harness.session.Sessions.work@9c1a1c2f78, lupin_mcp.reuse_harness.session.answer_failure@deabc60e16,
@@ -20,7 +20,7 @@ Named gap: no real `claude` command has been started. The deny rules and the hoo
 - `run` runs the frozen tests from the run's tree against the run's server. The URL and the sender key are in the environment.
 - `run` and every session set `LUPIN_ROOT` and `PYTHONPATH` to the run's tree. Inherited values would point back at the tree the harness runs from, which the pytest guard refuses.
 - Before each run it compares the whole tree with the start commit (`refs/worktree/start`): tracked, untracked and committed changes. Any change outside `src/lupin_app/static` and `notes/` is `TESTS_TAMPERED`.
-- The start commit must exist, be a child of the frozen commit, and delete only client files and the arm's removals.
+- The start commit must exist and have no parent, and `refs/worktree/frozen` must name the frozen commit. It may delete only client files, the arm's removals and the files `refs/worktree/removed` lists.
 - A file hidden from git by an assume-unchanged or skip-worktree flag is refused. Ignored files are not examined.
 - A test passes only if every case of it passed. A skip, an error, a missing case or an unreadable report is not a pass.
 - Pytest that did not finish is `TESTS_NOT_RUN`, never a set of failures.

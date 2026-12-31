@@ -2,7 +2,7 @@
 capability: web-client-transport-and-auth
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - src.lupin_app.static.js.multiplexer.boot.bootMultiplexer@5413947a9e
+  - src.lupin_app.static.js.multiplexer.boot.bootMultiplexer@b35a82c9b6
   - src.lupin_app.static.js.multiplexer.transport.QueueTransport.BaseTransportImpl@4dbdfcc502
   - src.lupin_app.static.js.multiplexer.transport.AudioTransport.AudioTransportImpl@d1b1059f08
   - src.lupin_app.static.js.multiplexer.transport.ConnectionStateMachine.ConnectionStateMachineImpl@87cd2fa536
@@ -12,7 +12,7 @@ pins:
 ---
 # Web client: transport and auth
 
-The multiplexer page opens two WebSockets, keeps a refreshable login token, and republishes every frame on one in-page event bus. `bootMultiplexer` wires it, and hands the server zone from `/api/config/client` to the renderers and stores. Without it, times show labelled UTC and the console logs an error. Stores are in [[web-client-stores]]; the server side is [[websocket-events]] and [[auth-and-accounts]].
+The multiplexer page opens two WebSockets, keeps a refreshable login token, and republishes every frame on one in-page event bus. `bootMultiplexer` wires it, and hands the server zone from `/api/config/client` to the renderers and stores. Without it, times show labelled UTC and the console logs an error. No clock is drawn while the config answer is awaited. Stores are in [[web-client-stores]]; the server side is [[websocket-events]] and [[auth-and-accounts]].
 
 ## What it does
 - `bootMultiplexer` also mounts the Scheduled Jobs pane into `#cron-jobs-pane` and throws if that element is missing. It sends a visitor with no access token to `/app/auth/login`. Otherwise it builds the transports with `createTransports` and starts them last, queue first. It also asks `/api/notifications/awaiting-response` for response cards filed while the page was closed and adds them to the action-required store. It gives the action-required renderer the prediction vote store, which mounts the thumbs controls on a card's hint. It gives the reading pane the holding-area store as the sender behind one-click approve links ([[task-approve-link]]). The pane also gets a row reader built on the api client (`taskReaderFor`) and the abstract tooltip for the 📋 ticket link. It mounts the Background Jobs pane ([[web-client-jobs-pane]]) on `#background-jobs-pane` and throws if that element is missing. It passes `createContextForecastFetcher( apiClient, stores.actionRequired )` to the Action Required renderer, so a fold opened after the Haiku forecast finished reads it from the server. It mounts the fleet map ([[web-client-fleet-map]]) and repaints the task panes once the client config gives the app zone.

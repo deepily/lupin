@@ -2,7 +2,7 @@
 capability: web-client-jobs-format
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - src.lupin_app.static.js.shared.job-format.formatWhen@1fa0e860ff
+  - src.lupin_app.static.js.shared.job-format.formatWhen@3ef81f2531
   - src.lupin_app.static.js.shared.job-format.formatCount@0f06de0c7a
   - src.lupin_app.static.js.shared.job-format.trendArrow@10cd6b6c71
   - src.lupin_app.static.js.multiplexer.jobs.jobsFormat.attemptTime@4777664e07

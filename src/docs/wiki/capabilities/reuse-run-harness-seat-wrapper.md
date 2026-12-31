@@ -5,7 +5,7 @@ pins:
   - lupin_mcp.reuse_harness.seat_wrapper.main@1350d93e36
   - lupin_mcp.reuse_harness.seat_wrapper.Refused@b8d2a43698
   - lupin_mcp.reuse_harness.seat_wrapper.NotBuilt@43e0ce11a7
-  - lupin_mcp.reuse_harness.seat_wrapper.put_start@9f379cb51a
+  - lupin_mcp.reuse_harness.seat_wrapper.put_start@51c820e0a0
   - lupin_mcp.reuse_harness.seat_wrapper.commits@4b8632e962
   - lupin_mcp.reuse_harness.seat_wrapper.transcript@05dc1f2a31
   - lupin_mcp.reuse_harness.seat_wrapper.find_transcript@1c6c4b65cd
@@ -28,7 +28,7 @@ pins:
 - `Refused` and `NotBuilt` are its two errors. The checks behind each verb are on [[reuse-run-harness-seat-wrapper-checks]].
 
 ## The verbs
-- `put_start` makes the run's tree from a git bundle, and refuses when the run already has one. `commits` writes the run branch out as a bundle. `transcript` writes one session's transcript; `find_transcript` picks the file.
+- `put_start` makes the run's tree from a git bundle, and refuses when the run already has one. It also refuses when the account can read records of an earlier lookup (`check_no_records`). `commits` writes the run branch out as a bundle. `transcript` writes one session's transcript; `find_transcript` picks the file.
 - `usage` writes one session's token totals, counted once per reply by `total_usage`. It ends itself after 60 seconds.
 - `build` builds the client from its lockfile on a copy. It returns a tar of what changed, found by size and time. A failed step raises `NotBuilt` with the last 1500 bytes of its output.
 - `test` runs the acceptance tests on a fresh copy, with an empty home folder and a cleared environment.
