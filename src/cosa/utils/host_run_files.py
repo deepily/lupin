@@ -190,7 +190,7 @@ def write_heartbeat( status_dir, now, runs, held, models, start_reds ):
     Say that the watcher is up and what it sees.
 
     Requires:
-        - runs are the run ids whose unit is active; held are the names of the hold files
+        - runs are the run ids whose unit or cleanup unit is active; held are the names of the hold files
         - models and start_reds are what a start request may name
     """
     write_json_atomic( os.path.join( status_dir, HEARTBEAT_NAME ),

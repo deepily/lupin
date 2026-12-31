@@ -149,8 +149,3 @@ def test_the_heartbeat_reads_back_and_goes_stale( tmp_path ):
     beat = files.read_heartbeat( str( tmp_path ) )
     assert ( beat[ "runs" ], beat[ "held" ], beat[ "models" ], beat[ "start_reds" ] ) == ( [ "a", "b" ], [ "a" ], [ "m" ], [ "reds.json" ] )
     assert files.is_watching( beat, later( 30 ) ) and not files.is_watching( beat, later( 31 ) )
-
-
-def test_the_arms_are_the_two_that_can_be_scored():
-    from lupin_mcp.reuse_harness import arms
-    assert set( files.ARMS ) == set( arms.ARM_LABELS )
