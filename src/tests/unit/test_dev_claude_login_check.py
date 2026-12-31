@@ -170,8 +170,8 @@ def test_a_healthy_bounce_with_an_expired_login_warns_with_the_remedy_and_still_
     done = _bounce( tmp_path, expires=EXPIRED )
     assert done.returncode == 0, done.stdout + done.stderr
     assert "bounced lupin-rest-dev" in done.stdout
-    # The bounce fixture names a tree with no code in it, so the time keeps its raw UTC form.
-    raw = datetime.datetime.fromtimestamp( EXPIRED / 1000, datetime.timezone.utc ).isoformat()
+    # The bounce fixture names a tree with no code in it, so the time is shown in UTC and says so.
+    raw = datetime.datetime.fromtimestamp( EXPIRED / 1000, datetime.timezone.utc ).strftime( "%Y.%m.%d at %H:%M:%S UTC" )
     assert "claude login in lupin-rest-dev expired" in done.stderr and raw in done.stderr
     assert "docker exec -it lupin-rest-dev claude /login" in done.stderr
 

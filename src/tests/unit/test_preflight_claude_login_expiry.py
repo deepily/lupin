@@ -51,6 +51,11 @@ def test_a_past_expiry_is_expired_and_names_the_date():
     assert status == "expired" and detail == _iso( EXPIRED )
 
 
+def test_without_a_project_root_the_time_is_utc_and_says_so( monkeypatch ):
+    monkeypatch.delenv( "LUPIN_ROOT", raising=False )
+    assert _helper()._iso( EXPIRED ) == "2026.08.27 at 05:34:19 UTC"
+
+
 def test_an_expiry_equal_to_now_is_expired():
     assert _helper().classify( str( NOW_MS ), NOW_MS )[ 0 ] == "expired"
 

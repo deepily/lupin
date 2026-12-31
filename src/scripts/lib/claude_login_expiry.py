@@ -27,18 +27,20 @@ def _iso( milliseconds ):
 
     Ensures:
         - returns "YYYY.MM.DD at HH:MM:SS" in the app timezone when LUPIN_ROOT and the configuration can be read
-        - otherwise returns the instant as ISO 8601 UTC with an explicit offset
+        - otherwise returns "YYYY.MM.DD at HH:MM:SS UTC"
     """
     moment = datetime.datetime.fromtimestamp( milliseconds / 1000, datetime.timezone.utc )
+    in_utc = moment.strftime( "%Y.%m.%d at %H:%M:%S UTC" )
     root   = os.environ.get( "LUPIN_ROOT" )
-    if root is None: return moment.isoformat()
+    if root is None: return in_utc
     source = os.path.join( root, "src" )
     if source not in sys.path: sys.path.insert( 0, source )
     try:
         from cosa.config.app_timezone import format_app_time
     except ImportError:
-        return moment.isoformat()
-    return format_app_time( moment )
+        return in_utc
+    shown = format_app_time( moment )
+    return in_utc if shown == moment.isoformat() else shown    # the helper gives the ISO form back when it cannot read the zone
 
 
 def classify( raw, now_ms, refresh_len="" ):
