@@ -280,6 +280,81 @@ class ProcessExplainerJob( AgenticJobBase ):
         with tempfile.TemporaryDirectory( prefix="explainer-dry-run-" ) as scratch:
             return self.check_fn( copy, repos, scratch, agy_bin=sys.executable, runner=_stand_in_judge( count ), sleep=lambda seconds: None, on_step=self._on_step )
 
+    async def _draw_checked( self, judging, early, scenes, link, run_id ):
+        """
+        Draw the preview after the checks, or beside them when only typed words changed.
+
+        Requires:
+            - judging is the running _check, and early is what may_draw_first answered
+
+        Ensures:
+            - returns the sentence the run ends with, the stage recorded
+            - when early, run.json says checks_pending until the checks have ended, and the stage is ready once drawn
+
+        Raises:
+            - RuntimeError when the judge could not check the narration; ComposeError or ScriptError when the drawing fails
+        """
+        if not early:
+            ended = await self._settle_check( judging, scenes, link, run_id, drawn=False )
+            if ended is not None: return ended
+        self._hold()
+        if self.dry_run:
+            self._set_stage( runs.DRY_RUN, "a dry run draws nothing" )
+            self.artifacts[ "abstract" ] = f"{link}\n\nDry run: the quotes were checked, a stand-in judge passed every line, and nothing was drawn. This run can never be narrated."
+            return f"The dry run of {scenes[ 'title' ]} walked the whole path. Nothing was drawn."
+        if self._cancel_requested:
+            self._set_stage( runs.CANCELLED, "cancelled after the checks" )
+            return f"The explainer preview was cancelled after the checks. Run {run_id} keeps the checks; nothing was drawn."
+        self._set_stage( runs.DRAWING, checks_pending=early )
+        narrator = narrator_of( scenes )   # the voice the preview is about to be timed for
+        await self._say( "Only typed words changed, so the preview is drawn while the checks run." if early else "The checks passed. Drawing the preview." )
+        made = await asyncio.to_thread( self.video_fn, scenes, PacingVoice(), self._directory / PREVIEW_NAME, self._on_voiced, self._on_progress, self._should_stop )
+        if made is None:
+            self._set_stage( runs.CANCELLED, "cancelled during the drawing", checks_pending=False )
+            return f"The explainer preview was cancelled during the drawing. Run {run_id} keeps the {'scene file' if early else 'checks'}; no preview was made."
+        self._write_charts( scenes, made[ "times" ] )
+        title_seconds = required_non_negative_float( TITLE_KEY ) if scenes.get( "title_card" ) and not read_opening( scenes ) else 0.0   # an opening is in the times
+        closing       = required_non_negative_float( CLOSING_KEY ) if scenes.get( "closing_card" ) else 0.0
+        seconds       = round( title_seconds + made[ "times" ][ -1 ][ "end" ] + closing, 2 )
+        folders.write_title( self._directory, scenes[ "title" ] )
+        self._set_stage( runs.READY, times=made[ "times" ], title_seconds=title_seconds, seconds=seconds, narrator=narrator, checks_pending=early )
+        if early:
+            await self._say( "The preview can be watched. The checks are still running." )
+            ended = await self._settle_check( judging, scenes, link, run_id, drawn=True )
+            if ended is not None: return ended
+            self._set_stage( runs.READY, checks_pending=False )
+        self.artifacts[ "video_path" ] = f"{folders.DEMO_DIR.removeprefix( 'io/' )}/{folders.relative_name( self._directory )}/{PREVIEW_NAME}"
+        self.artifacts[ "abstract" ]   = f"{link}\n\nThe preview runs {seconds:.0f} seconds; the target is {scenes[ 'target_seconds' ]}. Run {run_id}, from {self.source}."
+        return f"The preview of {scenes[ 'title' ]} is ready. It runs {seconds:.0f} seconds, in {len( scenes[ 'scenes' ] )} scenes."
+
+    async def _settle_check( self, judging, scenes, link, run_id, drawn ):
+        """
+        Wait for the checks, and end the run when they stop it.
+
+        Requires:
+            - judging is the running _check, and drawn says whether a preview was already written
+
+        Ensures:
+            - returns None when the checks passed, else the sentence the run ends with, the stage recorded
+
+        Raises:
+            - RuntimeError when the judge could not check the narration
+        """
+        kept = "the preview already drawn cannot be narrated" if drawn else "nothing was drawn"
+        try:
+            await judging
+        except _Cancelled:
+            self._set_stage( runs.CANCELLED, "cancelled during the checks", checks_pending=False )
+            return f"The explainer preview was cancelled during the checks. Run {run_id} keeps the scene file; {kept}."
+        except checking.ChecksFailed as failure:
+            faults = str( failure )
+            if failure.checks[ "result" ] == checking.REFUSED:
+                self._set_stage( runs.REFUSED, faults, checks_pending=False )
+                self.artifacts[ "abstract" ] = f"{link}\n\nThe checks refused the narration, so {kept}.\n\n{faults}"
+                return f"The preview of {scenes[ 'title' ]} was refused by its checks, so {kept}. The faults are on the card."
+            raise RuntimeError( f"The judge could not check the narration, so {kept}. {faults}" ) from failure
+        return None
+
     def _write_charts( self, scenes, times ):
         """Write each scene's still, as SVG, and its Mermaid text beside the preview."""
         for number, ( time_of, text ) in enumerate( zip( times, write_mermaid( scenes ), strict=True ), start=1 ):
@@ -375,42 +450,13 @@ class ProcessExplainerJob( AgenticJobBase ):
                 copy = self._directory / runs.SCENES_NAME
             scenes = load_scenes( copy, repos )
             await self._say( "Checking the quotes and the narration of the explainer." )
+            early = not self.dry_run and checking.may_draw_first( copy, repos, self._directory )
+            judging = asyncio.ensure_future( asyncio.to_thread( self._check, copy, repos ) )
             try:
-                await asyncio.to_thread( self._check, copy, repos )
-            except _Cancelled:
-                self._set_stage( runs.CANCELLED, "cancelled during the checks" )
-                return f"The explainer preview was cancelled during the checks. Run {run_id} keeps the scene file; nothing was drawn."
-            except checking.ChecksFailed as failure:
-                faults = str( failure )
-                if failure.checks[ "result" ] == checking.REFUSED:
-                    self._set_stage( runs.REFUSED, faults )
-                    self.artifacts[ "abstract" ] = f"{link}\n\nThe checks refused the narration, so nothing was drawn.\n\n{faults}"
-                    return f"The preview of {scenes[ 'title' ]} was refused by its checks, so nothing was drawn. The faults are on the card."
-                raise RuntimeError( f"The judge could not check the narration, so nothing was drawn. {faults}" ) from failure
-            self._hold()
-            if self.dry_run:
-                self._set_stage( runs.DRY_RUN, "a dry run draws nothing" )
-                self.artifacts[ "abstract" ] = f"{link}\n\nDry run: the quotes were checked, a stand-in judge passed every line, and nothing was drawn. This run can never be narrated."
-                return f"The dry run of {scenes[ 'title' ]} walked the whole path. Nothing was drawn."
-            if self._cancel_requested:
-                self._set_stage( runs.CANCELLED, "cancelled after the checks" )
-                return f"The explainer preview was cancelled after the checks. Run {run_id} keeps the checks; nothing was drawn."
-            self._set_stage( runs.DRAWING )
-            narrator = narrator_of( scenes )   # the voice the preview is about to be timed for
-            await self._say( "The checks passed. Drawing the preview." )
-            made = await asyncio.to_thread( self.video_fn, scenes, PacingVoice(), self._directory / PREVIEW_NAME, self._on_voiced, self._on_progress, self._should_stop )
-            if made is None:
-                self._set_stage( runs.CANCELLED, "cancelled during the drawing" )
-                return f"The explainer preview was cancelled during the drawing. Run {run_id} keeps the checks; no preview was made."
-            self._write_charts( scenes, made[ "times" ] )
-            title_seconds = required_non_negative_float( TITLE_KEY ) if scenes.get( "title_card" ) and not read_opening( scenes ) else 0.0   # an opening is in the times
-            closing       = required_non_negative_float( CLOSING_KEY ) if scenes.get( "closing_card" ) else 0.0
-            seconds       = round( title_seconds + made[ "times" ][ -1 ][ "end" ] + closing, 2 )
-            self._set_stage( runs.READY, times=made[ "times" ], title_seconds=title_seconds, seconds=seconds, narrator=narrator )
-            folders.write_title( self._directory, scenes[ "title" ] )
-            self.artifacts[ "video_path" ] = f"{folders.DEMO_DIR.removeprefix( 'io/' )}/{folders.relative_name( self._directory )}/{PREVIEW_NAME}"
-            self.artifacts[ "abstract" ]   = f"{link}\n\nThe preview runs {seconds:.0f} seconds; the target is {scenes[ 'target_seconds' ]}. Run {run_id}, from {self.source}."
-            return f"The preview of {scenes[ 'title' ]} is ready. It runs {seconds:.0f} seconds, in {len( scenes[ 'scenes' ] )} scenes."
+                return await self._draw_checked( judging, early, scenes, link, run_id )
+            finally:
+                if not judging.done(): await asyncio.wait( [ judging ] )   # no check may write into a folder given back
+                judging.exception()
         except Exception as failure:
             if isinstance( failure, ClaimLost ): runs.record_claim_lost( self._directory, self.id_hash, str( failure ) )
             self._set_stage( runs.FAILED, describe_failure( failure ) )

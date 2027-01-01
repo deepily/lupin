@@ -99,6 +99,7 @@ class FakePage:
     """A page that takes pictures without a browser: as many colours as there are drawings."""
 
     def __init__( self ): self.shown = []
+    context = SimpleNamespace( browser=SimpleNamespace( version="1" ) )
 
     def evaluate( self, script, svg ): self.shown.append( svg )
 
@@ -607,3 +608,73 @@ def test_the_real_recorder_puts_both_opening_screens_in_the_frames( tmp_path ):
     for place, frame in enumerate( frames ):
         gaps = [ distance( frame, picture ) for picture in pictures ]
         assert all( gaps[ place ] * 3 < gap for other, gap in enumerate( gaps ) if other != place ), gaps
+
+
+# ---------------------------------------------------------------- one piece of video per scene
+
+def kept( folder, data=None, times=TIMES ):
+    folder.mkdir( exist_ok=True )
+    return mod.record_video( CHART if data is None else data, times, folder / mod.DRAWN_NAME, lambda *_: None, lambda: False, pieces=folder / "pieces" )
+
+
+def prints_of( video ):
+    return subprocess.run( [ "ffmpeg", "-loglevel", "error", "-i", str( video ), "-f", "framemd5", "-" ], capture_output=True, text=True, check=True ).stdout
+
+
+def names_of( folder ): return sorted( path.name for path in ( folder / "pieces" ).iterdir() )
+
+
+def test_a_partial_rebuild_draws_one_scene_and_gives_the_frames_of_a_full_one( tmp_path ):
+    changed = { **CHART, "scenes": [ *CHART[ "scenes" ][ :2 ], scene( "still", "a" ) ] }
+    first   = kept( tmp_path / "part" )
+    before  = names_of( tmp_path / "part" )
+    part    = kept( tmp_path / "part", changed )
+    full    = kept( tmp_path / "full", changed )
+    assert first[ "frames" ] == part[ "frames" ] == full[ "frames" ] == 60
+    assert 0 < part[ "drawn" ] < full[ "drawn" ]
+    assert prints_of( tmp_path / "part" / mod.DRAWN_NAME ) == prints_of( tmp_path / "full" / mod.DRAWN_NAME )
+    assert len( before ) == 3 and len( set( before ) & set( names_of( tmp_path / "part" ) ) ) == 2 and len( names_of( tmp_path / "part" ) ) == 3
+    assert probe( tmp_path / "part" / mod.DRAWN_NAME, "nb_read_frames" ) == { "nb_read_frames": "60" }
+
+
+def test_nothing_changed_draws_nothing( tmp_path ):
+    kept( tmp_path )
+    before = prints_of( tmp_path / mod.DRAWN_NAME )
+    assert kept( tmp_path ) == { "frames": 60, "drawn": 0 } and prints_of( tmp_path / mod.DRAWN_NAME ) == before
+
+
+def test_a_piece_is_named_by_the_tools_the_drawings_and_their_number():
+    names = [ mod._name_piece( "tools", [ "a", "b" ] ), mod._name_piece( "other", [ "a", "b" ] ), mod._name_piece( "tools", [ "a", "c" ] ), mod._name_piece( "tools", [ "a", "b", "b" ] ) ]
+    assert len( set( names ) ) == 4 and names[ 0 ] == mod._name_piece( "tools", [ "a", "b" ] )
+
+
+def test_the_tools_name_the_browser_ffmpeg_and_its_settings( monkeypatch ):
+    told = json.loads( mod._read_tools( FakePage() ) )
+    assert told[ 0 ] == "1" and told[ 1 ].startswith( "ffmpeg version" ) and told[ 2 ] == mod.ENCODE and told[ 3: ] == [ mod.SHOW_SVG, WIDTH, HEIGHT ]
+    monkeypatch.setenv( "PATH", "/nowhere" )
+    with pytest.raises( compose.ComposeError, match="^ffmpeg did not start: " ): mod._read_tools( FakePage() )
+
+
+def test_pieces_that_cannot_be_joined_say_why( tmp_path ):
+    ( tmp_path / "broken.mp4" ).write_bytes( b"no video" )
+    with pytest.raises( compose.ComposeError, match="^The pieces of the video could not be joined: .+" ): mod._join_pieces( [ tmp_path / "broken.mp4" ], tmp_path )
+
+
+def test_each_piece_is_encoded_once_and_a_kept_one_still_counts_its_frames( tmp_path, fake_page ):
+    told = []
+    kept( tmp_path )
+    result = mod.record_video( CHART, TIMES, tmp_path / mod.DRAWN_NAME, lambda *call: told.append( call ), lambda: False, pieces=tmp_path / "pieces" )
+    assert result == { "frames": 60, "drawn": 0 } and [ call[ :2 ] for call in told ] == [ ( 1, 3 ), ( 2, 3 ), ( 2, 3 ), ( 3, 3 ), ( 3, 3 ) ]
+
+
+def test_a_stop_is_seen_while_kept_pieces_are_counted( tmp_path, fake_page ):
+    kept( tmp_path )
+    before = ( tmp_path / mod.DRAWN_NAME ).stat().st_mtime_ns
+    assert mod.record_video( CHART, TIMES, tmp_path / mod.DRAWN_NAME, lambda *_: None, lambda: True, pieces=tmp_path / "pieces" ) is None
+    assert ( tmp_path / mod.DRAWN_NAME ).stat().st_mtime_ns == before and len( names_of( tmp_path ) ) == 3
+
+
+def test_a_page_that_cannot_take_a_picture_names_the_time( clean, fake_page ):
+    def refuses(): raise RuntimeError( "no film" )
+    fake_page.screenshot = refuses
+    with pytest.raises( compose.ComposeError, match=r"^The drawing stopped at 0\.00 s: no film$" ): record( clean )

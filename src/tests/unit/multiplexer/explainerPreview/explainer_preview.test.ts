@@ -13,7 +13,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { ApiError } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import type { ApiClient } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import {
-  VIEW_URL, SUBMIT_URL, FRAMES_URL, ACCEPT_URL, NARRATE_URL, VIEWER_URL, POLL_MS, IDS,
+  VIEW_URL, SUBMIT_URL, FRAMES_URL, ACCEPT_URL, NARRATE_URL, RELISTEN_URL, VIEWER_URL, POLL_MS, IDS,
   notesText, narrateWords, stageText, verdictText, canAccept, lineAt, videoChoice, playingWords, spanOf, refusalOf, videoLoader, bindExplainerPreview, loadTimeFormatter,
 } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 import type { LineView, RunView, PreviewWindowLike } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
@@ -143,7 +143,7 @@ function buildPage(): void {
     <p id="${IDS.playing}" hidden></p><video id="${IDS.video}" hidden></video><button id="${IDS.switch}" hidden></button><p id="${IDS.length}"></p>
     <div id="${IDS.leftOver}"></div><div id="${IDS.tabs}" role="tablist"></div><div id="${IDS.opening}"></div><div id="${IDS.scenes}"></div><div id="${IDS.notePlace}"></div>
     <div id="${IDS.doubts}" hidden></div><div id="${IDS.narrate}" hidden></div>
-    <button id="${IDS.submit}" disabled>Submit</button><p id="${IDS.notesState}" hidden></p>`;
+    <button id="${IDS.submit}" disabled>Submit</button><button id="${IDS.relisten}" hidden></button><p id="${IDS.notesState}" hidden></p>`;
 }
 beforeEach( buildPage );
 
@@ -1991,4 +1991,90 @@ test( "the tabs choose the opening only when there is no scene", () => {
   assert.equal( strip.firstElementChild!.getAttribute( "aria-selected" ), "true" );
   tabSet.render( [] );
   assert.equal( strip.childElementCount, 0 );
+} );
+
+// ---- stop to listen: a changed pause on a narrated video
+
+const relistenable = ( over: Partial<RunView> = {} ): RunView => carded( { can_relisten: true, narrated: true, may_narrate: false, ...over } );
+const hear         = (): HTMLButtonElement => $( IDS.relisten ) as HTMLButtonElement;
+const pauseOf      = ( scene: string ): HTMLInputElement => all( "explainer-pause" ).find( ( one ) => one.dataset.scene === scene ) as HTMLInputElement;
+const setPause     = ( scene: string, seconds: string ): void => { pauseOf( scene ).value = seconds; pauseOf( scene ).dispatchEvent( new Event( "input" ) ); };
+const posts        = ( net: ReturnType<typeof fakeApi> ): Call[] => net.calls.filter( ( one ) => one.method === "POST" );
+
+test( "Hear the new pause is offered only on a run that can relisten, and only when nothing but pauses is unsent", async () => {
+  const without = await reload( carded( { narrated: true } ) );
+  setPause( "a", "3" );
+  assert.equal( hear().hidden, true );
+  await without.page.relisten();
+  assert.equal( posts( without.net ).length, 0 );
+
+  await reload( relistenable() );
+  assert.equal( hear().hidden, false, "a pause typed before a reload is still unsent" );
+  setPause( "a", "" );
+  assert.equal( hear().hidden, true );
+  setPause( "a", "3" );
+  assert.deepEqual( [ hear().hidden, hear().disabled ], [ false, false ] );
+  for ( const [ other, back ] of [ [ box( 0 ), box( 0 ).value ], [ note( 0 ), "" ], [ field( "topic" ), "Why two taps." ] ] as Array<[ HTMLTextAreaElement, string ]> ) {
+    type( other, "Changed." );
+    assert.equal( hear().hidden, true, other.dataset.testid );
+    type( other, back );
+    assert.equal( hear().hidden, false, other.dataset.testid );
+  }
+  ( all( "explainer-scene-right" )[ 0 ] as HTMLButtonElement ).click();
+  assert.equal( hear().hidden, true );
+} );
+
+test( "Hear the new pause sends only the changed pauses, an emptied one as null, and never touches the words", async () => {
+  const withPause = relistenable();
+  withPause.scenes[ 1 ]!.pause = 2;
+  const { page, net } = await reload( withPause, { job_id: "j", status: "waiting", queue_position: 1 }, relistenable( { stage: "relistening", busy: true } ) );
+  setPause( "a", "2.5" );
+  setPause( "b", "" );
+  hear().click();
+  await flush();
+  assert.deepEqual( posts( net ).map( ( one ) => [ one.path.split( "?" )[ 0 ], one.body ] ), [ [ RELISTEN_URL, { scenes_sha256: SHA, pauses: { a: 2.5, b: null } } ] ] );
+  assert.match( $( IDS.message ).textContent!, /speech already bought/ );
+  assert.equal( $( IDS.stage ).textContent, "Drawing the narrated video again with your new pause. No speech is bought." );
+  assert.equal( held().live[ "pause/a/" ], undefined );
+  await page.relisten();   // nothing is unsent now, so nothing more leaves the page
+  assert.equal( posts( net ).length, 1 );
+} );
+
+test( "a relisten the queue did not take can be pressed again, and stays offered after a reload", async () => {
+  const words  = "The pauses were saved, but the narration could not be queued. Press Hear the new pause again.";
+  const saved  = relistenable( { narrated: false, stage: "failed" } );
+  saved.scenes[ 0 ]!.pause = 4;
+  const { net } = await reload( relistenable(), answer( 502, RELISTEN_URL, { code: "queue_failed", message: words } ), saved,
+                               { job_id: "j", status: "waiting", queue_position: 1 }, saved );
+  setPause( "a", "4" );
+  hear().click();
+  await flush();
+  assert.deepEqual( [ $( IDS.message ).textContent, pauseOf( "a" ).value, hear().hidden, hear().disabled ], [ words, "4", false, false ] );
+  hear().click();
+  await flush();
+  assert.deepEqual( posts( net )[ 1 ]!.body, { scenes_sha256: SHA, pauses: {} } );
+  await reload( saved );
+  assert.equal( hear().hidden, false );
+  type( box( 0 ), "Changed." );
+  assert.equal( hear().hidden, true );
+} );
+
+test( "a refused relisten says the server's sentence and keeps the typed pause", async () => {
+  const refused = answer( 409, RELISTEN_URL, { code: "would_buy", message: "Some speech would have to be bought, so nothing was changed." } );
+  const { net } = await reload( relistenable(), refused );
+  setPause( "a", "4" );
+  hear().click();
+  await flush();
+  assert.equal( $( IDS.message ).textContent, "Some speech would have to be bought, so nothing was changed." );
+  assert.deepEqual( [ pauseOf( "a" ).value, hear().hidden, hear().disabled, posts( net ).length ], [ "4", false, false, 1 ] );
+} );
+
+test( "a half-typed pause beside a changed one holds the relisten back", async () => {
+  const { net } = await reload( relistenable() );
+  setPause( "a", "4" );
+  Object.defineProperty( pauseOf( "b" ), "validity", { value: { badInput: true }, configurable: true } );
+  hear().click();
+  await flush();
+  assert.match( $( IDS.message ).textContent!, /The pause of the scene b is not a number/ );
+  assert.equal( posts( net ).length, 0 );
 } );

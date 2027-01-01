@@ -128,6 +128,30 @@ def apply_submission( data, shown, dropped, person, repos, narrator, title_card=
     return _check_result( result, refusals, repos )
 
 
+def apply_pauses( data, pauses, repos ):
+    """
+    Put changed pauses into a copy of a scene file's data, and nothing else.
+
+    Requires:
+        - data is a scene file's data, as load_scenes returned it; repos is as check_scenes takes it
+        - pauses maps a scene's name to its new pause in seconds, or None for the default
+
+    Ensures:
+        - returns a new data, and data is left as it was; a pause of None is left out of the file
+
+    Raises:
+        - ValueError( NOT_AS_SHOWN ) for a name that is no scene
+        - EditsRefused naming each scene whose pause check_scenes refuses
+    """
+    if set( pauses ) - { scene[ "name" ] for scene in data[ "scenes" ] }: raise ValueError( NOT_AS_SHOWN )
+    result = copy.deepcopy( data )
+    for scene in result[ "scenes" ]:
+        if scene[ "name" ] not in pauses: continue
+        if pauses[ scene[ "name" ] ] is None: scene.pop( "pause", None )
+        else: scene[ "pause" ] = pauses[ scene[ "name" ] ]
+    return _check_result( result, [], repos )
+
+
 def list_typed( before, after, person ):
     """
     List what a submit typed: each sentence and key point newly under the person's name.

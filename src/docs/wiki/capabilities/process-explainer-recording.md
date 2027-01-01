@@ -5,7 +5,7 @@ pins:
   - cosa.agents.process_explainer.mermaid.write_mermaid@1c919ca066
   - cosa.agents.process_explainer.record.check_browser@06f331a8ca
   - cosa.agents.process_explainer.record.write_stills@8485c8446b
-  - cosa.agents.process_explainer.record.record_video@5d1bbc7bb5
+  - cosa.agents.process_explainer.record.record_video@2896ee9a27
   - cosa.agents.process_explainer.record.descendants_of@1988f575fb
   - cosa.agents.process_explainer.record.process_alive@8b426698d6
 ---

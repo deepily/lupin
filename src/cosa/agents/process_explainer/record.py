@@ -7,6 +7,9 @@ Headless Chromium turns each drawing into a picture, and ffmpeg makes the pictur
 
 import contextlib
 import fcntl
+import hashlib
+import itertools
+import json
 import os
 import shutil
 import signal
@@ -49,13 +52,14 @@ ENCODE = [ "ffmpeg", "-y", "-loglevel", "error", "-xerror", "-f", "image2pipe", 
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-threads", "4", "-movflags", "+faststart" ]
 
 
-def record_video( scenes, times, output_path, on_progress, should_stop, opening=None ):
+def record_video( scenes, times, output_path, on_progress, should_stop, opening=None, pieces=None ):
     """
     Draw every moment of the chart into a silent mp4.
 
     Requires:
         - scenes, times and opening are as draw takes them, and the last scene ends after 0
         - output_path is an .mp4 in a folder that exists, and not narrated.mp4, which would list it as narrated
+        - pieces is None, or a folder beside output_path that keeps one video per scene between recordings
         - on_progress takes ( scene, scene count, frame, frame count ), each counted from 1
         - should_stop takes nothing and says whether to stop
         - the caller runs it in a thread of its own, because Playwright refuses a thread with a running event loop
@@ -63,6 +67,9 @@ def record_video( scenes, times, output_path, on_progress, should_stop, opening=
     Ensures:
         - returns { "frames", "drawn" }: how many frames the video has, and how many of them had to be drawn
         - a frame that shows the same as the one before it is written again, not drawn again
+        - with pieces, the opening and each scene is a video of its own there, named by what decides its pixels: every
+          frame's drawing with its font, the browser, ffmpeg and its settings. One already there is used and not
+          drawn again, the video is the pieces joined without encoding them again, and the others are removed
         - the video lasts until the last scene ends, to one frame, and is 1920 by 1080 at FRAME_RATE, as compose() takes it
         - on_progress is called as each scene starts and once for each second of video
         - should_stop is asked before every frame and once at the end; a yes returns None
@@ -82,9 +89,8 @@ def record_video( scenes, times, output_path, on_progress, should_stop, opening=
     if output.suffix != ".mp4" or output.name == NARRATED_NAME: raise ComposeError( f"A silent video must end in .mp4 and not be {NARRATED_NAME}, got {output}" )
     draw( scenes, times, 0, opening )
     _remove_left_folders( output.parent )
-    with tempfile.TemporaryDirectory( dir=output.parent, prefix=WORK_START ) as work, _hold( work ), _start_encoder( work ) as encoder, \
-            _watch( encoder ) as deadline, _open_page( deadline ) as page:
-        result = _write_frames( scenes, times, page, encoder, work, on_progress, should_stop, deadline, opening )
+    with tempfile.TemporaryDirectory( dir=output.parent, prefix=WORK_START ) as work, _hold( work ), _watch( None ) as deadline, _open_page( deadline ) as page:
+        result = _write_frames( scenes, times, page, work, on_progress, should_stop, deadline, opening, pieces )
         if result is not None: ( Path( work ) / DRAWN_NAME ).replace( output )
     return result
 
@@ -140,39 +146,95 @@ def check_browser():
         deadline.renew()
 
 
-def _write_frames( scenes, times, page, encoder, work, on_progress, should_stop, deadline, opening ):
+def _write_frames( scenes, times, page, work, on_progress, should_stop, deadline, opening, pieces ):
     """
-    Give ffmpeg the picture of every frame, and wait until it has finished the video.
+    Draw every frame that has no kept piece, and wait until the video is whole.
 
     Requires:
-        - page is what _open_page gives, encoder what _start_encoder gives, and work the folder it works in
+        - page is what _open_page gives, and work the working folder
         - deadline is what _watch gives; it is renewed before each frame
         - the others are as record_video takes them
 
     Ensures:
-        - returns what record_video returns; the video is whole when that is not None
+        - returns what record_video returns; work/DRAWN_NAME is whole when that is not None
 
     Raises:
         - as record_video, for what happens after the start
     """
-    total  = max( round( times[ -1 ][ "end" ] * FRAME_RATE ), 1 )
-    before = shown = None
-    drawn  = 0
+    total = max( round( times[ -1 ][ "end" ] * FRAME_RATE ), 1 )
+    drawings, places = [], []
     for frame in range( total ):
-        t     = frame / FRAME_RATE
-        scene = max( sum( time[ "start" ] <= t for time in times ), 1 )
-        if should_stop(): return None
-        if scene != before or frame % FRAME_RATE == 0: on_progress( scene, len( times ), frame + 1, total )
-        before = scene
+        t = frame / FRAME_RATE
         deadline.renew()
         try:
-            svg = draw( scenes, times, t, opening )
-            if svg != shown:
-                page.evaluate( SHOW_SVG, svg )
-                picture = page.screenshot()
-                shown   = svg
-                drawn  += 1
-            encoder.stdin.write( picture )
+            drawings.append( draw( scenes, times, t, opening ) )
+        except Exception as error:   # whatever went wrong, the message must say when
+            raise ComposeError( f"The drawing stopped at {t:.2f} s: {deadline.reason or error}" ) from error
+        places.append( sum( time[ "start" ] <= t for time in times ) )
+    tools  = None if pieces is None else _read_tools( page )
+    before = None
+    used   = []
+    last   = { "drawing": None, "picture": None, "drawn": 0 }
+
+    def announce( frame ):
+        """Ask whether to stop, and say where the drawing is; returns False to stop."""
+        nonlocal before
+        scene = max( places[ frame ], 1 )
+        if should_stop(): return False
+        if scene != before or frame % FRAME_RATE == 0: on_progress( scene, len( times ), frame + 1, total )
+        before = scene
+        return True
+
+    parts = itertools.groupby( range( total ), key=lambda frame: 0 if pieces is None else places[ frame ] )
+    for _, group in parts:
+        frames = list( group )
+        target = None if pieces is None else Path( pieces ) / f"{_name_piece( tools, [ drawings[ frame ] for frame in frames ] )}.mp4"
+        if target is not None: used.append( target )
+        if target is not None and target.is_file():
+            whole = all( map( announce, frames ) )
+        else:
+            with _start_encoder( work ) as encoder:
+                deadline.encoder = encoder
+                whole = _fill_video( frames, drawings, last, page, encoder, work, announce, deadline )
+            deadline.encoder = None
+            if whole and target is not None:
+                target.parent.mkdir( exist_ok=True )
+                ( Path( work ) / DRAWN_NAME ).replace( target )
+        if not whole: return None
+    deadline.renew()   # joining, and closing the browser, are watched too
+    if should_stop(): return None
+    if pieces is not None:
+        _join_pieces( used, work )
+        for left in set( Path( pieces ).glob( "*.mp4" ) ) - set( used ): left.unlink()
+    return { "frames": total, "drawn": last[ "drawn" ] }
+
+
+def _fill_video( frames, drawings, last, page, encoder, work, announce, deadline ):
+    """
+    Give ffmpeg the picture of each frame of one video, and wait until it has finished.
+
+    Requires:
+        - frames are frame numbers, and drawings one drawing per frame of the whole video
+        - last holds the drawing and picture made last, and how many pictures were drawn; it is kept up to date
+        - announce takes a frame number and returns False to stop
+
+    Ensures:
+        - returns False when announce said stop, and True when work/DRAWN_NAME is whole
+
+    Raises:
+        - ComposeError naming the time the drawing stopped at
+    """
+    for frame in frames:
+        t = frame / FRAME_RATE
+        if not announce( frame ): return False
+        deadline.renew()
+        try:
+            if drawings[ frame ] != last[ "drawing" ]:
+                page.evaluate( SHOW_SVG, drawings[ frame ] )
+                last[ "picture" ] = page.screenshot()
+                last[ "drawing" ] = drawings[ frame ]
+                last[ "drawn" ]  += 1
+            encoder.stdin.write( last[ "picture" ] )
             encoder.stdin.flush()
         except BrokenPipeError as error:
             raise ComposeError( f"The drawing stopped at {t:.2f} s: {deadline.reason or _end_encoder( encoder, work )}" ) from error
@@ -181,8 +243,61 @@ def _write_frames( scenes, times, page, encoder, work, on_progress, should_stop,
     deadline.renew()   # ffmpeg's last frames and the end of the file
     ending = _end_encoder( encoder, work )
     if encoder.returncode != 0: raise ComposeError( f"The drawing stopped at {t:.2f} s: {deadline.reason or ending}" )
-    deadline.renew()   # closing the browser is watched too
-    return None if should_stop() else { "frames": total, "drawn": drawn }
+    return True
+
+
+def _read_tools( page ):
+    """
+    Say which programs and settings turn a drawing into video.
+
+    Requires:
+        - page is what _open_page gives
+
+    Ensures:
+        - returns one string holding the browser's version, what ffmpeg says of itself, its settings, how a drawing
+          is shown and the frame's size
+
+    Raises:
+        - ComposeError when ffmpeg does not answer
+    """
+    try:
+        ffmpeg = subprocess.run( [ "ffmpeg", "-version" ], capture_output=True, text=True, timeout=FRAME_SECONDS, check=True ).stdout
+    except ( OSError, subprocess.SubprocessError ) as error:
+        raise ComposeError( f"ffmpeg did not start: {error}" ) from error
+    return json.dumps( [ page.context.browser.version, ffmpeg, ENCODE, SHOW_SVG, WIDTH, HEIGHT ] )
+
+
+def _name_piece( tools, drawings ):
+    """
+    Name a piece of video by everything that decides its pixels.
+
+    Requires:
+        - tools is what _read_tools gave, and drawings one drawing per frame of the piece
+
+    Ensures:
+        - returns 64 hex digits; any other tool, setting, drawing or number of frames gives another name
+    """
+    name = hashlib.sha256( tools.encode() )
+    for svg in drawings: name.update( b"\0" + hashlib.sha256( svg.encode() ).digest() )
+    return name.hexdigest()
+
+
+def _join_pieces( pieces, work ):
+    """
+    Join the pieces of a video into work/DRAWN_NAME, without encoding any frame again.
+
+    Requires:
+        - pieces are videos that the encoder made with one set of settings, in the order they play
+
+    Raises:
+        - ComposeError with ffmpeg's own words when the joining fails
+    """
+    listed = Path( work ) / "pieces.txt"
+    quoted = ( str( piece ).replace( "'", "'\\''" ) for piece in pieces )
+    listed.write_text( "".join( f"file '{piece}'\n" for piece in quoted ), encoding="utf-8" )
+    call = [ "ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str( listed ), "-c", "copy", "-movflags", "+faststart", DRAWN_NAME ]
+    done = subprocess.run( call, capture_output=True, text=True, cwd=work, timeout=RUN_TIMEOUT )
+    if done.returncode != 0: raise ComposeError( f"The pieces of the video could not be joined: {done.stderr.strip()[ -2000: ]}" )
 
 
 @contextlib.contextmanager

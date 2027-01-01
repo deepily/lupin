@@ -483,6 +483,26 @@ def test_explainer_preview_narrate_asks_once_no_sends_nothing_and_yes_sends_one_
     expect( narrate ).to_have_count( 0 )
 
 
+def test_explainer_preview_hears_a_new_pause_without_buying_speech( page, server ):
+    sent = []
+    page.route( re.compile( r".*/api/explainers/relisten\?.*" ), lambda route: ( sent.append( route.request.post_data_json ),
+                route.fulfill( status=200, content_type="application/json", body=json.dumps( { "job_id": "dn-e2e", "status": "waiting", "queue_position": 1 } ) ) ) )
+    server.views = [ _view( narrated=True, may_narrate=False, can_relisten=True ) ]
+    page.reload( wait_until="networkidle" )
+    hear = page.get_by_test_id( "explainer-relisten" )
+    expect( hear ).to_be_hidden()
+    _tab( page, "a-tap" ).click()
+    page.locator( "[data-testid='explainer-pause'][data-scene='a-tap']" ).fill( "3" )
+    expect( hear ).to_be_visible()
+    _box( page, "a-tap/1" ).fill( "The phone asks." )
+    expect( hear ).to_be_hidden()                       # words would need new speech
+    _box( page, "a-tap/1" ).fill( "The phone asks the server to wait." )
+    hear.click()
+    expect( page.get_by_test_id( "explainer-message" ) ).to_contain_text( "speech already bought" )
+    assert sent == [ { "scenes_sha256": SHA, "pauses": { "a-tap": 3 } } ]
+    assert server.submits == [] and server.narrates == []
+
+
 def test_explainer_preview_narrate_is_off_while_the_boxes_differ_from_the_checked_words( page, server ):
     _box( page, "a-tap/1" ).fill( "Something else." )
     expect( page.get_by_test_id( "explainer-narrate-start" ) ).to_be_disabled()

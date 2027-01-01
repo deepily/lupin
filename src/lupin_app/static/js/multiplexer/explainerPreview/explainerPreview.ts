@@ -46,6 +46,8 @@ export const FRAMES_URL = "/api/explainers/frames";
 export const ACCEPT_URL = "/api/explainers/accept";
 /** The Narrate door: queues the narration job, which buys speech. */
 export const NARRATE_URL = "/api/explainers/narrate";
+/** Draws the narrated video again with other pauses; it buys no speech. */
+export const RELISTEN_URL = "/api/explainers/relisten";
 /** The address of a viewer, by run id. */
 export const VIEWER_URL = "/app/explainers/preview";
 /** The codes of a refused Submit that saved the words, so the page reads the run again. */
@@ -70,6 +72,7 @@ export const IDS = {
   notePlace : "explainer-note-place",
   leftOver  : "explainer-left-over",
   submit  : "explainer-submit",
+  relisten: "explainer-relisten",
   narrate    : "explainer-narrate",
   notesState : "explainer-notes-state",
 } as const;
@@ -161,6 +164,8 @@ export interface RunView {
   seconds         : number | null;
   video           : string | null;
   may_narrate     : boolean;
+  /** True for a narrated run whose speech is all saved. */
+  can_relisten?   : boolean;
   why_not         : string | null;
   narrator_note   : string | null;
   narrated        : boolean;
@@ -209,6 +214,7 @@ const STAGE_WORDS: Record<string, string> = {
   "cancelled"   : "This run was cancelled.",
   "dry run"     : "This was a dry run: a stand-in judge passed every sentence and nothing was drawn.",
   "narrating"   : "Buying the speech, drawing the narrated video and joining it.",
+  "relistening" : "Drawing the narrated video again with your new pause. No speech is bought.",
   "interrupted" : "This run stopped part way, perhaps because the server restarted. Press Submit to try again.",
 };
 
@@ -228,7 +234,7 @@ const FAULT_WORDS: Record<string, string> = {
  */
 export function stageText( view: RunView ): string {
   if ( view.stage === "failed" ) return `This run failed: ${view.stopped_because ?? "no reason was recorded"}.`;
-  if ( view.busy && ![ "queued", "checking", "drawing", "narrating" ].includes( view.stage ) ) return "Another job is working on this run now, so the words cannot change.";
+  if ( view.busy && ![ "queued", "checking", "drawing", "narrating", "relistening" ].includes( view.stage ) ) return "Another job is working on this run now, so the words cannot change.";
   if ( view.claim_lost && !view.busy ) return `This run lost its hold on the folder and stopped. ${view.claim_lost.because}`;
   return ownLookup( STAGE_WORDS, view.stage, view.stage );
 }
@@ -425,6 +431,7 @@ export interface PreviewDeps {
 export interface ExplainerPreview {
   load      : () => Promise<void>;
   submit    : () => Promise<void>;
+  relisten  : () => Promise<void>;
   narrate   : () => Promise<void>;
   isDirty   : () => boolean;
   view      : () => RunView | null;
@@ -487,7 +494,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const switchEl = $( IDS.switch ) as HTMLButtonElement;
   let wantsPreview            = false;
   let playing: Playing        = "preview";
-  const submitEl = $( IDS.submit ) as HTMLButtonElement;
+  const submitEl   = $( IDS.submit ) as HTMLButtonElement;
+  const relistenEl = $( IDS.relisten ) as HTMLButtonElement;
   const tabs     = createSceneTabs( doc, $( IDS.tabs ), ( name, onto ) => { moveScene( name, namesOf().indexOf( onto ) ); } );
   const typed    = createTypedWords( deps.store );
   const player   = createInstantPlayer( doc, video, win );
@@ -517,8 +525,18 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const locked    = (): boolean => posting || current === null || current.busy;
   // Sent notes freeze the run: the server answers 409 to any later Submit.
   const frozen    = (): boolean => locked() || current!.notes !== null;
+  const changedPauses = (): Field[] => areas( "explainer-pause" ).filter( ( one ) => one.value !== one.dataset.saved );
+  // Nothing but pauses is unsent: no other field, note, move, drop or tick.
+  const onlyPauses    = (): boolean => changedPauses().length > 0
+    && !isDirty( () => [ ...words().filter( ( one ) => one.dataset.testid !== "explainer-pause" ), ...noteBoxes() ] )
+    && doc.querySelector( "[data-rearranged], [data-testid='explainer-add-doc']:checked" ) === null;
+  // Saved words with no current narrated video: a relisten that did not finish, which the same button runs again.
+  const canRetry      = (): boolean => !current!.narrated && !isDirty() && !isDirty( noteBoxes );
+  const canHear       = (): boolean => current?.can_relisten === true && ( onlyPauses() || canRetry() );
   const enable    = (): void => {
-    submitEl.disabled = frozen();
+    submitEl.disabled   = frozen();
+    relistenEl.hidden   = !canHear();
+    relistenEl.disabled = frozen();
     for ( const box of [ ...boxes(), ...openings() ] ) ( box as HTMLTextAreaElement ).readOnly = frozen();
     for ( const voice of voices() ) ( voice as HTMLSelectElement ).disabled = frozen();
     for ( const setting of settings() ) ( setting as HTMLInputElement ).disabled = frozen();
@@ -1268,15 +1286,48 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     keepWanted();
   }
 
-  // What Submit and Play my changes send, or null with the reason said when a pause cannot be read.
-  function pageState( sent: RunView ) {
-    say( "" );
+  // Says which pause cannot be read and shows its tab; true when there is one.
+  function saidUnreadPause(): boolean {
     const unread = areas( "explainer-pause" ).find( ( one ) => one.validity?.badInput && one.closest( "[data-dropped]" ) === null );
     if ( unread ) {
       tabs.select( unread.dataset.scene as string );
       say( `The pause of the scene ${unread.dataset.scene} is not a number. Type a number from 0 to 10, or empty the box for the default.` );
-      return null;
     }
+    return unread !== undefined;
+  }
+
+  // Sends only the changed pauses, so this press cannot change a word or buy speech.
+  async function relisten(): Promise<void> {
+    if ( frozen() || !canHear() ) return;
+    say( "" );
+    if ( saidUnreadPause() ) return;
+    const pauses = Object.fromEntries( changedPauses().map( ( one ) => [ one.dataset.scene as string, one.value === "" ? null : Number( one.value ) ] ) );
+    posting = true;
+    enable();
+    try {
+      await api.post( `${RELISTEN_URL}${query}`, { scenes_sha256: current!.scenes_sha256, pauses } );
+    } catch ( error ) {
+      posting = false;
+      const refusal = refusalOf( error );
+      // The pauses are saved by then, so the page reads the run again.
+      if ( refusal.code === "queue_failed" ) {
+        typed.forget( "pause" );
+        await load();
+      }
+      enable();
+      showRefusals( new Map(), refusal );
+      return;
+    }
+    posting = false;
+    typed.forget( "pause" );
+    await load();
+    say( "Your pause is saved. The narrated video is drawn again from the speech already bought." );
+  }
+
+  // What Submit and Play my changes send, or null with the reason said when a pause cannot be read.
+  function pageState( sent: RunView ) {
+    say( "" );
+    if ( saidUnreadPause() ) return null;
     doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-box-refusal']" ).forEach( ( el ) => { el.hidden = true; } );
     const of     = ( found: Field[], name: string ): string[] => found.filter( ( one ) => one.dataset.scene === name && one.closest( "[data-removed]" ) === null ).map( ( one ) => one.value );
     // The rows that go, in the order shown, by scene.
@@ -1390,6 +1441,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   }
 
   submitEl.addEventListener( "click", () => { void submit(); } );
+  relistenEl.addEventListener( "click", () => { void relisten(); } );
   switchEl.addEventListener( "click", () => {
     wantsPreview = playing === "narrated";
     void showVideo( current as RunView );   // the button shows only once there is a view
@@ -1403,5 +1455,5 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
 
   if ( runId === null || runId === "" ) say( "This page needs a run id. Open it from the link on the preview's card." );
   else void load();
-  return { load, submit, narrate, isDirty, view: () => current };
+  return { load, submit, relisten, narrate, isDirty, view: () => current };
 }
