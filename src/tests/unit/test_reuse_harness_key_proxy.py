@@ -62,6 +62,7 @@ def chain():
             return error.code, error.read()
 
     call.seen, call.model = seen, model
+    call.url = f"http://127.0.0.1:{proxy.server_port}"
     yield call
     for server in ( model, proxy ):
         server.shutdown()
@@ -72,6 +73,11 @@ def test_a_call_goes_on_with_the_real_key_and_without_the_callers_headers( chain
     assert chain( "/embeddings/info?x=1", headers={ "X-API-Key" : "placeholder", "X-Other" : "1" } ) == ( 200, b"{}" )
     assert chain( "/embeddings/batch", data=b'{"texts":[]}', headers={ "Content-Type" : "application/json" } ) == ( 200, b'{"texts":[]}' )
     assert chain.seen == [ ( "GET", "/embeddings/info?x=1", KEY, None, b"" ), ( "POST", "/embeddings/batch", KEY, "application/json", b'{"texts":[]}' ) ]
+
+
+def test_the_model_answer_states_its_type_and_length( chain ):
+    with urllib.request.urlopen( chain.url + "/health", timeout=10 ) as answer:
+        assert ( answer.headers[ "Content-Type" ], answer.headers[ "Content-Length" ] ) == ( "application/json", "2" )
 
 
 @pytest.mark.parametrize( "path", [ "/admin/metrics", "/embeddings/info/../admin/metrics", "/", "/transcribe" ] )
@@ -179,6 +185,7 @@ def test_the_callers_headers_are_dropped_and_the_retry_and_request_id_headers_co
     status, body, headers = jev( headers={ "Authorization" : "Bearer mine", "X-Other" : "1" } )
     assert ( status, body ) == ( 429, b"slow" )
     assert jev.seen[ 0 ][ 1:3 ] == ( "Bearer " + JEV_KEY, None )
+    assert headers[ "Content-Length" ] == "4"
     assert headers[ "retry-after" ] == "7" and jev_transport.request_ids( headers ) == { "x-request-id" : "r-1", "TypeSafeRequestId" : "r-2" }
     assert "X-Internal" not in headers
 

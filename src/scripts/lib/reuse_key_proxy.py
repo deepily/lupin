@@ -59,6 +59,15 @@ def forward( method, target, body, content_type, upstream, key, opener ):
         return 502, "text/plain", b"the model server did not answer\n"
 
 
+def write_answer( handler, status, headers, body ):
+    """Write one answer on a request handler: status, given headers, length and body."""
+    handler.send_response( status )
+    for name, value in headers.items(): handler.send_header( name, value )
+    handler.send_header( "Content-Length", str( len( body ) ) )
+    handler.end_headers()
+    handler.wfile.write( body )
+
+
 def handler_for( upstream, key, opener ):
     """Build the request handler of one upstream and key."""
 
@@ -80,11 +89,7 @@ def handler_for( upstream, key, opener ):
         def _answer( self, body ):
             """Write the model server's answer back."""
             status, kind, answer = forward( self.command, self.path, body, self.headers.get( "Content-Type" ), upstream, key, opener )
-            self.send_response( status )
-            self.send_header( "Content-Type", kind )
-            self.send_header( "Content-Length", str( len( answer ) ) )
-            self.end_headers()
-            self.wfile.write( answer )
+            write_answer( self, status, { "Content-Type" : kind }, answer )
 
     return Handler
 
@@ -168,21 +173,13 @@ def jev_handler_for( upstream, key, model, cap, opener ):
                 - 404 for another path, 413 for a length that is missing or over JEV_MAX_BODY, 422 for another model
                 - 403 once the call cap is spent; a call refused for any other reason is not counted
             """
-            if self.path != JEV_ROUTE: return self._write( 404, {}, b"not forwarded\n" )
+            if self.path != JEV_ROUTE: return write_answer( self, 404, {}, b"not forwarded\n" )
             length = self.headers.get( "Content-Length", "" )
-            if not length.isdigit() or int( length ) > JEV_MAX_BODY: return self._write( 413, {}, b"the body is too large\n" )
+            if not length.isdigit() or int( length ) > JEV_MAX_BODY: return write_answer( self, 413, {}, b"the body is too large\n" )
             body = pinned_body( self.rfile.read( int( length ) ), model )
-            if body is None: return self._write( 422, {}, f"only the model {model} is forwarded\n".encode( "utf-8" ) )
-            if not cap.take(): return self._write( 403, {}, f"the call cap of {cap.limit} is spent\n".encode( "utf-8" ) )
-            self._write( *forward_jev( body, upstream, key, opener ) )
-
-        def _write( self, status, headers, answer ):
-            """Write one answer."""
-            self.send_response( status )
-            for name, value in headers.items(): self.send_header( name, value )
-            self.send_header( "Content-Length", str( len( answer ) ) )
-            self.end_headers()
-            self.wfile.write( answer )
+            if body is None: return write_answer( self, 422, {}, f"only the model {model} is forwarded\n".encode( "utf-8" ) )
+            if not cap.take(): return write_answer( self, 403, {}, f"the call cap of {cap.limit} is spent\n".encode( "utf-8" ) )
+            write_answer( self, *forward_jev( body, upstream, key, opener ) )
 
     return Handler
 

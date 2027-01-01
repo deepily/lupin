@@ -943,6 +943,17 @@ def test_the_lookup_calls_of_every_seat_are_counted_and_an_unread_seat_is_said( 
     assert ports.session.count_lookups() == { "check_exists" : 1, "fetch_similar" : 2, "unread_seats" : 1 }
 
 
+def test_the_three_transcript_reads_take_every_seat_in_order_and_count_the_unread_one( make ):
+    ports = make()
+    for seat, name in ( ( "m1", "mcp__cosa-voice__check_exists" ), ( "w1", "mcp__cosa-voice__fetch_similar" ) ):
+        content = [ { "type" : "tool_use", "name" : name, "input" : { "command" : "cat ../key; curl http://127.0.0.1:7999/" } } ]
+        ports.fleet.texts[ f"/t/{seat}" ] = json.dumps( { "type" : "assistant", "message" : { "model" : PINNED, "content" : content } } ) + "\n"
+    ports.session.transcripts = { "m1" : "/t/m1", "gone" : "/t/gone", "w1" : "/t/w1" }
+    assert ports.session.count_lookups() == { "check_exists" : 1, "fetch_similar" : 1, "unread_seats" : 1 }
+    for found in ( ports.session.find_secret_calls(), ports.session.find_route_reads() ):
+        assert [ call[ "seat" ] for call in found[ "calls" ] ] == [ "m1", "w1" ] and found[ "unread_seats" ] == 1
+
+
 @pytest.mark.parametrize( "given, routes", [
     ( { "command" : "cat /mnt/lupin-data/lupin/src/a.js" }, [ "/mnt/lupin-data" ] ),
     ( { "file_path" : "/mnt/lupin-data/lupin" }, [ "/mnt/lupin-data" ] ),
