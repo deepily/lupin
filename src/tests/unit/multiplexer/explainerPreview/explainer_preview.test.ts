@@ -2040,6 +2040,25 @@ test( "Hear the new pause sends only the changed pauses, an emptied one as null,
   assert.equal( posts( net ).length, 1 );
 } );
 
+test( "a relisten the queue did not take can be pressed again, and stays offered after a reload", async () => {
+  const words  = "The pauses were saved, but the narration could not be queued. Press Hear the new pause again.";
+  const saved  = relistenable( { narrated: false, stage: "failed" } );
+  saved.scenes[ 0 ]!.pause = 4;
+  const { net } = await reload( relistenable(), answer( 502, RELISTEN_URL, { code: "queue_failed", message: words } ), saved,
+                               { job_id: "j", status: "waiting", queue_position: 1 }, saved );
+  setPause( "a", "4" );
+  hear().click();
+  await flush();
+  assert.deepEqual( [ $( IDS.message ).textContent, pauseOf( "a" ).value, hear().hidden, hear().disabled ], [ words, "4", false, false ] );
+  hear().click();
+  await flush();
+  assert.deepEqual( posts( net )[ 1 ]!.body, { scenes_sha256: SHA, pauses: {} } );
+  await reload( saved );
+  assert.equal( hear().hidden, false );
+  type( box( 0 ), "Changed." );
+  assert.equal( hear().hidden, true );
+} );
+
 test( "a refused relisten says the server's sentence and keeps the typed pause", async () => {
   const refused = answer( 409, RELISTEN_URL, { code: "would_buy", message: "Some speech would have to be bought, so nothing was changed." } );
   const { net } = await reload( relistenable(), refused );

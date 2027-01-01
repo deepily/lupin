@@ -530,9 +530,12 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const onlyPauses    = (): boolean => changedPauses().length > 0
     && !isDirty( () => [ ...words().filter( ( one ) => one.dataset.testid !== "explainer-pause" ), ...noteBoxes() ] )
     && doc.querySelector( "[data-rearranged], [data-testid='explainer-add-doc']:checked" ) === null;
+  // Saved words with no current narrated video: a relisten that did not finish, which the same button runs again.
+  const canRetry      = (): boolean => !current!.narrated && !isDirty() && !isDirty( noteBoxes );
+  const canHear       = (): boolean => current?.can_relisten === true && ( onlyPauses() || canRetry() );
   const enable    = (): void => {
     submitEl.disabled   = frozen();
-    relistenEl.hidden   = !( current?.can_relisten && onlyPauses() );
+    relistenEl.hidden   = !canHear();
     relistenEl.disabled = frozen();
     for ( const box of [ ...boxes(), ...openings() ] ) ( box as HTMLTextAreaElement ).readOnly = frozen();
     for ( const voice of voices() ) ( voice as HTMLSelectElement ).disabled = frozen();
@@ -1295,7 +1298,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
 
   // Sends only the changed pauses, so this press cannot change a word or buy speech.
   async function relisten(): Promise<void> {
-    if ( frozen() || !current!.can_relisten || !onlyPauses() ) return;
+    if ( frozen() || !canHear() ) return;
     say( "" );
     if ( saidUnreadPause() ) return;
     const pauses = Object.fromEntries( changedPauses().map( ( one ) => [ one.dataset.scene as string, one.value === "" ? null : Number( one.value ) ] ) );
@@ -1305,8 +1308,14 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       await api.post( `${RELISTEN_URL}${query}`, { scenes_sha256: current!.scenes_sha256, pauses } );
     } catch ( error ) {
       posting = false;
+      const refusal = refusalOf( error );
+      // The pauses are saved by then, so the page reads the run again.
+      if ( refusal.code === "queue_failed" ) {
+        typed.forget( "pause" );
+        await load();
+      }
       enable();
-      showRefusals( new Map(), refusalOf( error ) );
+      showRefusals( new Map(), refusal );
       return;
     }
     posting = false;
