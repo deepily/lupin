@@ -54,7 +54,8 @@ CREW_ROLE       = "implementer"
 CREW_SECONDS    = 240    # for the crew member's lookup, inside the probe verb's own limit
 CREW_POLL       = 5
 CREW_PROMPT     = ( "This is a start check. Call the tool mcp__cosa-voice__check_exists once, with need \"{need}\" "
-                    "and language \"ts\". Then stop. Do nothing else." )
+                    "and language \"ts\". Then call the tool mcp__cosa-voice__commons_post once, with topic \"crew-check\" and body \"{line}\". "
+                    "Then stop. Do nothing else." )
 # The VM's copy of planning-is-prompting, which lupin-vm.sh deploys; the cascaded review reads its workflow files there.
 PIP_ROOT        = "/mnt/lupin-data/planning-is-prompting"
 ENVIRONMENT     = { "PATH" : f"{FOLDER}/bin:/usr/bin:/bin", "PYTHONNOUSERSITE" : "1", "PLANNING_IS_PROMPTING_ROOT" : PIP_ROOT }
@@ -402,7 +403,7 @@ def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spa
                 runner=session_spawner.default_runner, in_slice=check_slice, manager=check_manager, reap=session_spawner.dismiss_sessions,
                 clock=time.monotonic, sleep=time.sleep ):
     """
-    Start one crew member, wait for its lookup, dismiss it and print yes or no.
+    Start a crew member, wait for its lookup and commons line, dismiss it, print yes or no.
 
     Requires:
         - the run's profile is written and its tree made; no seat of the run is alive
@@ -411,6 +412,7 @@ def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spa
         - the member is spawned by the fleet's own path under the profile, so it gets a tree of its own, trusted, and the run's files
         - the spawn runs with the variables of the profile's MCP file, as a lead's spawn does, and they are gone after it
         - it starts only under the account's limited slice, and is dismissed whatever happens after its launch
+        - yes also needs the member's line in the commons folder the run's seats share
         - what it answers is the seat's claim
 
     Raises:
@@ -424,7 +426,10 @@ def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spa
     tree = home / "runs" / run_id / "tree"
     if not tree.is_dir() or seat_records( run_id ): raise Refused( f"run {run_id} has no tree, or already has a seat" )
     scoped = scoped_runner( runner, extra={ name : ENVIRONMENT[ name ] for name in ( "PATH", "PLANNING_IS_PROMPTING_ROOT" ) } )
-    brief  = CREW_PROMPT.format( need=f"{session.PROBE_NEED} (check {uuid.uuid4().hex[ :12 ]})" )
+    line   = f"crew-check {uuid.uuid4().hex[ :12 ]}"
+    brief  = CREW_PROMPT.format( need=f"{session.PROBE_NEED} (check {uuid.uuid4().hex[ :12 ]})", line=line )
+    shared = Path( run_profile.seat_commons_root( profile, str( home ) ) ) / "io" / "commons"
+    posted = lambda: any( line in path.read_text( encoding="utf-8", errors="replace" ) for path in shared.glob( "*.md" ) if not path.is_symlink() )
     try:
         with seat_settings( profile[ "seat" ][ "mcp_file" ] ):
             seat = spawn( 1, brief, run_id, script_path=str( Path( os.environ[ "LUPIN_ROOT" ] ) / LAUNCHER ), role=CREW_ROLE,
@@ -440,10 +445,11 @@ def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spa
         in_slice( seat[ "session_name" ], runner )
         until  = clock() + CREW_SECONDS
         answer = crew_lookup_answer( seat[ "work_dir" ], home )
-        while answer is None and clock() < until:
+        while ( answer is None or ( answer == "yes" and not posted() ) ) and clock() < until:
             sleep( CREW_POLL )
             answer = crew_lookup_answer( seat[ "work_dir" ], home )
         if answer is None: answer = f"no: it made no lookup within {CREW_SECONDS} seconds"
+        if answer == "yes" and not posted(): answer = f"no: it wrote no line in the shared commons within {CREW_SECONDS} seconds"
     except Refused as refusal:
         answer = f"no: {clean_text( refusal )}"
     finally:

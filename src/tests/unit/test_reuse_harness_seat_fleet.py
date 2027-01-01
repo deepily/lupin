@@ -525,13 +525,17 @@ def transcript_of( world, tree, result, name="mcp__cosa-voice__check_exists", fi
 WORKED = json.dumps( { "status" : "ok", "stats" : { "attempts_answered" : 1 } } )
 
 
-def crew_in( world, answers=None, status="spawned", work_dir=None, states="killed", **kwargs ):
+def crew_in( world, answers=None, status="spawned", work_dir=None, states="killed", posts=True, **kwargs ):
     """Run crew_probe with stand-ins, each sleep writing the next answer, and return both."""
     crew_tree = work_dir or str( world.tree / ".claude" / "worktrees" / "crew-1" )
     pending, now, seen = list( answers or [] ), [ 0 ], { "reaped" : [] }
 
     def spawn( *args, **more ):
         seen.update( spawn=( args, more ) )
+        if posts:
+            shared = world.home / "runs" / "run-1" / "io" / "commons"
+            shared.mkdir( parents=True, exist_ok=True )
+            ( shared / "crew-check.md" ).write_text( re.search( r'body "([^"]+)"', args[ 1 ] ).group( 1 ) + "\n" )
         return { "spawned" : [ { "status" : status, "session_name" : "tmux-crew", "work_dir" : crew_tree, "reason" : "boom\x01" } ] }
 
     def sleep( seconds ):
@@ -567,6 +571,13 @@ def test_a_crew_member_whose_lookup_did_not_work_or_never_came_is_a_no_and_is_st
     monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
     text, seen = crew_in( world, answers=answers )
     assert text == said + "\n" and len( seen[ "reaped" ] ) == 1
+
+
+def test_a_crew_member_with_a_working_lookup_and_no_commons_line_is_a_no( world, monkeypatch ):
+    monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
+    text, seen = crew_in( world, answers=[ WORKED ], posts=False )
+    assert text == f"no: it wrote no line in the shared commons within {fleet.CREW_SECONDS} seconds\n" and len( seen[ "reaped" ] ) == 1
+    assert "commons_post" in seen[ "spawn" ][ 0 ][ 1 ]
 
 
 def test_another_tools_result_and_a_linked_transcript_are_not_the_answer( world, tmp_path ):
