@@ -52,11 +52,19 @@ interface Shape {
   rows : Placed[];
 }
 
+/** The scenes as the person ordered and dropped them, and the order they started from. */
+export interface SceneOrder {
+  base    : string[];
+  order   : string[];
+  dropped : string[];
+}
+
 /** What is stored for one run: the words in the fields now, and the offers. */
 interface Held {
   live   : Record<string, Typed>;
   offers : Offer[];
   shapes?: Record<string, Shape>;
+  scenes?: SceneOrder;
 }
 
 /** The handle {@link createTypedWords} returns. */
@@ -68,11 +76,13 @@ export interface TypedWords {
   offers  : () => Offer[];
   accept  : ( offer: Offer, field: HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement ) => void;
   discard : ( offer: Offer ) => void;
-  forget  : ( kind: FieldKind ) => void;
+  forget  : ( kind: FieldKind, unsent?: string[] ) => void;
   arrange     : ( scene: string, base: string[], rows: Placed[] | null ) => void;
   arrangement : ( scene: string, base: string[] ) => Placed[] | null;
   settle      : ( scenes: string[] ) => void;
   clearOrder  : () => void;
+  orderScenes : ( next: SceneOrder | null ) => void;
+  sceneOrder  : ( base: string[] ) => SceneOrder | null;
 }
 
 /** A field's name among a run's fields: a box by scene and number, a note by scene. */
@@ -94,12 +104,14 @@ const nameOfOffer = ( offer: Offer ): string => `${offer.kind}/${offer.scene}/${
  *     already holds them, and otherwise changes nothing and makes them an offer
  *   - sweep makes an offer of each kept field of one kind that is not among the fields given
  *   - accept puts an offer's words in the field; words typed there meanwhile become an offer in its place
- *   - forget drops the kept fields of one kind and no offer
+ *   - forget drops the kept fields of one kind and no offer; those of the scenes named as unsent become offers
  *   - arrange keeps a scene's order, and drops it when given null
  *   - arrangement gives the kept order over the same sentences; over others it drops it and offers each added one,
  *     with one more offer, of kind order, when a sentence had been moved or removed
  *   - settle does the same for a scene that is not among those given
- *   - clearOrder drops every kept order
+ *   - clearOrder drops every kept order, of sentences and of scenes
+ *   - orderScenes keeps the scenes' order and drops, and forgets them when given null
+ *   - sceneOrder gives them over the same scenes; over others it forgets them and offers that they were lost
  */
 /* c8 ignore next */ // tsx phantom-branch artifact on function declaration line (same as bindExplainerPreview).
 export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJSON" | "remove"> ): TypedWords {
@@ -107,7 +119,7 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
   let held: Held         = { live: {}, offers: [] };
 
   function write(): void {
-    if ( Object.keys( held.live ).length === 0 && held.offers.length === 0 && Object.keys( held.shapes ?? {} ).length === 0 ) store.remove( typedKey( run as string ) );
+    if ( Object.keys( held.live ).length === 0 && held.offers.length === 0 && Object.keys( held.shapes ?? {} ).length === 0 && held.scenes === undefined ) store.remove( typedKey( run as string ) );
     else store.setJSON( typedKey( run as string ), held, TYPED_VERSION );
   }
 
@@ -173,8 +185,12 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
     discard( offer );
   }
 
-  function forget( kind: FieldKind ): void {
-    for ( const name of Object.keys( held.live ) ) if ( name.startsWith( `${kind}/` ) ) delete held.live[ name ];
+  function forget( kind: FieldKind, unsent: string[] = [] ): void {
+    for ( const [ name, kept ] of Object.entries( held.live ) ) {
+      if ( !name.startsWith( `${kind}/` ) ) continue;
+      if ( unsent.includes( name.split( "/" )[ 1 ] as string ) ) offerUp( name, kept.typed );
+      delete held.live[ name ];
+    }
     write();
   }
 
@@ -209,10 +225,26 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
     for ( const scene of Object.keys( held.shapes ?? {} ) ) if ( !scenes.includes( scene ) ) give( scene );
   }
 
+  function orderScenes( next: SceneOrder | null ): void {
+    if ( next === null ) delete held.scenes;
+    else held.scenes = next;
+    write();
+  }
+
+  function sceneOrder( base: string[] ): SceneOrder | null {
+    const kept = held.scenes;
+    if ( kept === undefined ) return null;
+    if ( JSON.stringify( kept.base ) === JSON.stringify( base ) ) return kept;
+    offerUp( "order//", "" );
+    orderScenes( null );
+    return null;
+  }
+
   function clearOrder(): void {
+    delete held.scenes;
     held.shapes = {};
     write();
   }
 
-  return { open, remember, restore, sweep, offers, accept, discard, forget, arrange, arrangement, settle, clearOrder };
+  return { open, remember, restore, sweep, offers, accept, discard, forget, arrange, arrangement, settle, clearOrder, orderScenes, sceneOrder };
 }

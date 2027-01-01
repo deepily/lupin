@@ -3,7 +3,7 @@ capability: process-explainer-video
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.process_explainer.timing.times_for@419c2092a7
-  - cosa.agents.process_explainer.video.make_video@2185bf1045
+  - cosa.agents.process_explainer.video.make_video@82358c902b
   - cosa.agents.process_explainer.video.list_sentences@3834ee6a0c
 ---
 # Process explainer: the video
@@ -25,6 +25,8 @@ pins:
 - The cards last as long as `demo video title card seconds` and `demo video closing card seconds` say. A `title_card.topic` replaces the silent title card. `read_opening` then gives two drawn screens, spoken by Maria and Mr. Radio.
 
 `times_for( scenes, durations )` (`timing.py`) takes one length per line, over all scenes, and returns the `times` of [[process-explainer-charts]]. The first line starts at 0, or after the spoken opening. Between two lines there is only the pause `silences_of` gives: after a scene, and where the speaker changes. The last scene ends when its pause has passed. A scene ends at the very number the next one starts at. A title card is not in it: `compose()` moves the picture and the captions by the same amount. It raises `ValueError` for a wrong number of lengths, and for one that is not above 0.
+
+`show_scene( scenes, name )` (`player.py`) gives one scene's drawings and captions, timed as a preview, for the page's player (`POST /api/explainers/frames`).
 
 Measured once on 17 December 2026 in the server image, with 2 processors and 3 GB. An 87-second chart took 65 seconds to draw and 24 to join.
 

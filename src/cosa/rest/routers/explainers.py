@@ -15,6 +15,7 @@ from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.process_explainer import checks as checking
 from cosa.agents.process_explainer import edits as editing
 from cosa.agents.process_explainer import notes as chart_notes
+from cosa.agents.process_explainer import player
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.agents.process_explainer import typed
 from cosa.agents.process_explainer.voices import narrator_of
@@ -106,6 +107,12 @@ class SubmitIn( BaseModel ):
     dropped         : List[ str ]            = Field( default_factory=list, max_length=200 )
     add_to_document : List[ Addition ]       = Field( default_factory=list, max_length=200 )
     title_card      : Optional[ SubmittedTitleCard ] = Field( None )
+
+
+class FramesIn( SubmitIn ):
+    """Body for POST /api/explainers/frames: what Submit would send, and the scene to show."""
+
+    scene : str = Field( ..., min_length=1, max_length=200 )
 
 
 class AcceptIn( BaseModel ):
@@ -338,13 +345,9 @@ def submit_explainer(
     if file_sha256( directory / runs.SCENES_NAME ) != body.scenes_sha256: raise _refuse( 409, "changed", editing.NOT_AS_SHOWN )
     if chart_notes.read_notes( directory ) is not None:
         raise _refuse( 409, "notes_sent", "Notes were already sent for this run, so nothing was saved. Wait for the new preview they bring." )
+    edited = _apply_page( scenes, body, user, repos )
     try:
-        edited    = editing.apply_submission( scenes, [ scene.model_dump() for scene in body.scenes ], body.dropped, user[ "email" ], repos, narrator_of( scenes ),
-                                             body.title_card.model_dump() if body.title_card else None )
         additions = _read_additions( body )
-    except editing.EditsRefused as refused:
-        message = "Some changes could not be saved. The reason is beside each one; nothing was changed."
-        raise HTTPException( status_code=422, detail={ "code": "words_refused", "message": message, "refusals": refused.refusals } )
     except ValueError as error:
         raise _refuse( 409, "changed", str( error ) )
     words = editing.list_typed( scenes, edited, user[ "email" ] )
@@ -361,6 +364,63 @@ def submit_explainer(
     finally:
         folders.release_narration( directory, owner )
     return { "job_id": None, "status": "notes_sent", "queue_position": None }
+
+
+@router.post(
+    "/frames",
+    summary     = "Draw one scene as the page holds it now",
+    description = "Applies the page's unsaved edits as Submit would, and answers with the drawings and captions of one scene. "
+                  "It saves nothing, buys no speech and asks no judge. Auth: Bearer JWT of an admin."
+)
+def draw_explainer_frames(
+    found: Annotated[ tuple, Depends( explainer_run ) ],
+    body: FramesIn,
+    user: Annotated[ Dict, Depends( require_admin ) ],
+):
+    """
+    Draw one scene of a run with the page's unsaved edits in it.
+
+    Requires:
+        - explainer_run has refused a non-admin and every bad id, before the body is read
+
+    Ensures:
+        - returns what player.show_scene returns for the edited file
+        - 409 changed as Submit gives it; 422 words_refused with refusals, also for a chart that cannot be drawn;
+          409 changed for a scene the edited file lacks
+        - changes no file and queues nothing; the body's notes and additions are not read
+    """
+    directory, _, scenes, repos = found
+    if file_sha256( directory / runs.SCENES_NAME ) != body.scenes_sha256: raise _refuse( 409, "changed", editing.NOT_AS_SHOWN )
+    edited = _apply_page( scenes, body, user, repos )
+    if body.scene not in [ scene[ "name" ] for scene in edited[ "scenes" ] ]: raise _refuse( 409, "changed", editing.NOT_AS_SHOWN )
+    try:
+        return player.show_scene( edited, body.scene )
+    except ScriptError as error:
+        refusals = [ { "scene": body.scene, "box": None, "message": str( error ) } ]
+        raise HTTPException( status_code=422, detail={ "code": "words_refused", "message": "The scene cannot be drawn with these changes.", "refusals": refusals } )
+
+
+def _apply_page( scenes, body, user, repos ):
+    """
+    Put the page's unsaved state into a copy of the scene file.
+
+    Requires:
+        - scenes is the run's scene file, body a SubmitIn and user the admin's login
+
+    Ensures:
+        - returns the edited data; nothing is written
+
+    Raises:
+        - HTTPException 422 words_refused with refusals, or 409 changed
+    """
+    try:
+        return editing.apply_submission( scenes, [ scene.model_dump() for scene in body.scenes ], body.dropped, user[ "email" ], repos, narrator_of( scenes ),
+                                         body.title_card.model_dump() if body.title_card else None )
+    except editing.EditsRefused as refused:
+        message = "Some changes could not be saved. The reason is beside each one; nothing was changed."
+        raise HTTPException( status_code=422, detail={ "code": "words_refused", "message": message, "refusals": refused.refusals } )
+    except ValueError as error:
+        raise _refuse( 409, "changed", str( error ) )
 
 
 @router.post(
