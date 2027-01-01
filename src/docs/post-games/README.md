@@ -6,6 +6,12 @@ Rick ruled this home on 3 Oct 2026: "Let's keep that under src/docs/post-games/v
 
 File naming: `yyyy.mm.dd-<slug>-post-game.md`. Frontmatter names the manager. The local, untracked folder `io/post-games/` that held earlier post-games was deleted on 3 Oct 2026 on Rick's word (14 files). Nothing written before that date is kept here.
 
+## v0.2.8
+
+| Date | Retro | Manager | Tier | Tags |
+|---|---|---|---|---|
+| 1 Jan 2027 | [The explainer editor, built in one day: two voices tried before they were built, sound that ran late, and a Submit that could not take a new sentence](v0.2.8/2027.01.01-explainer-editor-crew-day-post-game.md) | Mr. Radio 🦉 | full | crew-run · no-roundtable · from-memento-witness · try-before-build · one-combined-check · uncounted-silence · heaviest-use-not-asked · not-graduated |
+
 ## v0.2.6
 
 | Date | Retro | Manager | Tier | Tags |
