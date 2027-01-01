@@ -10,6 +10,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from cosa.agents.podcast_generator.tts_client import PodcastTTSClient
+from lupin_mcp.demo_video.compose import voice_sentences
 from cosa.agents.demo_narration import cosa_interface
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.podcast_generator.tts_client import TTSSegmentResult
@@ -467,7 +469,7 @@ def test_the_view_says_whether_the_run_is_narrated_and_links_the_video( narratio
     build().do_all()
     later = client().get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()
     assert ( later[ "narrated" ], later[ "narrated_video" ], later[ "stage" ] ) == (
-        True, f"/api/docs/file?path=lupin/io/demo-videos/v1/{RUN_ID}/narrated.mp4", runs.READY )
+        True, f"/api/docs/file?path=lupin/io/demo-videos/v1/{RUN_ID}/narrated.mp4&v={( narration.run / folders.NARRATED_NAME ).stat().st_mtime_ns}", runs.READY )
 
 
 def test_a_narrating_run_with_no_live_claim_reads_as_interrupted( narration ):
@@ -596,3 +598,123 @@ def test_narrate_that_loses_the_race_for_the_claim_pins_and_queues_nothing( narr
     answer = post( narration )
     assert ( answer.status_code, answer.json()[ "detail" ][ "code" ] ) == ( 409, "busy" )
     assert narration.flow.given == []
+
+
+# ---- a change of pause on a narrated run (relisten)
+
+def relisten( site, pauses, sha=None, flow=None ):
+    asking = client()
+    asking.app.dependency_overrides[ get_ask_flow ] = lambda: flow or site.flow
+    return asking.post( "/api/explainers/relisten", params={ "id": RUN_ID }, json={ "scenes_sha256": sha or narration_sha( site ), "pauses": pauses } )
+
+
+def first_scene( site ): return json.loads( ( site.run / runs.SCENES_NAME ).read_text() )[ "scenes" ][ 0 ]
+
+
+@pytest.fixture
+def narrated( narration ):
+    """The site narrated once, so every sentence's speech is saved."""
+    build().do_all()
+    narration.paid.bought.clear()
+    return narration
+
+
+def test_the_view_offers_a_relisten_only_for_a_narrated_run_with_every_clip_saved( narration, tmp_path ):
+    assert view_of( narration )[ "can_relisten" ] is False
+    build().do_all()
+    assert view_of( narration )[ "can_relisten" ] is True
+    next( ( tmp_path / "clips" ).glob( "*.pcm" ) ).unlink()
+    assert view_of( narration )[ "can_relisten" ] is False
+
+
+def test_a_relisten_saves_the_pause_and_its_job_buys_nothing( narrated ):
+    name   = first_scene( narrated )[ "name" ]
+    answer = relisten( narrated, { name: 4.5 } )
+    assert ( answer.status_code, answer.json()[ "job_id" ] ) == ( 200, "px-queued" ), answer.text
+    assert first_scene( narrated )[ "pause" ] == 4.5
+    seen = view_of( narrated )
+    assert ( seen[ "narrated" ], seen[ "stage" ], seen[ "scenes" ][ 0 ][ "pause" ], seen[ "can_relisten" ] ) == ( False, runs.READY, 4.5, True )
+    job = narrated.flow.given[ -1 ][ "job" ]
+    assert job.original_args[ "saved_only" ] is True
+    job.do_all()
+    assert ( narrated.paid.bought, view_of( narrated )[ "narrated" ], run_of( narrated )[ "stage" ] ) == ( [], True, runs.READY )
+
+
+def test_a_relisten_can_give_a_scene_back_its_default_pause( narrated ):
+    name = first_scene( narrated )[ "name" ]
+    assert relisten( narrated, { name: 3 } ).status_code == 200
+    narrated.flow.given[ -1 ][ "job" ].do_all()
+    assert relisten( narrated, { name: None } ).status_code == 200
+    assert "pause" not in first_scene( narrated )
+
+
+def test_the_relisten_job_reads_relistening_while_it_works_and_cannot_buy( narrated, tmp_path ):
+    assert relisten( narrated, { first_scene( narrated )[ "name" ]: 2 } ).status_code == 200
+    job    = narrated.flow.given[ -1 ][ "job" ]
+    stages = []
+    narrated.joined.after = lambda count: stages.append( run_of( narrated )[ "stage" ] )
+    for clip in ( tmp_path / "clips" ).glob( "*.pcm" ): clip.unlink()   # swept between the click and the start
+    job.do_all()
+    assert ( narrated.paid.bought, stages[ 0 ] ) == ( [], runs.RELISTENING )
+
+
+@pytest.mark.parametrize( "pauses, status, code", [
+    ( { "no such scene": 1 }, 409, "changed" ),
+    ( {}, 409, "nothing_to_send" ),
+    ( "BAD", 422, "words_refused" ),
+], ids=[ "an unknown scene", "nothing changed", "a pause too long" ] )
+def test_a_relisten_refuses_and_changes_nothing( narrated, pauses, status, code ):
+    if pauses == "BAD": pauses = { first_scene( narrated )[ "name" ]: 11 }
+    before = snapshot( narrated.run )
+    answer = relisten( narrated, pauses )
+    assert ( answer.status_code, answer.json()[ "detail" ][ "code" ] ) == ( status, code ), answer.text
+    assert snapshot( narrated.run ) == before and narrated.flow.given == []
+
+
+def test_a_relisten_refuses_a_stale_page_a_held_run_and_a_run_never_narrated( narration ):
+    name = first_scene( narration )[ "name" ]
+    assert relisten( narration, { name: 2 } ).json()[ "detail" ][ "code" ] == "not_narratable"
+    build().do_all()
+    assert relisten( narration, { name: 2 }, sha="0" * 64 ).json()[ "detail" ][ "code" ] == "changed"
+    folders.claim_narration( narration.run, "px-1" )
+    assert relisten( narration, { name: 2 } ).json()[ "detail" ][ "code" ] == "busy"
+
+
+def test_a_relisten_refuses_a_run_that_may_no_longer_be_narrated( narrated ):
+    runs.update_run( narrated.run, dry_run=True )
+    assert relisten( narrated, { first_scene( narrated )[ "name" ]: 2 } ).json()[ "detail" ][ "code" ] == "not_narratable"
+
+
+def test_a_relisten_that_would_buy_is_refused_before_anything_is_saved( narrated, tmp_path ):
+    next( ( tmp_path / "clips" ).glob( "*.pcm" ) ).unlink()
+    before = snapshot( narrated.run )
+    answer = relisten( narrated, { first_scene( narrated )[ "name" ]: 2 } )
+    assert ( answer.status_code, answer.json()[ "detail" ][ "code" ] ) == ( 409, "would_buy" )
+    assert snapshot( narrated.run ) == before and narrated.paid.bought == []
+
+
+def test_a_relisten_says_when_the_job_cannot_be_built_or_the_claim_is_lost( narrated, monkeypatch ):
+    name = first_scene( narrated )[ "name" ]
+    monkeypatch.setattr( folders, "claim_narration", lambda *args, **kwargs: False )
+    assert relisten( narrated, { name: 2 } ).json()[ "detail" ][ "code" ] == "busy"
+    monkeypatch.setattr( user_service, "get_user_by_email", lambda email: { "roles": [ "user" ] } )
+    assert relisten( narrated, { name: 2 } ).status_code == 403
+
+
+def test_a_relisten_the_queue_does_not_take_says_so_and_keeps_the_pause( narrated ):
+    answer = relisten( narrated, { first_scene( narrated )[ "name" ]: 2 }, flow=Flow( { "status": "failed", "error": "full" } ) )
+    assert ( answer.status_code, answer.json()[ "detail" ][ "code" ] ) == ( 502, "queue_failed" )
+    assert ( first_scene( narrated )[ "pause" ], run_of( narrated )[ "stage" ] ) == ( 2, runs.FAILED )
+
+
+def test_unsaved_speech_names_each_clip_as_compose_does( tmp_path ):
+    # The real client names a clip from its text and voice, and asks no key for that; only the buying is stood in.
+    client_ = PodcastTTSClient()
+    async def bought( segment, index, language="en" ):
+        return TTSSegmentResult( segment_index=index, speaker=segment.speaker, role=segment.role, pcm_audio=b"\x01\x00", success=True, final_seen=True )
+    client_.generate_segment_audio = bought
+    scenes = { "speaker": "Maria", "scenes": [ { "lines": [ { "text": "One two." }, { "text": "Three four.", "speaker": "Mr. Radio" } ] } ] }
+    held   = voices.SavedVoice( client_, tmp_path )
+    assert narrate.unsaved_speech( scenes, held ) == 2
+    asyncio.run( voice_sentences( [ "One two.", "Three four." ], [ "Maria", "Mr. Radio" ], held ) )
+    assert narrate.unsaved_speech( scenes, held ) == 0

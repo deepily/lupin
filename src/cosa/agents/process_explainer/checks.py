@@ -364,6 +364,33 @@ def accept_line( scene_path, repos, folder, scene, line, *, rests_on, fault, rea
     return checks
 
 
+def may_draw_first( scene_path, repos, folder ):
+    """
+    Say whether the preview may be drawn while the judge works: only typed words changed.
+
+    Requires:
+        - scene_path and repos are as read_checked_files takes them, and folder as check_explainer takes it
+
+    Ensures:
+        - returns True when the saved check passed as may_be_narrated says, was of the same explainer, no quote is false
+          now, some sentence or key point is not among the saved ones, and the server's record holds each such one as
+          typed by the person the file names for it
+        - reads only, and asks no judge
+
+    Raises:
+        - ScriptError as read_checked_files raises it
+    """
+    saved = _read_saved( folder )
+    if saved is None: return False
+    data, explainer, hashes, lines = read_checked_files( scene_path, repos )
+    if saved[ "judged" ].get( "explainer" ) != hashes[ "explainer" ] or find_false_quotes( data, explainer ): return False
+    if not may_be_narrated( saved ): return False
+    held    = { line[ "text" ] for line in saved[ "lines" ] }
+    written = [ line.get( "written_by" ) for scene in data[ "scenes" ] for line in scenes.list_said( scene ) ]
+    changed = [ ( line[ "text" ], person ) for line, person in zip( lines, written, strict=True ) if line[ "text" ] not in held ]
+    return bool( changed ) and set( changed ) <= typed.read_typed()
+
+
 def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runner=None, sleep=time.sleep, on_step=None, stills=None ):
     """
     Check a scene file's quotes and have its narration judged, and save what was found.

@@ -191,6 +191,24 @@ class SavedVoice:
         self.unconfirmed = set()
         self._kept       = {}   # the results with sound, by the clip each has or would have on disk
 
+    def _clip_of( self, segment, language ):
+        """The file a sentence's speech is saved in, named by everything the speech is made from."""
+        request = json.dumps( self.client.describe_request( segment, language ), sort_keys=True )
+        return self.folder / f"{hashlib.sha256( request.encode() ).hexdigest()}.pcm"
+
+    def has_saved( self, segment, language="en" ):
+        """
+        Say whether a sentence's speech is saved, so that it would not be bought again.
+
+        Requires:
+            - segment and language are as PodcastTTSClient.generate_segment_audio takes them
+
+        Ensures:
+            - True only for a saved clip with sound; nothing is bought or changed
+        """
+        clip = self._clip_of( segment, language )
+        return clip.is_file() and clip.stat().st_size > 0
+
     async def generate_segment_audio( self, segment, index, language="en" ):
         """
         Return a sentence's speech, from its saved clip or from the paid client.
@@ -212,8 +230,7 @@ class SavedVoice:
             - OSError before anything is bought, when the folder cannot be written
             - OSError after it, when the disk fails or fills up while the clip is saved
         """
-        request = json.dumps( self.client.describe_request( segment, language ), sort_keys=True )
-        clip    = self.folder / f"{hashlib.sha256( request.encode() ).hexdigest()}.pcm"
+        clip = self._clip_of( segment, language )
         self.unconfirmed.discard( index )
         kept = self._kept.get( clip )   # before the disk, where another run may have replaced or swept the clip
         if kept is None:
@@ -242,6 +259,36 @@ class SavedVoice:
         if result.success and not result.final_seen: self.unconfirmed.add( index )
         if result.success and result.pcm_audio:      self._kept[ clip ] = result
         return result
+
+
+class NoBuyClient:
+    """
+    Stands where the paid client does and buys nothing.
+
+    A SavedVoice over it gives saved speech only. It names each clip as the paid client does.
+    """
+
+    def __init__( self, client ):
+        """
+        Wrap the paid client, for the names of its clips only.
+
+        Requires:
+            - client has PodcastTTSClient's describe_request
+        """
+        self.client = client
+
+    def describe_request( self, segment, language="en" ):
+        """Return what the paid client says the speech is made from."""
+        return self.client.describe_request( segment, language )
+
+    async def generate_segment_audio( self, segment, index, language="en" ):
+        """
+        Refuse to buy a sentence.
+
+        Ensures:
+            - returns a failed result that says why, and sends nothing
+        """
+        return TTSSegmentResult( segment_index=index, speaker=segment.speaker, role=segment.role, error_message="This speech is not saved, and a change of pause buys nothing" )
 
 
 class PacingVoice:

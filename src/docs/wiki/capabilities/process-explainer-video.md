@@ -24,9 +24,11 @@ pins:
 - A redraw with the same words and cards leaves `narration.txt` and `cards.json` untouched, so a narrated folder stays narrated (`is_narrated`).
 - The cards last as long as `demo video title card seconds` and `demo video closing card seconds` say. A `title_card.topic` replaces the silent title card. `read_opening` then gives two drawn screens, spoken by Maria and Mr. Radio.
 
-`times_for( scenes, durations )` (`timing.py`) takes one length per line, over all scenes, and returns the `times` of [[process-explainer-charts]]. The first line starts at 0, or after the spoken opening. Between two lines there is only the pause `silences_of` gives: after a scene, and where the speaker changes. The last scene ends when its pause has passed. A scene ends at the very number the next one starts at. A title card is not in it: `compose()` moves the picture and the captions by the same amount. It raises `ValueError` for a wrong number of lengths, and for one that is not above 0.
-
+Each scene is also a video in `pieces/`, named by a hash of its drawings, browser, ffmpeg and settings, and reused while that holds. Scenes start on whole frames.
+When every sentence changed since the last passed check is one a person typed, the preview is drawn while the judge works. The view then says `checks_pending`, with stage `ready` while the run is still busy, and a refusal afterwards blocks narration.
 `show_scene( scenes, name )` (`player.py`) gives one scene's drawings and captions, timed as a preview, for the page's player (`POST /api/explainers/frames`).
+
+`times_for( scenes, durations )` (`timing.py`) takes one length per line, over all scenes, and returns the `times` of [[process-explainer-charts]]. The first line starts at 0, or after the spoken opening. Between two lines there is only the pause `silences_of` gives: after a scene, and where the speaker changes. The last scene ends when its pause has passed. A scene ends at the very number the next one starts at. A title card is not in it: `compose()` moves the picture and the captions by the same amount. It raises `ValueError` for a wrong number of lengths, and for one that is not above 0.
 
 Measured once on 17 December 2026 in the server image, with 2 processors and 3 GB. An 87-second chart took 65 seconds to draw and 24 to join.
 

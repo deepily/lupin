@@ -748,6 +748,7 @@ def _build_demo_narration( command, args_dict, user_id, user_email, session_id, 
         - a row_id is a full row id whose first eight characters name the folder
         - args_dict may carry explainer, the demo id of a process explainer run whose folder this is; the job then voices
           the run's scene file, checks the run again under the claim, and needs no video.webm
+        - args_dict may carry saved_only with explainer; the job then buys no speech
 
     Ensures:
         - the job is built only for an admin person
@@ -784,7 +785,7 @@ def _build_demo_narration( command, args_dict, user_id, user_email, session_id, 
         verbose    = verbose,
         **options
     )
-    if explainer is not None: job.compose_fn = narrate.make_compose( job, directory )
+    if explainer is not None: job.compose_fn = narrate.make_compose( job, directory, saved_only=bool( args_dict.get( "saved_only" ) ) )
     return _finish( job, command, args_dict, scheduled_at, monopolize, spawned_by_id_hash )
 
 

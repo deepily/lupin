@@ -38,13 +38,14 @@ QUEUED      = "queued"     # Redraw saved the words and the new preview job wait
 CHECKING    = "checking"
 DRAWING     = "drawing"
 NARRATING   = "narrating"  # the narrate run buys speech, draws the narrated video and joins it
+RELISTENING = "relistening"   # the narrate run again after a change of pause, with saved speech only
 READY       = "ready"
 REFUSED     = "refused"
 FAILED      = "failed"
 CANCELLED   = "cancelled"
 DRY_RUN     = "dry run"
 INTERRUPTED = "interrupted"   # never written: the view says it for a running stage whose claim is gone
-RUNNING     = ( QUEUED, CHECKING, DRAWING, NARRATING )
+RUNNING     = ( QUEUED, CHECKING, DRAWING, NARRATING, RELISTENING )
 
 
 class RunNotFound( ValueError ):
@@ -122,7 +123,7 @@ def start_run( directory, job_id, source, content, answers, dry_run ):
     """
     directory = Path( directory )
     run       = { "run_id": directory.name, "job_id": job_id, "dry_run": dry_run, "source": source,
-                  "source_sha256": hashlib.sha256( content ).hexdigest(), "answers": answers, "stage": CHECKING, "stopped_because": None,
+                  "source_sha256": hashlib.sha256( content ).hexdigest(), "answers": answers, "stage": CHECKING, "stopped_because": None, "checks_pending": False,
                   "copied_back_sha256": None, "started_at": datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ) }
     write_json_atomic( directory / RUN_NAME, run, indent=2, trailing_newline=True )
     copy = directory / SCENES_NAME
@@ -180,7 +181,7 @@ def save_words( directory, data, job_id, queued=True ):
             for stale in Path( directory ).glob( pattern ): stale.unlink()
     edited  = bool( load_json_dict( Path( directory ) / RUN_NAME, default={ } ).get( "edited" ) ) or changed
     write_json_atomic( copy, data, indent=2, trailing_newline=True )
-    job = { "job_id": job_id, "stage": QUEUED, "stopped_because": None, "claim_lost": None } if queued else {}
+    job = { "job_id": job_id, "stage": QUEUED, "stopped_because": None, "claim_lost": None, "checks_pending": False } if queued else {}
     return update_run( directory, **job, times=None, title_seconds=None, seconds=None, narrated_times=None, narrated_title_seconds=None, edited=edited )
 
 
@@ -397,12 +398,14 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         "stage"           : stage,
         "stopped_because" : run.get( "stopped_because" ),
         "busy"            : busy,
+        "checks_pending"  : bool( run.get( "checks_pending" ) ) and busy,
         "checks"          : { key: checks[ key ] for key in ( "result", "cause", "detail", "quotes" ) } if checks else None,
         "may_narrate"     : refusal is None,
         "why_not"         : refusal,
         "narrator_note"   : NARRATOR_NOT_RECORDED if run.get( "narrator" ) is None and ( directory / PREVIEW_NAME ).is_file() and not folders.is_narrated( directory ) else None,
         "narrated"        : folders.is_narrated( directory ),
-        "narrated_video"  : docs_file_address( directory, folders.NARRATED_NAME, project_root ) if ( directory / folders.NARRATED_NAME ).is_file() else None,
+        # A narration made again has the same name, so the file's time gives it a new address.
+        "narrated_video"  : f"{docs_file_address( directory, folders.NARRATED_NAME, project_root )}&v={( directory / folders.NARRATED_NAME ).stat().st_mtime_ns}" if ( directory / folders.NARRATED_NAME ).is_file() else None,
         "target_seconds"  : scenes[ "target_seconds" ],
         "seconds"         : run.get( "seconds" ),
         "default_pause"   : required_non_negative_float( PAUSE_KEY ),
