@@ -13,7 +13,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { ApiError } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import type { ApiClient } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import {
-  VIEW_URL, SUBMIT_URL, ACCEPT_URL, NARRATE_URL, VIEWER_URL, POLL_MS, IDS,
+  VIEW_URL, SUBMIT_URL, FRAMES_URL, ACCEPT_URL, NARRATE_URL, VIEWER_URL, POLL_MS, IDS,
   notesText, narrateWords, stageText, verdictText, canAccept, lineAt, videoChoice, playingWords, spanOf, refusalOf, videoLoader, bindExplainerPreview, loadTimeFormatter,
 } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 import type { LineView, RunView, PreviewWindowLike } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
@@ -142,7 +142,7 @@ function buildPage(): void {
     <p id="${IDS.message}" hidden></p><p id="${IDS.checks}" hidden></p>
     <p id="${IDS.playing}" hidden></p><video id="${IDS.video}" hidden></video><button id="${IDS.switch}" hidden></button><p id="${IDS.length}"></p>
     <div id="${IDS.leftOver}"></div><div id="${IDS.tabs}" role="tablist"></div><div id="${IDS.scenes}"></div><div id="${IDS.notePlace}"></div>
-    <div id="${IDS.narrate}" hidden></div>
+    <div id="${IDS.doubts}" hidden></div><div id="${IDS.narrate}" hidden></div>
     <button id="${IDS.submit}" disabled>Submit</button><p id="${IDS.notesState}" hidden></p>`;
 }
 beforeEach( buildPage );
@@ -1747,4 +1747,157 @@ test( "a moved scene is unsent: Narrate waits for it and leaving the page warns"
   assert.deepEqual( [ start().disabled, fake.leave().prevented ], [ false, false ] );
   onScene( "explainer-scene-right", "a" );
   assert.deepEqual( [ start().disabled, fake.leave().prevented ], [ true, true ] );
+} );
+
+// ---- one scene played from the unsent changes
+
+const DRAWING = { fps: 25, end: 2, font: "<desc>f</desc>", frames: [ { at: 0, svg: '<svg viewBox="0 0 4 4"><text>one</text></svg>' }, { at: 1, svg: '<svg viewBox="0 0 4 4"><text>two</text></svg>' } ],
+                  captions: [ { start: 0, end: 0.9, text: "Hello.", speaker: "Maria" } ] };
+const playMine = ( at = 0 ): void => { ( all( "explainer-instant-play" )[ at ] as HTMLButtonElement ).click(); };
+const stageHtml = (): string => all( "explainer-instant-stage" )[ 0 ]!.innerHTML;
+const player = (): HTMLElement => all( "explainer-instant" )[ 0 ]!;
+
+test( "Play my changes sends Submit's body with the scene and plays the drawing by the clock", async ( t ) => {
+  let now = 1000;
+  t.mock.method( Date, "now", () => now );
+  const net = fakeApi( three(), DRAWING );
+  const fake = fakeWindow();
+  open( net.api, fake.win );
+  await flush();
+  assert.equal( player().hidden, true );
+  type( box( 0 ), "Changed." );
+  playMine( 1 );
+  await flush();
+  const sent = net.calls[ 1 ] as unknown as { path: string; body: { scene: string; scenes: { boxes: string[] }[] } };
+  assert.deepEqual( [ sent.path, sent.body.scene, sent.body.scenes[ 0 ]!.boxes ], [ `${FRAMES_URL}?id=${RUN}`, "b", [ "Changed." ] ] );
+  assert.deepEqual( [ player().hidden, all( "explainer-instant-caption" )[ 0 ]!.textContent ], [ false, "Maria: Hello." ] );
+  assert.match( stageHtml(), /^<svg viewBox="0 0 4 4"><desc>f<\/desc><text>one/ );
+  const tick = (): void => { const next = fake.timers.pop()!; assert.equal( next.ms, 40 ); next.callback(); };
+  const first = all( "explainer-instant-stage" )[ 0 ]!.firstElementChild;
+  now = 1500; tick();
+  assert.equal( all( "explainer-instant-stage" )[ 0 ]!.firstElementChild, first );   // an unchanged drawing is left alone
+  now = 2100; tick();
+  assert.match( stageHtml(), /two/ );
+  assert.equal( all( "explainer-instant-caption" )[ 0 ]!.textContent, "" );
+  now = 3100; tick();
+  assert.equal( fake.timers.length, 0 );
+  ( all( "explainer-instant-again" )[ 0 ] as HTMLButtonElement ).click();
+  assert.match( stageHtml(), /one/ );
+  ( all( "explainer-instant-close" )[ 0 ] as HTMLButtonElement ).click();
+  assert.deepEqual( [ player().hidden, stageHtml() ], [ true, "" ] );
+} );
+
+test( "a refused drawing is said beside its sentence, and an unreadable pause asks for none", async () => {
+  const refused = answer( 422, FRAMES_URL, { code: "words_refused", message: "The scene cannot be drawn with these changes.", refusals: [ { scene: "a", box: 1, message: "Too long." } ] } );
+  const net = fakeApi( three(), refused );
+  open( net.api, fakeWindow().win );
+  await flush();
+  playMine();
+  await flush();
+  assert.equal( player().hidden, true );
+  assert.equal( all( "explainer-box-refusal" )[ 0 ]!.textContent, "Too long." );
+  assert.equal( $( IDS.message ).textContent, "The scene cannot be drawn with these changes." );
+  Object.defineProperty( setting( "pause" ), "validity", { value: { badInput: true } } );
+  playMine();
+  await flush();
+  assert.equal( net.calls.length, 2 );
+} );
+
+test( "only the last drawing asked for is shown, and a run that takes no words draws none", async () => {
+  const held: Array<( value: unknown ) => void> = [];
+  const failed: Array<( error: unknown ) => void> = [];
+  const net = fakeApi( three() );
+  net.api.post = ( () => new Promise( ( done, fail ) => { held.push( done ); failed.push( fail ); } ) ) as typeof net.api.post;
+  open( net.api, fakeWindow().win );
+  await flush();
+  playMine(); playMine(); playMine();
+  failed[ 0 ]!( new Error( "late" ) );
+  held[ 1 ]!( DRAWING );
+  await flush();
+  assert.deepEqual( [ player().hidden, $( IDS.message ).hidden ], [ true, true ] );
+  held[ 2 ]!( DRAWING );
+  await flush();
+  assert.equal( player().hidden, false );
+  buildPage();
+  open( fakeApi( three( { busy: true } ) ).api, fakeWindow().win );
+  await flush();
+  assert.equal( ( all( "explainer-instant-play" )[ 0 ] as HTMLButtonElement ).disabled, true );
+} );
+
+// ---- add to the document, and the one list before Narrate
+
+const mixed = ( over: Partial<RunView> = {} ): RunView => runView( { scenes: [
+  { name: "a", quote: "q", ...SETTINGS, key_point: "Wait.", key_point_check: checked( { written_by: "r@x" } ), lines: [
+    line( { result: "refused", fault: "adds", written_by: "r@x", text: "Mine." } ), line( { number: 2, result: "refused", fault: "adds", reason: null, text: "Claude's." } ) ] } ], ...over } );
+const ticks = (): HTMLInputElement[] => all( "explainer-add-doc" ) as HTMLInputElement[];
+const tickIt = ( on: boolean ): void => { ticks()[ 0 ]!.checked = on; ticks()[ 0 ]!.dispatchEvent( new Event( "change" ) ); };
+const keepAll = (): HTMLButtonElement => all( "explainer-keep-all" )[ 0 ] as HTMLButtonElement;
+
+test( "only a doubted typed sentence can be ticked for the document, the tick survives a reload, and Submit sends it", async () => {
+  const net = fakeApi( mixed(), { job_id: null, status: "notes_sent" }, mixed() );
+  const first = fakeApi( mixed() );
+  open( first.api, fakeWindow().win );
+  await flush();
+  assert.equal( ticks().length, 1 );
+  tickIt( true );
+  assert.equal( keepAll().disabled, true );
+  tickIt( false );
+  assert.equal( keepAll().disabled, false );
+  tickIt( true );
+  buildPage();
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( ticks()[ 0 ]!.checked, true );
+  await page.submit();
+  assert.deepEqual( ( net.calls[ 1 ]!.body as { add_to_document: unknown } ).add_to_document, [ { scene: "a", box: 1 } ] );
+  assert.equal( ticks()[ 0 ]!.checked, false );
+} );
+
+test( "the list holds doubts and Claude's stops, goes to the scene, and Keep all accepts only the typed ones", async () => {
+  const net = fakeApi( mixed(), {}, {}, mixed( { scenes: [] } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.deepEqual( all( "explainer-doubt-go" ).map( ( one ) => one.textContent ), [ "Scene 1: Mine.", "Scene 1: Claude's.", "Scene 1: Key point: Wait." ] );
+  assert.equal( all( "explainer-doubt-accept" ).length, 1 );
+  assert.deepEqual( all( "explainer-doubt-why" ).map( ( one ) => one.textContent ), [ "Doubt: ok", "Stops the run: not checked", "Doubt: Not there." ] );
+  ( all( "explainer-doubt-go" )[ 0 ] as HTMLButtonElement ).click();
+  keepAll().click();
+  await flush();
+  assert.deepEqual( net.calls.slice( 1, 3 ).map( ( one ) => ( one.body as { line: number } ).line ), [ 1, 2 ] );
+  assert.equal( net.calls.filter( ( one ) => one.method === "POST" ).length, 2 );
+  assert.equal( $( IDS.doubts ).hidden, true );
+} );
+
+test( "a stop is accepted from the list, and a refused Keep all stops and says why", async () => {
+  const net = fakeApi( mixed(), {}, mixed(), answer( 409, ACCEPT_URL, { code: "changed", message: "The words changed." } ), mixed() );
+  open( net.api, fakeWindow().win );
+  await flush();
+  ( all( "explainer-doubt-accept" )[ 0 ] as HTMLButtonElement ).click();
+  await flush();
+  assert.equal( ( net.calls[ 1 ]!.body as { line: number } ).line, 2 );
+  keepAll().click();
+  await flush();
+  assert.equal( net.calls.filter( ( one ) => one.method === "POST" ).length, 2 );
+  assert.equal( $( IDS.message ).textContent, "The words changed." );
+} );
+
+test( "while the checks run the list says so, is never hidden and the page keeps looking; Keep all waits for unsent words", async () => {
+  const fake = fakeWindow();
+  open( fakeApi( settled( {} ) , {} ).api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.doubts ).hidden, true );
+  buildPage();
+  open( fakeApi( { ...settled(), checks_pending: true } ).api, fake.win );
+  await flush();
+  assert.deepEqual( [ $( IDS.doubts ).hidden, $( IDS.doubts ).textContent, fake.timers.length ], [ false, "The checks are still running, so more may be listed here.", 1 ] );
+  buildPage();
+  const net = fakeApi( mixed() );
+  open( net.api, fakeWindow().win );
+  await flush();
+  const held = keepAll();
+  type( box( 0 ), "Changed." );
+  held.disabled = false;
+  held.click();
+  await flush();
+  assert.equal( net.calls.length, 1 );
 } );
