@@ -24,7 +24,7 @@ import type { ApiClient } from "../api/ApiClient";
 import { ownLookup } from "../shared/ownLookup";
 import { createSceneTabs } from "./sceneTabs";
 import { createTypedWords } from "./typedWords";
-import type { FieldKind } from "./typedWords";
+import type { FieldKind, Offer } from "./typedWords";
 import type { StorageService } from "../shared/StorageService";
 import { formatShortStamp, readAppTimezone } from "../../shared/row-stamp.js";
 
@@ -60,6 +60,7 @@ export const IDS = {
   scenes  : "explainer-scenes",
   tabs    : "explainer-tabs",
   notePlace : "explainer-note-place",
+  leftOver  : "explainer-left-over",
   redraw  : "explainer-redraw",
   narrate    : "explainer-narrate",
   notesSend  : "explainer-notes-send",
@@ -459,7 +460,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const markTabs = (): void => {
     doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-scene']" ).forEach( ( panel ) => {
       const words   = [ ...boxes(), ...noteBoxes() ].filter( ( box ) => box.dataset.scene === panel.dataset.scene );
-      const unsent  = words.some( ( box ) => box.value !== box.dataset.saved );
+      const offered = typed.offers().some( ( one ) => one.scene === panel.dataset.scene );
+      const unsent  = offered || words.some( ( box ) => box.value !== box.dataset.saved );
       const refused = panel.querySelector( "[data-refused], [data-testid='explainer-box-refusal']:not([hidden])" ) !== null;
       tabs.mark( panel.dataset.scene as string, { unsent, refused } );
     } );
@@ -497,30 +499,38 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     }
   }
 
-  function offer( kind: FieldKind, field: HTMLTextAreaElement, words: string ): HTMLElement {
+  // One offer, with "Put it back" when its field is there.
+  function offerRow( offer: Offer, field: HTMLTextAreaElement | null ): HTMLElement {
     const place     = element( "div", "explainer-typed", "" );
     place.className = "explainer-typed";
-    const back      = element( "button", "explainer-typed-back", "Put it back" );
+    const where     = offer.kind === "note" ? `the note of the scene ${offer.scene}` : `sentence ${offer.number} of the scene ${offer.scene}`;
+    const lead      = field === null ? `You had typed this for ${where}, which is no longer there` : "You had typed this before the words changed";
     const drop      = element( "button", "explainer-typed-drop", "Discard" );
-    for ( const button of [ back, drop ] ) {
+    drop.addEventListener( "click", () => { typed.discard( offer ); showOffers(); } );
+    place.append( element( "p", "explainer-typed-words", `${lead}: ${offer.typed}` ) );
+    if ( field !== null ) {
+      const back = element( "button", "explainer-typed-back", "Put it back" );
+      back.addEventListener( "click", () => { if ( !field.readOnly ) { typed.accept( offer, field ); showOffers(); } } );
+      place.append( back );
+    }
+    place.append( drop );
+    for ( const button of Array.from( place.querySelectorAll( "button" ) ) ) {
       button.type      = "button";
       button.className = "btn btn-secondary";
     }
-    const settle = ( value: string ): void => {
-      field.value = value;
-      typed.remember( kind, field );
-      place.remove();
-      enable();
-    };
-    back.addEventListener( "click", () => { if ( !field.readOnly ) settle( words ); } );
-    drop.addEventListener( "click", () => { settle( field.value ); } );
-    place.append( element( "p", "explainer-typed-words", `You had typed this before the words changed: ${words}` ), back, drop );
     return place;
   }
 
-  function restore( kind: FieldKind, field: HTMLTextAreaElement ): void {
-    const words = typed.restore( kind, field );
-    if ( words !== null ) field.after( offer( kind, field, words ) );
+  // Each offer sits under its field; one whose field is gone is listed above the tabs.
+  function showOffers(): void {
+    doc.querySelectorAll( "[data-testid='explainer-typed']" ).forEach( ( row ) => { row.remove(); } );
+    for ( const offer of typed.offers() ) {
+      const field = areas( `explainer-${offer.kind}` ).find( ( one ) => one.dataset.scene === offer.scene && one.dataset.number === offer.number ) ?? null;
+      if ( field === null ) $( IDS.leftOver ).append( offerRow( offer, null ) );
+      else if ( field.value === offer.typed ) typed.discard( offer );
+      else field.parentElement!.append( offerRow( offer, field ) );
+    }
+    enable();
   }
 
   // A render rebuilds every field, so the one being typed in gets its focus and its caret back.
@@ -614,6 +624,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       note.value          = ownLookup<string>( view.notes?.texts ?? {}, scene.name, "" );
       note.dataset.saved  = note.value;
       note.dataset.scene  = scene.name;
+      note.dataset.number = "";   // a note has no number
       note.rows           = 2;
       note.placeholder    = "What is wrong with this scene's chart?";
       note.setAttribute( "aria-label", `Notes on the chart of the scene ${scene.name}` );
@@ -624,9 +635,14 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     } );
     tabs.render( Array.from( list.children as HTMLCollectionOf<HTMLElement> ).map( ( panel, index ) => ( { name: panel.dataset.scene as string, panel, note: noteList.children[ index ] as HTMLElement } ) ) );
     typed.open( view.run_id, view.answers );
-    for ( const box of boxes() ) restore( "box", box );
+    for ( const box of boxes() ) typed.restore( "box", box );
+    typed.sweep( "box", boxes() );
     // Sent notes are shown as sent, so unsent ones are left where they are for the run that answers them.
-    if ( view.notes === null ) for ( const note of noteBoxes() ) restore( "note", note );
+    if ( view.notes === null ) {
+      for ( const note of noteBoxes() ) typed.restore( "note", note );
+      typed.sweep( "note", noteBoxes() );
+    }
+    showOffers();
     showNotes( view );
     showNarrate( view );
     light();

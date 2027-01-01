@@ -138,7 +138,7 @@ function buildPage(): void {
     <h1 id="${IDS.title}"></h1><p id="${IDS.stage}"></p>
     <p id="${IDS.message}" hidden></p><p id="${IDS.checks}" hidden></p>
     <p id="${IDS.playing}" hidden></p><video id="${IDS.video}" hidden></video><button id="${IDS.switch}" hidden></button><p id="${IDS.length}"></p>
-    <div id="${IDS.tabs}" role="tablist"></div><div id="${IDS.scenes}"></div><div id="${IDS.notePlace}"></div>
+    <div id="${IDS.leftOver}"></div><div id="${IDS.tabs}" role="tablist"></div><div id="${IDS.scenes}"></div><div id="${IDS.notePlace}"></div>
     <div id="${IDS.narrate}" hidden></div>
     <button id="${IDS.redraw}" disabled>Redraw</button>
     <button id="${IDS.notesSend}" disabled>Send notes</button><p id="${IDS.notesState}" hidden></p>`;
@@ -1124,7 +1124,16 @@ test( "the tabs ignore a scene they do not have", async () => {
 const box    = ( at: number ): HTMLTextAreaElement => all( "explainer-box" )[ at ] as HTMLTextAreaElement;
 const note   = ( at: number ): HTMLTextAreaElement => all( "explainer-note" )[ at ] as HTMLTextAreaElement;
 const type   = ( field: HTMLTextAreaElement, words: string ): void => { field.value = words; field.dispatchEvent( new Event( "input" ) ); };
-const kept   = (): string[] => Object.keys( store.getJSON<Record<string, unknown>>( typedKey( RUN ), 1 ) ?? {} ).sort();
+const held   = (): { live: Record<string, unknown>; offers: Array<{ typed: string }> } => store.getJSON( typedKey( RUN ), 1 ) ?? { live: {}, offers: [] };
+const kept   = (): string[] => Object.keys( held().live ).sort();
+const offered = (): string[] => all( "explainer-typed-words" ).map( ( one ) => one.textContent as string );
+// The run with the first two sentences changed by someone else.
+const changed = (): RunView[ "scenes" ] => {
+  const scenes = structuredClone( runView().scenes );
+  scenes[ 0 ]!.lines[ 0 ]!.text = "Claude's new one.";
+  scenes[ 0 ]!.lines[ 1 ]!.text = "Claude's new two.";
+  return scenes;
+};
 const reload = async ( ...replies: unknown[] ) => {
   buildPage();
   const net  = fakeApi( ...replies );
@@ -1161,7 +1170,7 @@ test( "words typed over words that have since changed are offered, and Put it ba
   all( "explainer-typed-back" )[ 0 ]!.click();
   all( "explainer-typed-drop" )[ 0 ]!.click();   // the first offer is gone by now
   assert.deepEqual( [ box( 0 ).value, box( 1 ).value, all( "explainer-typed" ).length ], [ "Mine one.", "Claude's new two.", 0 ] );
-  assert.deepEqual( kept(), [ "box/a-tap/1" ] );
+  assert.deepEqual( [ kept(), held().offers ], [ [ "box/a-tap/1" ], [] ] );
 } );
 
 test( "Put it back does nothing while the boxes are read-only", async () => {
@@ -1238,10 +1247,67 @@ test( "a look while notes wait leaves the focus and the caret in the box being t
 test( "the keeper reads a run's words once", () => {
   const words = createTypedWords( store );
   words.open( "r", null );
-  store.setJSON( typedKey( "r" ), { "box/s/1": { saved: "a", typed: "b" } }, 1 );
+  store.setJSON( typedKey( "r" ), { live: { "box/s/1": { saved: "a", typed: "b" } }, offers: [] }, 1 );
   words.open( "r", null );
   const field = document.createElement( "textarea" );
   Object.assign( field.dataset, { scene: "s", number: "1", saved: "a" } );
   field.value = "a";
-  assert.deepEqual( [ words.restore( "box", field ), field.value ], [ null, "a" ] );
+  words.restore( "box", field );
+  assert.equal( field.value, "a" );
+} );
+
+test( "an unanswered offer outlives a Redraw, Send notes, new typing and a reload", async () => {
+  await reload( runView() );
+  type( box( 0 ), "Mine one." );
+  const sent = { sent_at: "x", texts: {}, answered_by: null, claude_working: false };
+  const { page } = await reload( runView( { scenes: changed() } ), { job_id: "j", status: "waiting" }, runView( { scenes: changed() } ),
+                                 {}, runView( { scenes: changed(), notes: sent } ) );
+  const want = [ "You had typed this before the words changed: Mine one." ];
+  type( box( 0 ), "Typed after the offer." );
+  assert.deepEqual( offered(), want );
+  await page.redraw();
+  assert.deepEqual( offered(), want );
+  type( note( 0 ), "A note." );
+  await page.sendNotes();
+  assert.deepEqual( offered(), want );
+  await reload( runView( { scenes: changed() } ) );
+  assert.deepEqual( offered(), want );
+} );
+
+test( "Put it back over newer typing offers that typing instead of losing it, and one field's words are offered once", async () => {
+  await reload( runView() );
+  type( box( 0 ), "Mine one." );
+  await reload( runView( { scenes: changed() } ) );
+  type( box( 0 ), "Newer." );
+  all( "explainer-typed-back" )[ 0 ]!.click();
+  assert.deepEqual( [ box( 0 ).value, offered() ], [ "Mine one.", [ "You had typed this before the words changed: Newer." ] ] );
+  type( box( 0 ), "Newer." );
+  assert.deepEqual( offered().length, 1 );
+  await reload( runView( { scenes: changed() } ) );
+  assert.deepEqual( [ box( 0 ).value, held().offers.length ], [ "Newer.", 0 ], "the field holds the words, so there is nothing to offer" );
+  type( box( 0 ), "Third." );
+  const other = structuredClone( changed() );
+  other[ 0 ]!.lines[ 0 ]!.text = "Changed again.";
+  store.setJSON( typedKey( RUN ), { live: held().live, offers: [ { kind: "box", scene: "a-tap", number: "1", typed: "Third." } ] }, 1 );
+  await reload( runView( { scenes: other } ) );
+  assert.equal( held().offers.length, 1 );
+} );
+
+test( "words for a sentence or a scene that is gone are listed above the tabs until discarded", async () => {
+  await reload( runView() );
+  type( box( 1 ), "Second." );
+  type( box( 2 ), "Restart words." );
+  type( note( 1 ), "Restart note." );
+  const scenes = [ { name: "a-tap", quote: "q", lines: [ line() ] } ];
+  await reload( runView( { scenes } ) );
+  assert.deepEqual( offered(), [
+    "You had typed this for sentence 2 of the scene a-tap, which is no longer there: Second.",
+    "You had typed this for sentence 1 of the scene a-restart, which is no longer there: Restart words.",
+    "You had typed this for the note of the scene a-restart, which is no longer there: Restart note.",
+  ] );
+  assert.equal( $( IDS.leftOver ).children.length, 3 );
+  assert.equal( all( "explainer-typed-back" ).length, 0 );
+  assert.equal( tabs()[ 0 ]!.dataset.unsent, "true" );
+  for ( let i = 0; i < 3; i++ ) all( "explainer-typed-drop" )[ 0 ]!.click();
+  assert.deepEqual( [ offered(), backend.length, tabs()[ 0 ]!.dataset.unsent ], [ [], 0, "false" ] );
 } );

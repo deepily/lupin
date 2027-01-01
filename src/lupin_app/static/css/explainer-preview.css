@@ -133,6 +133,11 @@
     flex-basis: 100%;
 }
 
+#explainer-left-over {
+    max-height: 8rem;
+    overflow-y: auto;
+}
+
 .explainer-typed {
     flex-basis: 100%;
     display: flex;
