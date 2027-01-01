@@ -413,7 +413,7 @@ def submit_explainer(
     words = editing.list_typed( scenes, edited, user[ "email" ] )
     texts = { scene.name: scene.note.strip() for scene in body.scenes }
     if not any( texts.values() ):
-        if edited == scenes and run.get( "times" ) and not additions: raise _refuse( 409, "nothing_to_send", "Nothing has changed since this preview was drawn." )
+        if edited == scenes and run.get( "times" ) and not run.get( "checks_pending" ) and not additions: raise _refuse( 409, "nothing_to_send", "Nothing has changed since this preview was drawn." )
         if not additions: return _queue_preview( directory, run, edited, user, flow, button="Submit", words=words )
         return _queue_with_additions( directory, run, edited, user, flow, words, additions )
     owner = f"submit-{uuid4().hex[ :8 ]}"

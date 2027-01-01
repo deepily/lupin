@@ -331,7 +331,8 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
     Ensures:
         - returns { notes, run_id, folder, title, explainer, source, dry_run, answers, stage, stopped_because, busy, checks,
           may_narrate, why_not, narrator_note, narrated, narrated_video, claim_lost, target_seconds, seconds, video, scenes_sha256, scenes, speakers, title_card,
-          intro, greetings, working, progress, elapsed_seconds, work_started, changed_sentences }
+          intro, greetings, working, progress, elapsed_seconds, work_started, changed_sentences, checks_unfinished }
+        - checks_unfinished is True when the picture was drawn first and no job is left to end its checks
         - the four fields of the work are as progress.read_work gives them; changed_sentences is run.json's, or None
         - title_card is the file's { heading, lines, topic } with topic None when it has none, or None with no card
         - intro is the series screen's title, subtitle, hosts and two lines, or None for a file with no topic sentence
@@ -407,6 +408,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         **progress.read_work( run, busy ),
         "changed_sentences" : run.get( "changed_sentences" ),
         "checks_pending"  : bool( run.get( "checks_pending" ) ) and busy,
+        "checks_unfinished" : bool( run.get( "checks_pending" ) ) and not busy,
         "checks"          : { key: checks[ key ] for key in ( "result", "cause", "detail", "quotes" ) } if checks else None,
         "may_narrate"     : refusal is None,
         "why_not"         : refusal,

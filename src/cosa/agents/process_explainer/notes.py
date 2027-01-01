@@ -55,10 +55,11 @@ def read_chart_notes( directory ):
     Read the notes that hold a run until Claude has answered them.
 
     Ensures:
-        - returns what read_notes returns, but None for a file holding only sentences to add to the document
+        - returns what read_notes returns, but None for an unanswered file of only sentences to add
+        - an answered one is returned, so its run still links the run that answered it
     """
     held = read_notes( directory )
-    if held is not None and held.get( "add_to_document" ) and not any( held[ "notes" ].values() ): return None
+    if held is not None and held.get( "add_to_document" ) and not held[ "answered_by" ] and not any( held[ "notes" ].values() ): return None
     return held
 
 

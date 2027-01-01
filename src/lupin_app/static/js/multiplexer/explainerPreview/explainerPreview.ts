@@ -83,6 +83,9 @@ export const IDS = {
   submitNote : "explainer-submit-note",
 } as const;
 
+/** Said when the picture is there but its checks never ended. */
+export const UNCHECKED_WORDS = "The preview is drawn, but its checks did not finish. Press Submit to run them again.";
+
 /** Said beside Submit and a ticked box: the preview starts at once, and Claude asks too. */
 export const FOR_CLAUDE_WORDS = "This Submit also sends the ticked lines to Claude, who asks you on a card before adding them. The new preview starts now.";
 /** Said beside Submit with a note: only a chart note waits for Claude. */
@@ -179,6 +182,8 @@ export interface Progress {
 export interface RunView {
   /** True while the checker is still working; absent from a server that never says so. */
   checks_pending? : boolean;
+  /** True when the picture was drawn first and the job that was to end its checks is gone. */
+  checks_unfinished? : boolean;
   /** True while a job runs on this run, or a narration waits for its turn. */
   working?        : boolean;
   progress?       : Progress | null;
@@ -336,6 +341,7 @@ export function outcome( view: RunView ): Outcome | null {
   const heard = view.scenes.flatMap( ( scene ) => scene.lines.map( ( line ) => line.narrated_end ?? 0 ) );
   const last  = Math.max( 0, ...heard );
   if ( !view.narrated && view.seconds === null ) return null;
+  if ( view.checks_unfinished === true ) return { state: "stopped", lines: [ UNCHECKED_WORDS ] };
   const changed = view.changed_sentences ?? null;
   const lines   = view.narrated
     ? [ "Your narrated video is ready.", ...( last > 0 ? [ `It runs about ${durationWords( last )}.` ] : [] ) ]

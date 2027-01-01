@@ -2180,6 +2180,7 @@ test( "outcome of a narrated video gives its length when the sentences are timed
 test( "outcome says a failure with its cause, and is silent where there is nothing to say", () => {
   assert.deepEqual( outcome( done( { stage: "failed", stopped_because: "the drawing broke" } ) ), { state: "failed", lines: [ "This run failed: the drawing broke." ] } );
   assert.deepEqual( outcome( done( { stopped_because: "the narration failed: no voice" } ) ), { state: "failed", lines: [ "It failed: the narration failed: no voice." ] } );
+  assert.deepEqual( outcome( done( { checks_unfinished: true } ) ), { state: "stopped", lines: [ "The preview is drawn, but its checks did not finish. Press Submit to run them again." ] } );
   assert.equal( outcome( done( { stage: "refused", stopped_because: "scene a-tap line 2" } ) )!.lines[ 1 ], "scene a-tap line 2" );
   assert.equal( outcome( done( { stage: "refused" } ) )!.lines[ 1 ], "" );
   assert.equal( outcome( done( { stage: "cancelled" } ) )!.state, "stopped" );

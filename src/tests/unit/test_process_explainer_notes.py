@@ -245,3 +245,9 @@ def test_only_a_file_of_document_sentences_alone_holds_nothing_up( tmp_path ):
     assert notes.read_chart_notes( tmp_path )[ "notes" ] == { "a": "Move it." }
     ( tmp_path / notes.NOTES_NAME ).write_text( "{}" )
     assert notes.read_chart_notes( tmp_path ) is not None
+
+
+def test_an_answered_file_of_additions_is_still_given_so_the_run_links_its_answer( tmp_path ):
+    held = { "sent_at": "2027-01-01T00:00:00+00:00", "notes": { "a": "" }, "answered_by": "demo-new", "add_to_document": [ { "scene": "a", "text": "t" } ] }
+    ( tmp_path / notes.NOTES_NAME ).write_text( json.dumps( held ), encoding="utf-8" )
+    assert notes.read_chart_notes( tmp_path )[ "answered_by" ] == "demo-new"
