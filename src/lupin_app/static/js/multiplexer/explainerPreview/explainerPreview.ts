@@ -7,7 +7,7 @@
  * is lit, and a box's play button plays from its sentence, by the times of the video that is playing. Each sentence has a switch for
  * who says it, when the server names more than one speaker. A sentence can be added under another, moved up or down in its scene,
  * and removed. A removed one leaves an Undo in its place until Submit. Each scene has its pause, its key point and where the key
- * point shows. Scenes can be moved and dropped, and a dropped one brought back. A pause box the browser cannot read holds Submit back, because it would read as empty. Submit sends every scene's sentences, speakers and note at once. With no
+ * point shows. Play my changes draws one scene from what is unsent. Scenes can be moved and dropped, and a dropped one brought back. A pause box the browser cannot read holds Submit back, because it would read as empty. Submit sends every scene's sentences, speakers and note at once. With no
  * note the server queues a new preview run; with one, it saves the words and the notes for Claude. While a run is working, the page asks for the run's state every three seconds. A refusal is shown
  * beside the box or the sentence it is about. The judge may refuse a sentence or key point, or fail to check it. A button beside it
  * then records the signed-in admin's own acceptance of exactly what the page shows. On words a person typed, a refusal is only advice and a check that did not run stops nothing: the
@@ -29,6 +29,7 @@ import { ownLookup } from "../shared/ownLookup";
 import { createSceneTabs } from "./sceneTabs";
 import { createTypedWords } from "./typedWords";
 import type { FieldKind, Offer, Placed } from "./typedWords";
+import { createInstantPlayer, type Drawing } from "./instantPlayer";
 import type { StorageService } from "../shared/StorageService";
 import { formatShortStamp, readAppTimezone } from "../../shared/row-stamp.js";
 
@@ -38,6 +39,8 @@ const CONFIG_URL = "/api/config/client";
 export const VIEW_URL   = "/api/explainers/preview";
 /** The Submit door: saves every scene, then queues a preview or keeps the notes for Claude. */
 export const SUBMIT_URL = "/api/explainers/submit";
+/** Draws one scene from what is unsent. */
+export const FRAMES_URL = "/api/explainers/frames";
 /** The Accept door: records a person's acceptance of one judged line. */
 export const ACCEPT_URL = "/api/explainers/accept";
 /** The Narrate door: queues the narration job, which buys speech. */
@@ -462,6 +465,9 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const submitEl = $( IDS.submit ) as HTMLButtonElement;
   const tabs     = createSceneTabs( doc, $( IDS.tabs ), ( name, onto ) => { moveScene( name, namesOf().indexOf( onto ) ); } );
   const typed    = createTypedWords( deps.store );
+  const player   = createInstantPlayer( doc, video, win );
+  let drawnFor: string | null = null;   // the hash of the words the player's scene was drawn over
+  let asked                   = 0;      // only the last drawing asked for is shown
   let current: RunView | null = null;
   let timer: number | undefined = undefined;
   let videoKey                = "";
@@ -828,6 +834,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       element( "h2", "explainer-scene-name", "" ),
       button( "explainer-scene-left", "←", "Move this scene earlier", () => { moveScene( name, namesOf().indexOf( name ) - 1 ); } ),
       button( "explainer-scene-right", "→", "Move this scene later", () => { moveScene( name, namesOf().indexOf( name ) + 1 ); } ),
+      button( "explainer-instant-play", "Play my changes", "Play this scene with your unsent changes, without sound", () => { void playChanges( name ); } ),
       button( "explainer-scene-drop", "Drop scene", "Drop this scene", () => { changeScenes( namesOf(), [ ...droppedOf(), name ] ); } ),
     );
     ( head.firstElementChild as HTMLElement ).className = "explainer-scene-name";
@@ -888,6 +895,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       ? `No preview has been drawn for these words yet. The target is ${view.target_seconds} seconds.`
       : `The preview runs ${Math.round( view.seconds )} seconds; the target is ${view.target_seconds}.`;
     typed.open( view.run_id, view.answers );
+    if ( view.scenes_sha256 !== drawnFor ) { asked++; player.close(); }
     const list = $( IDS.scenes );
     list.replaceChildren();
     const noteList = $( IDS.notePlace );
@@ -1085,15 +1093,14 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     typed.clearOrder();
   }
 
-  async function submit(): Promise<void> {
-    if ( frozen() ) return;
-    const sent = current as RunView;   // frozen() is true while there is no view
+  // What Submit and Play my changes send, or null with the reason said when a pause cannot be read.
+  function pageState( sent: RunView ) {
     say( "" );
     const unread = areas( "explainer-pause" ).find( ( one ) => one.validity?.badInput && one.closest( "[data-dropped]" ) === null );
     if ( unread ) {
       tabs.select( unread.dataset.scene as string );
       say( `The pause of the scene ${unread.dataset.scene} is not a number. Type a number from 0 to 10, or empty the box for the default.` );
-      return;
+      return null;
     }
     doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-box-refusal']" ).forEach( ( el ) => { el.hidden = true; } );
     const of     = ( found: Field[], name: string ): string[] => found.filter( ( one ) => one.dataset.scene === name && one.closest( "[data-removed]" ) === null ).map( ( one ) => one.value );
@@ -1118,37 +1125,70 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
         note           : of( noteBoxes(), scene.name )[ 0 ] as string,
       };
     } );
+    return { going, body: { scenes_sha256: sent.scenes_sha256, scenes, dropped, add_to_document: [] } };
+  }
+
+  type Going = NonNullable<ReturnType<typeof pageState>>[ "going" ];
+
+  // Puts each refusal beside its sentence, shows the first one's tab and says the rest; returns what was said.
+  function showRefusals( going: Going, refusal: Refusal ): string {
+    const whole = [ refusal.message ];
+    for ( const one of refusal.refusals ) {
+      // The server counts the boxes it was sent, from 1.
+      const el = going.get( one.scene as string )?.rows[ ( one.box as number ) - 1 ]?.querySelector<HTMLElement>( "[data-testid='explainer-box-refusal']" );
+      if ( !el ) {
+        whole.push( one.message );
+        continue;
+      }
+      el.textContent = one.message;
+      el.hidden      = false;
+    }
+    // The first box the server names may be on a tab that is not showing.
+    const named = refusal.refusals.find( ( one ) => one.scene !== null );
+    if ( named ) tabs.select( named.scene as string );
+    markTabs();
+    say( whole.join( " " ) );
+    return whole.join( " " );
+  }
+
+  async function playChanges( name: string ): Promise<void> {
+    const sent  = current as RunView;   // the button is off while there is no view
+    const state = pageState( sent );
+    if ( state === null ) return;
+    const ask = ++asked;
+    let drawing: Drawing;
+    try {
+      drawing = await api.post<Drawing>( `${FRAMES_URL}${query}`, { ...state.body, scene: name } );
+    } catch ( error ) {
+      if ( ask === asked ) showRefusals( state.going, refusalOf( error ) );
+      return;
+    }
+    if ( ask !== asked ) return;
+    drawnFor = sent.scenes_sha256;
+    player.show( drawing );
+  }
+
+  async function submit(): Promise<void> {
+    if ( frozen() ) return;
+    const state = pageState( current as RunView );   // frozen() is true while there is no view
+    if ( state === null ) return;
+    const { going } = state;
     let status: string;
     posting = true;
     enable();
     try {
-      const reply = await api.post<{ status: string }>( `${SUBMIT_URL}${query}`, { scenes_sha256: sent.scenes_sha256, scenes, dropped, add_to_document: [] } );
+      const reply = await api.post<{ status: string }>( `${SUBMIT_URL}${query}`, state.body );
       status = reply.status;
     } catch ( error ) {
       posting = false;
       enable();
       const refusal = refusalOf( error );
-      const whole = [ refusal.message ];
-      for ( const one of refusal.refusals ) {
-        // The server counts the boxes it was sent, from 1.
-        const el = going.get( one.scene as string )?.rows[ ( one.box as number ) - 1 ]?.querySelector<HTMLElement>( "[data-testid='explainer-box-refusal']" );
-        if ( !el ) {
-          whole.push( one.message );
-          continue;
-        }
-        el.textContent = one.message;
-        el.hidden      = false;
-      }
-      // The first box the server names may be on a tab that is not showing.
-      const named = refusal.refusals.find( ( one ) => one.scene !== null );
-      if ( named ) tabs.select( named.scene as string );
-      markTabs();
-      say( whole.join( " " ) );
+      const whole = showRefusals( going, refusal );
       if ( SAVED_ANYWAY.includes( refusal.code ?? "" ) ) {
         // The words were written before the refusal, so the run's hash moved: read it again, then keep the reason shown.
         forgetSent();
         await load();
-        say( whole.join( " " ) );
+        say( whole );
       }
       return;
     }

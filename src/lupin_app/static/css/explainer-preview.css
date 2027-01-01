@@ -258,6 +258,27 @@
     opacity: 0.6;
 }
 
+.explainer-video-side.is-instant > video,
+.explainer-video-side.is-instant > #explainer-switch,
+.explainer-video-side.is-instant > #explainer-playing {
+    display: none;
+}
+
+.explainer-instant-stage svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.explainer-instant-caption {
+    min-height: 3em;
+    margin: 0.25rem 0;
+}
+
+.explainer-scene[data-dropped] [data-testid="explainer-instant-play"] {
+    display: none;
+}
+
 /* A pass is a tick. Its words stay in the text and the title, for a screen reader and a resting mouse. */
 .explainer-verdict[data-result="pass"] {
     flex-basis: 1.25rem;
