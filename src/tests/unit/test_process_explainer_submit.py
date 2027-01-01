@@ -7,7 +7,7 @@ Edits alone queue a new preview. A note, or a sentence to add to the document, l
 import pytest
 
 from cosa.agents.demo_narration import video_folder as folders
-from cosa.agents.process_explainer import edits
+from cosa.agents.process_explainer import edits, typed
 from cosa.agents.process_explainer import notes
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.rest import user_service
@@ -120,6 +120,12 @@ def test_a_scene_that_cannot_be_fixed_is_refused_by_its_name( repos ):
     with pytest.raises( edits.EditsRefused ) as refused:
         applied( data, [ tab( name ) for name in names ], repos=repos )
     assert [ ( entry[ "scene" ], entry[ "box" ] ) for entry in refused.value.refusals ] == [ ( "fourth", None ) ]
+
+
+def test_submit_records_what_was_typed_under_the_login( door ):
+    changed = [ tab( "a-tap", boxes=[ "The phone asks for more time.", LINES[ 1 ] ], key_point="Wait" ), tab( "a-restart" ) ]
+    assert submit( door, scenes=changed ).status_code == 200
+    assert typed.read_typed() == { ( "The phone asks for more time.", PERSON ), ( "Wait", PERSON ) }
 
 
 def test_emptying_a_scenes_last_sentence_points_at_dropping_it( site ):

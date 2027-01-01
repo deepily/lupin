@@ -43,7 +43,7 @@ _SHOWN       = ( lambda value: _TEXTS[ 0 ]( value ) and bool( value ), "must be 
 _WHOLE       = ( lambda value: type( value ) is int and value >= 1, "must be a whole number, 1 or more" )
 _SECONDS     = ( lambda value: type( value ) in ( int, float ) and 0 < value < math.inf, "must be a number above 0" )
 _PAUSE       = ( lambda value: type( value ) in ( int, float ) and 0 <= value <= _MAX_PAUSE_SECONDS, f"must be a number from 0 to {_MAX_PAUSE_SECONDS}" )
-_KEY_POINT   = ( lambda value: _TEXT[ 0 ]( value ) and len( value ) <= MAX_KEY_POINT_LENGTH and len( value.splitlines() ) == 1,
+_KEY_POINT   = ( lambda value: _TEXT[ 0 ]( value ) and len( value ) <= MAX_KEY_POINT_LENGTH and value.splitlines() == [ value ],
                  f"must be one line of text, not blank, of at most {MAX_KEY_POINT_LENGTH} characters" )
 _YES_NO      = ( lambda value: isinstance( value, bool ), "must be true or false" )
 _OBJECT      = ( lambda value: isinstance( value, dict ), "must be an object" )

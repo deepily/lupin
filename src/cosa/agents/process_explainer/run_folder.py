@@ -18,7 +18,7 @@ from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.process_explainer import notes
 from cosa.agents.process_explainer.architecture_check import pin_architecture
 from cosa.agents.process_explainer.code_check import read_code_sources
-from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_be_narrated
+from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_be_narrated, settle_saved
 from cosa.agents.process_explainer.scenes import MAX_KEY_POINT_LENGTH, load_scenes
 from cosa.agents.process_explainer.video import PREVIEW_NAME
 from cosa.agents.process_explainer.voices import narrator_of
@@ -173,6 +173,7 @@ def save_words( directory, data, job_id, queued=True ):
     copy    = Path( directory ) / SCENES_NAME
     held    = load_json_dict( copy, default=None )
     changed = held != data
+    if held is not None: settle_saved( copy, held, directory )
     if held is not None and [ scene[ "name" ] for scene in held[ "scenes" ] ] != [ scene[ "name" ] for scene in data[ "scenes" ] ]:
         for pattern in ( "scene-*.svg", "scene-*.mmd" ):
             for stale in Path( directory ).glob( pattern ): stale.unlink()

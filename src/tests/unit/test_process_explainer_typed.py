@@ -1,0 +1,133 @@
+"""
+Unruled settings keep saved checks, and a writer's name needs the server's record.
+
+Every check runs with a stand-in judge, so nothing is sent.
+"""
+import json
+
+import pytest
+
+from cosa.agents.demo_narration import video_folder as folders
+from cosa.agents.process_explainer import checks, edits, run_folder as runs, scenes, typed
+from cosa.utils.file_hash import file_sha256
+from tests.unit.test_process_explainer_checks import Done, Site, StandIn, rulings, said, scene_data, site  # noqa: F401 -- site is a fixture
+from tests.unit.test_process_explainer_run_folder import ADMIN
+
+PERSON = ADMIN[ "email" ]
+
+
+@pytest.fixture( autouse=True )
+def videos( tmp_path, monkeypatch ):
+    """The record lives in a scratch demo videos folder, never the checkout's own."""
+    root = tmp_path / "videos"
+    monkeypatch.setattr( folders, "demo_root", lambda project_root=None: root )
+    return root
+
+
+def with_settings( data, **settings ):
+    data[ "scenes" ][ 0 ].update( settings )
+    return data
+
+
+def refusing(): return StandIn( said( json.dumps( rulings( "adds", "ok", "ok" ) ) ) )
+
+
+def unread( argv, **options ):
+    """A runner that answers the version and fails the test if the judge is asked."""
+    if argv[ 1: ] == [ "--version" ]: return Done( "1.6.0\n" )
+    raise AssertionError( "the judge was asked again" )
+
+
+def as_before( site ):
+    """Rewrite checks.json as a run made before content hashes left it."""
+    saved = site.saved()
+    saved[ "judged" ][ "scene_file" ] = file_sha256( site.scene )
+    ( site.folder / checks.CHECKS_NAME ).write_text( json.dumps( saved ), encoding="utf-8" )
+
+
+def test_a_pause_and_a_full_page_choice_keep_the_saved_verdicts_and_acceptance( site ):
+    site.fails( refusing() )
+    line = site.saved()[ "lines" ][ 0 ]
+    checks.accept_line( site.scene, site.repos, site.folder, "a-tap", 1, rests_on=line[ "rests_on" ], fault=line[ "fault" ], reason=line[ "reason" ], person=PERSON )
+    site.write( with_settings( scene_data(), pause=3, key_point_page=True ) )
+    again = site.check( unread )
+    assert again[ "lines" ][ 0 ][ "acceptance" ][ "by" ] == PERSON
+    site.write( with_settings( scene_data(), pause=3, key_point="Wait" ) )
+    assert checks.read_checks( site.scene, site.repos, site.folder ) is None   # a key point is new words
+
+
+def test_changing_the_pause_alone_keeps_every_line_hash( site ):
+    before = checks.read_checked_files( site.scene, site.repos )[ 2: ]
+    site.write( with_settings( scene_data(), pause=2.5, key_point_page=True ) )
+    assert checks.read_checked_files( site.scene, site.repos )[ 2: ] == before
+
+
+def test_a_result_saved_by_the_files_bytes_is_still_read_and_is_not_judged_again( site ):
+    site.check( StandIn() )
+    as_before( site )
+    assert checks.read_checks( site.scene, site.repos, site.folder )[ "result" ] == checks.PASS
+    assert site.check( unread )[ "result" ] == checks.PASS
+
+
+def test_saving_a_new_pause_moves_an_old_result_onto_the_content_first( site ):
+    site.check( StandIn() )
+    as_before( site )
+    checks.settle_saved( site.scene, scene_data(), site.folder )
+    site.write( with_settings( scene_data(), pause=4 ) )
+    assert checks.read_checks( site.scene, site.repos, site.folder )[ "result" ] == checks.PASS
+
+
+def test_settling_writes_nothing_without_a_result_for_these_bytes( site ):
+    checks.settle_saved( site.scene, scene_data(), site.folder )
+    assert not ( site.folder / checks.CHECKS_NAME ).exists()
+    site.check( StandIn() )
+    held = ( site.folder / checks.CHECKS_NAME ).stat().st_mtime_ns
+    checks.settle_saved( site.scene, scene_data(), site.folder )
+    assert ( site.folder / checks.CHECKS_NAME ).stat().st_mtime_ns == held
+
+
+def claimed( person=PERSON ):
+    data = scene_data()
+    data[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "written_by" ] = person
+    return data
+
+
+def test_a_name_written_into_the_file_by_hand_gets_the_strict_check( site ):
+    site.write( claimed() )
+    failed = site.fails( refusing() )
+    assert failed.checks[ "result" ] == checks.REFUSED and "typed_by" not in failed.checks[ "lines" ][ 0 ] and not checks.may_be_narrated( failed.checks )
+
+
+def test_a_recorded_sentence_carries_the_name_the_record_holds( site ):
+    typed.record_typed( [ ( "The phone asks the server to wait.", PERSON ) ] )
+    site.write( claimed() )
+    assert site.fails( refusing() ).checks[ "lines" ][ 0 ][ "typed_by" ] == PERSON
+    assert checks.read_checks( site.scene, site.repos, site.folder )[ "lines" ][ 0 ][ "typed_by" ] == PERSON
+
+
+def test_a_record_under_another_name_proves_nothing( site ):
+    typed.record_typed( [ ( "The phone asks the server to wait.", "someone@example.com" ) ] )
+    site.write( claimed() )
+    assert "typed_by" not in site.fails( refusing() ).checks[ "lines" ][ 0 ]
+
+
+def test_the_record_keeps_every_entry_and_passes_over_a_broken_line( videos ):
+    typed.record_typed( [] )
+    assert typed.read_typed() == set() and not videos.exists()
+    typed.record_typed( [ ( "One.", "a" ) ] )
+    with open( videos / typed.RECORD_NAME, "a", encoding="utf-8" ) as f: f.write( "not json\n[1]\n{}\n" )
+    typed.record_typed( [ ( "Two.", "b" ) ] )
+    assert typed.read_typed() == { ( "One.", "a" ), ( "Two.", "b" ) }
+
+
+def test_only_words_new_under_the_name_count_as_typed():
+    before = claimed()
+    after  = with_settings( claimed(), key_point="Wait", key_point_by=PERSON )
+    after[ "scenes" ][ 1 ][ "lines" ][ 0 ] = { "text": "It comes back.", "written_by": PERSON }
+    assert edits.list_typed( before, after, PERSON ) == [ ( "Wait", PERSON ), ( "It comes back.", PERSON ) ]
+    assert edits.list_typed( after, after, PERSON ) == []
+
+
+def test_a_key_point_with_a_newline_is_refused( site ):
+    site.write( with_settings( scene_data(), key_point="Wait\n" ) )
+    with pytest.raises( scenes.ScriptError, match="one line of text" ): scenes.load_scenes( site.scene, site.repos )

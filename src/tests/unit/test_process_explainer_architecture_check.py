@@ -22,7 +22,7 @@ WRONG    = { "kernel gate reader": "acts" }
 
 def scene_file( tmp_path, *codes, setting=None, pins=None ):
     """Write a scene file as drawing builds it, and return its path and what it holds."""
-    data = drawing( *codes )
+    data = { **drawing( *codes ), "scenes": [] }
     if setting is not None: data[ "elements" ][ "setbox" ] = { "now": { "column": 2, "row": 1, "label": "S", "kind": "service", "source": { "setting": setting } } }
     if pins is not None: data[ "pins" ] = pins
     path = tmp_path / "scenes.json"
@@ -168,7 +168,7 @@ def test_pinning_writes_every_code_name_with_its_pin( tmp_path, repos, root, con
     pinned = json.loads( path.read_text( encoding="utf-8" ) )[ "pins" ]
     assert sorted( pinned ) == sorted( [ GATE, MATCH ] ) and all( len( pin ) == 10 for pin in pinned.values() )
     assert result[ "architecture" ][ "code" ][ "changed" ] == []
-    assert saved( folder )[ "judged" ][ "scene_file" ] == checks.file_sha256( path )
+    assert saved( folder )[ "judged" ][ "scene_file" ] == checks.hash_content( json.loads( path.read_text( encoding="utf-8" ) ) )
 
 
 def test_pinning_leaves_a_judged_hash_of_another_file_alone( tmp_path, repos, root, config, load ):
@@ -279,7 +279,7 @@ def test_the_click_pins_the_run_copy_and_marks_it_for_copying_back( tmp_path, re
     assert copy.stat().st_mtime_ns == 5_000
     assert sorted( json.loads( copy.read_text() )[ "pins" ] ) == sorted( [ GATE, MATCH ] )
     assert json.loads( ( folder / runs.RUN_NAME ).read_text() )[ "edited" ] is True
-    assert saved( folder )[ "judged" ][ "scene_file" ] == file_sha256( copy )
+    assert saved( folder )[ "judged" ][ "scene_file" ] == checks.hash_content( json.loads( copy.read_text() ) )
     ( folder / runs.RUN_NAME ).write_text( "{}", encoding="utf-8" )
     assert runs.pin_approved( folder, repos, config ) is False
     assert json.loads( ( folder / runs.RUN_NAME ).read_text() ) == {}

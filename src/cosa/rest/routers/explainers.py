@@ -16,6 +16,7 @@ from cosa.agents.process_explainer import checks as checking
 from cosa.agents.process_explainer import edits as editing
 from cosa.agents.process_explainer import notes as chart_notes
 from cosa.agents.process_explainer import run_folder as runs
+from cosa.agents.process_explainer import typed
 from cosa.rest import agentic_job_factory as factory
 from cosa.rest.auth_middleware import require_admin
 from cosa.rest.routers.approved_jobs import _refuse
@@ -329,6 +330,7 @@ def submit_explainer(
         raise HTTPException( status_code=422, detail={ "code": "words_refused", "message": message, "refusals": refused.refusals } )
     except ValueError as error:
         raise _refuse( 409, "changed", str( error ) )
+    typed.record_typed( editing.list_typed( scenes, edited, user[ "email" ] ) )
     texts = { scene.name: scene.note.strip() for scene in body.scenes }
     if not any( texts.values() ) and not additions:
         if edited == scenes and run.get( "times" ): raise _refuse( 409, "nothing_to_send", "Nothing has changed since this preview was drawn." )

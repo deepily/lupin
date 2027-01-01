@@ -105,6 +105,26 @@ def apply_submission( data, shown, dropped, person, repos ):
     return _check_result( result, refusals, repos )
 
 
+def list_typed( before, after, person ):
+    """
+    List what a submit typed: each sentence and key point newly under the person's name.
+
+    Requires:
+        - before is the scene file's data, and after is what apply_submission returned for it
+
+    Ensures:
+        - returns ( text, person ) pairs in file order
+        - a text that already stood under that name in before is left out, so a name written into the file by hand is not listed
+    """
+    def under_name( data ):
+        for scene in data[ "scenes" ]:
+            if scene.get( "key_point_by" ) == person: yield scene[ "key_point" ]
+            yield from ( line[ "text" ] for line in scene[ "lines" ] if line.get( "written_by" ) == person )
+
+    held = set( under_name( before ) )
+    return [ ( text, person ) for text in under_name( after ) if text not in held ]
+
+
 def _put_boxes( scene, boxes, person, empty, refusals ):
     """
     Replace a scene's lines with the sentences of its boxes.
