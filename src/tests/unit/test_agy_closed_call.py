@@ -166,7 +166,7 @@ def test_the_documentation_check_sends_the_same_call_as_before_the_move( agy_bin
         "text"           : True,
         "encoding"       : "utf-8",
         "timeout"        : 180,
-        "env"            : { "AGY_CLI_FORCE_FILE_TOKEN_STORAGE" : "1", **os.environ }
+        "env"            : { "AGY_CLI_FORCE_FILE_TOKEN_STORAGE" : "1", **os.environ, "AGY_CLI_DISABLE_AUTO_UPDATE" : "true" }
     }
     assert call[ "holds" ] == [ ".agents", ".agents/agents", ".agents/agents/lupin-text-only.md" ]
     assert call[ "agent" ].endswith( "---\nYou answer from the text you are given and nothing else. You have no tools.\n" )

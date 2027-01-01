@@ -866,12 +866,13 @@
           "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
-          "text": "To answer it, let's look at the same work twice, before and after.",
+          "text": "To answer it, let's look at the same work twice, before and after Lupin AF.",
           "on": [
             "was",
             "now"
           ],
-          "speaker": "Mr. Radio"
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         }
       ]
     },
@@ -1121,11 +1122,12 @@
           "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
-          "text": "Is the gate gone?",
+          "text": "Does that mean that the gate is gone?",
           "on": [
             "gate"
           ],
-          "speaker": "Maria"
+          "speaker": "Maria",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
           "text": "No, it's in the same place, but a manager agent stands in it instead of the human operator.",
