@@ -28,7 +28,7 @@ How a narration and its cards are timed against the recording. The join itself i
 - `place_sentences` says when each sentence starts, and which frames are held for a late voice. `pad_speech` puts silence in front of an early one.
 - `read_trim_seconds` is where the picture is cut: the last action plus the tail. `read_video_seconds` and `read_video_size` ask `ffprobe`.
 ## Pauses
-- In a narration with at least one mark on an action, no click, double click, tap or key press happens while a sentence is spoken. `place_sentences` holds the frame before it until the sentence ends.
+- In a narration with at least one mark on an action, a click, double click, tap or key press waits for the sentence being spoken. `place_sentences` holds the frame before it until the sentence ends. One within a frame of a sentence's start, time 0 included, is not held and happens as it begins.
 - This covers every sentence over the recording, marked or not. A `[at title]` or `[at closing]` mark alone turns nothing on, and an explainer has no timeline.
 - A page load is never held. It shows what the sentence describes, so holding it leaves the old page on screen under those words.
 - A narration with no mark is not paused. Each sentence would let one click through, and the words would drift from the picture.
