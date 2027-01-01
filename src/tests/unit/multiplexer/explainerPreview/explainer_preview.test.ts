@@ -1479,3 +1479,26 @@ test( "a Submit that saved and could not queue lets the order go", async () => {
   await page.submit();
   assert.deepEqual( [ backend.length, shown() ], [ 0, [ "One.", "Two." ] ] );
 } );
+
+const renamed = (): RunView[ "scenes" ] => two().scenes.map( ( one ) => ( { ...one, lines: one.lines.map( ( held ) => ( { ...held, text: `New ${held.text}` } ) ) } ) );
+
+test( "an added sentence that no longer fits is named as one the person added", async () => {
+  await reload( two() );
+  tap( "explainer-add", 0 );
+  type( box( 1 ), "Mine." );
+  await reload( two( { scenes: renamed() } ) );
+  assert.deepEqual( offered(), [ "You had typed this for a sentence you added to the scene s, which is no longer there: Mine." ] );
+} );
+
+test( "lost removals and moves are said once, and Discard settles them", async () => {
+  for ( const change of [ "explainer-remove", "explainer-down" ] ) {
+    backend = new InMemoryStorage();
+    store   = createStorageServiceForTesting( undefined, backend );
+    await reload( two() );
+    tap( change, 0 );
+    await reload( two( { scenes: renamed() } ) );
+    assert.deepEqual( offered(), [ "Your moves and removals in the scene s were not kept, because its sentences changed." ] );
+    tap( "explainer-typed-drop", 0 );
+    assert.deepEqual( [ offered(), backend.length ], [ [], 0 ] );
+  }
+} );

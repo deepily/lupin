@@ -16,7 +16,7 @@ export const TYPED_VERSION = 1;
 export const typedKey = ( runId: string ): string => `explainer_typed:${runId}`;
 
 /** The two kinds of field the viewer keeps. */
-export type FieldKind = "box" | "note" | "speaker";
+export type FieldKind = "box" | "note" | "speaker" | "order";
 
 /** One field's unsent words: what it held when typed over, and what was typed. */
 export interface Typed {
@@ -96,7 +96,8 @@ const nameOfOffer = ( offer: Offer ): string => `${offer.kind}/${offer.scene}/${
  *   - accept puts an offer's words in the field; words typed there meanwhile become an offer in its place
  *   - forget drops the kept fields of one kind and no offer
  *   - arrange keeps a scene's order, and drops it when given null
- *   - arrangement gives the kept order over the same sentences; over others it drops it and offers each added one
+ *   - arrangement gives the kept order over the same sentences; over others it drops it and offers each added one,
+ *     with one more offer, of kind order, when a sentence had been moved or removed
  *   - settle does the same for a scene that is not among those given
  *   - clearOrder drops every kept order
  */
@@ -185,9 +186,12 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
     write();
   }
 
-  // An order that no longer fits is dropped; the words of each sentence the person added wait as an offer.
+  // An order that no longer fits is dropped. Each added sentence waits as an offer, and lost moves or removals are said.
   function give( scene: string ): void {
-    for ( const row of held.shapes![ scene ]!.rows ) {
+    const rows    = held.shapes![ scene ]!.rows;
+    const sources = rows.flatMap( ( row ) => row.source === null ? [] : [ row.source ] );
+    if ( rows.some( ( row ) => row.source !== null && row.removed ) || sources.some( ( source, index ) => source < ( sources[ index - 1 ] ?? 0 ) ) ) offerUp( `order/${scene}/`, "" );
+    for ( const row of rows ) {
       if ( row.source === null && !row.removed && row.text ) offerUp( `box/${scene}/${row.id}`, row.text );
     }
     arrange( scene, [], null );

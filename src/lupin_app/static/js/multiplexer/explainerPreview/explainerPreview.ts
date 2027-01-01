@@ -512,12 +512,14 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   function offerRow( offer: Offer, field: Field | null ): HTMLElement {
     const place     = element( "div", "explainer-typed", "" );
     place.className = "explainer-typed";
-    const where     = offer.kind === "note" ? `the note of the scene ${offer.scene}` : `sentence ${offer.number} of the scene ${offer.scene}`;
+    const sentence  = offer.number.startsWith( "new" ) ? `a sentence you added to the scene ${offer.scene}` : `sentence ${offer.number} of the scene ${offer.scene}`;
+    const where     = offer.kind === "note" ? `the note of the scene ${offer.scene}` : sentence;
     const lead      = offer.kind === "speaker" ? `You had chosen a speaker for a sentence of the scene ${offer.scene} ("${decodeURIComponent( offer.number.split( "|" )[ 0 ] as string )}")`
                     : field === null ? `You had typed this for ${where}, which is no longer there` : "You had typed this before the words changed";
     const drop      = element( "button", "explainer-typed-drop", "Discard" );
     drop.addEventListener( "click", () => { typed.discard( offer ); showOffers(); } );
-    place.append( element( "p", "explainer-typed-words", `${lead}: ${offer.typed}` ) );
+    const lost      = `Your moves and removals in the scene ${offer.scene} were not kept, because its sentences changed.`;
+    place.append( element( "p", "explainer-typed-words", offer.kind === "order" ? lost : `${lead}: ${offer.typed}` ) );
     if ( field !== null ) {
       const back = element( "button", "explainer-typed-back", "Put it back" );
       back.addEventListener( "click", () => { if ( !frozen() ) { typed.accept( offer, field ); showOffers(); } } );
