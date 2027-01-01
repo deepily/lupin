@@ -408,7 +408,8 @@ def test_submit_takes_an_added_sentence_and_queues_a_preview( door ):
 
 
 def test_a_preview_whose_checks_never_ended_says_so_and_an_unchanged_submit_runs_them_again( door ):
-    runs.update_run( door.run, stage=runs.READY, times=[ 1 ], checks_pending=True )
+    runs.update_run( door.run, stage=runs.READY, checks_pending=True )
     view = door.client.get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()
     assert ( view[ "checks_pending" ], view[ "checks_unfinished" ] ) == ( False, True )
+    runs.update_run( door.run, times=[ 1 ] )
     assert submit( door ).status_code == 200
