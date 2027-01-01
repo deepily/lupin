@@ -2,10 +2,10 @@
 capability: process-explainer-viewer
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins: [
-  cosa.agents.demo_narration.video_folder.claim_holder@7df42671e2, cosa.agents.process_explainer.edits.EditsRefused@6cbc423163, cosa.agents.process_explainer.edits.apply_edits@839aa891b3,
-  cosa.agents.process_explainer.run_folder.save_words@1ae2eaf990, cosa.rest.routers.explainers.AcceptIn@6fef3cf271, cosa.rest.routers.explainers.RedrawIn@a24bb54d9f,
+  cosa.agents.demo_narration.video_folder.claim_holder@7df42671e2, cosa.agents.process_explainer.edits.EditsRefused@6cbc423163, cosa.agents.process_explainer.edits.apply_edits@75cbc842ff,
+  cosa.agents.process_explainer.run_folder.save_words@c1f4d8de36, cosa.rest.routers.explainers.AcceptIn@6fef3cf271, cosa.rest.routers.explainers.RedrawIn@a24bb54d9f,
   cosa.rest.routers.explainers.SceneWords@577f50a91c, cosa.rest.routers.explainers.accept_explainer_line@187814ff8e, cosa.rest.routers.explainers.busy_refusal@c5110c6a18,
-  cosa.rest.routers.explainers.redraw_explainer@105b523ae4, cosa.rest.routers.pages.page_explainer_preview@2e7905d0b8, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.bindExplainerPreview@f302765fe0,
+  cosa.rest.routers.explainers.redraw_explainer@855f4dc2de, cosa.rest.routers.pages.page_explainer_preview@2e7905d0b8, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.bindExplainerPreview@f302765fe0,
   src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.canAccept@d94d586984, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.lineAt@7aed523daa, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.refusalOf@500f1c67b1,
   src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.stageText@1196a9cdec, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.verdictText@db486da461, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.videoLoader@dc587978ff,
   src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.narrateWords@f2992a1bd1, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.notesText@534d8b149a, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.playingWords@5baa4db06f, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.spanOf@d1ae859c80, src.lupin_app.static.js.multiplexer.explainerPreview.explainerPreview.videoChoice@b5e31c3798,
