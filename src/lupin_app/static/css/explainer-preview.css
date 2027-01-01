@@ -124,6 +124,31 @@
     resize: vertical;
 }
 
+.explainer-tools {
+    display: flex;
+    gap: 0.15rem;
+    margin-left: auto;
+}
+
+.explainer-removed {
+    display: none;
+}
+
+.explainer-line[data-removed] {
+    border-style: dashed;
+}
+
+.explainer-line[data-removed] > * {
+    display: none;
+}
+
+.explainer-line[data-removed] > .explainer-removed {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: #57606a;
+}
+
 .explainer-line select {
     flex: 0 0 auto;
     font: inherit;

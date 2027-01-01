@@ -32,10 +32,31 @@ export interface Offer {
   typed  : string;
 }
 
+/**
+ * One sentence of a scene as the person has arranged it.
+ *
+ * `source` is the line number the view gave, or null for a sentence the person added. Only an added one keeps its words
+ * and its speaker here; the others are kept as fields are.
+ */
+export interface Placed {
+  source   : number | null;
+  id       : string;
+  removed  : boolean;
+  text?    : string;
+  speaker? : string;
+}
+
+/** A scene's arrangement, with the sentences it was made over. */
+interface Shape {
+  base : string[];
+  rows : Placed[];
+}
+
 /** What is stored for one run: the words in the fields now, and the offers. */
 interface Held {
   live   : Record<string, Typed>;
   offers : Offer[];
+  shapes?: Record<string, Shape>;
 }
 
 /** The handle {@link createTypedWords} returns. */
@@ -48,6 +69,10 @@ export interface TypedWords {
   accept  : ( offer: Offer, field: HTMLTextAreaElement | HTMLSelectElement ) => void;
   discard : ( offer: Offer ) => void;
   forget  : ( kind: FieldKind ) => void;
+  arrange     : ( scene: string, base: string[], rows: Placed[] | null ) => void;
+  arrangement : ( scene: string, base: string[] ) => Placed[] | null;
+  settle      : ( scenes: string[] ) => void;
+  clearOrder  : () => void;
 }
 
 /** A field's name among a run's fields: a box by scene and number, a note by scene. */
@@ -70,6 +95,10 @@ const nameOfOffer = ( offer: Offer ): string => `${offer.kind}/${offer.scene}/${
  *   - sweep makes an offer of each kept field of one kind that is not among the fields given
  *   - accept puts an offer's words in the field; words typed there meanwhile become an offer in its place
  *   - forget drops the kept fields of one kind and no offer
+ *   - arrange keeps a scene's order, and drops it when given null
+ *   - arrangement gives the kept order over the same sentences; over others it drops it and offers each added one
+ *   - settle does the same for a scene that is not among those given
+ *   - clearOrder drops every kept order
  */
 /* c8 ignore next */ // tsx phantom-branch artifact on function declaration line (same as bindExplainerPreview).
 export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJSON" | "remove"> ): TypedWords {
@@ -77,7 +106,7 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
   let held: Held         = { live: {}, offers: [] };
 
   function write(): void {
-    if ( Object.keys( held.live ).length === 0 && held.offers.length === 0 ) store.remove( typedKey( run as string ) );
+    if ( Object.keys( held.live ).length === 0 && held.offers.length === 0 && Object.keys( held.shapes ?? {} ).length === 0 ) store.remove( typedKey( run as string ) );
     else store.setJSON( typedKey( run as string ), held, TYPED_VERSION );
   }
 
@@ -148,5 +177,38 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
     write();
   }
 
-  return { open, remember, restore, sweep, offers, accept, discard, forget };
+  function arrange( scene: string, base: string[], rows: Placed[] | null ): void {
+    const shapes = { ...held.shapes };
+    if ( rows === null ) delete shapes[ scene ];
+    else shapes[ scene ] = { base, rows };
+    held.shapes = shapes;
+    write();
+  }
+
+  // An order that no longer fits is dropped; the words of each sentence the person added wait as an offer.
+  function give( scene: string ): void {
+    for ( const row of held.shapes![ scene ]!.rows ) {
+      if ( row.source === null && !row.removed && row.text ) offerUp( `box/${scene}/${row.id}`, row.text );
+    }
+    arrange( scene, [], null );
+  }
+
+  function arrangement( scene: string, base: string[] ): Placed[] | null {
+    const shape = held.shapes?.[ scene ];
+    if ( shape === undefined ) return null;
+    if ( JSON.stringify( shape.base ) === JSON.stringify( base ) ) return shape.rows;
+    give( scene );
+    return null;
+  }
+
+  function settle( scenes: string[] ): void {
+    for ( const scene of Object.keys( held.shapes ?? {} ) ) if ( !scenes.includes( scene ) ) give( scene );
+  }
+
+  function clearOrder(): void {
+    held.shapes = {};
+    write();
+  }
+
+  return { open, remember, restore, sweep, offers, accept, discard, forget, arrange, arrangement, settle, clearOrder };
 }
