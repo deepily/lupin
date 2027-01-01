@@ -3,7 +3,7 @@ capability: process-explainer-narration-and-notes
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.process_explainer.narrate.copy_back_note@6e1e72ed0e
-  - cosa.agents.process_explainer.narrate.make_compose@be46568acf
+  - cosa.agents.process_explainer.narrate.make_compose@db803757e5
   - cosa.agents.process_explainer.narrate.spoken_text@b33a942207
   - cosa.agents.process_explainer.notes.NotesRefused@c63b415dc9
   - cosa.agents.process_explainer.notes.claude_is_working@b2461144c8

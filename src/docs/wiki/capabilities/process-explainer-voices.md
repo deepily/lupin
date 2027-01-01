@@ -7,7 +7,7 @@ pins:
   - cosa.agents.process_explainer.voices.narrator_of@bd24dc0ecf
   - cosa.agents.process_explainer.voices.rate_key@882599fa58
   - cosa.agents.process_explainer.voices.words_per_minute_of@2ae54d61ea
-  - cosa.agents.process_explainer.voices.SavedVoice@370c453275
+  - cosa.agents.process_explainer.voices.SavedVoice@388a117458
   - lupin_mcp.demo_video.retention.sweep_clips@06c3673181
 ---
 # Process explainer voices
