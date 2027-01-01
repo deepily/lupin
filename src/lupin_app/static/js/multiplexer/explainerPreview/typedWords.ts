@@ -16,7 +16,7 @@ export const TYPED_VERSION = 1;
 export const typedKey = ( runId: string ): string => `explainer_typed:${runId}`;
 
 /** The two kinds of field the viewer keeps. */
-export type FieldKind = "box" | "note" | "speaker";
+export type FieldKind = "box" | "note" | "speaker" | "order" | "pause" | "point" | "page";
 
 /** One field's unsent words: what it held when typed over, and what was typed. */
 export interface Typed {
@@ -62,11 +62,11 @@ interface Held {
 /** The handle {@link createTypedWords} returns. */
 export interface TypedWords {
   open    : ( runId: string, answers: string | null ) => void;
-  remember: ( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement ) => void;
-  restore : ( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement ) => void;
-  sweep   : ( kind: FieldKind, fields: Array<HTMLTextAreaElement | HTMLSelectElement> ) => void;
+  remember: ( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement ) => void;
+  restore : ( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement ) => void;
+  sweep   : ( kind: FieldKind, fields: Array<HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement> ) => void;
   offers  : () => Offer[];
-  accept  : ( offer: Offer, field: HTMLTextAreaElement | HTMLSelectElement ) => void;
+  accept  : ( offer: Offer, field: HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement ) => void;
   discard : ( offer: Offer ) => void;
   forget  : ( kind: FieldKind ) => void;
   arrange     : ( scene: string, base: string[], rows: Placed[] | null ) => void;
@@ -76,7 +76,7 @@ export interface TypedWords {
 }
 
 /** A field's name among a run's fields: a box by scene and number, a note by scene. */
-const nameOf = ( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement ): string => `${kind}/${field.dataset.scene}/${field.dataset.number}`;
+const nameOf = ( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement ): string => `${kind}/${field.dataset.scene}/${field.dataset.number}`;
 
 /** An offer's field, named as nameOf names it. */
 const nameOfOffer = ( offer: Offer ): string => `${offer.kind}/${offer.scene}/${offer.number}`;
@@ -96,7 +96,8 @@ const nameOfOffer = ( offer: Offer ): string => `${offer.kind}/${offer.scene}/${
  *   - accept puts an offer's words in the field; words typed there meanwhile become an offer in its place
  *   - forget drops the kept fields of one kind and no offer
  *   - arrange keeps a scene's order, and drops it when given null
- *   - arrangement gives the kept order over the same sentences; over others it drops it and offers each added one
+ *   - arrangement gives the kept order over the same sentences; over others it drops it and offers each added one,
+ *     with one more offer, of kind order, when a sentence had been moved or removed
  *   - settle does the same for a scene that is not among those given
  *   - clearOrder drops every kept order
  */
@@ -128,14 +129,14 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
     }
   }
 
-  function remember( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement ): void {
+  function remember( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement ): void {
     const name = nameOf( kind, field );
     if ( field.value === field.dataset.saved ) delete held.live[ name ];
     else held.live[ name ] = { saved: field.dataset.saved as string, typed: field.value };
     write();
   }
 
-  function restore( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement ): void {
+  function restore( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement ): void {
     const name = nameOf( kind, field );
     const kept = held.live[ name ];
     if ( kept === undefined ) return;
@@ -148,7 +149,7 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
     write();
   }
 
-  function sweep( kind: FieldKind, fields: Array<HTMLTextAreaElement | HTMLSelectElement> ): void {
+  function sweep( kind: FieldKind, fields: Array<HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement> ): void {
     const there = new Set( fields.map( ( field ) => nameOf( kind, field ) ) );
     for ( const [ name, kept ] of Object.entries( held.live ) ) {
       if ( !name.startsWith( `${kind}/` ) || there.has( name ) ) continue;
@@ -165,7 +166,7 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
     write();
   }
 
-  function accept( offer: Offer, field: HTMLTextAreaElement | HTMLSelectElement ): void {
+  function accept( offer: Offer, field: HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement ): void {
     if ( field.value !== field.dataset.saved ) offerUp( nameOf( offer.kind, field ), field.value );
     field.value = offer.typed;
     remember( offer.kind, field );
@@ -185,9 +186,12 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
     write();
   }
 
-  // An order that no longer fits is dropped; the words of each sentence the person added wait as an offer.
+  // An order that no longer fits is dropped. Each added sentence waits as an offer, and lost moves or removals are said.
   function give( scene: string ): void {
-    for ( const row of held.shapes![ scene ]!.rows ) {
+    const rows    = held.shapes![ scene ]!.rows;
+    const sources = rows.flatMap( ( row ) => row.source === null ? [] : [ row.source ] );
+    if ( rows.some( ( row ) => row.source !== null && row.removed ) || sources.some( ( source, index ) => source < ( sources[ index - 1 ] ?? 0 ) ) ) offerUp( `order/${scene}/`, "" );
+    for ( const row of rows ) {
       if ( row.source === null && !row.removed && row.text ) offerUp( `box/${scene}/${row.id}`, row.text );
     }
     arrange( scene, [], null );

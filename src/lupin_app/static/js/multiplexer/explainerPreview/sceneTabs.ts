@@ -115,7 +115,7 @@ export function createSceneTabs( doc: Document, strip: HTMLElement ): SceneTabs 
     const moved = name !== null && name !== playing;
     playing = name;
     markPlaying();
-    const typing = /^(TEXTAREA|SELECT)$/.test( doc.activeElement?.tagName as string ) && panels.some( ( one ) => one.panel.contains( doc.activeElement ) || one.note.contains( doc.activeElement ) );
+    const typing = /^(TEXTAREA|SELECT|INPUT)$/.test( doc.activeElement?.tagName as string ) && panels.some( ( one ) => one.panel.contains( doc.activeElement ) || one.note.contains( doc.activeElement ) );
     if ( moved && !typing ) select( name );
   }
 

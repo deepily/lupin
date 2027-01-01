@@ -72,7 +72,7 @@ def _view( **over ):
     return {
         "run_id": RUN, "notes": None, "may_narrate": True, "why_not": None, "narrated": False, "narrated_video": None, "title": "How a snooze works", "stage": "ready", "stopped_because": None, "busy": False, "claim_lost": None,
         "checks": { "result": "refused", "cause": None, "detail": None, "quotes": [] }, "target_seconds": 20, "seconds": 12, "video": VIDEO,
-        "scenes_sha256": SHA, "speakers": [ "Maria", "Mr. Radio" ],
+        "scenes_sha256": SHA, "speakers": [ "Maria", "Mr. Radio" ], "default_pause": 1.0, "key_point_limit": 60,
         "scenes": [
             { "name": "a-tap", "quote": "q", **SETTINGS, "lines": [
                 _line( 1, "The phone asks the server to wait.", 4 ),
@@ -260,6 +260,32 @@ def test_explainer_preview_adds_moves_and_removes_a_sentence_and_sends_the_order
     assert ( sent[ "boxes" ], sent[ "speakers" ], sent[ "sources" ] ) == (
         [ "Why does it wait?", "The phone asks the server to wait." ], [ "Maria", "Mr. Radio" ], [ None, 1 ] )
     assert "sources" not in server.submits[ 0 ][ "scenes" ][ 1 ]
+
+
+def test_explainer_preview_sends_a_scenes_pause_and_key_point( page, server ):
+    server.answers = [ ( 200, { "job_id": "px-1", "status": "waiting", "queue_position": 1 } ) ]
+    _tab( page, "a-tap" ).click()
+    pause = page.locator( "[data-testid='explainer-pause'][data-scene='a-tap']" )
+    expect( pause ).to_have_attribute( "placeholder", "1" )
+    pause.fill( "2.5" )
+    page.locator( "[data-testid='explainer-point'][data-scene='a-tap']" ).fill( "Ask, then wait." )
+    page.locator( "[data-testid='explainer-page'][data-scene='a-tap']" ).select_option( "page" )
+    expect( page.get_by_test_id( "explainer-submit" ) ).to_be_in_viewport()
+    page.get_by_test_id( "explainer-submit" ).click()
+    expect( page.get_by_test_id( "explainer-message" ) ).to_contain_text( "The checks and the preview run again" )
+    sent = server.submits[ 0 ][ "scenes" ][ 0 ]
+    assert ( sent[ "pause" ], sent[ "key_point" ], sent[ "key_point_page" ] ) == ( 2.5, "Ask, then wait.", True )
+
+
+def test_explainer_preview_holds_submit_back_for_a_half_typed_pause( page, server ):
+    _tab( page, "a-tap" ).click()
+    pause = page.locator( "[data-testid='explainer-pause'][data-scene='a-tap']" )
+    pause.press_sequentially( "-" )           # the browser gives such a box the value ""
+    _tab( page, "a-restart" ).click()
+    page.get_by_test_id( "explainer-submit" ).click()
+    expect( page.get_by_test_id( "explainer-message" ) ).to_contain_text( "The pause of the scene a-tap is not a number" )
+    expect( pause ).to_be_visible()           # its tab is chosen again
+    assert server.submits == []
 
 
 def test_explainer_preview_shows_each_refusal_beside_its_box( page, server ):
