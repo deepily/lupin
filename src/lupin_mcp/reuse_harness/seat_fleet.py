@@ -29,6 +29,7 @@ from lupin_mcp import session_spawner
 from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import session
 from lupin_mcp.reuse_harness.databases import SENDER_EMAIL
+from lupin_mcp.reuse_harness.seat_wrapper import descendants_of
 
 FOLDER          = Path( "/usr/local/lib/reuse-seat" )
 PROFILE_ROOT    = Path( "/mnt/lupin-data/reuse-experiment/profiles" )
@@ -132,25 +133,6 @@ def read_profile( run_id, root=PROFILE_ROOT ):
 SEARCH_TOOLS = ( b"ugrep", b"bfs", b"rg" )
 
 
-def runs_under( pid, pids, proc="/proc" ):
-    """
-    Say whether one of pids is a parent of the process at any height.
-
-    Ensures:
-        - the process table is what is read, and the process itself does not count
-    """
-    seen = set()
-    while pid not in seen:
-        seen.add( pid )
-        try:
-            lines = dict( line.split( ":", 1 ) for line in ( Path( proc ) / str( pid ) / "status" ).read_text().splitlines() if ":" in line )
-            pid   = int( lines[ "PPid" ] )
-        except ( OSError, KeyError, ValueError ):
-            return False
-        if pid in pids: return True
-    return False
-
-
 def clean_text( value ):
     """Return a record's text as printable ASCII, cut to the limit; the seat's claim."""
     return TEXT_CHARS.sub( "?", str( value ) )[ :TEXT_LIMIT ]
@@ -178,12 +160,13 @@ def claude_processes( uid=None, proc="/proc", seat_pids=() ):
           claude as its built-in search tool, and it runs under a recorded seat's process
     """
     uid   = os.getuid() if uid is None else uid
+    under = { child for pid in seat_pids for child in descendants_of( pid, Path( proc ) ) }
     total = 0
     for entry in Path( proc ).iterdir():
         if not entry.name.isdigit() or not process_alive( entry.name, uid, proc ): continue
         try:
             if ( entry / "comm" ).read_text().strip() != "claude": continue
-            total += not ( runs_under( int( entry.name ), seat_pids, proc ) and ( entry / "cmdline" ).read_bytes().split( b"\0" )[ 0 ] in SEARCH_TOOLS )
+            total += not ( int( entry.name ) in under and ( entry / "cmdline" ).read_bytes().split( b"\0" )[ 0 ] in SEARCH_TOOLS )
         except OSError:
             continue
     return total

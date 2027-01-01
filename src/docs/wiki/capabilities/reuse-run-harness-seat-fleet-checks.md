@@ -7,7 +7,7 @@ pins:
   - lupin_mcp.reuse_harness.seat_fleet.read_profile@6a811a1d78
   - lupin_mcp.reuse_harness.seat_fleet.seat_records@71aa2243c3
   - lupin_mcp.reuse_harness.seat_fleet.seat_of@45db66afae
-  - lupin_mcp.reuse_harness.seat_fleet.claude_processes@d64946e2f2
+  - lupin_mcp.reuse_harness.seat_fleet.claude_processes@10e1c03974
   - lupin_mcp.reuse_harness.seat_fleet.process_alive@77afc7be28
   - lupin_mcp.reuse_harness.seat_fleet.clean_text@758cf647e8
   - lupin_mcp.reuse_harness.seat_fleet.check_manager@4579d18460

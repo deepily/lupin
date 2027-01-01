@@ -296,11 +296,6 @@ def test_a_seats_search_tool_is_left_out_and_an_extra_seat_calling_itself_ugrep_
     assert count() == 2
     proc( 40, 1, "ugrep" )                                         # a search tool's name, but under no recorded seat
     assert count() == 3
-    assert not fleet.runs_under( 5, { 5 }, tmp_path ) and not fleet.runs_under( 99, { 5 }, tmp_path )
-    proc( 50, 51, "ugrep" )
-    proc( 51, 50, "ugrep" )                                        # a loop in the table ends
-    assert not fleet.runs_under( 50, { 5 }, tmp_path )
-
     ticks = iter( ( 0.0, seat_fleet_client.SURPLUS_SECONDS ) )
     seat  = type( "Seat", (), { "seats" : lambda self, run_id : ( [ { "session_id" : SESSION } ], count() ) } )()
     port  = seat_fleet_client.SeatFleet( seat, "run-1", "k", "p", clock=lambda : next( ticks ) )
