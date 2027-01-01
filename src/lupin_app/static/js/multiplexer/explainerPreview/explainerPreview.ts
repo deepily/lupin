@@ -5,7 +5,8 @@
  * The video is on one side and one box per narration sentence on the other, one tab per scene. A narrated run plays its narrated video,
  * and a button changes to the silent preview and back; a line above says which one is playing. The sentence being shown
  * is lit, and a box's play button plays from its sentence, by the times of the video that is playing. Each sentence has a switch for
- * who says it, when the server names more than one speaker. Submit sends every scene's sentences, speakers and note at once. With no
+ * who says it, when the server names more than one speaker. A sentence can be added under another, moved up or down in its scene,
+ * and removed. A removed one leaves an Undo in its place until Submit. Submit sends every scene's sentences, speakers and note at once. With no
  * note the server queues a new preview run; with one, it saves the words and the notes for Claude. While a run is working, the page asks for the run's state every three seconds. A refusal is shown
  * beside the box or the sentence it is about. Beside a sentence the judge refused or could not check, Accept records
  * the signed-in admin's own acceptance of exactly what the page shows.
@@ -25,7 +26,7 @@ import type { ApiClient } from "../api/ApiClient";
 import { ownLookup } from "../shared/ownLookup";
 import { createSceneTabs } from "./sceneTabs";
 import { createTypedWords } from "./typedWords";
-import type { FieldKind, Offer } from "./typedWords";
+import type { FieldKind, Offer, Placed } from "./typedWords";
 import type { StorageService } from "../shared/StorageService";
 import { formatShortStamp, readAppTimezone } from "../../shared/row-stamp.js";
 
@@ -450,7 +451,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const noteBoxes = (): Field[] => areas( "explainer-note" );
   const voices    = (): Field[] => areas( "explainer-speaker" );
   const words     = (): Field[] => [ ...boxes(), ...voices() ];
-  const isDirty   = ( found = words ): boolean => found().some( ( box ) => box.value !== box.dataset.saved );
+  const isDirty   = ( found = words ): boolean => found().some( ( box ) => box.value !== box.dataset.saved ) || ( found === words && doc.querySelector( "[data-rearranged]" ) !== null );
   const locked    = (): boolean => posting || current === null || current.busy;
   // Sent notes freeze the run: the server answers 409 to any later Submit.
   const frozen    = (): boolean => locked() || current!.notes !== null;
@@ -458,6 +459,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     submitEl.disabled = frozen();
     for ( const box of boxes() ) ( box as HTMLTextAreaElement ).readOnly = frozen();
     for ( const voice of voices() ) ( voice as HTMLSelectElement ).disabled = frozen();
+    doc.querySelectorAll<HTMLButtonElement>( "[data-move]" ).forEach( ( button ) => { button.disabled = frozen() || button.dataset.edge === "true"; } );
     doc.querySelectorAll<HTMLButtonElement>( "[data-testid='explainer-narrate-start'], [data-testid='explainer-narrate-yes']" ).forEach( ( button ) => { button.disabled = locked() || isDirty(); } );
     // A note can be typed while a job works; it waits in the box.
     for ( const box of noteBoxes() ) ( box as HTMLTextAreaElement ).readOnly = posting || current === null || current.notes !== null;
@@ -468,7 +470,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-scene']" ).forEach( ( panel ) => {
       const fields  = [ ...words(), ...noteBoxes() ].filter( ( box ) => box.dataset.scene === panel.dataset.scene );
       const offered = typed.offers().some( ( one ) => one.scene === panel.dataset.scene );
-      const unsent  = offered || fields.some( ( box ) => box.value !== box.dataset.saved );
+      const unsent  = offered || panel.dataset.rearranged === "true" || fields.some( ( box ) => box.value !== box.dataset.saved );
       const refused = panel.querySelector( "[data-refused], [data-testid='explainer-box-refusal']:not([hidden])" ) !== null;
       tabs.mark( panel.dataset.scene as string, { unsent, refused } );
     } );
@@ -555,20 +557,18 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
 
   // Who says one sentence. The choice is keyed on the sentence's words and on which copy of those words it is, so it follows its
   // sentence when others are added before it and never moves to another one.
-  function speakerSwitch( scene: SceneView, line: LineView, speakers: string[] ): HTMLSelectElement {
+  function speakerSwitch( scene: SceneView, said: string, number: string, label: string, speakers: string[] ): HTMLSelectElement {
     const voice = element( "select", "explainer-speaker", "" );
-    for ( const name of new Set( [ ...speakers, line.speaker as string ] ) ) {
+    for ( const name of new Set( [ ...speakers, said ] ) ) {
       const option = doc.createElement( "option" );
       option.value = option.textContent = name;
       voice.append( option );
     }
-    voice.value          = line.speaker as string;
+    voice.value          = said;
     voice.dataset.saved  = voice.value;
     voice.dataset.scene  = scene.name;
-    const copy           = scene.lines.filter( ( one ) => one.text === line.text && one.number < line.number ).length;
-    voice.dataset.number = `${encodeURIComponent( line.text )}|${copy}`;   // the words are encoded, so "|" is only this separator
-    voice.setAttribute( "aria-label", `Who says sentence ${line.number} of the scene ${scene.name}` );
-    voice.addEventListener( "change", () => { typed.remember( "speaker", voice ); enable(); } );
+    voice.dataset.number = number;
+    voice.setAttribute( "aria-label", `Who says ${label} of the scene ${scene.name}` );
     return voice;
   }
 
@@ -584,6 +584,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     box.rows          = 2;
     box.setAttribute( "aria-label", `Sentence ${line.number} of the scene ${scene.name}` );
     box.addEventListener( "input", () => { typed.remember( "box", box ); enable(); } );
+    row.dataset.source = String( line.number );
     const play    = element( "button", "explainer-play", "▶" );
     play.type     = "button";
     play.className = "btn btn-secondary";
@@ -603,7 +604,13 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     refusal.setAttribute( "role", "alert" );
     refusal.hidden = true;
     row.append( play, box );
-    if ( speakers.length > 1 ) row.append( speakerSwitch( scene, line, speakers ) );
+    if ( speakers.length > 1 ) {
+      const copy  = scene.lines.filter( ( one ) => one.text === line.text && one.number < line.number ).length;
+      // The words are encoded, so "|" is only this separator.
+      const voice = speakerSwitch( scene, line.speaker as string, `${encodeURIComponent( line.text )}|${copy}`, `sentence ${line.number}`, speakers );
+      voice.addEventListener( "change", () => { typed.remember( "speaker", voice ); enable(); } );
+      row.append( voice );
+    }
     row.append( verdict );
     if ( canAccept( line ) ) {
       const button     = element( "button", "explainer-accept", "Accept this sentence" );
@@ -615,8 +622,100 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     }
     row.append( refusal );
     if ( canAccept( line ) ) row.dataset.refused = "true";
+    row.append( ...rowButtons( scene, row, speakers ) );
     return row;
   }
+
+  // A sentence the person added: it has words and a speaker, and nothing the server has judged or timed.
+  function addedRow( scene: SceneView, placed: Placed, speakers: string[] ): HTMLElement {
+    const row       = element( "div", "explainer-line", "" );
+    row.className   = "explainer-line";
+    row.dataset.key = `${scene.name}/${placed.id}`;
+    row.dataset.source = "";
+    const box         = element( "textarea", "explainer-box", "" );
+    box.value         = placed.text ?? "";
+    box.dataset.saved = box.value;
+    box.dataset.scene  = scene.name;
+    box.dataset.number = placed.id;
+    box.rows          = 2;
+    box.placeholder   = "The new sentence";
+    box.setAttribute( "aria-label", `A new sentence of the scene ${scene.name}` );
+    box.addEventListener( "input", () => { box.dataset.saved = box.value; keepOrder( row ); enable(); } );
+    row.append( box );
+    if ( speakers.length > 1 ) {
+      const voice = speakerSwitch( scene, placed.speaker as string, placed.id, "the new sentence", speakers );
+      voice.addEventListener( "change", () => { voice.dataset.saved = voice.value; keepOrder( row ); enable(); } );
+      row.append( voice );
+    }
+    const refusal     = element( "p", "explainer-box-refusal", "" );
+    refusal.className = "error-message shown-by-hidden explainer-box-refusal";
+    refusal.setAttribute( "role", "alert" );
+    refusal.hidden = true;
+    row.append( refusal, ...rowButtons( scene, row, speakers ) );
+    return row;
+  }
+
+  // The add, move and remove buttons of one sentence, and the Undo that stands in for a removed one.
+  function rowButtons( scene: SceneView, row: HTMLElement, speakers: string[] ): HTMLElement[] {
+    const button = ( testid: string, face: string, name: string, act: () => void ): HTMLButtonElement => {
+      const made     = element( "button", testid, face );
+      made.type      = "button";
+      made.className = "btn btn-secondary";
+      made.title     = name;
+      made.setAttribute( "aria-label", name );
+      made.dataset.move = testid;
+      made.addEventListener( "click", () => { act(); keepOrder( row ); showEdges(); enable(); } );
+      return made;
+    };
+    const tools     = element( "div", "explainer-tools", "" );
+    tools.className = "explainer-tools";
+    tools.append(
+      button( "explainer-up", "↑", "Move this sentence up", () => { row.previousElementSibling!.before( row ); } ),
+      button( "explainer-down", "↓", "Move this sentence down", () => { row.nextElementSibling!.after( row ); } ),
+      button( "explainer-add", "+", "Add a sentence under this one", () => {
+        const speaker = row.querySelector<HTMLSelectElement>( "[data-testid='explainer-speaker']" )?.value;
+        const id      = `new${Date.now().toString( 36 )}${row.parentElement!.children.length}`;
+        row.after( addedRow( scene, { source: null, id, removed: false, speaker }, speakers ) );
+        ( row.nextElementSibling!.querySelector( "textarea" ) as HTMLTextAreaElement ).focus();
+      } ),
+      button( "explainer-remove", "✕", "Remove this sentence", () => { row.dataset.removed = "true"; } ),
+    );
+    const gone     = element( "div", "explainer-removed", "" );
+    gone.className = "explainer-removed";
+    gone.append( element( "span", "explainer-removed-words", "Sentence removed." ), button( "explainer-undo", "Undo", "Put this sentence back", () => { delete row.dataset.removed; } ) );
+    return [ tools, gone ];
+  }
+
+  const rowsOf = ( panel: Element ): HTMLElement[] => Array.from( panel.querySelectorAll<HTMLElement>( "[data-testid='explainer-line']" ) );
+
+  // The first sentence cannot go up, nor the last one down.
+  function showEdges(): void {
+    doc.querySelectorAll( "[data-testid='explainer-scene']" ).forEach( ( panel ) => {
+      const rows = rowsOf( panel );
+      rows.forEach( ( row, index ) => {
+        ( row.querySelector( "[data-move='explainer-up']" ) as HTMLElement ).dataset.edge   = String( index === 0 );
+        ( row.querySelector( "[data-move='explainer-down']" ) as HTMLElement ).dataset.edge = String( index === rows.length - 1 );
+      } );
+    } );
+  }
+
+  // Keeps a scene's order as the page shows it, or nothing when it is the order the server gave.
+  function keepOrder( within: Element ): void {
+    const panel = within.closest<HTMLElement>( "[data-testid='explainer-scene']" ) as HTMLElement;
+    const scene = current!.scenes.find( ( one ) => one.name === panel.dataset.scene ) as SceneView;
+    const rows: Placed[] = rowsOf( panel ).map( ( row ) => {
+      const box     = row.querySelector( "textarea" ) as HTMLTextAreaElement;
+      const removed = row.dataset.removed === "true";
+      if ( row.dataset.source !== "" ) return { source: Number( row.dataset.source ), id: box.dataset.number as string, removed };
+      return { source: null, id: box.dataset.number as string, removed, text: box.value, speaker: row.querySelector<HTMLSelectElement>( "select" )?.value };
+    } );
+    const asGiven = rows.filter( ( row ) => !( row.source === null && row.removed ) );
+    const same    = asGiven.length === scene.lines.length && asGiven.every( ( row, index ) => !row.removed && row.source === scene.lines[ index ]!.number );
+    if ( same ) delete panel.dataset.rearranged;
+    else panel.dataset.rearranged = "true";
+    typed.arrange( scene.name, scene.lines.map( ( line ) => line.text ), same ? null : rows );
+  }
+
 
   function render( view: RunView ): void {
     $( IDS.title ).textContent = view.title;
@@ -629,6 +728,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     $( IDS.length ).textContent = view.seconds === null
       ? `No preview has been drawn for these words yet. The target is ${view.target_seconds} seconds.`
       : `The preview runs ${Math.round( view.seconds )} seconds; the target is ${view.target_seconds}.`;
+    typed.open( view.run_id, view.answers );
     const list = $( IDS.scenes );
     list.replaceChildren();
     const noteList = $( IDS.notePlace );
@@ -646,7 +746,18 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
         fault.dataset.refused = "true";
         section.append( fault );
       }
-      for ( const line of scene.lines ) section.append( lineRow( scene, line, view.speakers ?? [] ) );
+      const speakers = view.speakers ?? [];
+      const base     = scene.lines.map( ( line ) => line.text );
+      const kept     = typed.arrangement( scene.name, base );
+      if ( kept === null ) for ( const line of scene.lines ) section.append( lineRow( scene, line, speakers ) );
+      else {
+        section.dataset.rearranged = "true";
+        for ( const placed of kept ) {
+          const row = placed.source === null ? addedRow( scene, placed, speakers ) : lineRow( scene, scene.lines.find( ( line ) => line.number === placed.source )!, speakers );
+          if ( placed.removed ) row.dataset.removed = "true";
+          section.append( row );
+        }
+      }
       const place         = element( "div", "explainer-notes", "" );
       place.className     = "explainer-notes";
       const note          = element( "textarea", "explainer-note", "" );
@@ -655,15 +766,14 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       note.dataset.scene  = scene.name;
       note.dataset.number = "";   // a note has no number
       note.rows           = 2;
-      note.placeholder    = "What is wrong with this scene's chart?";
-      note.setAttribute( "aria-label", `Notes on the chart of the scene ${scene.name}` );
+      note.placeholder    = "Notes on this scene";
+      note.setAttribute( "aria-label", `Notes on the scene ${scene.name}` );
       note.addEventListener( "input", () => { typed.remember( "note", note ); enable(); } );
       place.append( note );
       noteList.append( place );
       list.append( section );
     } );
     tabs.render( Array.from( list.children as HTMLCollectionOf<HTMLElement> ).map( ( panel, index ) => ( { name: panel.dataset.scene as string, panel, note: noteList.children[ index ] as HTMLElement } ) ) );
-    typed.open( view.run_id, view.answers );
     for ( const box of boxes() ) typed.restore( "box", box );
     typed.sweep( "box", boxes() );
     for ( const voice of voices() ) typed.restore( "speaker", voice );
@@ -673,6 +783,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       for ( const note of noteBoxes() ) typed.restore( "note", note );
       typed.sweep( "note", noteBoxes() );
     }
+    typed.settle( view.scenes.map( ( scene ) => scene.name ) );
+    showEdges();
     showOffers();
     showNotes( view );
     showNarrate( view );
@@ -794,16 +906,24 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     const sent = current as RunView;   // frozen() is true while there is no view
     say( "" );
     doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-box-refusal']" ).forEach( ( el ) => { el.hidden = true; } );
-    const of     = ( found: Field[], name: string ): string[] => found.filter( ( one ) => one.dataset.scene === name ).map( ( one ) => one.value );
-    const scenes = sent.scenes.map( ( scene ) => ( {
-      name           : scene.name,
-      boxes          : of( boxes(), scene.name ),
-      ...( voices().length > 0 ? { speakers: of( voices(), scene.name ) } : {} ),
-      pause          : scene.pause,
-      key_point      : scene.key_point,
-      key_point_page : scene.key_point_page,
-      note           : of( noteBoxes(), scene.name )[ 0 ] as string,
-    } ) );
+    const of     = ( found: Field[], name: string ): string[] => found.filter( ( one ) => one.dataset.scene === name && one.closest( "[data-removed]" ) === null ).map( ( one ) => one.value );
+    // The rows that go, in the order shown, by scene.
+    const going  = new Map( Array.from( doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-scene']" ) )
+                            .map( ( panel ) => [ panel.dataset.scene as string, { panel, rows: rowsOf( panel ).filter( ( row ) => row.dataset.removed !== "true" ) } ] ) );
+    const scenes = sent.scenes.map( ( scene ) => {
+      const { panel, rows } = going.get( scene.name )!;
+      return {
+        name           : scene.name,
+        boxes          : of( boxes(), scene.name ),
+        ...( voices().length > 0 ? { speakers: of( voices(), scene.name ) } : {} ),
+        // Sent only for a scene whose sentences were added, removed or moved.
+        ...( panel.dataset.rearranged ? { sources: rows.map( ( row ) => row.dataset.source === "" ? null : Number( row.dataset.source ) ) } : {} ),
+        pause          : scene.pause,
+        key_point      : scene.key_point,
+        key_point_page : scene.key_point_page,
+        note           : of( noteBoxes(), scene.name )[ 0 ] as string,
+      };
+    } );
     let status: string;
     posting = true;
     enable();
@@ -814,10 +934,10 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       posting = false;
       enable();
       const refusal = refusalOf( error );
-      const rows  = Array.from( doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-line']" ) );
       const whole = [ refusal.message ];
       for ( const one of refusal.refusals ) {
-        const el = rows.find( ( row ) => row.dataset.key === `${one.scene}/${one.box}` )?.querySelector<HTMLElement>( "[data-testid='explainer-box-refusal']" );
+        // The server counts the boxes it was sent, from 1.
+        const el = going.get( one.scene as string )?.rows[ ( one.box as number ) - 1 ]?.querySelector<HTMLElement>( "[data-testid='explainer-box-refusal']" );
         if ( !el ) {
           whole.push( one.message );
           continue;
@@ -834,6 +954,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
         // The words were written before the refusal, so the run's hash moved: read it again, then keep the reason shown.
         typed.forget( "box" );
         typed.forget( "speaker" );
+        typed.clearOrder();
         await load();
         say( whole.join( " " ) );
       }
@@ -842,6 +963,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     posting = false;
     typed.forget( "box" );
     typed.forget( "speaker" );
+    typed.clearOrder();
     // A note goes only with notes_sent, and then every note went.
     if ( status === "notes_sent" ) typed.forget( "note" );
     await load();

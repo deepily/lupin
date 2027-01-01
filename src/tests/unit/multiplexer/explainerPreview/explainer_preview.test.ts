@@ -1386,3 +1386,96 @@ test( "two sentences with the same words keep their own speaker choices", async 
   await reload( spoken( { text: "Why?" }, { text: "Why?" } ) );
   assert.deepEqual( [ voice( 0 ).value, voice( 1 ).value ], [ "Mr. Radio", "Maria" ] );
 } );
+
+// ---- adding, removing and moving sentences
+
+const two = ( over: Partial<RunView> = {} ): RunView => runView( { speakers: SPEAKERS, scenes: [
+  { name: "s", quote: "q", ...SETTINGS, lines: [ line( { text: "One.", speaker: "Maria" } ), line( { number: 2, text: "Two.", speaker: "Mr. Radio", start: 6, end: 8 } ) ] } ], ...over } );
+const shown  = (): string[] => all( "explainer-box" ).filter( ( one ) => one.closest( "[data-removed]" ) === null ).map( ( one ) => ( one as HTMLTextAreaElement ).value );
+const tap    = ( testid: string, index: number ): void => { ( all( testid )[ index ] as HTMLButtonElement ).click(); };
+const sentOf = ( call: Call ): { boxes: string[]; speakers: string[]; sources?: Array<number | null> } => ( call.body as { scenes: [ never ] } ).scenes[ 0 ];
+
+test( "a sentence is added under another with its speaker, moved and removed with undo, and Submit sends the order", async () => {
+  const net = fakeApi( two(), { job_id: "j", status: "waiting" }, two() );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  assert.deepEqual( [ ( all( "explainer-up" )[ 0 ] as HTMLButtonElement ).disabled, ( all( "explainer-down" )[ 1 ] as HTMLButtonElement ).disabled ], [ true, true ] );
+  tap( "explainer-add", 0 );
+  assert.deepEqual( shown(), [ "One.", "", "Two." ] );
+  assert.ok( document.activeElement === box( 1 ), "the new box is ready to type in" );
+  assert.equal( voice( 1 ).value, "Maria" );
+  type( box( 1 ), "Between." );
+  choose( 1, "Mr. Radio" );
+  tap( "explainer-down", 0 );
+  assert.deepEqual( shown(), [ "Between.", "One.", "Two." ] );
+  tap( "explainer-up", 2 );
+  tap( "explainer-remove", 2 );
+  assert.deepEqual( [ shown(), page.isDirty(), tabs()[ 0 ]!.dataset.unsent ], [ [ "Between.", "Two." ], true, "true" ] );
+  await page.submit();
+  const sent = sentOf( net.calls[ 1 ]! );
+  assert.deepEqual( [ sent.boxes, sent.speakers, sent.sources ], [ [ "Between.", "Two." ], [ "Mr. Radio", "Mr. Radio" ], [ null, 2 ] ] );
+  assert.deepEqual( [ kept(), backend.length ], [ [], 0 ] );
+} );
+
+test( "undoing every change leaves the scene as it was, and no sources are sent", async () => {
+  const net = fakeApi( two(), { job_id: "j", status: "waiting" }, two() );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  tap( "explainer-remove", 0 );
+  tap( "explainer-undo", 0 );
+  tap( "explainer-add", 1 );
+  tap( "explainer-remove", 2 );
+  assert.deepEqual( [ shown(), page.isDirty(), backend.length ], [ [ "One.", "Two." ], false, 0 ] );
+  await page.submit();
+  assert.equal( "sources" in sentOf( net.calls[ 1 ]! ), false );
+} );
+
+test( "an added, moved or removed sentence comes back after a reload", async () => {
+  await reload( two() );
+  tap( "explainer-add", 1 );
+  type( box( 2 ), "Last." );
+  tap( "explainer-up", 2 );
+  tap( "explainer-remove", 0 );
+  await reload( two() );
+  assert.deepEqual( [ shown(), voice( 1 ).value, all( "explainer-box" ).length ], [ [ "Last.", "Two." ], "Mr. Radio", 3 ] );
+} );
+
+test( "when the sentences changed or the scene is gone, an added one is offered instead of placed", async () => {
+  for ( const scenes of [ two().scenes.map( ( one ) => ( { ...one, lines: [ line( { text: "Other.", speaker: "Maria" } ) ] } ) ), [ { name: "t", quote: "q", ...SETTINGS, lines: [ line() ] } ] ] ) {
+    backend = new InMemoryStorage();
+    store   = createStorageServiceForTesting( undefined, backend );
+    await reload( two() );
+    tap( "explainer-add", 0 );
+    type( box( 1 ), "Mine." );
+    tap( "explainer-add", 1 );                 // an empty one is let go without an offer
+    await reload( two( { scenes } ) );
+    assert.equal( shown().includes( "Mine." ), false );
+    assert.equal( offered().length, 1 );
+    assert.match( offered()[ 0 ]!, /which is no longer there: Mine\./ );
+  }
+} );
+
+test( "a refusal is shown beside the box the server counted, in the new order, and the buttons are off while frozen", async () => {
+  const refused = answer( 422, SUBMIT_URL, { code: "words_refused", message: "No.", refusals: [ { scene: "s", box: 1, message: "Too long." }, { scene: "s", box: 9, message: "Lost." } ] } );
+  const net = fakeApi( two( { speakers: undefined } ), refused );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  tap( "explainer-down", 0 );
+  tap( "explainer-add", 1 );
+  await page.submit();
+  const beside = all( "explainer-box-refusal" ).filter( ( el ) => !el.hidden );
+  assert.deepEqual( beside.map( ( el ) => ( el.closest( "[data-testid='explainer-line']" )!.querySelector( "textarea" ) as HTMLTextAreaElement ).value ), [ "Two." ] );
+  assert.equal( $( IDS.message ).textContent, "No. Lost." );
+  buildPage();
+  open( fakeApi( two( { busy: true, stage: "checking" } ) ).api, fakeWindow().win );
+  await flush();
+  assert.equal( all( "explainer-add" ).every( ( one ) => ( one as HTMLButtonElement ).disabled ), true );
+} );
+
+test( "a Submit that saved and could not queue lets the order go", async () => {
+  const failed = answer( 502, SUBMIT_URL, { code: "queue_failed", message: "Saved, not queued." } );
+  const { page } = await reload( two(), failed, two() );
+  tap( "explainer-remove", 0 );
+  await page.submit();
+  assert.deepEqual( [ backend.length, shown() ], [ 0, [ "One.", "Two." ] ] );
+} );

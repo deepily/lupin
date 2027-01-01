@@ -66,6 +66,7 @@ class SubmittedScene( BaseModel ):
     name           : str             = Field( ..., min_length=1, max_length=200 )
     boxes          : List[ str ]     = Field( ..., max_length=200 )
     speakers       : Optional[ List[ str ] ] = Field( None, max_length=200 )
+    sources        : Optional[ List[ Optional[ int ] ] ] = Field( None, max_length=200 )
     pause          : Optional[ float ] = Field( ..., allow_inf_nan=False )
     key_point      : str             = Field( ..., max_length=2000 )
     key_point_page : bool            = Field( ... )
