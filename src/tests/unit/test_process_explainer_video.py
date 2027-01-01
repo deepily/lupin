@@ -465,3 +465,10 @@ def test_nothing_in_the_picture_moves_once_a_pause_has_begun( motion ):
     if motion == "still": del data[ "scenes" ][ 1 ][ "route" ], data[ "scenes" ][ 1 ][ "dot" ]
     times = times_for( data, [ 1.0, 2.0, 2.0 ], [ 0.0, 0.0, 3.0 ] )
     assert draw( data, times, 5.0 ) == draw( data, times, 6.5 ) == draw( data, times, 7.9 )
+
+
+def test_a_whole_frame_start_is_exactly_that_frame_however_long_the_earlier_scenes_were():
+    scenes  = { "scenes": [ { "name": str( n ), "motion": "still", "lines": [ { "text": "One." } ] } for n in range( 40 ) ] }
+    words   = mod.plan_words( scenes )
+    _, times, _ = mod.place_words( scenes, words, [ 0.1 + n * 0.0137 for n in range( 40 ) ] )
+    assert all( time[ "start" ] == round( time[ "start" ] * mod.FRAME_RATE ) / mod.FRAME_RATE for time in times )

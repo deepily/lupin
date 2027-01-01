@@ -25,6 +25,7 @@ from lupin_mcp.demo_video.compose import FRAME_RATE, ComposeError, compose, reso
 
 PREVIEW_NAME = "preview.mp4"   # the silent video's name in a run folder; a narrated one is video_folder.NARRATED_NAME
 PIECES_NAME  = "pieces"   # one video per scene, kept between recordings of one folder
+TIME_PLACES = 9           # decimals kept of a time in seconds
 
 
 class _StopAsked( Exception ):
@@ -82,6 +83,7 @@ def place_words( scenes, words, spoken ):
           times_for, starting where the last screen ends
         - silences is words' silences, the last of the opening and of each scene lengthened until the next one starts
           on a whole frame, so a scene's frames do not change when an earlier one changes its length
+        - every start and end is rounded, so that adding up cannot move a frame into the scene before it
     """
     opening, silences = words[ "opening" ], list( words[ "silences" ] )
     first   = len( opening[ "lines" ] ) if opening else 0
@@ -97,7 +99,10 @@ def place_words( scenes, words, spoken ):
     if opening:
         ends    = [ sum( spoken[ :count ] ) + sum( silences[ :count ] ) for count in ( opening[ "topic_at" ], first ) ]
         screens = [ { "end": end, **screen } for end, screen in zip( ends, opening[ "screens" ], strict=True ) ]
-    return screens, times_for( scenes, spoken[ first: ], silences[ first: ], screens[ -1 ][ "end" ] if screens else 0.0 ), silences
+    times = times_for( scenes, spoken[ first: ], silences[ first: ], screens[ -1 ][ "end" ] if screens else 0.0 )
+    for span in [ *times, *( line for time in times for line in time[ "lines" ] ) ]:
+        span[ "start" ], span[ "end" ] = round( span[ "start" ], TIME_PLACES ), round( span[ "end" ], TIME_PLACES )
+    return screens, times, silences
 
 
 def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop ):
