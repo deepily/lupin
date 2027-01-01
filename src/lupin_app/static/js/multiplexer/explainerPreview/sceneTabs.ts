@@ -1,0 +1,132 @@
+/* c8 ignore next */ // tsx phantom-branch artifact on the file-header line (same as docPodcast.ts:1).
+/**
+ * The explainer viewer's tabs: one per scene, left to right, above the chosen scene's words.
+ *
+ * Every scene's words and note box stay in the page and the ones not chosen are hidden, so a Redraw still reads every box. The tab
+ * of the scene now playing is marked. The choice follows the video to a new scene, except while a box has the focus.
+ * The arrow keys, Home and End move between tabs.
+ */
+
+/** One scene as the tabs take it: its name, the panel that holds its words, and its note box. */
+export interface ScenePanel {
+  name  : string;
+  panel : HTMLElement;
+  note  : HTMLElement;
+}
+
+/** What a tab says about its scene besides its number. */
+export interface TabMarks {
+  unsent  : boolean;
+  refused : boolean;
+}
+
+/** The handle {@link createSceneTabs} returns. */
+export interface SceneTabs {
+  render : ( panels: ScenePanel[] ) => void;
+  select : ( name: string ) => void;
+  follow : ( name: string | null ) => void;
+  mark   : ( name: string, marks: TabMarks ) => void;
+}
+
+/**
+ * Build the tab strip's handler on one element.
+ *
+ * Requires:
+ *   - strip is the element the tabs go in, and it is in doc
+ *
+ * Ensures:
+ *   - render draws one tab per panel and keeps the chosen scene when it is still there, else chooses the first
+ *   - select shows that scene's panel and note box and hides the others; an unknown name changes nothing
+ *   - follow marks the playing scene's tab, and chooses it when the playing scene is a new one and no text box of a
+ *     scene has the focus
+ *   - mark sets a tab's marks and says them in its accessible name
+ */
+/* c8 ignore next */ // tsx phantom-branch artifact on function declaration line (same as bindExplainerPreview).
+export function createSceneTabs( doc: Document, strip: HTMLElement ): SceneTabs {
+  let panels: ScenePanel[]      = [];
+  let tabs: HTMLButtonElement[] = [];
+  let chosen: string | null     = null;
+  let playing: string | null    = null;
+
+  const indexOf = ( name: string | null ): number => panels.findIndex( ( one ) => one.name === name );
+
+  function show(): void {
+    panels.forEach( ( one, index ) => {
+      const on = one.name === chosen;
+      one.panel.hidden = !on;
+      one.note.hidden  = !on;
+      tabs[ index ]!.setAttribute( "aria-selected", String( on ) );
+      tabs[ index ]!.tabIndex = on ? 0 : -1;
+    } );
+  }
+
+  function select( name: string ): void {
+    if ( indexOf( name ) < 0 ) return;
+    chosen = name;
+    show();
+  }
+
+  function markPlaying(): void {
+    panels.forEach( ( one, index ) => { tabs[ index ]!.classList.toggle( "is-playing", one.name === playing ); } );
+  }
+
+  function step( event: KeyboardEvent ): void {
+    const at    = indexOf( chosen );
+    const last  = panels.length - 1;
+    const moves: Record<string, number> = { ArrowLeft: at === 0 ? last : at - 1, ArrowRight: at === last ? 0 : at + 1, Home: 0, End: last };
+    const to    = moves[ event.key ];
+    if ( to === undefined ) return;
+    event.preventDefault();
+    select( panels[ to ]!.name );
+    tabs[ to ]!.focus();
+  }
+
+  function render( next: ScenePanel[] ): void {
+    panels = next;
+    tabs   = panels.map( ( one, index ) => {
+      const tab          = doc.createElement( "button" );
+      tab.type           = "button";
+      tab.className      = "explainer-tab";
+      tab.dataset.testid = "explainer-tab";
+      tab.dataset.scene  = one.name;
+      tab.id             = `explainer-tab-${index + 1}`;
+      tab.textContent    = String( index + 1 );
+      tab.title          = one.name;
+      tab.setAttribute( "role", "tab" );
+      tab.setAttribute( "aria-controls", `explainer-panel-${index + 1}` );
+      tab.addEventListener( "click", () => { select( one.name ); } );
+      tab.addEventListener( "keydown", step );
+      one.panel.id = `explainer-panel-${index + 1}`;
+      one.panel.setAttribute( "role", "tabpanel" );
+      one.panel.setAttribute( "aria-labelledby", tab.id );
+      return tab;
+    } );
+    strip.replaceChildren( ...tabs );
+    if ( indexOf( chosen ) < 0 ) chosen = panels[ 0 ]?.name ?? null;
+    panels.forEach( ( one ) => { mark( one.name, { unsent: false, refused: false } ); } );
+    markPlaying();
+    show();
+  }
+
+  function follow( name: string | null ): void {
+    const moved = name !== null && name !== playing;
+    playing = name;
+    markPlaying();
+    const typing = doc.activeElement?.tagName === "TEXTAREA" && panels.some( ( one ) => one.panel.contains( doc.activeElement ) || one.note.contains( doc.activeElement ) );
+    if ( moved && !typing ) select( name );
+  }
+
+  function mark( name: string, marks: TabMarks ): void {
+    const at = indexOf( name );
+    if ( at < 0 ) return;
+    const tab = tabs[ at ]!;
+    tab.dataset.unsent  = String( marks.unsent );
+    tab.dataset.refused = String( marks.refused );
+    const words = [ `Scene ${at + 1}: ${name}` ];
+    if ( marks.unsent ) words.push( "unsent changes" );
+    if ( marks.refused ) words.push( "a check refused something" );
+    tab.setAttribute( "aria-label", words.join( ", " ) );
+  }
+
+  return { render, select, follow, mark };
+}

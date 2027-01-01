@@ -139,7 +139,13 @@ def _line_row( page, key ):
     return page.locator( f"[data-testid='explainer-line'][data-key='{key}']" )
 
 
+def _tab( page, scene ):
+    return page.locator( f"[data-testid='explainer-tab'][data-scene='{scene}']" )
+
+
 def _box( page, key ):
+    """The box of one sentence, with its scene's tab chosen, since one scene shows at a time."""
+    _tab( page, key.partition( "/" )[ 0 ] ).click()
     return _line_row( page, key ).get_by_test_id( "explainer-box" )
 
 
@@ -153,8 +159,28 @@ def test_explainer_preview_lights_the_shown_sentence_and_plays_from_a_click( pag
     }""" )
     expect( _line_row( page, "a-tap/2" ) ).to_have_class( re.compile( r"\bis-shown\b" ) )
     expect( page.locator( "[data-testid='explainer-line'].is-shown" ) ).to_have_count( 1 )
+    _tab( page, "a-restart" ).click()
     _line_row( page, "a-restart/1" ).get_by_test_id( "explainer-play" ).click()
     assert page.evaluate( "() => document.querySelector( \"[data-testid='explainer-video']\" ).currentTime" ) == 8
+
+
+def test_explainer_preview_shows_one_scene_at_a_time_beside_the_video( page, server ):
+    page.set_viewport_size( { "width": 1366, "height": 768 } )
+    first, second = _tab( page, "a-tap" ), _tab( page, "a-restart" )
+    expect( first ).to_have_attribute( "aria-selected", "true" )
+    expect( _line_row( page, "a-restart/1" ) ).to_be_hidden()
+    second.click()
+    expect( _line_row( page, "a-restart/1" ) ).to_be_visible()
+    expect( _line_row( page, "a-tap/1" ) ).to_be_hidden()
+    second.press( "ArrowRight" )
+    expect( first ).to_be_focused()
+    expect( first ).to_have_attribute( "aria-selected", "true" )
+    expect( page.get_by_test_id( "explainer-video" ) ).to_be_in_viewport()
+    expect( _line_row( page, "a-tap/1" ) ).to_be_in_viewport()
+    expect( page.get_by_test_id( "explainer-redraw" ) ).to_be_in_viewport()
+    note = page.locator( "[data-testid='explainer-note'][data-scene='a-tap']" )
+    expect( note ).to_be_in_viewport()
+    assert note.bounding_box()[ "width" ] > 400, "the note box takes the width of the words side"
 
 
 NARRATED = "/api/docs/file?path=lupin/io/demo-videos/e2e/narrated.mp4"
@@ -401,6 +427,7 @@ def test_explainer_preview_real_an_emptied_box_removes_its_line( admin_page, rea
 def test_explainer_preview_real_notes_are_kept_in_the_folder_and_the_viewer_follows_their_state( admin_page, real_run ):
     page = admin_page
     _open_real( page )
+    _tab( page, "a-small-plan" ).click()
     page.locator( "[data-testid='explainer-note'][data-scene='a-small-plan']" ).fill( "The arrow points the wrong way." )
     with page.expect_response( re.compile( r".*/api/explainers/notes\\?.*" ), timeout=TIMEOUT_MS ) as answer:
         page.get_by_test_id( "explainer-notes-send" ).click()

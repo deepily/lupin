@@ -2,7 +2,7 @@
 /**
  * The process explainer's preview viewer, at `/app/explainers/preview?id=<run id>`.
  *
- * The video is on one side and one box per narration sentence on the other. A narrated run plays its narrated video,
+ * The video is on one side and one box per narration sentence on the other, one tab per scene. A narrated run plays its narrated video,
  * and a button changes to the silent preview and back; a line above says which one is playing. The sentence being shown
  * is lit, and a box's play button plays from its sentence, by the times of the video that is playing. Redraw sends the boxes to the server, which saves them and queues
  * a new preview run. While a run is working, the page asks for the run's state every three seconds. A refusal is shown
@@ -20,6 +20,7 @@
 import { ApiError } from "../api/ApiClient";
 import type { ApiClient } from "../api/ApiClient";
 import { ownLookup } from "../shared/ownLookup";
+import { createSceneTabs } from "./sceneTabs";
 import { formatShortStamp, readAppTimezone } from "../../shared/row-stamp.js";
 
 /** The client settings, read for the server's time zone. */
@@ -52,6 +53,8 @@ export const IDS = {
   playing : "explainer-playing",
   switch  : "explainer-switch",
   scenes  : "explainer-scenes",
+  tabs    : "explainer-tabs",
+  notePlace : "explainer-note-place",
   redraw  : "explainer-redraw",
   narrate    : "explainer-narrate",
   notesSend  : "explainer-notes-send",
@@ -417,6 +420,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   let playing: Playing        = "preview";
   const redrawEl = $( IDS.redraw ) as HTMLButtonElement;
   const sendEl   = $( IDS.notesSend ) as HTMLButtonElement;
+  const tabs     = createSceneTabs( doc, $( IDS.tabs ) );
   let current: RunView | null = null;
   let timer: number | undefined = undefined;
   let videoKey                = "";
@@ -443,6 +447,15 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     sendEl.disabled = !notesOpen() || noteBoxes().every( ( box ) => box.value.trim() === "" );
     for ( const box of noteBoxes() ) box.readOnly = !notesOpen();
     doc.querySelectorAll<HTMLButtonElement>( "[data-testid='explainer-accept']" ).forEach( ( button ) => { button.disabled = locked() || isDirty(); } );
+    markTabs();
+  };
+  const markTabs = (): void => {
+    doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-scene']" ).forEach( ( panel ) => {
+      const words   = [ ...boxes(), ...noteBoxes() ].filter( ( box ) => box.dataset.scene === panel.dataset.scene );
+      const unsent  = words.some( ( box ) => box.value !== box.dataset.saved );
+      const refused = panel.querySelector( "[data-refused], [data-testid='explainer-box-refusal']:not([hidden])" ) !== null;
+      tabs.mark( panel.dataset.scene as string, { unsent, refused } );
+    } );
   };
 
   function light(): void {
@@ -452,6 +465,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       if ( row.dataset.key === shown ) row.setAttribute( "aria-current", "true" );
       else row.removeAttribute( "aria-current" );
     } );
+    tabs.follow( shown === null ? null : shown.slice( 0, shown.lastIndexOf( "/" ) ) );
   }
 
   function element<K extends keyof HTMLElementTagNameMap>( tag: K, testid: string, text: string ): HTMLElementTagNameMap[ K ] {
@@ -487,9 +501,11 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     box.rows          = 2;
     box.setAttribute( "aria-label", `Sentence ${line.number} of the scene ${scene.name}` );
     box.addEventListener( "input", enable );
-    const play    = element( "button", "explainer-play", "Play from here" );
+    const play    = element( "button", "explainer-play", "▶" );
     play.type     = "button";
     play.className = "btn btn-secondary";
+    play.title    = "Play from here";
+    play.setAttribute( "aria-label", "Play from here" );
     play.disabled = line.start === null;
     play.addEventListener( "click", () => {
       video.currentTime = spanOf( line, playing ).start as number;
@@ -498,11 +514,12 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     const verdict     = element( "p", "explainer-verdict", verdictText( line, deps.formatTime ) );
     verdict.className      = "explainer-verdict";
     verdict.dataset.result = line.accepted ? "accepted" : line.result ?? "none";
+    verdict.title          = verdict.textContent as string;
     const refusal     = element( "p", "explainer-box-refusal", "" );
     refusal.className = "error-message explainer-box-refusal";
     refusal.setAttribute( "role", "alert" );
     refusal.hidden = true;
-    row.append( box, play, verdict );
+    row.append( play, box, verdict );
     if ( canAccept( line ) ) {
       const button     = element( "button", "explainer-accept", "Accept this sentence" );
       button.type      = "button";
@@ -512,6 +529,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       row.append( button );
     }
     row.append( refusal );
+    if ( canAccept( line ) ) row.dataset.refused = "true";
     return row;
   }
 
@@ -528,6 +546,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       : `The preview runs ${Math.round( view.seconds )} seconds; the target is ${view.target_seconds}.`;
     const list = $( IDS.scenes );
     list.replaceChildren();
+    const noteList = $( IDS.notePlace );
+    noteList.replaceChildren();
     view.scenes.forEach( ( scene, index ) => {
       const section     = element( "section", "explainer-scene", "" );
       section.className = "explainer-scene";
@@ -538,10 +558,12 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
         const fault     = element( "p", "explainer-quote-fault", `The scene's quote "${quote.quote}" ${quote.fault}. The nearest text in the explainer is: ${quote.nearest} `
                                                                + "A quote has to be fixed in the scene file; it cannot be accepted." );
         fault.className = "error-message";
+        fault.dataset.refused = "true";
         section.append( fault );
       }
       for ( const line of scene.lines ) section.append( lineRow( scene, line ) );
       const place         = element( "div", "explainer-notes", "" );
+      place.className     = "explainer-notes";
       const note          = element( "textarea", "explainer-note", "" );
       note.value          = ownLookup<string>( view.notes?.texts ?? {}, scene.name, "" );
       note.dataset.saved  = note.value;
@@ -551,9 +573,10 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       note.setAttribute( "aria-label", `Notes on the chart of the scene ${scene.name}` );
       note.addEventListener( "input", enable );
       place.append( note );
-      section.append( place );
+      noteList.append( place );
       list.append( section );
     } );
+    tabs.render( Array.from( list.children as HTMLCollectionOf<HTMLElement> ).map( ( panel, index ) => ( { name: panel.dataset.scene as string, panel, note: noteList.children[ index ] as HTMLElement } ) ) );
     showNotes( view );
     showNarrate( view );
     light();
@@ -710,6 +733,10 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
         el.textContent = one.message;
         el.hidden      = false;
       }
+      // The first box the server names may be on a tab that is not showing.
+      const named = refusal.refusals.find( ( one ) => one.scene !== null );
+      if ( named ) tabs.select( named.scene as string );
+      markTabs();
       say( whole.join( " " ) );
       if ( SAVED_ANYWAY.includes( refusal.code ?? "" ) ) {
         // The words were written before the refusal, so the run's hash moved: read it again, then keep the reason shown.

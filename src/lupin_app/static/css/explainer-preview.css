@@ -11,6 +11,11 @@
     .explainer-layout {
         grid-template-columns: 1fr;
     }
+
+    .explainer-words-side {
+        position: static;
+        max-height: none;
+    }
 }
 
 .explainer-video-side {
@@ -23,8 +28,69 @@
     background: #000;
 }
 
-.explainer-scene {
-    margin-bottom: 1.5rem;
+/* The words side is as tall as the window: the tabs stay put, the chosen scene's words scroll, the buttons stay in view. */
+.explainer-words-side {
+    position: sticky;
+    top: 1rem;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 11rem);
+}
+
+#explainer-scenes {
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.explainer-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding-bottom: 0.5rem;
+    margin-bottom: 0.5rem;
+    border-bottom: 1px solid #d0d7de;
+}
+
+.explainer-tab {
+    position: relative;
+    min-width: 2.25rem;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    background: #fff;
+    color: #1f2328;
+    font: inherit;
+    cursor: pointer;
+}
+
+.explainer-tab[aria-selected="true"] {
+    background: #1f2328;
+    border-color: #1f2328;
+    color: #fff;
+}
+
+.explainer-tab.is-playing {
+    box-shadow: 0 3px 0 #f0b400;
+}
+
+.explainer-tab[data-unsent="true"]::after,
+.explainer-tab[data-refused="true"]::before {
+    content: "";
+    position: absolute;
+    top: -3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.explainer-tab[data-unsent="true"]::after {
+    right: -3px;
+    background: #0969da;
+}
+
+.explainer-tab[data-refused="true"]::before {
+    left: -3px;
+    background: #b42318;
 }
 
 .explainer-scene h2 {
@@ -32,12 +98,17 @@
     margin: 0 0 0.5rem;
 }
 
+/* One row per sentence: the play button, the box and a passed tick. A doubt or a button goes on a row of its own. */
 .explainer-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
     border: 1px solid #d0d7de;
     border-left: 4px solid transparent;
     border-radius: 6px;
-    padding: 0.5rem;
-    margin-bottom: 0.5rem;
+    padding: 0.35rem;
+    margin-bottom: 0.35rem;
 }
 
 .explainer-line.is-shown {
@@ -46,15 +117,42 @@
 }
 
 .explainer-line textarea {
-    width: 100%;
+    flex: 1 1 0;
+    min-width: 0;
     box-sizing: border-box;
     font: inherit;
     resize: vertical;
 }
 
+.explainer-line .btn {
+    padding: 0.2rem 0.6rem;
+    font-size: 0.85rem;
+}
+
+.explainer-line .explainer-box-refusal {
+    flex-basis: 100%;
+}
+
 .explainer-verdict {
-    margin: 0.25rem 0;
+    flex-basis: 100%;
+    margin: 0;
     font-size: 0.9rem;
+}
+
+/* A pass is a tick. Its words stay in the text and the title, for a screen reader and a resting mouse. */
+.explainer-verdict[data-result="pass"] {
+    flex-basis: 1.25rem;
+    font-size: 0;
+    color: #1a7f37;
+}
+
+.explainer-verdict[data-result="pass"]::before {
+    content: "✓";
+    font-size: 1.1rem;
+}
+
+.explainer-verdict[data-result="none"] {
+    display: none;
 }
 
 .explainer-verdict[data-result="refused"],
@@ -67,8 +165,6 @@
 }
 
 .explainer-actions {
-    position: sticky;
-    bottom: 0;
     padding: 0.5rem 0;
     background: inherit;
 }
@@ -79,4 +175,19 @@
     font: inherit;
     resize: vertical;
     border-style: dashed;
+}
+
+/* A laptop screen holds the video, the tabs, the chosen scene's words, its note and the buttons: the header is short. */
+.explainer-preview .dashboard-header {
+    margin-bottom: 0.5rem;
+    padding-bottom: 0;
+}
+
+.explainer-preview .dashboard-header h1 {
+    font-size: 1.4rem;
+    margin: 0 0 0.25rem;
+}
+
+.explainer-preview .dashboard-header .subtitle {
+    margin: 0;
 }
