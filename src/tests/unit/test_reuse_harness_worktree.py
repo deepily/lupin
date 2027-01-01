@@ -126,6 +126,17 @@ def test_client_files_lists_every_file_below_the_client_folder_sorted( repo ):
     assert repo[ "trees" ].client_files( path ) == sorted( [ *worktree.HOST_FILES, "app/a.js", "b.html" ] )
 
 
+@pytest.mark.parametrize( "ids, written", [
+    ( [ "src/cosa/server.py::test_a", "src/gone.py::test_b[**/old.js]" ], "src/cosa/server.py::test_a\n" ),
+    ( [ "src/gone.py::test_b" ], None ),
+    ( [], None ),
+] )
+def test_create_lists_only_the_deselected_ids_whose_file_is_in_the_tree( repo, ids, written ):
+    path   = repo[ "trees" ].create( "run1", repo[ "frozen" ], [], { **NO_START, "deselect" : ids } )
+    target = os.path.join( path, start_tree.DESELECTED_FILE )
+    assert ( open( target ).read() if os.path.isfile( target ) else None ) == written
+
+
 def test_create_plain_cuts_a_provisioned_tree_with_nothing_changed( repo ):
     path = repo[ "trees" ].create_plain( "plain1", repo[ "frozen" ] )
     assert git_in( path, "rev-parse", "HEAD" ) == repo[ "frozen" ] and repo[ "trees" ].exists( path, f"{worktree.CLIENT_ROOT}/html/old.html" )

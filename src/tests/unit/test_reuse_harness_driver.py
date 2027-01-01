@@ -335,7 +335,7 @@ def test_build_ports_reads_the_process_environment_by_default( repo, monkeypatch
 def reds_of( repo ):
     """Write an empty list of start reds measured at the repository's commit and return its path."""
     path = repo[ "data" ].parent / "start-reds.json"
-    path.write_text( json.dumps( { "frozen_sha" : repo[ "commit" ], "ids" : [ "src/tests/t.py::test_gone" ] } ) )
+    path.write_text( json.dumps( { "frozen_sha" : repo[ "commit" ], "ids" : [ f"{TEST_FILE}::test_gone" ] } ) )
     return str( path )
 
 
@@ -397,7 +397,7 @@ def test_main_writes_the_listed_tests_into_the_runs_tree( repo, tmp_path ):
         ports.worktree.create = created
         return ports
     assert driver.main( argv_of( repo ), factory=factory ) == driver.EXIT_DONE
-    assert open( os.path.join( seen[ "path" ], start_tree.DESELECTED_FILE ) ).read() == "src/tests/t.py::test_gone\n"
+    assert open( os.path.join( seen[ "path" ], start_tree.DESELECTED_FILE ) ).read() == f"{TEST_FILE}::test_gone\n"
 
 
 def test_main_turns_a_refusal_into_exit_code_two_and_prints_its_code( repo, capsys ):

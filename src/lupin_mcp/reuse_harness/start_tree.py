@@ -145,13 +145,15 @@ def leaks( found, keep ):
     return sorted( path for path in found if not any( matches( path, entry ) for entry in keep ) )
 
 
-# Unit tests that import or open what CLIENT_PATHS removes. Left in place they fail to import, and no list of start reds can name them.
+# Unit tests that import or open a file a start tree does not have. Left in place they fail to import, or every test in them is red.
 CLIENT_TOOL_TESTS = ( "test_ab_visual_report_classify", "test_agent_select_contract_control", "test_answer_attrition_table", "test_dom_assert_lint",
                       "test_draft_at_reveal_real_producers", "test_e2e_cached_login", "test_e2e_first_click_names_its_own_row",
                       "test_height_tolerant_fixture_reports_forgiven", "test_live_dom_check", "test_planted_doc_link_click_ignores_ambient_anchors",
                       "test_poke_mute_served_state_compare", "test_rerun_phases_7_to_11", "test_rerun_script_uses_the_shared_helpers",
                       "test_visual_aa_scatter_tolerant", "test_visual_content_shift", "test_visual_forgiven_count", "test_visual_height_tolerance",
-                      "test_visual_pixel_comparator_strictness", "test_visual_pixel_tolerance" )
+                      "test_visual_pixel_comparator_strictness", "test_visual_pixel_tolerance",
+                      # It reads the TypeScript runner, which leaves for naming a client module.
+                      "test_typescript_suite_gate" )
 
 # Pages, records, a script and tests that say how the original client looks or behaves, or list its source files (Rick, 31 December 2026).
 CLIENT_DESCRIPTIONS = (
