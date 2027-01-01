@@ -415,7 +415,7 @@ def test_the_page_is_served( site ):
     app.include_router( pages.router )
     answer = TestClient( app ).get( "/app/explainers/preview", params={ "id": RUN_ID } )
     assert answer.status_code == 200
-    assert 'src="/static/dist/explainer-preview/explainer-preview.js"' in answer.text and 'data-testid="explainer-redraw"' in answer.text
+    assert 'src="/static/dist/explainer-preview/explainer-preview.js"' in answer.text and 'data-testid="explainer-submit"' in answer.text
 
 
 # ---- the review's findings
