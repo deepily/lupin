@@ -73,7 +73,7 @@ def passing_judge( site ):
 
 def fake_video( calls, before_end=None ):
     """A make_video stand-in that reports once through each callback and writes a small preview."""
-    def make( scenes, voice, output, on_voiced, on_progress, should_stop ):
+    def make( scenes, voice, output, on_voiced, on_progress, should_stop, on_joining=None ):
         calls.append( type( voice ).__name__ )
         on_voiced( 1, 3 )
         on_progress( 2, 2, 50, 75 )
@@ -182,7 +182,7 @@ def test_progress_from_inside_a_step_is_rate_limited_and_says_where_it_is( site,
     make_job( site ).do_all()
     assert [ message for message, _, _ in cards ] == [
         "Checking the quotes and the narration of the explainer.", "Asking the judge about the narration.", "The checks passed. Drawing the preview.",
-        "Timing sentence 1 of 3.", "Drawing scene 2 of 2. The joining follows." ]
+        "Timing sentence 1 of 3.", "2 of 2 scenes drawn. The joining follows." ]
     assert { kwargs[ "priority" ] for _, kwargs, _ in cards } == { "low" }
 
 
@@ -225,7 +225,7 @@ def test_a_claim_taken_during_the_checks_stops_the_run_before_any_drawing( site,
 
 def test_the_drawing_callback_renews_the_claim( site, cards ):
     seen = []
-    def draw_only( scenes, voice, output, on_voiced, on_progress, should_stop ):
+    def draw_only( scenes, voice, output, on_voiced, on_progress, should_stop, on_joining=None ):
         os.utime( output.parent / folders.MARKER_NAME, ( 1, 1 ) )
         on_progress( 1, 2, 1, 75 )
         seen.append( folders.is_narrating( output.parent ) )
@@ -265,7 +265,7 @@ def test_a_check_that_could_not_be_made_fails_the_job_and_frees_the_folder( site
 
 
 def test_a_failed_drawing_fails_the_job_and_frees_the_folder( site, cards ):
-    def broken( *args ): raise ComposeError( "The drawing stopped at 1.00 s: no browser" )
+    def broken( *args, **kwargs ): raise ComposeError( "The drawing stopped at 1.00 s: no browser" )
     job = make_job( site, video_fn=broken )
     with pytest.raises( ComposeError ):
         job.do_all()

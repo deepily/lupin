@@ -341,7 +341,7 @@ def test_accept_refuses_a_non_admin_and_a_bad_id( site ):
 
 # ---- the job a Redraw queues
 
-def four_lines( scenes, voice, output, on_voiced, on_progress, should_stop ):
+def four_lines( scenes, voice, output, on_voiced, on_progress, should_stop, on_joining=None ):
     """A make_video stand-in for the four lines a Redraw of two sentences in one box leaves."""
     output.write_bytes( b"mp4" )
     return { "times": times_for( scenes, [ 1.0, 1.0, 2.0, 1.5 ] ), "unconfirmed": [], "frames": 10, "drawn": 4 }

@@ -1,7 +1,7 @@
 """
 The preview viewer's Submit: the scenes' order, words, settings and notes, saved at once.
 
-Edits alone queue a new preview. A note, or a sentence to add to the document, leaves the run for the skill's session.
+Edits queue a new preview. A chart note leaves the run for the skill's session; a sentence to add to the document goes to it beside the preview.
 """
 
 import json
@@ -13,6 +13,7 @@ from cosa.agents.process_explainer import checks, edits, typed
 from cosa.agents.process_explainer import notes
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.rest import user_service
+from cosa.rest.routers import explainers
 from cosa.utils.file_hash import file_sha256
 from tests.unit.test_process_explainer_checks import scene_data
 from tests.unit.test_process_explainer_redraw import LINES, Flow, copy_of, door, run_of  # noqa: F401 -- door is a fixture
@@ -20,6 +21,14 @@ from tests.unit.test_process_explainer_run_folder import ADMIN, RUN_ID, client, 
 from tests.unit.test_process_explainer_scenes import repo, repos, small  # noqa: F401 -- repo and repos are fixtures
 
 PERSON = ADMIN[ "email" ]
+
+
+@pytest.fixture( autouse=True )
+def told( monkeypatch ):
+    """Every message the route would send the pickup seat; no case reaches a live seat."""
+    sent = []
+    monkeypatch.setattr( explainers, "tell_the_seat", lambda run_id, notes_sent, additions: sent.append( ( run_id, notes_sent, additions ) ) or True )
+    return sent
 
 
 def tab( name="a-tap", boxes=None, **over ):
@@ -199,11 +208,12 @@ def test_an_unchanged_submit_draws_again_when_the_run_has_no_preview_of_its_word
     assert submit( door ).json()[ "job_id" ] == "px-queued"
 
 
-def test_a_note_saves_the_edits_and_waits_for_the_session( door ):
+def test_a_note_saves_the_edits_and_waits_for_the_session( door, told ):
     runs.update_run( door.run, stage=runs.READY, times=[ 1 ] )
     answer = submit( door, [ tab( note=" Move the arrow. " ), tab( "a-restart", boxes=[ "Nothing is lost." ] ) ],
                      add_to_document=[ { "scene": "a-restart", "box": 1 } ] )
-    assert answer.json() == { "job_id": None, "status": "notes_sent", "queue_position": None } and door.flow.given == []
+    assert answer.json() == { "job_id": None, "status": "notes_sent", "queue_position": None, "told_claude": True } and door.flow.given == []
+    assert told == [ ( RUN_ID, True, 1 ) ]
     held = notes.read_notes( door.run )
     assert held[ "notes" ] == { "a-tap": "Move the arrow.", "a-restart": "" }
     assert held[ "add_to_document" ] == [ { "scene": "a-restart", "text": "Nothing is lost." } ]
@@ -222,6 +232,33 @@ def test_a_note_with_no_edit_leaves_the_preview_as_it_is( door ):
     assert submit( door, [ tab( note="Wrong arrow." ), tab( "a-restart" ) ] ).json()[ "status" ] == "notes_sent"
     assert ( door.run / runs.SCENES_NAME ).read_bytes() == before and run_of( door )[ "times" ] == [ 1 ]
     assert "add_to_document" not in notes.read_notes( door.run )
+
+
+TICK = [ { "scene": "a-tap", "box": 1 } ]
+
+
+def held_additions( site ): return json.loads( ( site.run / notes.ADDITIONS_NAME ).read_text() )[ "add_to_document" ]
+
+
+def test_a_ticked_sentence_starts_the_preview_and_goes_to_claude_beside_it( door, told ):
+    runs.update_run( door.run, stage=runs.READY, times=[ 1 ] )
+    answer = submit( door, add_to_document=TICK )
+    assert ( answer.status_code, answer.json()[ "job_id" ], answer.json()[ "told_claude" ] ) == ( 200, "px-queued", True )
+    assert held_additions( door ) == [ { "scene": "a-tap", "text": LINES[ 0 ] } ] and told == [ ( RUN_ID, False, 1 ) ]
+    assert notes.read_notes( door.run ) is None
+    assert door.client.get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()[ "notes" ] is None
+
+
+def test_a_ticked_sentence_is_handed_over_when_the_queue_does_not_take_the_job( door, told ):
+    door.flow.answer = { "status": "failed", "error": "full" }
+    assert submit( door, add_to_document=TICK ).json()[ "detail" ][ "code" ] == "queue_failed"
+    assert held_additions( door ) == [ { "scene": "a-tap", "text": LINES[ 0 ] } ] and told == [ ( RUN_ID, False, 1 ) ]
+
+
+def test_a_submit_that_loses_the_claim_hands_nothing_over( door, told, monkeypatch ):
+    monkeypatch.setattr( folders, "claim_narration", lambda *args, **kwargs: False )
+    assert submit( door, add_to_document=TICK ).json()[ "detail" ][ "code" ] == "busy"
+    assert told == [] and not ( door.run / notes.ADDITIONS_NAME ).exists()
 
 
 @pytest.mark.parametrize( "entry", [ { "scene": "nowhere", "box": 1 }, { "scene": "a-tap", "box": 3 }, { "scene": "a-restart", "box": 1 } ],

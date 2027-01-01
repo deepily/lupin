@@ -57,7 +57,7 @@ class DemoNarrationJob( AgenticJobBase ):
     JOB_PREFIX = "dn"
 
     def __init__( self, folder, user_id, user_email, session_id, row_id=None, compose_fn=None, amend_fn=None,
-                  needs=None, spoken_fn=None, note_fn=None, debug=False, verbose=False ):
+                  needs=None, spoken_fn=None, note_fn=None, ended_fn=None, debug=False, verbose=False ):
         """
         Build the job.
 
@@ -68,6 +68,7 @@ class DemoNarrationJob( AgenticJobBase ):
               the job starts; an explainer has no video.webm, so it names its scene file
             - spoken_fn is None, or takes the folder's path and returns the words that will be voiced, for the length limit
             - note_fn is None, or takes the folder's path and returns text for the finished card, or ""
+            - ended_fn is None, or takes what ended the job, an exception or None, once the run is over
 
         Ensures:
             - the job id has the "dn" prefix
@@ -81,6 +82,7 @@ class DemoNarrationJob( AgenticJobBase ):
         self.needs        = folders.NEEDS if needs is None else tuple( needs )
         self.spoken_fn    = spoken_fn
         self.note_fn      = note_fn
+        self.ended_fn     = ended_fn
         self.loop         = None
         self.cost_summary = None
 
@@ -116,6 +118,23 @@ class DemoNarrationJob( AgenticJobBase ):
         await cosa_interface.notify_progress( message, priority=priority, abstract=abstract, job_id=self.id_hash, **grouped )
 
     async def _execute( self ):
+        """
+        Run the narration, then tell ended_fn how it ended.
+
+        Ensures:
+            - returns what _narrate returns, and raises what it raises
+            - ended_fn, when given, is called once with None, or with the exception on its way out
+        """
+        failure = None
+        try:
+            return await self._narrate()
+        except Exception as raised:
+            failure = raised
+            raise
+        finally:
+            if self.ended_fn is not None: self.ended_fn( failure )
+
+    async def _narrate( self ):
         """
         Voice, caption and join the folder's video.
 

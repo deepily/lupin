@@ -257,7 +257,7 @@ def test_explainer_preview_adds_moves_and_removes_a_sentence_and_sends_the_order
     expect( _line_row( page, "a-tap/2" ).get_by_test_id( "explainer-box" ) ).to_be_hidden()
     expect( _line_row( page, "a-tap/2" ).get_by_test_id( "explainer-undo" ) ).to_be_visible()
     page.get_by_test_id( "explainer-submit" ).click()
-    expect( page.get_by_test_id( "explainer-message" ) ).to_contain_text( "The checks and the preview run again" )
+    expect( page.get_by_test_id( "explainer-message" ) ).to_be_hidden()
     sent = server.submits[ 0 ][ "scenes" ][ 0 ]
     assert ( sent[ "boxes" ], sent[ "speakers" ], sent[ "sources" ] ) == (
         [ "Why does it wait?", "The phone asks the server to wait." ], [ "Maria", "Mr. Radio" ], [ None, 1 ] )
@@ -274,7 +274,7 @@ def test_explainer_preview_sends_a_scenes_pause_and_key_point( page, server ):
     page.locator( "[data-testid='explainer-page'][data-scene='a-tap']" ).select_option( "page" )
     expect( page.get_by_test_id( "explainer-submit" ) ).to_be_in_viewport()
     page.get_by_test_id( "explainer-submit" ).click()
-    expect( page.get_by_test_id( "explainer-message" ) ).to_contain_text( "The checks and the preview run again" )
+    expect( page.get_by_test_id( "explainer-message" ) ).to_be_hidden()
     sent = server.submits[ 0 ][ "scenes" ][ 0 ]
     assert ( sent[ "pause" ], sent[ "key_point" ], sent[ "key_point_page" ] ) == ( 2.5, "Ask, then wait.", True )
 
@@ -345,7 +345,7 @@ def test_explainer_preview_moves_a_scene_with_the_arrows( page, server ):
     expect( page.get_by_test_id( "explainer-tab" ).first ).to_have_attribute( "data-scene", "a-tap" )
     page.get_by_role( "button", name="Move this scene earlier" ).click()
     page.get_by_test_id( "explainer-submit" ).click()
-    expect( page.get_by_test_id( "explainer-message" ) ).to_contain_text( "The checks and the preview run again" )
+    expect( page.get_by_test_id( "explainer-message" ) ).to_be_hidden()
     assert [ one[ "name" ] for one in server.submits[ 0 ][ "scenes" ] ] == [ "a-restart", "a-tap" ]
 
 
@@ -359,7 +359,7 @@ def test_explainer_preview_brings_a_dropped_scene_back_with_undo( page, server )
     expect( gone ).to_be_hidden()
     expect( _box( page, "a-tap/1" ) ).to_have_value( "The phone asks." )
     page.get_by_test_id( "explainer-submit" ).click()
-    expect( page.get_by_test_id( "explainer-message" ) ).to_contain_text( "The checks and the preview run again" )
+    expect( page.get_by_test_id( "explainer-message" ) ).to_be_hidden()
     assert server.submits[ 0 ][ "dropped" ] == []
     assert [ one[ "name" ] for one in server.submits[ 0 ][ "scenes" ] ] == [ "a-tap", "a-restart" ]
 
@@ -477,8 +477,9 @@ def test_explainer_preview_narrate_asks_once_no_sends_nothing_and_yes_sends_one_
     expect( narrate ).to_be_visible()
     assert server.narrates == []
     narrate.click()
+    server.views = [ _view( working=True, progress={ "job": "narration", "step": "waiting", "words": "Waiting in the queue.", "n": None, "of": None, "early": False } ) ]
     page.get_by_test_id( "explainer-narrate-yes" ).click()
-    expect( page.get_by_test_id( "explainer-narrate-queued" ) ).to_be_visible( timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "explainer-progress-head" ) ).to_have_text( "Waiting in the queue.", timeout=TIMEOUT_MS )
     assert len( server.narrates ) == 1 and server.narrates[ 0 ].endswith( f"/api/explainers/narrate?id={RUN}" )
     expect( narrate ).to_have_count( 0 )
 
@@ -497,8 +498,9 @@ def test_explainer_preview_hears_a_new_pause_without_buying_speech( page, server
     _box( page, "a-tap/1" ).fill( "The phone asks." )
     expect( hear ).to_be_hidden()                       # words would need new speech
     _box( page, "a-tap/1" ).fill( "The phone asks the server to wait." )
+    server.views = [ _view( narrated=True, may_narrate=False, stage="relistening", busy=True ) ]
     hear.click()
-    expect( page.get_by_test_id( "explainer-message" ) ).to_contain_text( "speech already bought" )
+    expect( page.get_by_test_id( "explainer-progress" ) ).to_have_attribute( "data-state", "working", timeout=TIMEOUT_MS )
     assert sent == [ { "scenes_sha256": SHA, "pauses": { "a-tap": 3 } } ]
     assert server.submits == [] and server.narrates == []
 
@@ -519,7 +521,7 @@ def test_explainer_preview_notes_are_sent_with_the_edits_and_the_run_turns_read_
     _box( page, "a-tap/1" ).fill( "The phone asks." )
     page.locator( "[data-testid='explainer-note'][data-scene='a-tap']" ).fill( "The arrow points the wrong way." )
     page.get_by_test_id( "explainer-submit" ).click()
-    expect( page.get_by_test_id( "explainer-notes-state" ) ).to_contain_text( "Start the skill again with this run's id", timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "explainer-notes-state" ) ).to_contain_text( "The new preview follows when Claude has worked on them.", timeout=TIMEOUT_MS )
     sent = server.submits[ 0 ][ "scenes" ][ 0 ]
     assert ( sent[ "boxes" ][ 0 ], sent[ "note" ] ) == ( "The phone asks.", "The arrow points the wrong way." )
     expect( page.locator( "[data-testid='explainer-note'][data-scene='a-tap']" ) ).not_to_be_editable()
@@ -533,7 +535,7 @@ def test_explainer_preview_says_whether_claude_is_working_on_the_notes( page, se
     page.reload( wait_until="networkidle" )
     expect( page.get_by_test_id( "explainer-notes-state" ) ).to_have_text( "Your notes are sent. Claude is working on your notes.", timeout=TIMEOUT_MS )
     server.views = [ _notes_of( server, claude_working=False ) ]
-    expect( page.get_by_test_id( "explainer-notes-state" ) ).to_contain_text( "Start the skill again with this run's id", timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "explainer-notes-state" ) ).to_contain_text( "The new preview follows when Claude has worked on them.", timeout=TIMEOUT_MS )
 
 
 def test_explainer_preview_links_the_new_preview_that_answers_the_notes( page, server ):
@@ -541,6 +543,47 @@ def test_explainer_preview_links_the_new_preview_that_answers_the_notes( page, s
     page.reload( wait_until="networkidle" )
     link = page.get_by_test_id( "explainer-notes-answer" )
     expect( link ).to_have_attribute( "href", "/app/explainers/preview?id=demo-20261221T180000Z-beef", timeout=TIMEOUT_MS )
+
+
+def _working( step, words, n, of, **over ):
+    return _view( stage="drawing", busy=True, working=True, work_started=True, elapsed_seconds=125, seconds=None, video=None,
+                  progress={ "job": "preview", "step": step, "words": words, "n": n, "of": of, "early": False }, **over )
+
+
+def test_explainer_preview_shows_the_live_step_beside_the_video_and_follows_it_to_the_end( page, server ):
+    server.views = [ _working( "drawing", "8 of 14 scenes drawn.", 8, 14 ) ]
+    page.reload( wait_until="networkidle" )
+    panel = page.get_by_test_id( "explainer-progress" )
+    expect( page.get_by_test_id( "explainer-progress-head" ) ).to_have_text( "8 of 14 scenes drawn.", timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "explainer-progress-bar" ) ).to_have_js_property( "value", 8 )
+    expect( page.get_by_test_id( "explainer-progress-time" ) ).to_have_text( "Elapsed 2 min 5 s." )
+    expect( page.get_by_test_id( "explainer-progress-left" ) ).to_have_text( "Still to come: joining the video." )
+    assert panel.bounding_box()[ "x" ] < page.get_by_test_id( "explainer-tabs" ).bounding_box()[ "x" ]
+    server.views = [ _view( work_started=True, changed_sentences=12, seconds=215 ) ]
+    expect( panel ).to_have_attribute( "data-state", "ready", timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "explainer-progress-head" ) ).to_have_text( "Your new preview is ready." )
+    expect( page.get_by_test_id( "explainer-progress-line" ) ).to_have_text( [ "It runs 3 min 35 s.", "12 of your sentences changed.", "The checker has 1 doubt." ] )
+    page.get_by_test_id( "explainer-progress-go" ).click()
+    expect( page.get_by_test_id( "explainer-doubts" ).locator( "button" ).first ).to_be_focused()
+
+
+def test_explainer_preview_says_a_failure_with_its_cause( page, server ):
+    server.views = [ _view( stage="failed", stopped_because="the drawing broke", work_started=True ) ]
+    page.reload( wait_until="networkidle" )
+    expect( page.get_by_test_id( "explainer-progress" ) ).to_have_attribute( "data-state", "failed", timeout=TIMEOUT_MS )
+    expect( page.get_by_test_id( "explainer-progress-head" ) ).to_have_text( "This run failed: the drawing broke." )
+
+
+def test_explainer_preview_says_before_the_press_that_a_ticked_line_goes_to_claude_beside_the_preview( page, server ):
+    doubted = _view()
+    doubted[ "scenes" ][ 0 ][ "lines" ][ 1 ][ "written_by" ] = "rick@example.com"
+    server.views = [ doubted ]
+    page.reload( wait_until="networkidle" )
+    expect( page.get_by_test_id( "explainer-submit-note" ) ).to_be_hidden()
+    _tab( page, "a-tap" ).click()
+    page.get_by_test_id( "explainer-add-doc" ).check()
+    expect( page.get_by_test_id( "explainer-submit-note" ) ).to_contain_text( "The new preview starts now." )
+    expect( page.get_by_test_id( "explainer-add-said" ) ).to_be_visible()
 
 
 # ---- the real doors, on a real run folder

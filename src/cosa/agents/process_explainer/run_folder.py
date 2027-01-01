@@ -16,6 +16,7 @@ from pathlib import Path
 
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.process_explainer import notes
+from cosa.agents.process_explainer import progress
 from cosa.agents.process_explainer.architecture_check import pin_architecture
 from cosa.agents.process_explainer.code_check import read_code_sources
 from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_be_narrated, settle_saved
@@ -114,7 +115,7 @@ def start_run( directory, job_id, source, content, answers, dry_run ):
 
     Ensures:
         - run.json holds run_id, job_id, dry_run, source, source_sha256 (of content), answers, stage checking,
-          stopped_because None, copied_back_sha256 None and started_at in UTC
+          stopped_because None, copied_back_sha256 None, started_at and work_started_at in UTC, and a waiting progress
         - SCENES_NAME holds content byte for byte, and is written after run.json, so a folder with a scene copy always has one
         - returns the path of the copy
 
@@ -124,7 +125,7 @@ def start_run( directory, job_id, source, content, answers, dry_run ):
     directory = Path( directory )
     run       = { "run_id": directory.name, "job_id": job_id, "dry_run": dry_run, "source": source,
                   "source_sha256": hashlib.sha256( content ).hexdigest(), "answers": answers, "stage": CHECKING, "stopped_because": None, "checks_pending": False,
-                  "copied_back_sha256": None, "started_at": datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ) }
+                  "copied_back_sha256": None, "started_at": progress.stamp_now(), **progress.queue_work( progress.PREVIEW ) }
     write_json_atomic( directory / RUN_NAME, run, indent=2, trailing_newline=True )
     copy = directory / SCENES_NAME
     with os.fdopen( os.open( copy, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o644 ), "wb" ) as handle:
@@ -163,7 +164,8 @@ def save_words( directory, data, job_id, queued=True ):
         - the scene copy holds data as JSON, replaced whole
         - run.json says no times, title time or length of the preview or the narrated video, because the old times belong
           to the old words; every other field, the source's hash included, stays
-        - when queued, it also says job_id, stage queued, no reason to stop and no lost claim
+        - when queued, it also says job_id, stage queued, no reason to stop and no lost claim, work_started_at now, a
+          waiting progress, and changed_sentences, the count of sentences that the saved words did not hold
         - when the scenes' names or their order change, the stills and Mermaid texts are removed, because they are
           numbered by scene
         - run.json says edited True once any save has changed the words, and keeps saying so until the words are copied back
@@ -181,7 +183,10 @@ def save_words( directory, data, job_id, queued=True ):
             for stale in Path( directory ).glob( pattern ): stale.unlink()
     edited  = bool( load_json_dict( Path( directory ) / RUN_NAME, default={ } ).get( "edited" ) ) or changed
     write_json_atomic( copy, data, indent=2, trailing_newline=True )
-    job = { "job_id": job_id, "stage": QUEUED, "stopped_because": None, "claim_lost": None, "checks_pending": False } if queued else {}
+    job = {}
+    if queued:
+        job = { "job_id": job_id, "stage": QUEUED, "stopped_because": None, "claim_lost": None, "checks_pending": False, **progress.queue_work( progress.PREVIEW ),
+                "changed_sentences": 0 if held is None else progress.count_changed_sentences( held, data ) }
     return update_run( directory, **job, times=None, title_seconds=None, seconds=None, narrated_times=None, narrated_title_seconds=None, edited=edited )
 
 
@@ -274,7 +279,7 @@ def narration_refusal( directory, run, repos ):
         - a run.json with no narrator is not refused for that
     """
     if run.get( "dry_run" ) is not False: return "This run was a dry run, so it can never be narrated. Start a preview run."
-    if notes.read_notes( directory ) is not None: return "Notes were sent about this run's charts, so it cannot be narrated. A new preview run answers them."
+    if notes.read_chart_notes( directory ) is not None: return "Notes were sent about this run's charts, so it cannot be narrated. A new preview run answers them."
     if not may_be_narrated( _current_checks( directory, repos ) ):
         return "The narration has not passed its checks as it stands now, so it cannot be narrated."
     return _narrator_refusal( directory, run )
@@ -326,11 +331,12 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
     Ensures:
         - returns { notes, run_id, folder, title, explainer, source, dry_run, answers, stage, stopped_because, busy, checks,
           may_narrate, why_not, narrator_note, narrated, narrated_video, claim_lost, target_seconds, seconds, video, scenes_sha256, scenes, speakers, title_card,
-          intro, greetings }
+          intro, greetings, working, progress, elapsed_seconds, work_started, changed_sentences }
+        - the four fields of the work are as progress.read_work gives them; changed_sentences is run.json's, or None
         - title_card is the file's { heading, lines, topic } with topic None when it has none, or None with no card
         - intro is the series screen's title, subtitle, hosts and two lines, or None for a file with no topic sentence
         - greetings are the two fixed lines, given whether or not the file has a topic sentence
-        - notes is None until notes were sent; then { sent_at, texts (a text per scene name), answered_by (the run id of
+        - notes is None until chart notes were sent; sentences asked into the document alone do not count. Then { sent_at, texts (a text per scene name), answered_by (the run id of
           the new preview that answers them, or None), claude_working (unanswered, and the waiting command looked within
           a minute) }
         - claim_lost is run.json's note { job_id, at, because } of a job that lost the folder's claim, or None
@@ -383,7 +389,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
                         "key_point": scene.get( "key_point", "" ), "key_point_page": scene.get( "key_point_page", False ), "key_point_check": point,
                         "still": docs_file_address( directory, still, project_root ) if ( directory / still ).is_file() else None, "lines": lines } )
     refusal = narration_refusal( directory, run, repos )
-    held    = notes.read_notes( directory )
+    held    = notes.read_chart_notes( directory )
     return {
         "notes"           : { "sent_at": held[ "sent_at" ], "texts": held[ "notes" ], "answered_by": held[ "answered_by" ],
                               "add_to_document": held.get( "add_to_document", [] ),
@@ -398,6 +404,8 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         "stage"           : stage,
         "stopped_because" : run.get( "stopped_because" ),
         "busy"            : busy,
+        **progress.read_work( run, busy ),
+        "changed_sentences" : run.get( "changed_sentences" ),
         "checks_pending"  : bool( run.get( "checks_pending" ) ) and busy,
         "checks"          : { key: checks[ key ] for key in ( "result", "cause", "detail", "quotes" ) } if checks else None,
         "may_narrate"     : refusal is None,
