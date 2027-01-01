@@ -6,14 +6,17 @@ Headless Chromium turns each drawing into a picture, and ffmpeg makes the pictur
 """
 
 import contextlib
+import concurrent.futures
 import fcntl
 import hashlib
 import itertools
 import json
+import math
 import os
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -36,6 +39,7 @@ LOG_NAME   = "ffmpeg.log"
 WORK_START = ".record-"    # the start of a working folder's name, beside the video
 FRAME_SECONDS = 60         # the longest one frame may take, or closing the browser, before both programs are killed
 LEFT_SECONDS  = 60         # how old an unlocked working folder must be before another run removes it
+POLL_SECONDS  = 0.2        # how often a recording with several drawings at once asks whether to stop and reports
 
 # Chromium loads a font only when text needs it, so the page is laid out before it is asked whether the fonts are in.
 SHOW_SVG = """async svg => {
@@ -55,7 +59,7 @@ ENCODE = [ "ffmpeg", "-y", "-loglevel", "error", "-xerror", "-f", "image2pipe", 
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-threads", "4", "-movflags", "+faststart" ]
 
 
-def record_video( scenes, times, output_path, on_progress, should_stop, opening=None, pieces=None ):
+def record_video( scenes, times, output_path, on_progress, should_stop, opening=None, pieces=None, workers=1 ):
     """
     Draw every moment of the chart into a silent mp4.
 
@@ -63,7 +67,9 @@ def record_video( scenes, times, output_path, on_progress, should_stop, opening=
         - scenes, times and opening are as draw takes them, and the last scene ends after 0
         - output_path is an .mp4 in a folder that exists, and not narrated.mp4, which would list it as narrated
         - pieces is None, or a folder beside output_path that keeps one video per scene between recordings
-        - on_progress takes ( scene, scene count, frame, frame count ), each counted from 1
+        - on_progress takes ( scenes done, scene count, frames done, frame count ); the opening screens count in the
+          frames and not in the scenes, and without pieces the scenes are all done at once
+        - workers is how many pieces may be drawn at once, 1 or more
         - should_stop takes nothing and says whether to stop
         - the caller runs it in a thread of its own, because Playwright refuses a thread with a running event loop
 
@@ -74,8 +80,13 @@ def record_video( scenes, times, output_path, on_progress, should_stop, opening=
           frame's drawing with its font, the browser, ffmpeg and its settings. One already there is used and not
           drawn again, the video is the pieces joined without encoding them again, and the others are removed
         - the video lasts until the last scene ends, to one frame, and is 1920 by 1080 at FRAME_RATE, as compose() takes it
-        - on_progress is called as each scene starts and once for each second of video
-        - should_stop is asked before every frame and once at the end; a yes returns None
+        - with workers above 1, up to count_workers( workers ) pieces are drawn at once, each with a browser and an
+          ffmpeg of its own; the video is the same as one drawn with 1, and the first piece to fail stops the others
+        - on_progress and should_stop are called only on the caller's thread, and neither count ever goes down
+        - on_progress is called first with 0 scenes done, when a piece finishes, about once for each second of video
+          and at the end; frames done equals the frame count only when nothing is left to draw
+        - should_stop is asked before every frame, or every POLL_SECONDS when pieces are drawn at once, and once at
+          the end; a yes returns None
         - output_path is written in one move, and only when the video is whole; what was there before stays until then
         - the browser, ffmpeg and the working folder are gone on every path, also when a callback raises
         - a frame that takes longer than FRAME_SECONDS kills the browser and ffmpeg, so a frozen program cannot hold it
@@ -93,7 +104,7 @@ def record_video( scenes, times, output_path, on_progress, should_stop, opening=
     draw( scenes, times, 0, opening )
     _remove_left_folders( output.parent )
     with tempfile.TemporaryDirectory( dir=output.parent, prefix=WORK_START ) as work, _hold( work ), _watch( None ) as deadline, _open_page( deadline ) as page:
-        result = _write_frames( scenes, times, page, work, on_progress, should_stop, deadline, opening, pieces )
+        result = _write_frames( scenes, times, page, work, on_progress, should_stop, deadline, opening, pieces, workers )
         if result is not None: ( Path( work ) / DRAWN_NAME ).replace( output )
     return result
 
@@ -149,7 +160,22 @@ def check_browser():
         deadline.renew()
 
 
-def _write_frames( scenes, times, page, work, on_progress, should_stop, deadline, opening, pieces ):
+def count_workers( asked ):
+    """
+    Give how many pieces to draw at once on this machine now.
+
+    Requires:
+        - asked is a whole number of 1 or more
+
+    Ensures:
+        - returns asked, or fewer when this process has fewer free cores: the cores it may run on, less the load of the
+          last minute rounded up; never less than 1
+    """
+    free = len( os.sched_getaffinity( 0 ) ) - math.ceil( os.getloadavg()[ 0 ] )
+    return max( 1, min( asked, free ) )
+
+
+def _write_frames( scenes, times, page, work, on_progress, should_stop, deadline, opening, pieces, workers ):
     """
     Draw every frame that has no kept piece, and wait until the video is whole.
 
@@ -175,41 +201,138 @@ def _write_frames( scenes, times, page, work, on_progress, should_stop, deadline
             raise ComposeError( f"The drawing stopped at {t:.2f} s: {deadline.reason or error}" ) from error
         places.append( sum( time[ "start" ] <= t for time in times ) )
     tools  = None if pieces is None else _read_tools( page )
-    before = None
-    used   = []
-    last   = { "drawing": None, "picture": None, "drawn": 0 }
-
-    def announce( frame ):
-        """Ask whether to stop, and say where the drawing is; returns False to stop."""
-        nonlocal before
-        scene = max( places[ frame ], 1 )
-        if should_stop(): return False
-        if scene != before or frame % FRAME_RATE == 0: on_progress( scene, len( times ), frame + 1, total )
-        before = scene
-        return True
-
-    parts = itertools.groupby( range( total ), key=lambda frame: 0 if pieces is None else places[ frame ] )
-    for _, group in parts:
+    used, todo, count, done = [], {}, len( times ), 0
+    for _, group in itertools.groupby( range( total ), key=lambda frame: 0 if pieces is None else places[ frame ] ):
         frames = list( group )
         target = None if pieces is None else Path( pieces ) / f"{_name_piece( tools, [ drawings[ frame ] for frame in frames ] )}.mp4"
-        if target is not None: used.append( target )
-        if target is not None and target.is_file():
-            whole = all( map( announce, frames ) )
-        else:
+        scened = count if target is None else int( places[ frames[ 0 ] ] > 0 )   # the scenes this part finishes
+        if target is not None:
+            used.append( target )
+            if target.is_file():
+                done += scened
+                continue
+        todo.setdefault( target, [] ).append( ( frames, scened ) )   # parts that look the same are one piece, drawn once
+    written = total - sum( len( frames ) for same in todo.values() for frames, _ in same )
+    workers = min( count_workers( workers ), len( todo ) ) if workers > 1 else 1
+
+    def tell():
+        """Report how many scenes and frames are finished."""
+        on_progress( done, count, written, total )
+
+    tell()
+    if workers > 1:
+        state = { "written": 0, "done": 0, "drawn": 0 }
+        before = ( done, written )
+
+        def look():
+            """Ask whether to stop, and report when a scene or another second of video is finished."""
+            nonlocal done, written
+            deadline.renew()
+            if should_stop(): return False
+            now = ( before[ 0 ] + state[ "done" ], before[ 1 ] + state[ "written" ] )
+            if now[ 0 ] != done or now[ 1 ] // FRAME_RATE > written // FRAME_RATE:
+                done, written = now
+                tell()
+            return True
+
+        if not _draw_at_once( todo, drawings, work, workers, state, look ): return None
+        drawn = state[ "drawn" ]
+    else:
+        last = { "drawing": None, "picture": None, "drawn": 0 }
+
+        def announce( frame ):
+            """Ask whether to stop, and report each second of video; returns False to stop."""
+            nonlocal written
+            if should_stop(): return False
+            if written and written % FRAME_RATE == 0: tell()
+            written += 1
+            return True
+
+        for target, same in todo.items():
             with _start_encoder( work ) as encoder:
                 deadline.encoder = encoder
-                whole = _fill_video( frames, drawings, last, page, encoder, work, announce, deadline )
+                whole = _fill_video( same[ 0 ][ 0 ], drawings, last, page, encoder, work, announce, deadline )
             deadline.encoder = None
-            if whole and target is not None:
+            if not whole: return None
+            if target is not None:
                 target.parent.mkdir( exist_ok=True )
                 ( Path( work ) / DRAWN_NAME ).replace( target )
-        if not whole: return None
+            done    += sum( scened for _, scened in same )
+            written += sum( len( frames ) for frames, _ in same[ 1: ] )
+            tell()
+        drawn = last[ "drawn" ]
     deadline.renew()   # joining, and closing the browser, are watched too
     if should_stop(): return None
     if pieces is not None:
         _join_pieces( used, work )
         for left in set( Path( pieces ).glob( "*.mp4" ) ) - set( used ): left.unlink()
-    return { "frames": total, "drawn": last[ "drawn" ] }
+    return { "frames": total, "drawn": drawn }
+
+
+def _draw_at_once( todo, drawings, work, workers, state, look ):
+    """
+    Draw pieces in threads of their own, each with its own browser, ffmpeg and working folder.
+
+    Requires:
+        - todo maps each missing piece's path to one ( frame numbers, scenes it finishes ) per part that looks like it
+        - state holds the numbers written, done and drawn, all 0
+        - look takes nothing, is called on this thread every POLL_SECONDS, and returns False to stop
+
+    Ensures:
+        - returns True when every piece is at its path, and False when look said stop
+        - a piece is moved to its path only when it is whole, so a finished one stays whatever happens to the others
+        - the longest piece is started first
+        - every thread, browser and ffmpeg has ended when this returns or raises
+
+    Raises:
+        - what the first piece to fail raised, after the others have stopped
+        - whatever look raises, unchanged
+    """
+    stop, guard, failures = threading.Event(), threading.Lock(), []
+
+    def count( key, more ):
+        """Add to one of state's numbers."""
+        with guard: state[ key ] += more
+
+    def announce( frame ):
+        """Count a frame, unless the drawing is to stop."""
+        if stop.is_set(): return False
+        count( "written", 1 )
+        return True
+
+    def draw_one( number, target, same ):
+        """Draw one piece, and keep the first failure."""
+        if stop.is_set(): return
+        try:
+            folder = Path( work ) / f"part-{number}"
+            folder.mkdir()
+            last = { "drawing": None, "picture": None, "drawn": 0 }
+            with _watch( None ) as deadline, _open_page( deadline ) as page, _start_encoder( folder ) as encoder:
+                deadline.encoder = encoder
+                whole = _fill_video( same[ 0 ][ 0 ], drawings, last, page, encoder, folder, announce, deadline )
+                deadline.encoder = None
+            if not whole: return
+            target.parent.mkdir( exist_ok=True )
+            ( folder / DRAWN_NAME ).replace( target )
+            count( "drawn", last[ "drawn" ] )
+            count( "written", sum( len( frames ) for frames, _ in same[ 1: ] ) )
+            count( "done", sum( scened for _, scened in same ) )
+        except BaseException as error:
+            with guard: failures.append( error )
+            stop.set()
+
+    ordered = sorted( todo.items(), key=lambda item: -len( item[ 1 ][ 0 ][ 0 ] ) )
+    asked   = True
+    with concurrent.futures.ThreadPoolExecutor( workers, thread_name_prefix="record-piece" ) as pool:
+        try:
+            waiting = { pool.submit( draw_one, number, target, same ) for number, ( target, same ) in enumerate( ordered ) }
+            while waiting and asked and not failures:
+                waiting = concurrent.futures.wait( waiting, timeout=POLL_SECONDS ).not_done
+                if not failures: asked = look()
+        finally:
+            if not asked or failures or sys.exc_info()[ 0 ] is not None: stop.set()
+    if failures: raise failures[ 0 ]
+    return asked
 
 
 def _fill_video( frames, drawings, last, page, encoder, work, announce, deadline ):

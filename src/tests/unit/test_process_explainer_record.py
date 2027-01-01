@@ -198,7 +198,7 @@ def test_the_video_is_as_long_as_the_last_time_to_one_frame( end, tmp_path ):
 
 
 def test_progress_is_told_as_each_scene_starts_and_once_a_second( recorded ):
-    assert recorded[ "calls" ] == [ ( 1, 3, 1, 60 ), ( 2, 3, 21, 60 ), ( 2, 3, 26, 60 ), ( 3, 3, 41, 60 ), ( 3, 3, 51, 60 ) ]
+    assert recorded[ "calls" ] == [ ( 0, 3, 0, 60 ), ( 0, 3, 25, 60 ), ( 0, 3, 50, 60 ), ( 3, 3, 60, 60 ) ]
 
 
 def test_the_video_appears_only_when_it_is_whole( tmp_path ):
@@ -288,12 +288,12 @@ def test_a_chart_whose_font_does_not_load_is_not_recorded( clean, monkeypatch ):
 def test_a_dead_ffmpeg_is_noticed_at_once( clean ):
     # A killed process takes a moment to go, and a frame that repeats is written in far less than that.
     with pytest.raises( compose.ComposeError, match=r"^The drawing stopped at 1\.[01]\d s: ffmpeg exited -9: $" ):
-        record( clean, on_progress=lambda scene, scenes, frame, frames: kill( "ffmpeg" ) if frame == 26 else None )
+        record( clean, on_progress=lambda scene, scenes, frame, frames: kill( "ffmpeg" ) if frame == 25 else None )
 
 
 def test_a_dead_chromium_ends_the_recording( clean ):
-    with pytest.raises( compose.ComposeError, match=r"^The drawing stopped at 0\.80 s: .*closed" ):
-        record( clean, on_progress=lambda scene, scenes, frame, frames: kill( "chrome" ) if frame == 21 else None )
+    with pytest.raises( compose.ComposeError, match=r"^The drawing stopped at 1\.\d\d s: .*closed" ):
+        record( clean, on_progress=lambda scene, scenes, frame, frames: kill( "chrome" ) if frame == 25 else None )
 
 
 def test_what_ffmpeg_says_as_it_gives_up_is_in_the_error( clean, fake_ffmpeg, fake_page ):
@@ -398,7 +398,7 @@ def test_a_dead_browser_helper_ends_the_recording_without_hanging( clean, monkey
     monkeypatch.setattr( mod, "_find_helper", lambda playwright: helpers.append( real( playwright ) ) or helpers[ -1 ] )
     started = time.monotonic()
     with pytest.raises( compose.ComposeError, match=r"^The drawing stopped at 1\.0\d s: .*Connection closed" ):
-        record( clean, on_progress=lambda scene, scenes, frame, frames: os.kill( helpers[ 0 ], signal.SIGKILL ) if frame == 26 else None )
+        record( clean, on_progress=lambda scene, scenes, frame, frames: os.kill( helpers[ 0 ], signal.SIGKILL ) if frame == 25 else None )
     assert time.monotonic() - started < 30
 
 
@@ -407,7 +407,7 @@ def test_a_frozen_program_is_killed_when_a_frame_is_late( name, clean, monkeypat
     monkeypatch.setattr( mod, "FRAME_SECONDS", 2 )
     started = time.monotonic()
     with pytest.raises( compose.ComposeError, match=r"^The drawing stopped at \d\.\d\d s: one frame took more than 2 s, so Chromium and ffmpeg were stopped$" ):
-        record( clean, on_progress=lambda scene, scenes, frame, frames: kill( name, signal.SIGSTOP ) if frame == 26 else None )
+        record( clean, on_progress=lambda scene, scenes, frame, frames: kill( name, signal.SIGSTOP ) if frame == 25 else None )
     assert time.monotonic() - started < 30
 
 
@@ -682,7 +682,7 @@ def test_each_piece_is_encoded_once_and_a_kept_one_still_counts_its_frames( tmp_
     told = []
     kept( tmp_path )
     result = mod.record_video( CHART, TIMES, tmp_path / mod.DRAWN_NAME, lambda *call: told.append( call ), lambda: False, pieces=tmp_path / "pieces" )
-    assert result == { "frames": 60, "drawn": 0 } and [ call[ :2 ] for call in told ] == [ ( 1, 3 ), ( 2, 3 ), ( 2, 3 ), ( 3, 3 ), ( 3, 3 ) ]
+    assert result == { "frames": 60, "drawn": 0 } and told == [ ( 3, 3, 60, 60 ) ]
 
 
 def test_a_stop_is_seen_while_kept_pieces_are_counted( tmp_path, fake_page ):
@@ -696,3 +696,128 @@ def test_a_page_that_cannot_take_a_picture_names_the_time( clean, fake_page ):
     def refuses(): raise RuntimeError( "no film" )
     fake_page.screenshot = refuses
     with pytest.raises( compose.ComposeError, match=r"^The drawing stopped at 0\.00 s: no film$" ): record( clean )
+
+
+# ---------------------------------------------------------------- several pieces at once
+
+@pytest.fixture
+def every_core( monkeypatch ):
+    """Draw as many at once as asked, however busy the machine is."""
+    monkeypatch.setattr( mod, "count_workers", lambda asked: asked )
+
+
+@pytest.fixture
+def fake_pages( monkeypatch ):
+    """A page of its own for each browser opened; gives the list of them."""
+    pages = []
+
+    def open_page( deadline ):
+        pages.append( FakePage() )
+        return contextlib.nullcontext( pages[ -1 ] )
+
+    monkeypatch.setattr( mod, "_open_page", open_page )
+    return pages
+
+
+def at_once( folder, data=None, times=TIMES, on_progress=lambda *_: None, should_stop=lambda: False, workers=3, opening=None ):
+    folder.mkdir( exist_ok=True )
+    return mod.record_video( CHART if data is None else data, times, folder / mod.DRAWN_NAME, on_progress, should_stop, opening=opening, pieces=folder / "pieces", workers=workers )
+
+
+def no_thread_of_a_piece():
+    return not [ thread for thread in threading.enumerate() if thread.name.startswith( "record-piece" ) ]
+
+
+def test_as_many_are_drawn_at_once_as_asked_and_the_free_cores_allow( monkeypatch ):
+    monkeypatch.setattr( mod.os, "sched_getaffinity", lambda pid: set( range( 8 ) ) )
+    for load, asked, given in ( ( 0.0, 4, 4 ), ( 5.2, 4, 2 ), ( 30.0, 4, 1 ), ( 0.0, 20, 8 ) ):
+        monkeypatch.setattr( mod.os, "getloadavg", lambda: ( load, 0.0, 0.0 ) )
+        assert mod.count_workers( asked ) == given, ( load, asked )
+
+
+def test_pieces_drawn_at_once_give_the_frames_of_pieces_drawn_one_by_one( tmp_path, every_core ):
+    one  = kept( tmp_path / "one" )
+    many = at_once( tmp_path / "many" )
+    assert one[ "frames" ] == many[ "frames" ] == 60 and many[ "drawn" ] > 0
+    assert prints_of( tmp_path / "one" / mod.DRAWN_NAME ) == prints_of( tmp_path / "many" / mod.DRAWN_NAME )
+    assert names_of( tmp_path / "one" ) == names_of( tmp_path / "many" ) and no_thread_of_a_piece()
+
+
+def test_progress_from_several_drawings_comes_on_the_callers_thread_and_only_goes_up( tmp_path, every_core, fake_pages ):
+    told, threads = [], set()
+
+    def hear( *call ):
+        told.append( call )
+        threads.add( threading.current_thread() )
+
+    at_once( tmp_path, on_progress=hear )
+    assert threads == { threading.current_thread() } and len( fake_pages ) == 4   # one to name the pieces, one each
+    assert told[ 0 ] == ( 0, 3, 0, 60 ) and told[ -1 ] == ( 3, 3, 60, 60 )
+    assert all( a[ 0 ] <= b[ 0 ] and a[ 2 ] <= b[ 2 ] for a, b in zip( told, told[ 1: ] ) )
+    told.clear()
+    at_once( tmp_path, on_progress=hear )
+    assert told == [ ( 3, 3, 60, 60 ) ]
+
+
+def test_the_opening_screens_count_in_the_frames_and_not_in_the_scenes( tmp_path, fake_page ):
+    times   = [ { "start": time[ "start" ] + 0.4, "end": time[ "end" ] + 0.4, "lines": [ { key: value + 0.4 for key, value in line.items() } for line in time[ "lines" ] ] } for time in TIMES ]
+    told    = []
+    at_once( tmp_path, times=times, opening=[ { "end": 0.4, "heading": "Lupin AF", "lines": [] } ], on_progress=lambda *call: told.append( call ), workers=1 )
+    assert told[ 0 ] == ( 0, 3, 0, 70 ) and told[ 1 ] == ( 0, 3, 10, 70 ) and told[ -1 ] == ( 3, 3, 70, 70 )
+
+
+def test_two_parts_that_look_the_same_are_one_piece_drawn_once( tmp_path, every_core, fake_pages, monkeypatch ):
+    monkeypatch.setattr( mod, "_name_piece", lambda tools, drawings: "same" )
+    told = []
+    at_once( tmp_path, on_progress=lambda *call: told.append( call ) )
+    assert names_of( tmp_path ) == [ "same.mp4" ] and len( fake_pages ) == 1 and told[ -1 ] == ( 3, 3, 60, 60 )
+
+
+def test_the_first_piece_to_fail_stops_the_rest_and_says_why( tmp_path, every_core, monkeypatch, fake_pages ):
+    real, begun = mod._fill_video, threading.Event()
+
+    def fill( frames, drawings, last, page, encoder, work, announce, deadline ):
+        if work.name == "part-0":
+            assert begun.wait( 10 )
+            raise compose.ComposeError( "no film in part 0" )
+
+        def slowly( frame ):
+            begun.set()
+            time.sleep( 0.3 )
+            return announce( frame )
+
+        return real( frames, drawings, last, page, encoder, work, slowly, deadline )
+
+    monkeypatch.setattr( mod, "_fill_video", fill )
+    started = time.monotonic()
+    with pytest.raises( compose.ComposeError, match="^no film in part 0$" ): at_once( tmp_path, workers=2 )
+    assert time.monotonic() - started < 4 and not ( tmp_path / mod.DRAWN_NAME ).exists() and not ( tmp_path / "pieces" ).exists()
+    assert no_thread_of_a_piece() and not list( tmp_path.glob( ".record-*" ) )
+
+
+def test_a_stop_ends_every_drawing_and_writes_no_video( tmp_path, every_core, fake_pages, monkeypatch ):
+    real = mod._fill_video
+
+    def fill( frames, drawings, last, page, encoder, work, announce, deadline ):
+        def slowly( frame ):
+            time.sleep( 0.1 )
+            return announce( frame )
+        return real( frames, drawings, last, page, encoder, work, slowly, deadline )
+
+    monkeypatch.setattr( mod, "_fill_video", fill )
+    assert at_once( tmp_path, should_stop=lambda: True, workers=2 ) is None
+    assert not ( tmp_path / mod.DRAWN_NAME ).exists() and not ( tmp_path / "pieces" ).exists() and no_thread_of_a_piece()
+
+
+def test_an_exception_from_a_callback_ends_every_drawing( tmp_path, every_core, fake_pages ):
+    def refuses(): raise KeyError( "gone" )
+
+    def slow_page( deadline ):
+        page = FakePage()
+        real = page.screenshot
+        page.screenshot = lambda: time.sleep( 0.3 ) or real()
+        return contextlib.nullcontext( page )
+
+    mod._open_page = slow_page   # fake_pages puts the real one back
+    with pytest.raises( KeyError, match="gone" ): at_once( tmp_path, should_stop=refuses )
+    assert not ( tmp_path / mod.DRAWN_NAME ).exists() and no_thread_of_a_piece()

@@ -20,11 +20,12 @@ from cosa.agents.process_explainer.record import DRAWN_NAME, check_browser, reco
 from cosa.agents.process_explainer.opening import read_opening
 from cosa.agents.process_explainer.timing import times_for
 from cosa.agents.process_explainer.voices import silences_of, speakers_of
-from cosa.agents.shared.config_loader import required_non_negative_float
+from cosa.agents.shared.config_loader import required_non_negative_float, required_positive_int
 from lupin_mcp.demo_video.compose import FRAME_RATE, ComposeError, compose, resolve_output_path, voice_sentences
 
 PREVIEW_NAME = "preview.mp4"   # the silent video's name in a run folder; a narrated one is video_folder.NARRATED_NAME
 PIECES_NAME  = "pieces"   # one video per scene, kept between recordings of one folder
+WORKERS_KEY  = "process explainer drawing workers"
 TIME_PLACES = 9           # decimals kept of a time in seconds
 
 
@@ -183,7 +184,7 @@ def _make_in( work, texts, scenes, opening, sentences, speakers, silences, voice
     spoken  = [ result.duration_seconds for result in results ]
     screens, times, silences = place_words( scenes, { "opening": opening, "silences": silences }, spoken )
     if opening: lengths = { **lengths, "title_seconds": 0.0 }   # the drawn opening takes the silent title card's place
-    counts = record_video( scenes, times, work / DRAWN_NAME, on_progress, should_stop, screens, output.parent / PIECES_NAME )
+    counts = record_video( scenes, times, work / DRAWN_NAME, on_progress, should_stop, screens, output.parent / PIECES_NAME, required_positive_int( WORKERS_KEY ) )
     if counts is None: return None
     compose( work / DRAWN_NAME, work / NARRATION, work / output.name, speaker=speakers, silences=silences, tts_client=voice, cards_path=work / CARDS, **lengths )
     if should_stop(): return None
