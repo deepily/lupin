@@ -122,7 +122,7 @@ def start_run( directory, job_id, source, content, answers, dry_run ):
     """
     directory = Path( directory )
     run       = { "run_id": directory.name, "job_id": job_id, "dry_run": dry_run, "source": source,
-                  "source_sha256": hashlib.sha256( content ).hexdigest(), "answers": answers, "stage": CHECKING, "stopped_because": None,
+                  "source_sha256": hashlib.sha256( content ).hexdigest(), "answers": answers, "stage": CHECKING, "stopped_because": None, "checks_pending": False,
                   "copied_back_sha256": None, "started_at": datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ) }
     write_json_atomic( directory / RUN_NAME, run, indent=2, trailing_newline=True )
     copy = directory / SCENES_NAME
@@ -180,7 +180,7 @@ def save_words( directory, data, job_id, queued=True ):
             for stale in Path( directory ).glob( pattern ): stale.unlink()
     edited  = bool( load_json_dict( Path( directory ) / RUN_NAME, default={ } ).get( "edited" ) ) or changed
     write_json_atomic( copy, data, indent=2, trailing_newline=True )
-    job = { "job_id": job_id, "stage": QUEUED, "stopped_because": None, "claim_lost": None } if queued else {}
+    job = { "job_id": job_id, "stage": QUEUED, "stopped_because": None, "claim_lost": None, "checks_pending": False } if queued else {}
     return update_run( directory, **job, times=None, title_seconds=None, seconds=None, narrated_times=None, narrated_title_seconds=None, edited=edited )
 
 
@@ -397,6 +397,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         "stage"           : stage,
         "stopped_because" : run.get( "stopped_because" ),
         "busy"            : busy,
+        "checks_pending"  : bool( run.get( "checks_pending" ) ) and busy,
         "checks"          : { key: checks[ key ] for key in ( "result", "cause", "detail", "quotes" ) } if checks else None,
         "may_narrate"     : refusal is None,
         "why_not"         : refusal,

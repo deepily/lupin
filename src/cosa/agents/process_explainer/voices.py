@@ -146,6 +146,23 @@ def words_per_minute_of( speaker, config_mgr=None ):
     return rate
 
 
+def count_pacing_samples( text, speaker, config_mgr=None ):
+    """
+    Say how many samples of silence stand for a sentence in a preview.
+
+    Requires:
+        - speaker is a name words_per_minute_of takes
+
+    Ensures:
+        - returns the samples at SAMPLE_RATE that spoken_seconds gives at the speaker's rate; 0 for a text with no word
+
+    Raises:
+        - as words_per_minute_of raises
+    """
+    rate = words_per_minute_of( speaker, config_mgr )
+    return round( spoken_seconds( strip_prosody_markers( text ), rate ) * SAMPLE_RATE )
+
+
 class SavedVoice:
     """
     A voice that buys each sentence once and keeps the sound.
@@ -259,7 +276,6 @@ class PacingVoice:
         Raises:
             - as words_per_minute_of raises
         """
-        rate    = words_per_minute_of( segment.speaker, self.config_mgr )
-        samples = round( spoken_seconds( strip_prosody_markers( segment.text ), rate ) * SAMPLE_RATE )
+        samples = count_pacing_samples( segment.text, segment.speaker, self.config_mgr )
         if samples == 0: return TTSSegmentResult( segment_index=index, speaker=segment.speaker, role=segment.role, error_message="The text has no word to say" )
         return TTSSegmentResult( segment_index=index, speaker=segment.speaker, role=segment.role, pcm_audio=bytes( samples * 2 ), success=True )
