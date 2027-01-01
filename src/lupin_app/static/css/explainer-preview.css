@@ -133,6 +133,26 @@
     flex-basis: 100%;
 }
 
+#explainer-left-over {
+    max-height: 8rem;
+    overflow-y: auto;
+}
+
+.explainer-typed {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.9rem;
+    color: #7a4d00;
+}
+
+.explainer-typed p {
+    flex-basis: 100%;
+    margin: 0;
+}
+
 .explainer-verdict {
     flex-basis: 100%;
     margin: 0;

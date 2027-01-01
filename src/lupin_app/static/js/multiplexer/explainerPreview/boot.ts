@@ -23,4 +23,5 @@ void loadTimeFormatter( api ).then( ( formatTime ) => bindExplainerPreview( {
   loadVideo   : videoLoader( () => authManager.getToken(), window.fetch.bind( window ), URL ),
   revokeVideo : ( address ) => URL.revokeObjectURL( address ),
   formatTime,
+  store       : storage,
 } ) );

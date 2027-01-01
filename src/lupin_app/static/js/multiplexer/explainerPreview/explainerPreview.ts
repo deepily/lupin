@@ -9,6 +9,8 @@
  * beside the box or the sentence it is about. Beside a sentence the judge refused or could not check, Accept records
  * the signed-in admin's own acceptance of exactly what the page shows.
  *
+ * What is typed and not sent is kept in this browser, and comes back after a refusal, a new preview or a reload.
+ *
  * The server decides every rule: the length of a sentence, an empty scene, who may accept. This module only shows
  * what the server answers. Each scene has a box for notes about its chart, and Send notes saves them all in the run's
  * folder. Once they are sent the boxes are read-only and show the notes. The page then says whether Claude is working
@@ -21,6 +23,9 @@ import { ApiError } from "../api/ApiClient";
 import type { ApiClient } from "../api/ApiClient";
 import { ownLookup } from "../shared/ownLookup";
 import { createSceneTabs } from "./sceneTabs";
+import { createTypedWords } from "./typedWords";
+import type { FieldKind, Offer } from "./typedWords";
+import type { StorageService } from "../shared/StorageService";
 import { formatShortStamp, readAppTimezone } from "../../shared/row-stamp.js";
 
 /** The client settings, read for the server's time zone. */
@@ -55,6 +60,7 @@ export const IDS = {
   scenes  : "explainer-scenes",
   tabs    : "explainer-tabs",
   notePlace : "explainer-note-place",
+  leftOver  : "explainer-left-over",
   redraw  : "explainer-redraw",
   narrate    : "explainer-narrate",
   notesSend  : "explainer-notes-send",
@@ -370,6 +376,7 @@ export interface PreviewDeps {
   loadVideo   : ( address: string ) => Promise<string>;
   revokeVideo : ( address: string ) => void;
   formatTime  : ( iso: string ) => string;
+  store       : Pick<StorageService, "getJSON" | "setJSON" | "remove">;
 }
 
 /** The handle {@link bindExplainerPreview} returns: the parts a test drives directly. */
@@ -421,6 +428,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const redrawEl = $( IDS.redraw ) as HTMLButtonElement;
   const sendEl   = $( IDS.notesSend ) as HTMLButtonElement;
   const tabs     = createSceneTabs( doc, $( IDS.tabs ) );
+  const typed    = createTypedWords( deps.store );
   let current: RunView | null = null;
   let timer: number | undefined = undefined;
   let videoKey                = "";
@@ -452,7 +460,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const markTabs = (): void => {
     doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-scene']" ).forEach( ( panel ) => {
       const words   = [ ...boxes(), ...noteBoxes() ].filter( ( box ) => box.dataset.scene === panel.dataset.scene );
-      const unsent  = words.some( ( box ) => box.value !== box.dataset.saved );
+      const offered = typed.offers().some( ( one ) => one.scene === panel.dataset.scene );
+      const unsent  = offered || words.some( ( box ) => box.value !== box.dataset.saved );
       const refused = panel.querySelector( "[data-refused], [data-testid='explainer-box-refusal']:not([hidden])" ) !== null;
       tabs.mark( panel.dataset.scene as string, { unsent, refused } );
     } );
@@ -490,6 +499,52 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     }
   }
 
+  // One offer, with "Put it back" when its field is there.
+  function offerRow( offer: Offer, field: HTMLTextAreaElement | null ): HTMLElement {
+    const place     = element( "div", "explainer-typed", "" );
+    place.className = "explainer-typed";
+    const where     = offer.kind === "note" ? `the note of the scene ${offer.scene}` : `sentence ${offer.number} of the scene ${offer.scene}`;
+    const lead      = field === null ? `You had typed this for ${where}, which is no longer there` : "You had typed this before the words changed";
+    const drop      = element( "button", "explainer-typed-drop", "Discard" );
+    drop.addEventListener( "click", () => { typed.discard( offer ); showOffers(); } );
+    place.append( element( "p", "explainer-typed-words", `${lead}: ${offer.typed}` ) );
+    if ( field !== null ) {
+      const back = element( "button", "explainer-typed-back", "Put it back" );
+      back.addEventListener( "click", () => { if ( !field.readOnly ) { typed.accept( offer, field ); showOffers(); } } );
+      place.append( back );
+    }
+    place.append( drop );
+    for ( const button of Array.from( place.querySelectorAll( "button" ) ) ) {
+      button.type      = "button";
+      button.className = "btn btn-secondary";
+    }
+    return place;
+  }
+
+  // Each offer sits under its field; one whose field is gone is listed above the tabs.
+  function showOffers(): void {
+    doc.querySelectorAll( "[data-testid='explainer-typed']" ).forEach( ( row ) => { row.remove(); } );
+    for ( const offer of typed.offers() ) {
+      const field = areas( `explainer-${offer.kind}` ).find( ( one ) => one.dataset.scene === offer.scene && one.dataset.number === offer.number ) ?? null;
+      if ( field === null ) $( IDS.leftOver ).append( offerRow( offer, null ) );
+      else if ( field.value === offer.typed ) typed.discard( offer );
+      else field.parentElement!.append( offerRow( offer, field ) );
+    }
+    enable();
+  }
+
+  // A render rebuilds every field, so the one being typed in gets its focus and its caret back.
+  function keepFocus( draw: () => void ): void {
+    const had   = doc.activeElement as HTMLTextAreaElement | null;
+    const field = had?.tagName === "TEXTAREA" ? had : null;
+    const [ from, to ] = [ field?.selectionStart ?? 0, field?.selectionEnd ?? 0 ];
+    draw();
+    if ( field === null ) return;
+    const again = areas( field.dataset.testid as string ).find( ( one ) => one.dataset.scene === field.dataset.scene && one.dataset.number === field.dataset.number );
+    again?.focus();
+    again?.setSelectionRange( from, to );
+  }
+
   function lineRow( scene: SceneView, line: LineView ): HTMLElement {
     const row       = element( "div", "explainer-line", "" );
     row.className   = "explainer-line";
@@ -497,10 +552,11 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     const box       = element( "textarea", "explainer-box", "" );
     box.value         = line.text;
     box.dataset.saved = line.text;
-    box.dataset.scene = scene.name;
+    box.dataset.scene  = scene.name;
+    box.dataset.number = String( line.number );
     box.rows          = 2;
     box.setAttribute( "aria-label", `Sentence ${line.number} of the scene ${scene.name}` );
-    box.addEventListener( "input", enable );
+    box.addEventListener( "input", () => { typed.remember( "box", box ); enable(); } );
     const play    = element( "button", "explainer-play", "▶" );
     play.type     = "button";
     play.className = "btn btn-secondary";
@@ -568,15 +624,25 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       note.value          = ownLookup<string>( view.notes?.texts ?? {}, scene.name, "" );
       note.dataset.saved  = note.value;
       note.dataset.scene  = scene.name;
+      note.dataset.number = "";   // a note has no number
       note.rows           = 2;
       note.placeholder    = "What is wrong with this scene's chart?";
       note.setAttribute( "aria-label", `Notes on the chart of the scene ${scene.name}` );
-      note.addEventListener( "input", enable );
+      note.addEventListener( "input", () => { typed.remember( "note", note ); enable(); } );
       place.append( note );
       noteList.append( place );
       list.append( section );
     } );
     tabs.render( Array.from( list.children as HTMLCollectionOf<HTMLElement> ).map( ( panel, index ) => ( { name: panel.dataset.scene as string, panel, note: noteList.children[ index ] as HTMLElement } ) ) );
+    typed.open( view.run_id, view.answers );
+    for ( const box of boxes() ) typed.restore( "box", box );
+    typed.sweep( "box", boxes() );
+    // Sent notes are shown as sent, so unsent ones are left where they are for the run that answers them.
+    if ( view.notes === null ) {
+      for ( const note of noteBoxes() ) typed.restore( "note", note );
+      typed.sweep( "note", noteBoxes() );
+    }
+    showOffers();
     showNotes( view );
     showNarrate( view );
     light();
@@ -665,7 +731,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       if ( current?.busy ) timer = win.setTimeout( () => { void load(); }, POLL_MS );
       return;
     }
-    render( current );
+    const view = current;
+    keepFocus( () => { render( view ); } );
     await showVideo( current );
     if ( current.busy || ( current.notes !== null && current.notes.answered_by === null ) ) timer = win.setTimeout( () => { void load(); }, POLL_MS );
   }
@@ -705,6 +772,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       return;
     }
     sending = false;
+    typed.forget( "note" );
     await load();
   }
 
@@ -740,12 +808,14 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       say( whole.join( " " ) );
       if ( SAVED_ANYWAY.includes( refusal.code ?? "" ) ) {
         // The words were written before the refusal, so the run's hash moved: read it again, then keep the reason shown.
+        typed.forget( "box" );
         await load();
         say( whole.join( " " ) );
       }
       return;
     }
     posting = false;
+    typed.forget( "box" );
     await load();
     say( "Your words are saved. The checks and the preview run again; this page follows them." );
   }
