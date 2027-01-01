@@ -77,6 +77,8 @@ def test_the_words_a_narrate_run_would_voice_open_with_the_same_ones( site, monk
 def test_the_view_carries_the_title_card_and_the_series_screen( site ):
     def view(): return client().get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()
     assert ( view()[ "title_card" ], view()[ "intro" ] ) == ( None, None )
+    # The greetings are shown on the opening tab even before there is a topic sentence.
+    assert view()[ "greetings" ] == [ { "speaker": "Maria", "text": " ".join( MARIA ) }, { "speaker": "Mr. Radio", "text": RADIO } ]
     data = json.loads( ( site.run / runs.SCENES_NAME ).read_text() )
     data[ "title_card" ] = { "heading": "Only a heading" }
     ( site.run / runs.SCENES_NAME ).write_text( json.dumps( data ) )

@@ -20,7 +20,7 @@ from cosa.agents.process_explainer.architecture_check import pin_architecture
 from cosa.agents.process_explainer.code_check import read_code_sources
 from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_be_narrated, settle_saved
 from cosa.agents.process_explainer.typed import read_typed
-from cosa.agents.process_explainer.opening import read_opening
+from cosa.agents.process_explainer.opening import read_greetings, read_opening
 from cosa.agents.process_explainer.scenes import LINE_SPEAKERS, MAX_KEY_POINT_LENGTH, list_said, load_scenes
 from cosa.agents.process_explainer.video import PREVIEW_NAME
 from cosa.agents.process_explainer.voices import PAUSE_KEY, narrator_of, speakers_of
@@ -325,9 +325,10 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
     Ensures:
         - returns { notes, run_id, folder, title, explainer, source, dry_run, answers, stage, stopped_because, busy, checks,
           may_narrate, why_not, narrator_note, narrated, narrated_video, claim_lost, target_seconds, seconds, video, scenes_sha256, scenes, speakers, title_card,
-          intro }
+          intro, greetings }
         - title_card is the file's { heading, lines, topic } with topic None when it has none, or None with no card
         - intro is the series screen's title, subtitle, hosts and two lines, or None for a file with no topic sentence
+        - greetings are the two fixed lines, given whether or not the file has a topic sentence
         - notes is None until notes were sent; then { sent_at, texts (a text per scene name), answered_by (the run id of
           the new preview that answers them, or None), claude_working (unanswered, and the waiting command looked within
           a minute) }
@@ -413,4 +414,5 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         "speakers"        : list( LINE_SPEAKERS ),
         "title_card"      : { "topic": None, "lines": [], **scenes[ "title_card" ] } if "title_card" in scenes else None,
         "intro"           : { **{ key: opening[ key ] for key in ( "title", "subtitle", "hosts" ) }, "lines": opening[ "greetings" ] } if opening else None,
+        "greetings"       : read_greetings(),
     }
