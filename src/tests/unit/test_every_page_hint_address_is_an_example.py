@@ -1,9 +1,9 @@
 """
-No served page shows a real email address.
+No served page or script carries a real person's email address.
 
 Everyone who opens a page sees its hints, and so does every demo video that records it.
 An address in a served HTML page must be in a domain reserved for examples. So must an
-address in a hint that a served script writes.
+address in a hint that a served script writes, and an address inside a mock login token.
 """
 
 import re
@@ -18,23 +18,24 @@ LOGIN_PAGE     = f"{STATIC_DIR}/html/auth/login.html"
 SCRIPT_ENDINGS = ( ".js", ".ts" )
 ADDRESS        = re.compile( r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})" )
 SCRIPT_HINT    = re.compile( r"""\b(?:placeholder|title|alt|aria-label)["']?\s*[=:,]\s*(["'`])(.*?)\1""" )
+MOCK_TOKEN     = re.compile( r"mock_token_email_[A-Za-z0-9._%+@-]+" )
 EXAMPLE_DOMAIN = re.compile( r"(?:^|\.)example\.(?:com|org|net)$", re.IGNORECASE )
 
 
 def real_address_lines( path, text ):
     """
-    The line numbers of a served file that show an address outside the example domains.
+    The line numbers of a served file that carry an address outside the example domains.
 
     Requires:
         - path ends in .html, .js or .ts, and text is that file's content
 
     Ensures:
-        - an HTML page is checked whole; a script is checked only inside its hint strings
+        - an HTML page is checked whole; a script is checked inside its hint strings and mock login tokens
         - returns the 1-based line numbers, never the address, so a failure does not repeat it
     """
     found = []
     for number, line in enumerate( text.splitlines(), 1 ):
-        shown = [ line ] if path.endswith( ".html" ) else [ m.group( 2 ) for m in SCRIPT_HINT.finditer( line ) ]
+        shown = [ line ] if path.endswith( ".html" ) else [ m.group( 2 ) for m in SCRIPT_HINT.finditer( line ) ] + MOCK_TOKEN.findall( line )
         if any( not EXAMPLE_DOMAIN.search( domain ) for part in shown for domain in ADDRESS.findall( part ) ):
             found.append( number )
     return found
@@ -73,6 +74,8 @@ def test_every_served_page_shows_only_example_addresses():
     ( "view.ts",   'input.setAttribute( "placeholder", "someone@mail.invalid" );' ),
     ( "view.js",   "const attrs = { title: 'someone@mail.invalid' };" ),
     ( "view.js",   '`<input aria-label="someone@mail.invalid">`' ),
+    ( "view.js",   "'Authorization': 'Bearer mock_token_email_someone@mail.invalid'" ),
+    ( "view.ts",   '"Authorization": "Bearer mock_token_email_some.one+x@mail.invalid",' ),
 ] )
 def test_a_real_address_is_reported( path, line ):
 
@@ -84,6 +87,8 @@ def test_a_real_address_is_reported( path, line ):
     ( "page.html", '<input placeholder="you@mail.example.org">' ),
     ( "page.html", "use @PersonaName: lines" ),
     ( "view.ts",   'const sender = "claude.code@lupin.deepily.ai";' ),
+    ( "view.js",   "'Authorization': 'Bearer mock_token_email_you@example.com'" ),
+    ( "view.js",   "const token = `mock_token_email_${email}`;" ),
 ] )
 def test_an_example_or_unshown_address_is_accepted( path, line ):
 
