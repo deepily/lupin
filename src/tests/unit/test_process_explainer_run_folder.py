@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.process_explainer import checks
+from cosa.agents.process_explainer import notes
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.agents.process_explainer.timing import times_for
 from cosa.rest.auth_middleware import require_admin
@@ -232,6 +233,10 @@ def test_narration_is_refused_to_a_dry_run_and_allowed_after_a_pass( site ):
     checks.check_explainer( site.run / runs.SCENES_NAME, site.repos, site.run, config=site.config, agy_bin=str( site.agy ), runner=StandIn() )
     run = json.loads( ( site.run / runs.RUN_NAME ).read_text() )
     assert runs.narration_refusal( site.run, run, site.repos ) is None
+    line = { "scene": "a-tap", "text": "One line." }
+    notes.save_additions( site.run, [ line ] )
+    ( site.run / notes.NOTES_NAME ).write_text( json.dumps( { "sent_at": "2027-01-01T00:00:00+00:00", "notes": { "a-tap": "" }, "answered_by": None, "add_to_document": [ line ] } ) )
+    assert runs.narration_refusal( site.run, run, site.repos ) is None, "a sentence for the document never holds narration"
     assert runs.narration_refusal( site.run, { **run, "dry_run": True }, site.repos ).startswith( "This run was a dry run" )
     assert runs.narration_refusal( site.run, { **run, "dry_run": None }, site.repos ).startswith( "This run was a dry run" )
     ( site.run / runs.SCENES_NAME ).write_text( "{}" )

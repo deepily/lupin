@@ -2200,7 +2200,7 @@ test( "the finished panel leads to the doubts, and a run with none offers no way
   $( IDS.doubts ).scrollIntoView = () => { scrolled += 1; };
   all( "explainer-progress-go" )[ 0 ]!.dispatchEvent( new Event( "click" ) );
   assert.equal( scrolled, 1 );
-  assert.equal( document.activeElement, $( IDS.doubts ).querySelector( "button" ) );
+  assert.ok( document.activeElement === $( IDS.doubts ).querySelector( "button" ), "the press takes the person to the first doubt" );
   buildPage();
   open( fakeApi( done( { scenes: [] } ) ).api, fakeWindow().win );
   await flush();
