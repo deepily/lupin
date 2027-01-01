@@ -49,7 +49,7 @@ _LINE_FIELDS   = ( { "scene": scenes._TEXT, "line": scenes._WHOLE, "text": scene
 _GIVEN_FIELDS  = ( { "by": scenes._TEXT, "at": scenes._TEXT, "rests_on": scenes._TEXT, "fault": _NOTE }, {} )
 
 # What makes a saved line one of the scene file's own lines, what a person was shown, and what an acceptance is bound to.
-_UNJUDGED = ( "pause", "key_point", "key_point_page", "key_point_by" )   # scene settings no check rules on yet
+_UNJUDGED = ( "pause", "key_point", "key_point_page", "key_point_by" )   # scene settings that are no part of what a spoken line rests on
 _WHICH = operator.itemgetter( "scene", "line", "text", "rests_on" )
 _SHOWN = operator.itemgetter( "rests_on", "fault", "reason" )
 _BOUND = operator.itemgetter( "rests_on", "fault" )
@@ -83,10 +83,11 @@ def hash_content( data ):
         - data is a scene file's data
 
     Ensures:
-        - returns a sha256 that does not change with a scene's pause, key point or full-page choice, with a line's speaker,
-          or with how the file is laid out
+        - returns a sha256 that changes with a key point's words, and does not change with a scene's pause or full-page
+          choice, with a line's speaker, or with how the file is laid out
     """
-    content = canonical_json( { **data, "scenes": [ _judged_scene( scene ) for scene in data[ "scenes" ] ] } )
+    shown   = lambda scene: { "key_point": scene[ "key_point" ] } if "key_point" in scene else {}
+    content = canonical_json( { **data, "scenes": [ { **_judged_scene( scene ), **shown( scene ) } for scene in data[ "scenes" ] ] } )
     return hashlib.sha256( content.encode( "utf-8", "surrogatepass" ) ).hexdigest()
 
 
@@ -115,12 +116,14 @@ def read_checked_files( scene_path, repos ):
 
     Ensures:
         - returns ( data, explainer, hashes, lines ): the scene file's data, the explainer's text, { scene_file, explainer }
-          as sha256 (scene_file as hash_content gives it), and one entry per narration line as checks.json holds it, not checked yet
+          as sha256 (scene_file as hash_content gives it), and one entry per thing list_said gives, as checks.json holds
+          it, not checked yet
+        - a key point's rests_on covers its words, its scene with all its lines, and the same chart and explainer
         - a line's rests_on is a hash over its words, its scene with the quote, the chart, the misreadings and the explainer.
           It also covers how many identical lines of the scene came before it, so no two lines share one
         - the explainer is reached only through find_explainer, and its text and its hash come from the same bytes
-        - a scene's pause, key point and full-page choice and a line's speaker reach neither hash, so changing them keeps
-          the saved verdicts and acceptances
+        - a scene's pause and full-page choice and a line's speaker reach neither hash, so changing them keeps the saved
+          verdicts and acceptances; a key point's words are in the scene file's hash and in no line's rests_on
 
     Raises:
         - ScriptError when either file cannot be read, or as load_scenes raises it
@@ -140,10 +143,13 @@ def read_checked_files( scene_path, repos ):
     ground = { "explainer": hashes[ "explainer" ], **{ name: data[ name ] for name in ( "misreadings", "grid", "elements", "arrows" ) } }
     lines  = []
     for scene in data[ "scenes" ]:
-        for number, line in enumerate( scene[ "lines" ], start=1 ):
-            judged   = _judged_scene( scene )
-            own      = judged[ "lines" ][ number - 1 ]
-            rests_on = canonical_json( { **ground, "scene": { **judged, "lines": [ own ] }, "occurrence": judged[ "lines" ][ :number ].count( own ) } )
+        judged = _judged_scene( scene )
+        for number, line in enumerate( scenes.list_said( scene ), start=1 ):
+            if "key_point" in line:
+                rests_on = canonical_json( { **ground, "scene": judged, "key_point": line[ "text" ] } )
+            else:
+                own      = judged[ "lines" ][ number - 1 ]
+                rests_on = canonical_json( { **ground, "scene": { **judged, "lines": [ own ] }, "occurrence": judged[ "lines" ][ :number ].count( own ) } )
             lines.append( { "scene": scene[ "name" ], "line": number, "text": line[ "text" ], "result": COULD_NOT_CHECK, "fault": None, "reason": None,
                             "acceptance": None, "rests_on": hashlib.sha256( rests_on.encode( "utf-8", "surrogatepass" ) ).hexdigest() } )
     return data, text, hashes, lines
@@ -291,6 +297,21 @@ def _without_architecture( checks ):
     return { name: part for name, part in checks.items() if name != "architecture" }
 
 
+def is_advice( line ):
+    """
+    Say whether a doubt about a line is only advice to its typist, so that it stops nothing.
+
+    Requires:
+        - line is one entry of the lines of a checks.json
+
+    Ensures:
+        - returns True when the judge refused the line, the server's record holds its words as typed by a person, and
+          nobody has accepted it yet
+        - a line that could not be checked is no doubt, and neither is a line whose writer the record does not hold
+    """
+    return line[ "result" ] == REFUSED and "typed_by" in line and not is_accepted( line )
+
+
 def may_be_narrated( checks ):
     """
     Say whether a checked explainer may be voiced.
@@ -300,13 +321,13 @@ def may_be_narrated( checks ):
           also one that check_explainer returned, because the files may have changed since
 
     Ensures:
-        - returns True when there is a check with no false quote, with lines, and each one passed or has an
-          acceptance that is_accepted counts
+        - returns True when there is a check with no false quote, with lines, and each one passed, has an acceptance
+          that is_accepted counts, or is advice as is_advice says
         - a checks.json that records an architecture check also needs its result to be a pass
     """
     if checks is None: return False
     lines = checks[ "lines" ]
-    return ( not checks[ "quotes" ] and bool( lines ) and all( line[ "result" ] == PASS or is_accepted( line ) for line in lines )
+    return ( not checks[ "quotes" ] and bool( lines ) and all( line[ "result" ] == PASS or is_accepted( line ) or is_advice( line ) for line in lines )
              and checks.get( "architecture", { "result": PASS } )[ "result" ] == PASS )
 
 
@@ -379,8 +400,8 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
           the folder's claim renews it right after the check
 
     Raises:
-        - ChecksFailed when a quote is false, or a line was refused or not checked and nobody accepted it; checks.json is
-          written first, except where a saved result stays
+        - ChecksFailed when a quote is false, or a line was refused or not checked, is not advice and nobody accepted it;
+          checks.json is written first, except where a saved result stays
         - ScriptError as read_checked_files raises it; nothing is written and nothing is sent then
         - whatever on_step raises, unchanged; checks.json is not written then
     """
@@ -398,7 +419,7 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
     seen       = hash_stills( stills )
     file_hash  = file_sha256( scene_path )
     typed_here = typed.read_typed()
-    written    = [ line.get( "written_by" ) for scene in data[ "scenes" ] for line in scene[ "lines" ] ]
+    written    = [ line.get( "written_by" ) for scene in data[ "scenes" ] for line in scenes.list_said( scene ) ]
     for line, person in zip( lines, written, strict=True ):
         if ( line[ "text" ], person ) in typed_here: line[ "typed_by" ] = person
     if config is None: config = judge.JudgeConfig()
@@ -476,7 +497,7 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
     faults  = [ f"could not check: {checks[ 'cause' ]}. {checks[ 'detail' ]}" ] if checks[ "result" ] == COULD_NOT_CHECK else []
     faults += [ f"scene '{fault[ 'scene' ]}' quotes \"{fault[ 'quote' ]}\", which {fault[ 'fault' ]}. The nearest text is: {fault[ 'nearest' ]}" for fault in checks[ "quotes" ] ]
     faults += [ f"scene '{line[ 'scene' ]}', line {line[ 'line' ]}, {line[ 'fault' ]}: \"{line[ 'text' ]}\" {line[ 'reason' ]}" for line in checks[ "lines" ]
-                if line[ "result" ] == REFUSED and not is_accepted( line ) ]
+                if line[ "result" ] == REFUSED and not is_accepted( line ) and not is_advice( line ) ]
     failure        = ChecksFailed( "\n".join( faults ) )
     failure.checks = checks
     raise failure

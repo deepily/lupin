@@ -25,6 +25,7 @@ from cosa.agents.process_explainer import layout
 from cosa.agents.process_explainer.draw import NOTE, draw
 from cosa.agents.process_explainer.layout import CAPTION_HEIGHT, HEIGHT, WIDTH, lay_out
 from cosa.agents.process_explainer.scenes import ARCHITECTURE_KINDS, KINDS, PROCESS_KINDS
+from cosa.agents.process_explainer.timing import times_for
 from cosa.agents.process_explainer.style import STYLE_FILE, capital_height, embed_font, measure_text, wrap_label
 from lupin_mcp.demo_video.demo_script import ScriptError
 
@@ -1340,3 +1341,40 @@ def test_a_view_too_wide_or_too_tall_alone_shows_the_whole_drawing( names ):
 def test_a_dot_on_a_line_of_no_length_stays_on_its_one_point( progress, backwards ):
     """Repeated points are one point, so there is no leg to travel along."""
     assert draw_module._find_dot( [ ( 3, 4 ), ( 3, 4 ) ], progress, backwards ) == ( 3, 4 )
+
+
+# ---- the key point ----
+
+def keyed( **more ):
+    data = chart( { "a": { "one": at( 1 ) } }, [ scene( "still", [ "a" ], **more ) ] )
+    return data, times_for( data, [ 2.0 ], [ 3.0 ] )
+
+
+def card( svg ): return ElementTree.fromstring( svg ).find( ".//{http://www.w3.org/2000/svg}g[@data-key-point]" )
+
+
+def test_a_key_point_fades_in_only_once_the_speech_has_ended():
+    data, times = keyed( key_point="Nothing is lost" )
+    assert card( draw( data, times, 1.9 ) ) is None and card( draw( data, times, 2.0 ) ) is None
+    assert 0 < float( card( draw( data, times, 2.1 ) ).get( "opacity" ) ) < 1
+    shown = card( draw( data, times, 4.0 ) )
+    assert shown.get( "opacity" ) == "1" and "".join( shown.itertext() ) == "Nothing is lost"
+    assert float( shown.find( "{http://www.w3.org/2000/svg}rect" ).get( "opacity" ) ) == STYLE[ "key_point" ][ "dim" ]
+    assert card( draw( *keyed(), 4.0 ) ) is None
+
+
+def test_a_full_page_key_point_covers_the_chart():
+    shown = card( draw( *keyed( key_point="Nothing is lost", key_point_page=True ), 4.0 ) )
+    assert shown.find( "{http://www.w3.org/2000/svg}rect" ).get( "opacity" ) == "1"
+
+
+def test_a_word_too_wide_for_the_card_is_drawn_smaller():
+    shown = card( draw( *keyed( key_point="W" * 60 ), 4.0 ) )
+    text  = shown.find( "{http://www.w3.org/2000/svg}text" )
+    assert float( text.get( "font-size" ) ) < STYLE[ "key_point" ][ "size" ]
+    assert measure_text( "W" * 60, float( text.get( "font-size" ) ), STYLE[ "font" ][ "file" ] ) <= STYLE[ "key_point" ][ "width" ]
+
+
+def test_a_letter_the_font_lacks_in_a_key_point_stops_the_first_frame():
+    with pytest.raises( ScriptError, match="does not have" ):
+        draw( *keyed( key_point="\U0001F600" ), 0.0 )

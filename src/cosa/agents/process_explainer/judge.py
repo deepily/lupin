@@ -17,6 +17,7 @@ import subprocess
 import sys
 import time
 
+from cosa.agents.process_explainer.scenes import list_said
 from cosa.agents.shared.config_loader import model_field, required_non_negative_float, required_positive_int
 from cosa.orchestration.agy import closed_call
 from cosa.orchestration.agy import runtime as agy_runtime
@@ -146,7 +147,8 @@ def build_prompt( data, explainer, stills=False ):
 
     Ensures:
         - with stills the system prompt ends with STILLS_NOTE; without them the prompt is as it was before stills existed
-        - the narration lines are numbered from 1 across all scenes, in the order they are spoken
+        - the narration lines are numbered from 1 across all scenes, in the order they are spoken; a scene's key point
+          follows its lines with its own number, marked as shown on screen
         - each scene's chart is given as text: the boxes on show with their places, the arrows between them, the route and the motion
         - every block uses one random tag suffix that occurs in none of the texts, so no text can end its block early
         - each name, label, misreading and sentence is one JSON string on one line, so none can pass for a line of its block
@@ -171,9 +173,10 @@ def build_prompt( data, explainer, stills=False ):
         if "route" in scene: chart.append( f"- route: {', '.join( map( quoted, scene[ 'route' ] ) )}" )
         if scene[ "motion" ] == "trace" or scene.get( "scale_note" ): chart.append( "- the chart carries the words \"durations are not to scale\"" )
         charts.append( "\n".join( chart ) )
-        for line in scene[ "lines" ]:
+        for line in list_said( scene ):
             number += 1
             lit     = f"; lights up {', '.join( map( quoted, line[ 'on' ] ) )}" if line.get( "on" ) else ""
+            if "key_point" in line: lit = "; not spoken, shown on screen in the pause after the scene"
             lines.append( f"{number}. [scene {quoted( scene[ 'name' ] )}{lit}] {quoted( line[ 'text' ] )}" )
         before = shows
     grid   = data[ "grid" ]

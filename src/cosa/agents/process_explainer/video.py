@@ -58,7 +58,7 @@ def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop 
           the title card before them (0 with no card), the numbers of the sentences whose speech may be cut off, counted
           from 1, and record_video's two counts
         - each line is voiced by the one speakers_of names, the same in a preview and a narrated video
-        - where the speaker changes, the picture, the captions and the sound all wait as silences_of says
+        - after each scene, and where the speaker changes, the picture, the captions and the sound all wait as silences_of says
         - nothing is voiced until the run folder takes files and ffmpeg, ffprobe and Chromium are there
         - every sentence is voiced before anything is drawn, and compose() gets the same voice, so it buys nothing
         - the cards last as long as the INI settings of every demo video say, read now
@@ -84,7 +84,7 @@ def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop 
     # Spaced as compose() will read them back, so that both passes ask the voice for the same words.
     sentences = list_sentences( scenes )
     speakers  = speakers_of( scenes )
-    silences  = silences_of( speakers )
+    silences  = silences_of( scenes, speakers )
     lengths   = { "title_seconds": required_non_negative_float( TITLE_KEY ), "closing_seconds": required_non_negative_float( CLOSING_KEY ) }
     texts     = { NARRATION: "\n\n".join( sentences ) + "\n", CARDS: json.dumps( { "title": scenes.get( "title_card" ), "closing": scenes.get( "closing_card" ) }, indent=2 ) }
     draw( scenes, times_for( scenes, [ 1 ] * len( sentences ) ), 0 )

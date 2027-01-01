@@ -106,3 +106,8 @@ def test_a_silence_moves_what_comes_after_it_and_ends_neither_line():
     times = times_for( scenes_of( 2, 1 ), [ 1.0, 2.0, 1.5 ], [ 0.5, 0.25, 0.0 ] )
     assert [ ( line[ "start" ], line[ "end" ] ) for time in times for line in time[ "lines" ] ] == [ ( 0.0, 1.0 ), ( 1.5, 3.5 ), ( 3.75, 5.25 ) ]
     assert [ ( time[ "start" ], time[ "end" ] ) for time in times ] == [ ( 0.0, 3.75 ), ( 3.75, 5.25 ) ]
+
+
+def test_the_last_silence_ends_the_last_scene_and_no_line():
+    times = times_for( scenes_of( 1, 1 ), [ 1.0, 2.0 ], [ 0.5, 1.0 ] )
+    assert [ ( time[ "start" ], time[ "end" ], time[ "lines" ][ 0 ][ "end" ] ) for time in times ] == [ ( 0.0, 1.5, 1.0 ), ( 1.5, 4.5, 3.5 ) ]

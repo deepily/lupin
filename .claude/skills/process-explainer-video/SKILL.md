@@ -25,7 +25,8 @@ Nothing is spoken until Rick clicks Narrate in the preview viewer. A preview buy
 - **Maria's question adds no fact.** It asks what the next line answers, from what the explainer says.
 - **One narrator only when Rick asks.** When his request names one, write that name in the file's `speaker` field and no `speaker` on any line. Never change the speakers of a file that already has its words, unless Rick asks.
 - **Say what you leave out, and point to it.** This is Rick's rule. A video may leave a concept out to keep the story simple or to save time. It then says so, and names or links a drill-down video for that concept. File a ticket for that video with `task_create`. The line that says so must be in the explainer, like every other line. If the explainer does not say it, tell Rick.
-- **Use the word budget.** Run `python -m cosa.agents.process_explainer.host_command budget "<length>"` and write no more words than it prints. It counts for the two voices. When Rick named one narrator, add `--speaker "<name>"`, because the voices talk at different speeds. When the command cannot read the length, say the length you understood in seconds and ask Rick to confirm it.
+- **Every scene ends in a pause.** It is one second unless the scene says otherwise. Write `pause`, 0 to 10 seconds, on a scene only when it needs another.
+- **Use the word budget.** Run `python -m cosa.agents.process_explainer.host_command budget "<length>" --scenes <number of scenes>` and write no more words than it prints. It counts for the two voices. When Rick named one narrator, add `--speaker "<name>"`, because the voices talk at different speeds. When the command cannot read the length, say the length you understood in seconds and ask Rick to confirm it.
 - **Only the motions the chart needs.** Use `build` to add boxes, `trace` to follow a route, and `morph` only when there are two states.
 - **Show a still per scene, and change them until Rick says yes.** Then submit.
 

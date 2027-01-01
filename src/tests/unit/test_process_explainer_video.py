@@ -17,6 +17,7 @@ from cosa.agents.process_explainer import video as mod
 from cosa.agents.process_explainer import voices
 from cosa.agents.process_explainer.draw import draw
 from cosa.agents.process_explainer.record import DRAWN_NAME
+from cosa.agents.process_explainer.timing import times_for
 from lupin_mcp.demo_video import compose
 from lupin_mcp.demo_video.demo_script import ScriptError
 
@@ -31,7 +32,7 @@ def place( column, label ): return { "now": { "column": column, "row": 1, "label
 
 
 def scene( motion, shows, lines, **more ):
-    return { "name": f"{motion}-{shows}", "motion": motion, "state": "now", "shows": list( shows ), "quote": "q", "lines": [ { "text": text } for text in lines ], **more }
+    return { "name": f"{motion}-{shows}", "motion": motion, "state": "now", "shows": list( shows ), "quote": "q", "lines": [ { "text": text } for text in lines ], "pause": 0, **more }
 
 
 def scenes_of( texts=tuple( SENTENCES ), label="Ann", **more ):
@@ -417,3 +418,40 @@ def test_a_switched_speaker_buys_only_that_sentence_again_in_the_other_voice( fo
     second = CountingClient()
     make( folder, voices.SavedVoice( second, tmp_path / "clips" ), data, name="narrated.mp4" )
     assert second.bought == SENTENCES[ :1 ] and second.voices != first.voices[ :1 ]
+
+
+# ---- the pause after a scene ----
+
+def test_a_scenes_pause_holds_the_picture_with_no_caption_the_last_one_too( folder, quick_recorder, monkeypatch ):
+    joined, shown = [], []
+    real_stitch, real_srt = compose.PodcastAudioStitcher.stitch_segments, compose.build_srt
+    def stitch( self, results, output_path ):
+        made = real_stitch( self, results, output_path )
+        joined.append( made.total_duration_seconds )
+        return made
+    def build_srt( sentences, durations, starts=None ):
+        shown.extend( zip( starts, durations ) )
+        return real_srt( sentences, durations, starts )
+    monkeypatch.setattr( compose.PodcastAudioStitcher, "stitch_segments", stitch )
+    monkeypatch.setattr( compose, "build_srt", build_srt )
+    data = scenes_of()
+    data[ "scenes" ][ 0 ][ "pause" ] = 0.8
+    del data[ "scenes" ][ 1 ][ "pause" ]   # the INI pause, 1 second
+    made  = make( folder, silent(), data )
+    words = [ 2, 5, 2, 3 ]
+    said  = [ count * 60 / RATE for count in words ]
+    assert [ ( time[ "start" ], time[ "end" ] ) for time in made[ "times" ] ] == pytest.approx( [ ( 0.0, 1.0 ), ( 1.0, 3.0 ) ], abs=0.001 )
+    assert [ duration for _, duration in shown ] == pytest.approx( said, abs=0.001 )
+    assert shown[ 1 ][ 0 ] == pytest.approx( 1.0, abs=0.001 )
+    assert joined == pytest.approx( [ 2.0 ], abs=0.002 )   # the sound ends with the last word
+    assert compose.read_video_seconds( folder / "preview.mp4" ) == pytest.approx( 3.0, abs=FRAME )
+
+
+@pytest.mark.parametrize( "motion", [ "still", "trace" ] )
+def test_nothing_in_the_picture_moves_once_a_pause_has_begun( motion ):
+    data = scenes_of( texts=( "Ann asks.", "Bob reads what she wrote.", "He answers." ) )
+    data[ "scenes" ][ 1 ][ "motion" ] = motion
+    data[ "scenes" ][ 1 ][ "dot" ]    = True
+    if motion == "still": del data[ "scenes" ][ 1 ][ "route" ], data[ "scenes" ][ 1 ][ "dot" ]
+    times = times_for( data, [ 1.0, 2.0, 2.0 ], [ 0.0, 0.0, 3.0 ] )
+    assert draw( data, times, 5.0 ) == draw( data, times, 6.5 ) == draw( data, times, 7.9 )
