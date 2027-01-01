@@ -509,3 +509,9 @@ def test_a_key_point_holds_its_scene_long_enough_to_read():
     assert voices.silences_of( data, [ "Maria" ] * 3, config ) == pytest.approx( [ 3.0, 5.0, 3.0 ] )
     with pytest.raises( ValueError, match="above 0" ):
         voices.silences_of( data, [ "Maria" ] * 3, Settings( { voices.PAUSE_KEY: "0", voices.READING_KEY: "0" } ) )
+
+
+def test_where_a_scene_ends_and_the_speaker_changes_the_longer_silence_wins():
+    config = Settings( { voices.BREATH_KEY: "0.3" } )
+    assert voices.silences_of( in_scenes( 1, 1, pauses=( 1.0, 0 ) ), [ "Maria", "Mr. Radio" ], config ) == [ 1.0, 0.0 ]
+    assert voices.silences_of( in_scenes( 1, 1, pauses=( 0.1, 0 ) ), [ "Maria", "Mr. Radio" ], config ) == [ 0.3, 0.0 ]
