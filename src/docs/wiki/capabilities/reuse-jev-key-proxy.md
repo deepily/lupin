@@ -14,7 +14,7 @@ A second mode of `src/scripts/lib/reuse_key_proxy.py`, for the reuse tools' judg
 - `main_jev` listens on 127.0.0.1 only. It forwards `POST /v1/systemone` with a Bearer key, and only for the pinned model.
 - `read_key` returns the key in a file, or an empty text and a message when it is absent, unreadable or empty.
 - `CallCap` stops the calls at a limit, 5000 by default, counted since the service started. A body over 1 MiB is refused.
-- Every answer is written by the same `write_answer` as the model-server mode.
+- Judging-call answers go through the same `write_answer` as the model-server mode.
 - `retry-after` and the request-id headers come back. The key is replaced in anything the server repeats.
 
 ## Set up
