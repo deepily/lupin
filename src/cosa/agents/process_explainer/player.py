@@ -6,7 +6,7 @@ from cosa.agents.process_explainer.draw import draw, split_font
 from cosa.agents.process_explainer.layout import HEIGHT, WIDTH
 from cosa.agents.process_explainer.video import place_words, plan_words
 from cosa.agents.process_explainer.voices import count_pacing_samples
-from lupin_mcp.demo_video.compose import FRAME_RATE, SAMPLE_RATE
+from lupin_mcp.demo_video.compose import FRAME_RATE, SAMPLE_RATE, caption_text
 
 
 def show_scene( scenes, name, config_mgr=None ):
@@ -20,7 +20,7 @@ def show_scene( scenes, name, config_mgr=None ):
         - returns { fps, width, height, start, end, font, frames, captions }, times in seconds from the scene's start
         - frames holds { at, svg } for each frame of the preview's video in this scene that differs from the one before,
           the first at 0; each svg is drawn without the font, which `font` holds once as a style element
-        - captions holds { start, end, text, speaker } for each of the scene's sentences
+        - captions holds { start, end, text, speaker } for each of the scene's sentences, text as the video's captions show it
         - buys no speech and writes nothing
 
     Raises:
@@ -40,6 +40,6 @@ def show_scene( scenes, name, config_mgr=None ):
         if bare == shown: continue
         frames.append( { "at": round( ( frame - begin ) / FRAME_RATE, 3 ), "svg": bare } )
         shown = bare
-    captions = [ { "start": round( line[ "start" ] - time[ "start" ], 3 ), "end": round( line[ "end" ] - time[ "start" ], 3 ), "text": said[ "text" ], "speaker": speaker }
+    captions = [ { "start": round( line[ "start" ] - time[ "start" ], 3 ), "end": round( line[ "end" ] - time[ "start" ], 3 ), "text": caption_text( said[ "text" ] ), "speaker": speaker }
                  for line, said, speaker in zip( time[ "lines" ], scene[ "lines" ], words[ "speakers" ][ first: ] ) ]
     return { "fps": FRAME_RATE, "width": WIDTH, "height": HEIGHT, "start": 0, "end": round( time[ "end" ] - time[ "start" ], 3 ), "font": font, "frames": frames, "captions": captions }

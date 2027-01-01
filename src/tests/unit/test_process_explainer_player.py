@@ -102,3 +102,10 @@ def test_a_chart_that_cannot_be_drawn_is_refused_in_words( door, monkeypatch ):
     answer = ask( door )
     assert answer.status_code == 422
     assert answer.json()[ "detail" ][ "refusals" ] == [ { "scene": "a-tap", "box": None, "message": "a label is too wide" } ]
+
+
+def test_a_caption_reads_as_the_videos_does():
+    data = scenes_of()
+    data[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "text" ] = 'Ann <break time="0.3s"/> asks {why}.'
+    text = player.show_scene( data, "still-ab" )[ "captions" ][ 0 ][ "text" ]
+    assert text == compose.caption_text( 'Ann <break time="0.3s"/> asks {why}.' ) and "<" not in text and "{" not in text
