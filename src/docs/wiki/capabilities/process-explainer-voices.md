@@ -3,7 +3,7 @@ capability: process-explainer-voices
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.podcast_generator.tts_client.PodcastTTSClient.describe_request@5a2be47aad
-  - cosa.agents.process_explainer.voices.PacingVoice@725ec4de85
+  - cosa.agents.process_explainer.voices.PacingVoice@e540a3d6e7
   - cosa.agents.process_explainer.voices.narrator_of@bd24dc0ecf
   - cosa.agents.process_explainer.voices.rate_key@882599fa58
   - cosa.agents.process_explainer.voices.words_per_minute_of@2ae54d61ea
