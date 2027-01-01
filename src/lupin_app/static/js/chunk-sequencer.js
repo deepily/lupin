@@ -581,7 +581,7 @@ class ChunkSequencer {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'Authorization': 'Bearer mock_token_email_ricardo.felipe.ruiz@gmail.com'
+                    'Authorization': 'Bearer mock_token_email_you@example.com'
                 },
                 body: JSON.stringify({
                     session_id: this.sessionId,

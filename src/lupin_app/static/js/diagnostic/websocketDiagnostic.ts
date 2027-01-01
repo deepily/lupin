@@ -517,8 +517,8 @@ export class WebSocketDiagnosticTool {
                 method : "POST",
                 headers: {
                     "Content-Type" : "application/json",
-                    // Pre-existing dev-only token, preserved verbatim from the legacy tool.
-                    "Authorization": "Bearer mock_token_email_ricardo.felipe.ruiz@gmail.com",
+                    // Placeholder mock token. A server in jwt auth mode answers it with 401.
+                    "Authorization": "Bearer mock_token_email_you@example.com",
                 },
                 body   : JSON.stringify( requestBody ),
             } );
