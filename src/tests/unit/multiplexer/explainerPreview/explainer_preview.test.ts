@@ -17,6 +17,9 @@ import {
   notesText, narrateWords, stageText, verdictText, canAccept, lineAt, videoChoice, playingWords, spanOf, refusalOf, videoLoader, bindExplainerPreview, loadTimeFormatter,
 } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 import type { LineView, RunView, PreviewWindowLike } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
+import { createStorageServiceForTesting, InMemoryStorage } from "../../../../lupin_app/static/js/multiplexer/shared/StorageService";
+import type { StorageService } from "../../../../lupin_app/static/js/multiplexer/shared/StorageService";
+import { createTypedWords, typedKey } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/typedWords";
 import { createSceneTabs } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/sceneTabs";
 
 before( () => { if ( typeof globalThis.document === "undefined" ) GlobalRegistrator.register(); } );
@@ -142,6 +145,14 @@ function buildPage(): void {
 }
 beforeEach( buildPage );
 
+// The browser store the page keeps unsent words in: empty before each case, and kept across a reload within one.
+let backend: InMemoryStorage;
+let store: StorageService;
+beforeEach( () => {
+  backend = new InMemoryStorage();
+  store   = createStorageServiceForTesting( undefined, backend );
+} );
+
 const $      = ( id: string ): HTMLElement => document.getElementById( id ) as HTMLElement;
 const all    = ( testid: string ): HTMLElement[] => Array.from( document.querySelectorAll<HTMLElement>( `[data-testid='${testid}']` ) );
 const flush  = async (): Promise<void> => { for ( let i = 0; i < 5; i++ ) await new Promise( ( r ) => setTimeout( r, 0 ) ); };
@@ -191,6 +202,7 @@ function open( api: ApiClient, win: PreviewWindowLike, loadVideo = async ( addre
     loadVideo   : async ( address ) => { loaded.push( address ); return loadVideo( address ); },
     revokeVideo : ( address ) => { revoked.push( address ); },
     formatTime  : ( iso ) => `at-${iso}`,
+    store,
   } );
   return { page, loaded, revoked };
 }
@@ -1105,4 +1117,131 @@ test( "the tabs ignore a scene they do not have", async () => {
   made.mark( "gone", { unsent: true, refused: true } );
   assert.equal( panel.hidden, false );
   assert.equal( strip.firstElementChild!.getAttribute( "aria-label" ), "Scene 1: only" );
+} );
+
+// ---- nothing typed is lost ----
+
+const box    = ( at: number ): HTMLTextAreaElement => all( "explainer-box" )[ at ] as HTMLTextAreaElement;
+const note   = ( at: number ): HTMLTextAreaElement => all( "explainer-note" )[ at ] as HTMLTextAreaElement;
+const type   = ( field: HTMLTextAreaElement, words: string ): void => { field.value = words; field.dispatchEvent( new Event( "input" ) ); };
+const kept   = (): string[] => Object.keys( store.getJSON<Record<string, unknown>>( typedKey( RUN ), 1 ) ?? {} ).sort();
+const reload = async ( ...replies: unknown[] ) => {
+  buildPage();
+  const net  = fakeApi( ...replies );
+  const made = open( net.api, fakeWindow().win );
+  await flush();
+  return { ...made, net };
+};
+
+test( "unsent words and notes come back after a reload, and words typed back to the saved ones are let go", async () => {
+  await reload( runView() );
+  type( box( 0 ), "My own first sentence." );
+  type( note( 1 ), "The arrow is backwards." );
+  assert.deepEqual( kept(), [ "box/a-tap/1", "note/a-restart/" ] );
+  const { page } = await reload( runView() );
+  assert.deepEqual( [ box( 0 ).value, note( 1 ).value, page.isDirty() ], [ "My own first sentence.", "The arrow is backwards.", true ] );
+  assert.equal( tabs()[ 0 ]!.dataset.unsent, "true" );
+  assert.equal( ( $( IDS.notesSend ) as HTMLButtonElement ).disabled, false );
+  type( box( 0 ), "The phone asks the server to wait." );
+  type( note( 1 ), "" );
+  assert.deepEqual( [ kept(), backend.length ], [ [], 0 ] );
+} );
+
+test( "words typed over words that have since changed are offered, and Put it back or Discard settles them", async () => {
+  await reload( runView() );
+  type( box( 0 ), "Mine one." );
+  type( box( 1 ), "Mine two." );
+  const scenes = structuredClone( runView().scenes );
+  scenes[ 0 ]!.lines[ 0 ]!.text = "Claude's new one.";
+  scenes[ 0 ]!.lines[ 1 ]!.text = "Claude's new two.";
+  await reload( runView( { scenes } ) );
+  assert.deepEqual( [ box( 0 ).value, box( 1 ).value ], [ "Claude's new one.", "Claude's new two." ] );
+  assert.deepEqual( all( "explainer-typed-words" ).map( ( one ) => one.textContent ),
+                    [ "You had typed this before the words changed: Mine one.", "You had typed this before the words changed: Mine two." ] );
+  all( "explainer-typed-back" )[ 0 ]!.click();
+  all( "explainer-typed-drop" )[ 0 ]!.click();   // the first offer is gone by now
+  assert.deepEqual( [ box( 0 ).value, box( 1 ).value, all( "explainer-typed" ).length ], [ "Mine one.", "Claude's new two.", 0 ] );
+  assert.deepEqual( kept(), [ "box/a-tap/1" ] );
+} );
+
+test( "Put it back does nothing while the boxes are read-only", async () => {
+  await reload( runView() );
+  type( box( 0 ), "Mine." );
+  const scenes = structuredClone( runView().scenes );
+  scenes[ 0 ]!.lines[ 0 ]!.text = "New.";
+  await reload( runView( { scenes, busy: true, stage: "checking" } ) );
+  all( "explainer-typed-back" )[ 0 ]!.click();
+  assert.deepEqual( [ box( 0 ).value, all( "explainer-typed" ).length ], [ "New.", 1 ] );
+} );
+
+test( "words the server now holds are let go without an offer", async () => {
+  await reload( runView() );
+  type( box( 0 ), "Saved elsewhere." );
+  const scenes = structuredClone( runView().scenes );
+  scenes[ 0 ]!.lines[ 0 ]!.text = "Saved elsewhere.";
+  await reload( runView( { scenes } ) );
+  assert.deepEqual( [ all( "explainer-typed" ).length, backend.length ], [ 0, 0 ] );
+} );
+
+test( "a refused Redraw keeps the words, and a Redraw that saved them lets them go while the notes stay", async () => {
+  const refused = answer( 422, REDRAW_URL, { code: "words_refused", message: "No.", refusals: [] } );
+  const { page } = await reload( runView(), refused, { job_id: "j", status: "waiting" }, runView() );
+  type( box( 0 ), "Mine." );
+  type( note( 0 ), "A note." );
+  await page.redraw();
+  assert.deepEqual( kept(), [ "box/a-tap/1", "note/a-tap/" ] );
+  await page.redraw();
+  assert.deepEqual( kept(), [ "note/a-tap/" ] );
+} );
+
+test( "a Redraw that saved the words and could not queue lets them go", async () => {
+  const failed = answer( 502, REDRAW_URL, { code: "queue_failed", message: "Saved, not queued." } );
+  const scenes = structuredClone( runView().scenes );
+  scenes[ 0 ]!.lines[ 0 ]!.text = "Mine.";
+  const { page } = await reload( runView(), failed, runView( { scenes } ) );
+  type( box( 0 ), "Mine." );
+  await page.redraw();
+  assert.deepEqual( [ backend.length, all( "explainer-typed" ).length ], [ 0, 0 ] );
+} );
+
+test( "sent notes are let go, and unsent words in the boxes stay", async () => {
+  const sent = { sent_at: "x", texts: { "a-tap": "A note." }, answered_by: null, claude_working: false };
+  const { page } = await reload( runView(), {}, runView( { notes: sent } ) );
+  type( box( 0 ), "Mine." );
+  type( note( 0 ), "A note." );
+  await page.sendNotes();
+  assert.deepEqual( [ kept(), box( 0 ).value, note( 0 ).value ], [ [ "box/a-tap/1" ], "Mine.", "A note." ] );
+  assert.equal( all( "explainer-typed" ).length, 0 );
+} );
+
+test( "a run that answers another takes over its unsent words", async () => {
+  await reload( runView( { run_id: "old" } ) );
+  type( box( 0 ), "Carried over." );
+  await reload( runView( { answers: "old" } ) );
+  assert.equal( box( 0 ).value, "Carried over." );
+  assert.deepEqual( [ kept(), store.getJSON( typedKey( "old" ), 1 ) ], [ [ "box/a-tap/1" ], null ] );
+} );
+
+test( "a look while notes wait leaves the focus and the caret in the box being typed in", async () => {
+  const sent = { sent_at: "x", texts: {}, answered_by: null, claude_working: true };
+  const { page } = await reload( runView( { notes: sent } ), runView( { notes: sent } ), runView( { notes: sent, scenes: [ runView().scenes[ 1 ]! ] } ) );
+  box( 0 ).focus();
+  type( box( 0 ), "Half typed" );
+  box( 0 ).setSelectionRange( 2, 4 );
+  await page.load();
+  assert.ok( document.activeElement === box( 0 ), "the first box has the focus again" );
+  assert.deepEqual( [ box( 0 ).value, box( 0 ).selectionStart, box( 0 ).selectionEnd ], [ "Half typed", 2, 4 ] );
+  await page.load();
+  assert.equal( ( document.activeElement as HTMLElement ).dataset.testid === "explainer-box", false, "its scene is gone" );
+} );
+
+test( "the keeper reads a run's words once", () => {
+  const words = createTypedWords( store );
+  words.open( "r", null );
+  store.setJSON( typedKey( "r" ), { "box/s/1": { saved: "a", typed: "b" } }, 1 );
+  words.open( "r", null );
+  const field = document.createElement( "textarea" );
+  Object.assign( field.dataset, { scene: "s", number: "1", saved: "a" } );
+  field.value = "a";
+  assert.deepEqual( [ words.restore( "box", field ), field.value ], [ null, "a" ] );
 } );

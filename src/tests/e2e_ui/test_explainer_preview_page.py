@@ -183,6 +183,14 @@ def test_explainer_preview_shows_one_scene_at_a_time_beside_the_video( page, ser
     assert note.bounding_box()[ "width" ] > 400, "the note box takes the width of the words side"
 
 
+def test_explainer_preview_keeps_unsent_words_through_a_reload( page, server ):
+    _box( page, "a-restart/1" ).fill( "A restart loses nothing at all." )
+    page.on( "dialog", lambda dialog: dialog.accept() )     # the browser's own warning about leaving
+    page.reload( wait_until="networkidle" )
+    expect( _box( page, "a-restart/1" ) ).to_have_value( "A restart loses nothing at all.", timeout=TIMEOUT_MS )
+    expect( _tab( page, "a-restart" ) ).to_have_attribute( "data-unsent", "true" )
+
+
 NARRATED = "/api/docs/file?path=lupin/io/demo-videos/e2e/narrated.mp4"
 
 
