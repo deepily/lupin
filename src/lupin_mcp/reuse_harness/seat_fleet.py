@@ -27,7 +27,7 @@ from lupin_cli.claude_code.hooks.lib import session_bridge
 from lupin_mcp import run_profile
 from lupin_mcp import session_spawner
 from lupin_mcp.reuse_harness import arms
-from lupin_mcp.reuse_harness import session
+from lupin_mcp.reuse_harness import plain_workflows, session
 from lupin_mcp.reuse_harness.databases import SENDER_EMAIL
 from lupin_mcp.reuse_harness.seat_wrapper import descendants_of
 
@@ -66,6 +66,23 @@ SCOPE           = ( "systemd-run", "--user", "--scope", "--quiet", "--collect" )
 
 class Refused( Exception ):
     """The verb will not do what was asked."""
+
+
+def seat_environment( profile, tree ):
+    """
+    Return the variables a seat and its crew start with.
+
+    Ensures:
+        - the search path and the workflow folder, as the module's own environment has them
+        - for a run that may spawn but is denied every reuse surface, the root is a copy made now beside the tree,
+          with nothing in it that names a reuse tool
+    """
+    found = { name : ENVIRONMENT[ name ] for name in ( "PATH", "PLANNING_IS_PROMPTING_ROOT" ) }
+    if all( arms.DENY_RULES[ surface ] in profile[ "deny_rules" ] for surface in arms.SURFACES ) and profile[ "may_spawn" ]:
+        plain = tree.parent / "planning-is-prompting"
+        plain_workflows.copy( PIP_ROOT, plain )
+        found[ "PLANNING_IS_PROMPTING_ROOT" ] = str( plain )
+    return found
 
 
 def check_fixed_file( path, owner, own_uid=None ):
@@ -329,7 +346,7 @@ def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_se
     trust_tree( home, tree )
     write_private( tree.parent / "key", key )
     write_private( tree.parent / "config", credentials_text( port, password ) )
-    scoped = scoped_runner( runner, extra={ "LUPIN_CONFIG_FILE" : str( tree.parent / "config" ), **{ name : ENVIRONMENT[ name ] for name in ( "PATH", "PLANNING_IS_PROMPTING_ROOT" ) } } )
+    scoped = scoped_runner( runner, extra={ "LUPIN_CONFIG_FILE" : str( tree.parent / "config" ), **seat_environment( profile, tree ) } )
     try:
         result = spawn( 1, brief, run_id, script_path=str( Path( os.environ[ "LUPIN_ROOT" ] ) / LAUNCHER ), role=session.SEAT_ROLE, run_profile=profile[ "path" ], seat_tree=str( tree ), runner=scoped )
     except ValueError as error:
@@ -444,7 +461,7 @@ def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spa
     if profile[ "seat" ][ "server_url" ] != f"http://127.0.0.1:{port}": raise Refused( "the port is not the profile's server" )
     tree = home / "runs" / run_id / "tree"
     if not tree.is_dir() or seat_records( run_id ): raise Refused( f"run {run_id} has no tree, or already has a seat" )
-    scoped = scoped_runner( runner, extra={ name : ENVIRONMENT[ name ] for name in ( "PATH", "PLANNING_IS_PROMPTING_ROOT" ) } )
+    scoped = scoped_runner( runner, extra=seat_environment( profile, tree ) )
     line   = f"crew-check {uuid.uuid4().hex[ :12 ]}"
     brief  = CREW_PROMPT.format( need=f"{session.PROBE_NEED} (check {uuid.uuid4().hex[ :12 ]})", line=line )
     shared = Path( run_profile.seat_commons_root( profile, str( home ) ) ) / "io" / "commons"

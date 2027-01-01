@@ -234,6 +234,17 @@ def live_wiring( root, cli_path, parallel, run_dir, version, client=None ):
     return wiring, cfg
 
 
+def refuse_a_named_label( files, root, version ):
+    """
+    Refuse a client that holds a run label the frozen scrub list does not have.
+
+    Raises:
+        - ValueError naming the files whose path or content holds one, so the judge never reads which arm it is
+    """
+    named = [ f for f in files if any( label in f"{f}\n{pathlib.Path( f ).read_text( encoding='utf-8', errors='replace' )}" for label in UNSCRUBBED ) ]
+    if named: raise ValueError( f"a run label is in {[ pathlib.Path( f ).relative_to( root ).as_posix() for f in named ]} at {version}; nothing was judged for it" )
+
+
 def main( argv, wiring_for=live_wiring, out=print ):
     """
     Count each named version of a run's client and write one report for each.
@@ -273,8 +284,7 @@ def main( argv, wiring_for=live_wiring, out=print ):
             copy_client( ( run_dir if version == STANDING else saved ) / args.client_path, root )
             wiring, cfg = wiring_for( str( root ), args.cli_path, args.parallel, run_dir, version )
             files = client_files( root )
-            named = [ f for f in files if any( label in f"{f}\n{pathlib.Path( f ).read_text( encoding='utf-8', errors='replace' )}" for label in UNSCRUBBED ) ]
-            if named: raise ValueError( f"a run label is in {[ pathlib.Path( f ).relative_to( root ).as_posix() for f in named ]} at {version}; nothing was judged for it" )
+            refuse_a_named_label( files, root, version )
             apart = [ f for f in files if TEST_FILE.search( pathlib.Path( f ).relative_to( root ).as_posix() ) ]
             judged.append( judge_version( str( root ), [ f for f in files if f not in apart ], wiring, cfg ) )
             tests.append( judge_version( str( root ), apart, wiring, cfg ) )
