@@ -27,7 +27,7 @@ from cosa.agents.podcast_generator.state import VOICE_TYPE_BY_SPEAKER, strip_pro
 from cosa.agents.process_explainer import checks, run_folder
 from cosa.agents.process_explainer.job import check_with_stills
 from cosa.agents.process_explainer.scenes import LINE_SPEAKERS
-from cosa.agents.process_explainer.voices import ASKER_KEY, ASKER_SHARE_KEY, narrator_of, silences_of, speakers_of, voice_name, words_per_minute_of
+from cosa.agents.process_explainer.voices import ASKER_KEY, ASKER_SHARE_KEY, PAUSE_KEY, narrator_of, silences_of, speakers_of, voice_name, words_per_minute_of
 from cosa.agents.shared.config_loader import required_non_negative_float, required_text
 from cosa.config.configuration_manager import ConfigurationManager
 from cosa.rest.routers._scope_registry import build_scope_registry
@@ -126,17 +126,18 @@ def _pair_rate( config_mgr=None ):
     return 1 / ( share / asks + ( 1 - share ) / answers )
 
 
-def read_budget( length, speaker=None, config_mgr=None ):
+def read_budget( length, speaker=None, config_mgr=None, scenes=0 ):
     """
     Work out the word budget for a length written as a person writes it.
 
     Requires:
         - length is text such as "90 seconds" or "1.5 min"
         - speaker is the one voice who will narrate, in lower case, or None for the default pair of voices
+        - scenes is how many scenes the video will have, each followed by the default pause; 0 counts no pause
 
     Ensures:
-        - returns { target_seconds, card_seconds, words_per_minute, words }, with the cards read now and the rate of
-          the named speaker, or of the pair as _pair_rate blends it
+        - returns { target_seconds, card_seconds, pause_seconds, words_per_minute, words }, with the cards read now and
+          the rate of the named speaker, or of the pair as _pair_rate blends it; the words fill what cards and pauses leave
 
     Raises:
         - ValueError when length_seconds cannot read the length, so the caller says the length it understood and asks
@@ -146,7 +147,8 @@ def read_budget( length, speaker=None, config_mgr=None ):
     if target is None: raise ValueError( f"cannot read a length from '{length}'. Say it as, for example, '90 seconds' or '1.5 min'" )
     cards  = sum( required_non_negative_float( key, config_mgr ) for key in ( TITLE_KEY, CLOSING_KEY ) )
     rate   = _pair_rate( config_mgr ) if speaker is None else words_per_minute_of( speaker, config_mgr )
-    return { "target_seconds": target, "card_seconds": cards, "words_per_minute": rate, "words": word_budget( target, cards, rate ) }
+    pauses = scenes * required_non_negative_float( PAUSE_KEY, config_mgr ) if scenes else 0.0
+    return { "target_seconds": target, "card_seconds": cards, "pause_seconds": pauses, "words_per_minute": rate, "words": word_budget( target, cards + pauses, rate ) }
 
 
 def preview_seconds( data, config_mgr=None ):
@@ -157,13 +159,13 @@ def preview_seconds( data, config_mgr=None ):
         - data is a scene file's data, as load_scenes returns it
 
     Ensures:
-        - returns the title card, every line at its own speaker's rate, the breaths between speakers, and the closing card,
+        - returns the title card, every line at its own speaker's rate, the scenes' pauses and the breaths between speakers, and the closing card,
           added up, in seconds
     """
     speakers = speakers_of( data, config_mgr )
     texts    = [ line[ "text" ] for scene in data[ "scenes" ] for line in scene[ "lines" ] ]
     said     = sum( spoken_seconds( strip_prosody_markers( text ), words_per_minute_of( speaker, config_mgr ) ) for text, speaker in zip( texts, speakers ) )
-    said    += sum( silences_of( speakers, config_mgr ) )
+    said    += sum( silences_of( data, speakers, config_mgr ) )
     return said + sum( required_non_negative_float( key, config_mgr ) for key in ( TITLE_KEY, CLOSING_KEY ) )
 
 
@@ -300,6 +302,7 @@ def main( argv=None, repos=None ):
     budget = sub.add_parser( "budget", help="how many words a video of this length can hold" )
     budget.add_argument( "length", help="for example '90 seconds' or '1.5 min'" )
     budget.add_argument( "--speaker", choices=sorted( VOICE_TYPE_BY_SPEAKER ), type=str.lower, help="the one voice that narrates; left out, the default pair" )
+    budget.add_argument( "--scenes", type=int, default=0, help="how many scenes, so their pauses come off the words" )
     back   = sub.add_parser( "copy-back", help="copy a run's edited scene file beside the explainer" )
     back.add_argument( "run_id" )
     pins   = sub.add_parser( "pin", help="write the pins of a run narrated before the Narrate click wrote them" )
@@ -311,11 +314,11 @@ def main( argv=None, repos=None ):
     repos = host_repos() if repos is None else repos
     if args.command == "budget":
         try:
-            found = read_budget( args.length, args.speaker )
+            found = read_budget( args.length, args.speaker, scenes=args.scenes )
         except ValueError as error:
             print( f"cannot work out the budget: {error}" )
             return UNREADABLE
-        print( f"{found[ 'words' ]} words: {found[ 'target_seconds' ]} s, less {found[ 'card_seconds' ]:g} s of cards, at {found[ 'words_per_minute' ]:g} words a minute" )
+        print( f"{found[ 'words' ]} words: {found[ 'target_seconds' ]} s, less {found[ 'card_seconds' ]:g} s of cards and {found[ 'pause_seconds' ]:g} s of pauses, at {found[ 'words_per_minute' ]:g} words a minute" )
         return OK
     if args.command == "check":
         path = Path( args.scene_file ).resolve()

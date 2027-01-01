@@ -52,8 +52,8 @@ PAIR_RATE = 1 / ( 0.25 / 182.9 + 0.75 / 203.9 )   # Maria asks a quarter of the 
 
 def test_ninety_seconds_with_two_four_second_cards_at_185_words_a_minute_holds_252_words():
     assert hc.word_budget( 90, 8, 185 ) == 252
-    assert hc.read_budget( "90 seconds" ) == { "target_seconds": 90, "card_seconds": 8.0, "words_per_minute": pytest.approx( PAIR_RATE ), "words": 270 }
-    assert hc.read_budget( "90 seconds", "maria" ) == { "target_seconds": 90, "card_seconds": 8.0, "words_per_minute": 182.9, "words": 249 }
+    assert hc.read_budget( "90 seconds" ) == { "target_seconds": 90, "card_seconds": 8.0, "pause_seconds": 0.0, "words_per_minute": pytest.approx( PAIR_RATE ), "words": 270 }
+    assert hc.read_budget( "90 seconds", "maria" ) == { "target_seconds": 90, "card_seconds": 8.0, "pause_seconds": 0.0, "words_per_minute": 182.9, "words": 249 }
 
 
 def test_a_default_narrator_that_is_no_podcast_voice_stops_the_check_and_the_budget( site, tmp_path, monkeypatch, capsys ):
@@ -102,7 +102,7 @@ def test_the_preview_of_a_script_of_the_budget_comes_to_within_five_percent_of_n
     voice  = PacingVoice()
     spoken = [ asyncio.run( voice.generate_segment_audio( SimpleNamespace( text=line[ "text" ], speaker=line.get( "speaker", "Mr. Radio" ), role="x" ), index ) ).duration_seconds
                for index, line in enumerate( lines ) ]
-    breaths = sum( voices.silences_of( [ line.get( "speaker", "Mr. Radio" ) for line in lines ] ) )
+    breaths = sum( voices.silences_of( data, [ line.get( "speaker", "Mr. Radio" ) for line in lines ] ) )
     assert breaths > 0
     assert sum( spoken ) + breaths + 8 == pytest.approx( seconds, abs=0.001 )
 
@@ -292,7 +292,7 @@ def test_an_id_that_names_no_run_is_refused( site ):
 
 def test_the_budget_command_prints_the_words_and_what_they_assume( capsys ):
     assert hc.main( [ "budget", "90 seconds" ], repos={} ) == hc.OK
-    assert capsys.readouterr().out == "270 words: 90 s, less 8 s of cards, at 198.211 words a minute\n"
+    assert capsys.readouterr().out == "270 words: 90 s, less 8 s of cards and 0 s of pauses, at 198.211 words a minute\n"
 
 
 def test_a_length_the_command_cannot_read_is_an_unreadable_request( capsys ):
@@ -438,3 +438,10 @@ def test_a_wrong_pair_setting_stops_the_budget( monkeypatch, name, value, said )
     monkeypatch.setattr( hc, name, lambda key, config_mgr=None: value if key in ( voices.ASKER_KEY, voices.ASKER_SHARE_KEY ) else real( key, config_mgr ) )
     with pytest.raises( ValueError, match=said ):
         hc.read_budget( "90 seconds" )
+
+
+def test_the_budget_takes_off_the_pause_after_each_scene( capsys ):
+    found = hc.read_budget( "90 seconds", "mr. radio", scenes=10 )
+    assert ( found[ "pause_seconds" ], found[ "words" ] ) == ( 10.0, int( 72 * 203.9 / 60 ) )
+    assert hc.main( [ "budget", "90 seconds", "--scenes", "10" ], repos={} ) == hc.OK
+    assert "less 8 s of cards and 10 s of pauses" in capsys.readouterr().out

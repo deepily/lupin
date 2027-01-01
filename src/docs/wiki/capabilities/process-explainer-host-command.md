@@ -18,14 +18,14 @@ pins:
 
 ## Commands
 - `check <scene file>` (`run_checks`) draws a still per scene, runs the checks and prints each result.
-- `budget <length>` (`read_budget`) prints how many words a video of that length holds. With `--speaker` it uses that voice's rate. Without, it blends the default pair: `process explainer default asking speaker` says `process explainer asking speaker share` of the words and the default speaker answers. `word_budget` does the sum, without the silent cards.
+- `budget <length>` (`read_budget`) prints how many words a video of that length holds. `--scenes N` takes N default pauses off first. With `--speaker` it uses that voice's rate. Without, it blends the default pair: `process explainer default asking speaker` says `process explainer asking speaker share` of the words and the default speaker answers. `word_budget` does the sum, without the silent cards.
 - `copy-back <run id>` (`copy_back`) puts a run's edited scene file beside the explainer in one move, keeping the file's permissions.
 - `pin <run id>` (`pin_narrated`) pins the drawing of a narrated run made before the Narrate click wrote pins.
 - `main` exits 0 for success, 1 for a failed check or refused copy, and 2 for a request it could not read.
 
 ## Rules
 - `host_repos()` gives the served repos with the server's project folder moved to the host's. A repo not on this host is left out.
-- `preview_seconds` adds the title card, every line at its speaker's rate, the pauses where the voice changes, and the closing card.
+- `preview_seconds` adds the title card, every line at its speaker's rate, the scenes' pauses and the breaths between voices, and the closing card.
 - `pin_approved` writes pins into a run's scene copy and marks the run edited. It keeps the copy's file times, so a narrated video stays current.
 - `words_not_copied_back` is true when a run was edited and the present copy was not copied back.
 

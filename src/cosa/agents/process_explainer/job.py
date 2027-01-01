@@ -62,6 +62,8 @@ def draw_stills( data, folder, config_mgr=None ):
 
     Ensures:
         - returns the paths scene-1.png, scene-2.png and so on, one per scene, taken STILL_LEAD seconds before the scene ends
+        - every line is timed at the narrator's rate with no silence, whoever speaks it: a speaker's own rate would move a
+          travelling dot, so that only switching a speaker would change a still and send every line back to the judge
 
     Raises:
         - ScriptError as draw raises it; ComposeError as write_stills raises it

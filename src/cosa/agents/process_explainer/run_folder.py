@@ -22,7 +22,7 @@ from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_b
 from cosa.agents.process_explainer.typed import read_typed
 from cosa.agents.process_explainer.scenes import LINE_SPEAKERS, MAX_KEY_POINT_LENGTH, load_scenes
 from cosa.agents.process_explainer.video import PREVIEW_NAME
-from cosa.agents.process_explainer.voices import narrator_of, speakers_of
+from cosa.agents.process_explainer.voices import PAUSE_KEY, narrator_of, speakers_of
 from cosa.agents.shared.config_loader import required_non_negative_float
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from cosa.config.configuration_manager import MissingConfigKeyError
@@ -97,7 +97,6 @@ def find_run_folder( run_id, repos, project_root=None ):
         raise RunNotFound() from error
     return directory, run, scenes
 
-PAUSE_KEY = "process explainer default pause seconds"
 
 NARRATOR_NOT_RECORDED = "The narrator of this preview was not recorded, so narrating uses the voice set now."
 

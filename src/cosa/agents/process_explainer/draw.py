@@ -314,11 +314,11 @@ def _light_up( scene, time, t, arriving, style ):
     travel = None
     if route:
         starts = _time_route( tuple( route ), tuple( frozenset( line.get( "on", [] ) ) for line in scene[ "lines" ] ), tuple( ( span[ "start" ], span[ "end" ] ) for span in spans ) )
-        turns  = [ level( *turn ) for turn in itertools.pairwise( ( *starts, time[ "end" ] ) ) ]
+        stops  = ( *starts, spans[ -1 ][ "end" ] )   # where the speech ends; the scene's pause holds the picture
+        turns  = [ level( *turn ) for turn in itertools.pairwise( stops ) ]
         here   = max( range( len( route ) ), key=lambda number: turns[ number ] )
         lit[ route[ here ] ] = turns[ here ]
         arrow  = ( ( route[ here - 1 ], route[ here ] ) if here else None, turns[ here ] )
-        stops  = ( *starts, time[ "end" ] )
         travel = min( max( ( t - stops[ here ] ) / ( stops[ here + 1 ] - stops[ here ] ), 0 ), 1 ) if here and scene.get( "dot", False ) else None
     return { "elements": lit, "arrow": arrow, "travel": travel }
 
