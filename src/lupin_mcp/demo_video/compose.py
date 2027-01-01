@@ -12,8 +12,9 @@ first timeline action whose target contains that text, searching after the previ
 Silence fills the gap when the voice is early. When the voice is late, the frame just before the
 action is held, so the action happens later.
 
-In a narration with at least one such mark, no click, tap or key press happens while a sentence is spoken, marked or not.
-A sentence still being voiced at the next one holds the frame just before it until the sentence ends.
+In a narration with at least one such mark, a click, tap or key press waits for the sentence being spoken, marked or not.
+The frame just before it is held until the sentence ends. One within a frame of a sentence's start, time 0 included,
+is not held and happens as the sentence begins.
 A narration with no such mark is not paused this way, and a `[at title]` or `[at closing]` mark does not count.
 A page load is never held: it shows what the sentence describes, so holding it leaves the old page under those words.
 
