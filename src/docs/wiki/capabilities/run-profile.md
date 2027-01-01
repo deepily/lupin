@@ -13,6 +13,7 @@ pins:
   - lupin_mcp.run_profile.read_seat@407705d97b
   - lupin_mcp.run_profile.seat_of_environment@03a11de218
   - lupin_mcp.run_profile.seat_key_path@33fe122103
+  - lupin_mcp.run_profile.seat_commons_root@ce6a89246e
 ---
 # Run profile
 
@@ -34,4 +35,4 @@ pins:
 ## A seat of a run on the seat account
 - The profile may hold a `seat` object: `settings_file` and `mcp_file` (absolute paths), `setting_sources` (a non-empty list of `project` and `local`, never `user`) and `server_url`. `read_seat` checks it. The URL must be exactly `http://127.0.0.1:<port>`; it is parsed, so `http://127.0.0.1:1@other.host` is refused.
 - With a `seat` object, `seat_claude_args` adds the hooks from the settings file to the deny rules, then `--mcp-config`, `--strict-mcp-config` and `--setting-sources`. So a seat the run's own seat spawns gets the same files, flags and denies as its parent.
-- `seat_of_environment` returns the profile when this process is a seat of such a run, else None. `seat_key_path` gives the run's key file in the seat's home. The MCP server reads its key and server address from there. A process with no profile acts as it always did.
+- `seat_of_environment` returns the profile when this process is a seat of such a run, else None. `seat_key_path` gives the run's key file in the seat's home, and `seat_commons_root` the commons folder the run's seats share, `runs/<run id>` there. The MCP server reads its key and server address from there. A process with no profile acts as it always did.
