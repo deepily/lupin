@@ -9,6 +9,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 
 from lupin_mcp.reuse_harness import built_files
 from lupin_mcp.reuse_harness import errors as err
@@ -29,6 +30,7 @@ MANAGER        = "user@2001.service"
 SYSTEMCTL      = ( "sudo", "-n", "/usr/bin/systemctl" )
 MANAGER_SECONDS = 60
 RUNTIME_FOLDER = "/run/user/2001"
+RUNTIME_SECONDS = 30    # for systemd to remove that folder, which it does after the stop command has returned
 
 
 class NotBuilt( Exception ):
@@ -38,7 +40,7 @@ class NotBuilt( Exception ):
 class SeatClient:
     """Runs the wrapper's verbs as the seat account."""
 
-    def __init__( self, command=COMMAND, popen=subprocess.Popen, limits=None, seconds=None, run=subprocess.run, exists=os.path.exists ):
+    def __init__( self, command=COMMAND, popen=subprocess.Popen, limits=None, seconds=None, run=subprocess.run, exists=os.path.exists, clock=time.monotonic, sleep=time.sleep ):
         """
         Remember how to reach the wrapper.
 
@@ -56,6 +58,8 @@ class SeatClient:
         self.run     = run
         self.run_id  = None
         self.exists  = exists
+        self.clock   = clock
+        self.sleep   = sleep
 
     def call( self, verb, arguments=(), data=b"" ):
         """
@@ -225,6 +229,9 @@ class SeatClient:
         """
         if self.call( "stop-all", ( run_id or self.run_id or "none", ) ) != b"NO_PROCESS_LEFT\n": raise err.HarnessError( err.SEATS_NOT_STOPPED, "the wrapper did not answer NO_PROCESS_LEFT" )
         self.manager( "stop" )
+        # stop-all's kill takes the manager with it, so the stop returns at once, while the folder is still being removed.
+        until = self.clock() + RUNTIME_SECONDS
+        while self.exists( RUNTIME_FOLDER ) and self.clock() < until: self.sleep( 0.2 )
         if self.exists( RUNTIME_FOLDER ): raise err.HarnessError( err.SEATS_NOT_STOPPED, f"{RUNTIME_FOLDER} is still there after the manager stopped" )
 
     def manager( self, action ):
