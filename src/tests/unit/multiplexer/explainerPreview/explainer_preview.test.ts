@@ -1643,3 +1643,108 @@ test( "a key point of Claude's that passed shows a tick and no button, and unsen
   set( "point", "Changed." );
   assert.equal( keyButtons()[ 0 ]!.disabled, true );
 } );
+
+// ---- scenes can be moved and dropped
+
+const three = ( over: Partial<RunView> = {} ): RunView => runView( { scenes: [ "a", "b", "c" ].map( ( name ) => ( { name, quote: "q", ...SETTINGS, lines: [ line( { text: name } ) ] } ) ), ...over } );
+const panelsShown = (): string[] => all( "explainer-scene" ).map( ( one ) => one.dataset.scene as string );
+const onScene = ( testid: string, scene: string ): void => { ( all( "explainer-scene" ).find( ( one ) => one.dataset.scene === scene )!.querySelector( `[data-testid='${testid}']` ) as HTMLButtonElement ).click(); };
+const drag = ( type: string, from: number ): void => { tabs()[ from ]!.dispatchEvent( new Event( type, { bubbles: true, cancelable: true } ) ); };
+const sentBody = ( net: ReturnType<typeof fakeApi> ): { scenes: { name: string }[]; dropped: string[] } => net.calls.find( ( one ) => one.method === "POST" )!.body as never;
+
+test( "a scene moves by its buttons or by dragging its tab, and Submit sends the order shown", async () => {
+  const net = fakeApi( three(), { job_id: "j", status: "waiting" }, three() );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  onScene( "explainer-scene-right", "a" );
+  assert.deepEqual( panelsShown(), [ "b", "a", "c" ] );
+  onScene( "explainer-scene-left", "c" );
+  assert.deepEqual( panelsShown(), [ "b", "c", "a" ] );
+  drag( "dragover", 0 );
+  drag( "drop", 0 );                          // nothing is being dragged
+  drag( "dragstart", 2 );
+  drag( "dragover", 0 );
+  drag( "drop", 0 );
+  assert.deepEqual( panelsShown(), [ "a", "b", "c" ] );
+  assert.equal( $( IDS.scenes ).dataset.rearranged, undefined );
+  drag( "dragstart", 0 );
+  drag( "drop", 0 );                          // onto itself
+  drag( "dragend", 0 );
+  drag( "dragstart", 2 );
+  drag( "drop", 0 );
+  assert.deepEqual( tabs().map( ( one ) => one.dataset.scene ), [ "c", "a", "b" ] );
+  await page.submit();
+  assert.deepEqual( [ sentBody( net ).scenes.map( ( one ) => one.name ), sentBody( net ).dropped ], [ [ "c", "a", "b" ], [] ] );
+  assert.equal( backend.length, 0 );
+} );
+
+test( "a dropped scene can be brought back, the last one cannot be dropped, and Submit names the dropped ones", async () => {
+  const net = fakeApi( three(), { job_id: "j", status: "waiting" }, three() );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  onScene( "explainer-scene-drop", "b" );
+  assert.deepEqual( [ tabs()[ 1 ]!.dataset.dropped, tabs()[ 1 ]!.getAttribute( "aria-label" ) ], [ "true", "Scene 2: b, dropped, unsent changes" ] );
+  onScene( "explainer-scene-undo", "b" );
+  assert.equal( tabs()[ 1 ]!.dataset.dropped, "false" );
+  onScene( "explainer-scene-drop", "a" );
+  onScene( "explainer-scene-drop", "b" );
+  assert.equal( ( all( "explainer-scene" )[ 2 ]!.querySelector( "[data-testid='explainer-scene-drop']" ) as HTMLButtonElement ).disabled, true );
+  await page.submit();
+  assert.deepEqual( [ sentBody( net ).scenes.map( ( one ) => one.name ), sentBody( net ).dropped ], [ [ "c" ], [ "a", "b" ] ] );
+} );
+
+test( "the order and the drops come back after a reload, and changed scenes lose them with a notice", async () => {
+  await reload( three() );
+  onScene( "explainer-scene-right", "a" );
+  onScene( "explainer-scene-drop", "c" );
+  await reload( three() );
+  assert.deepEqual( [ panelsShown(), all( "explainer-scene" )[ 2 ]!.dataset.dropped ], [ [ "b", "a", "c" ], "true" ] );
+  await reload( settled() );
+  assert.equal( offered()[ 0 ], "Your moves and drops of scenes no longer fit, because the scenes changed." );
+} );
+
+test( "a run that takes no more words neither moves a scene nor drops one", async () => {
+  const net = fakeApi( three( { busy: true } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  drag( "dragstart", 2 );
+  drag( "drop", 0 );
+  assert.deepEqual( panelsShown(), [ "a", "b", "c" ] );
+  assert.equal( ( all( "explainer-scene" )[ 0 ]!.querySelector( "[data-testid='explainer-scene-drop']" ) as HTMLButtonElement ).disabled, true );
+} );
+
+test( "a dragged tab gives the browser the scene's name, without which Firefox starts no drag", async () => {
+  open( fakeApi( three() ).api, fakeWindow().win );
+  await flush();
+  const given: string[][] = [];
+  const start = new Event( "dragstart", { bubbles: true } );
+  Object.defineProperty( start, "dataTransfer", { value: { setData: ( ...args: string[] ) => { given.push( args ); } } } );
+  tabs()[ 1 ]!.dispatchEvent( start );
+  assert.deepEqual( given, [ [ "text/plain", "b" ] ] );
+} );
+
+test( "a dropped scene's note does not go with the others: it is offered, and the sent ones are forgotten", async () => {
+  const left = three( { scenes: three().scenes.slice( 1 ), notes: { texts: { b: "About B." }, answered_by: null } as never } );
+  const net = fakeApi( three(), { job_id: null, status: "notes_sent" }, left );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  [ "About A.", "About B." ].forEach( ( words, at ) => {
+    const box = all( "explainer-note" )[ at ] as HTMLTextAreaElement;
+    box.value = words;
+    box.dispatchEvent( new Event( "input" ) );
+  } );
+  onScene( "explainer-scene-drop", "a" );
+  await page.submit();
+  assert.deepEqual( offered().length, 1 );
+  assert.match( offered()[ 0 ]!, /scene a, which is no longer there.*About A\./ );
+} );
+
+test( "a moved scene is unsent: Narrate waits for it and leaving the page warns", async () => {
+  const fake = fakeWindow();
+  open( fakeApi( three( { may_narrate: true, why_not: null } ) ).api, fake.win );
+  await flush();
+  const start = (): HTMLButtonElement => all( "explainer-narrate-start" )[ 0 ] as HTMLButtonElement;
+  assert.deepEqual( [ start().disabled, fake.leave().prevented ], [ false, false ] );
+  onScene( "explainer-scene-right", "a" );
+  assert.deepEqual( [ start().disabled, fake.leave().prevented ], [ true, true ] );
+} );
