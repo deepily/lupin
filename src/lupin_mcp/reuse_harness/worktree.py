@@ -111,6 +111,7 @@ class Worktrees:
             - START_REF names the start commit, and FROZEN_REF the commit it was made from, in that worktree alone
             - CLIENT_ROOT holds exactly HOST_FILES, each with the commit's content, except LOGIN_FILE, whose fallback is LOGIN_TO
             - SETTINGS_FILE is the commit's, except the from line of each entry of RUN_SWITCHES, which reads its to line
+            - DESELECTED_FILE lists the ids of start[ "deselect" ] whose file is in the tree, and is not written when none is
             - every remove path and every tracked path a remove pattern matches is gone, except the spared paths
             - every markdown file left drops the blocks that name a scrub word, a removed wiki page or a client module outside the host
             - no test and no capability page that start_tree.about_client finds is left, and no file start_tree.media_files names
@@ -181,7 +182,9 @@ class Worktrees:
         self._write( path, clean_plan.CLEAN_PATH, plan.encode( "utf-8" ) )
         self._write( path, start_tree.NOTES_README, start_tree.NOTES_TEXT.encode( "utf-8" ) )
         self._set_run_switches( path )
-        if start.get( "deselect" ): self._write( path, start_tree.DESELECTED_FILE, "".join( f"{name}\n" for name in start[ "deselect" ] ).encode( "utf-8" ) )
+        # An id of a removed file deselects nothing, and its parameters can name a client module.
+        listed = [ name for name in start.get( "deselect", [] ) if os.path.isfile( os.path.join( path, name.split( "::", 1 )[ 0 ] ) ) ]
+        if listed: self._write( path, start_tree.DESELECTED_FILE, "".join( f"{name}\n" for name in listed ).encode( "utf-8" ) )
         return names
 
     def _client_files_of( self, path, names, pattern ):
