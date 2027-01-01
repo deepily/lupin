@@ -18,6 +18,7 @@ from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from cosa.utils.polling import poll_until
 
 NOTES_NAME            = "notes.json"
+ADDITIONS_NAME        = "additions.json"   # sentences asked into the document beside a preview; they hold nothing up
 WAITING_NAME          = "waiting"
 WAITING_FRESH_SECONDS = 60     # the waiting file counts as fresh for a minute after the waiting command last looked
 WAIT_TIMEOUT          = 4 * 60 * 60
@@ -47,6 +48,44 @@ def read_notes( directory ):
     additions = held.get( "add_to_document" )
     if isinstance( additions, list ) and additions: found[ "add_to_document" ] = additions
     return found
+
+
+def read_chart_notes( directory ):
+    """
+    Read the notes that hold a run until Claude has answered them.
+
+    Ensures:
+        - returns what read_notes returns, but None for an unanswered file of only sentences to add
+        - an answered one is returned, so its run still links the run that answered it
+    """
+    held = read_notes( directory )
+    if held is not None and held.get( "add_to_document" ) and not held[ "answered_by" ] and not any( held[ "notes" ].values() ): return None
+    return held
+
+
+def save_additions( directory, additions ):
+    """
+    Add sentences to the run's list of those to put into the document.
+
+    Requires:
+        - directory is what find_run_folder returned; additions lists { scene, text }
+
+    Ensures:
+        - additions.json holds { sent_at, add_to_document }, with every earlier entry and each new one once
+        - returns what it holds now
+
+    Raises:
+        - OSError when a file cannot be written
+    """
+    path = Path( directory ) / ADDITIONS_NAME
+    with folders._folder_lock( directory ):
+        listed = load_json_dict( path, default={ } ).get( "add_to_document" )
+        kept   = list( listed ) if isinstance( listed, list ) else []
+        for entry in additions:
+            if entry not in kept: kept.append( dict( entry ) )
+        saved = { "sent_at": datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ), "add_to_document": kept }
+        write_json_atomic( path, saved, indent=2, trailing_newline=True )
+    return saved
 
 
 def save_notes( directory, scene_names, texts, additions=() ):

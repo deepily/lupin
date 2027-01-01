@@ -20,12 +20,13 @@ What runs after a preview: narrating it, or sending notes about its charts. Both
 
 ## Narration (`narrate.py`)
 - `make_compose( job, directory )` builds the function the demo narration job runs ([[demo-video-gallery-and-narration]]). It checks the run again and buys nothing if it may not be narrated.
-- It renews the claim after the checks, each sentence, the drawing and the joining. Progress updates one line in place for voicing and one for drawing.
+- It renews the claim after the checks, each sentence, the drawing and the joining. Progress updates one line in place for voicing and one for drawing. Each step is also written to `run.json` as `progress`, in the same words, and cleared at the end. `note_job_ended` clears a wait left by a job that ended before it voiced anything.
 - `spoken_text` gives the words from the scene copy through `list_sentences`, so a hand-edited `narration.txt` changes nothing.
 - `copy_back_note` names the copy-back command on the finished card when edited words are not copied back.
 
 ## Chart notes (`notes.py`)
 - `save_notes` writes `notes.json`, one trimmed text per scene, and any sentences to add to the document (`add_to_document`). It raises `NotesRefused` for an unknown scene, all-empty notes with nothing to add, or notes already answered.
+- `save_additions` keeps sentences asked into the document without a note in `additions.json`. `read_chart_notes` ignores a `notes.json` that holds only such sentences, so they never block Narrate.
 - `read_notes` returns the notes or `None`. `is_unanswered` says whether no new run has answered them.
 - `mark_answered` writes the answering run's id, under the folder's lock.
 - `wait_for_notes` polls for notes, calling `touch_waiting` before each look. `main` is that waiting command: it exits 0 with notes, 1 with none, 2 without a folder.

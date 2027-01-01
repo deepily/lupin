@@ -200,6 +200,7 @@ def _put_boxes( scene, boxes, person, empty, refusals ):
     Ensures:
         - the scene's lines are replaced, and each broken rule is added to refusals as { scene, box, message }
         - a sentence that is its box's line, with its spacing made single, keeps that line exactly as it was
+        - a changed sentence drops its line's written_by, and gains person's when there is one
         - a scene left with no line gets the empty message beside each emptied box, or once with box None when it has no box
     """
     lines = []
@@ -213,7 +214,9 @@ def _put_boxes( scene, boxes, person, empty, refusals ):
             if " ".join( sentence.split() ) == before:
                 lines.append( line )
                 continue
-            changed  = { **line, "text": sentence } if person is None else { **line, "text": sentence, "written_by": person }
+            changed  = { key: value for key, value in line.items() if key != "written_by" }
+            changed[ "text" ] = sentence
+            if person is not None: changed[ "written_by" ] = person
             problems = []
             where    = "This sentence" if len( sentences ) == 1 else f"Sentence {count} in this box"
             scene_rules._check_line( changed, where, scene[ "shows" ], problems )

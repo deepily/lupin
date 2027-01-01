@@ -14,9 +14,9 @@ import { ApiError } from "../../../../lupin_app/static/js/multiplexer/api/ApiCli
 import type { ApiClient } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import {
   VIEW_URL, SUBMIT_URL, FRAMES_URL, ACCEPT_URL, NARRATE_URL, RELISTEN_URL, VIEWER_URL, POLL_MS, IDS,
-  notesText, narrateWords, stageText, verdictText, canAccept, lineAt, videoChoice, playingWords, spanOf, refusalOf, videoLoader, bindExplainerPreview, loadTimeFormatter,
+  notesText, narrateWords, FOR_CLAUDE_WORDS, FOR_NOTES_WORDS, TOLD_WORDS, UNTOLD_WORDS, isLive, progressSteps, durationWords, countDoubts, outcome, stageText, verdictText, canAccept, lineAt, videoChoice, playingWords, spanOf, refusalOf, videoLoader, bindExplainerPreview, loadTimeFormatter,
 } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
-import type { LineView, RunView, PreviewWindowLike } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
+import type { LineView, Progress, RunView, PreviewWindowLike } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 import { createStorageServiceForTesting, InMemoryStorage } from "../../../../lupin_app/static/js/multiplexer/shared/StorageService";
 import type { StorageService } from "../../../../lupin_app/static/js/multiplexer/shared/StorageService";
 import { createTypedWords, typedKey } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/typedWords";
@@ -140,10 +140,10 @@ function buildPage(): void {
   document.body.innerHTML = `
     <h1 id="${IDS.title}"></h1><p id="${IDS.stage}"></p>
     <p id="${IDS.message}" hidden></p><p id="${IDS.checks}" hidden></p>
-    <p id="${IDS.playing}" hidden></p><video id="${IDS.video}" hidden></video><button id="${IDS.switch}" hidden></button><p id="${IDS.length}"></p>
+    <div id="${IDS.progress}" hidden></div><p id="${IDS.playing}" hidden></p><video id="${IDS.video}" hidden></video><button id="${IDS.switch}" hidden></button><p id="${IDS.length}"></p>
     <div id="${IDS.leftOver}"></div><div id="${IDS.tabs}" role="tablist"></div><div id="${IDS.opening}"></div><div id="${IDS.scenes}"></div><div id="${IDS.notePlace}"></div>
     <div id="${IDS.doubts}" hidden></div><div id="${IDS.narrate}" hidden></div>
-    <button id="${IDS.submit}" disabled>Submit</button><button id="${IDS.relisten}" hidden></button><p id="${IDS.notesState}" hidden></p>`;
+    <p id="${IDS.submitNote}" hidden></p><button id="${IDS.submit}" disabled>Submit</button><button id="${IDS.relisten}" hidden></button><p id="${IDS.notesState}" hidden></p>`;
 }
 beforeEach( buildPage );
 
@@ -407,7 +407,7 @@ test( "Submit sends every scene's sentences, settings and note with the hash it 
               { name: "a-restart", boxes: [ "" ], ...SETTINGS, note: "" } ],
     dropped: [], add_to_document: [] } } );
   assert.deepEqual( net.calls[ 2 ], { method: "GET", path: `${VIEW_URL}?id=${RUN}` } );
-  assert.match( $( IDS.message ).textContent ?? "", /The checks and the preview run again/ );
+  assert.equal( $( IDS.message ).hidden, true, "no message is left behind: the panel says what runs" );
   assert.equal( $( IDS.stage ).textContent, "Your words are saved. The new preview is waiting for its turn." );
   assert.equal( page.isDirty(), false );
   assert.equal( timers.length, 1 );
@@ -564,7 +564,7 @@ test( "the viewer's address is written out", () => {
 test( "notesText says nothing before notes are sent, and the right thing after", () => {
   assert.equal( notesText( runView() ), "" );
   assert.equal( notesText( runView( { notes: sentNotes( { claude_working: true } ) } ) ), "Your notes are sent. Claude is working on your notes." );
-  assert.equal( notesText( runView( { notes: sentNotes() } ) ), `Your notes are saved. Start the skill again with this run's id, ${RUN}.` );
+  assert.equal( notesText( runView( { notes: sentNotes() } ) ), "Your words and notes are saved. The new preview follows when Claude has worked on them." );
   assert.equal( notesText( runView( { notes: sentNotes( { answered_by: "demo-2" } ) } ) ), "Your notes were answered by a new preview:" );
 } );
 
@@ -596,7 +596,7 @@ test( "Submit sends edits and notes together, then shows the notes kept and the 
   assert.equal( all( "explainer-box" ).every( ( box ) => ( box as HTMLTextAreaElement ).readOnly ), true );
   assert.equal( sendButton().disabled, true );
   assert.equal( $( IDS.message ).textContent, "Your words and notes are saved." );
-  assert.match( $( IDS.notesState ).textContent ?? "", /Start the skill again with this run's id/ );
+  assert.match( $( IDS.notesState ).textContent ?? "", /The new preview follows when Claude has worked on them/ );
   assert.equal( page.isDirty(), false );
   assert.equal( timers.length, 1, "unanswered notes are looked at again" );
   assert.equal( timers[ 0 ]!.ms, POLL_MS );
@@ -681,7 +681,8 @@ test( "narrateWords offers Narrate only for a checked run that nobody works on a
 } );
 
 test( "a checked run offers Narrate; No sends nothing and Yes sends one request, then Narrate is gone", async () => {
-  const net = fakeApi( runView(), { job_id: "dn-1", status: "waiting" } );
+  const waiting = runView( { working: true, progress: { job: "narration", step: "waiting", words: "Waiting in the queue.", n: null, of: null, early: false } } );
+  const net = fakeApi( runView(), { job_id: "dn-1", status: "waiting" }, waiting );
   const { page } = open( net.api, fakeWindow().win );
   await flush();
   assert.equal( $( IDS.narrate ).hidden, false );
@@ -698,11 +699,11 @@ test( "a checked run offers Narrate; No sends nothing and Yes sends one request,
   all( "explainer-narrate-yes" )[ 0 ]!.dispatchEvent( new Event( "click" ) );
   await flush();
   assert.deepEqual( net.calls[ 1 ], { method: "POST", path: `${NARRATE_URL}?id=${RUN}`, body: { } } );
-  assert.equal( net.calls.length, 2 );
+  assert.equal( net.calls.length, 3, "the run is read again, so the panel follows the wait" );
   assert.equal( all( "explainer-narrate-start" ).length, 0 );
-  assert.match( all( "explainer-narrate-queued" )[ 0 ]!.textContent ?? "", /The narration is queued/ );
+  assert.equal( all( "explainer-progress-head" )[ 0 ]!.textContent, "Waiting in the queue." );
   await page.narrate();   // a second request cannot follow
-  assert.equal( net.calls.length, 2 );
+  assert.equal( net.calls.length, 3 );
 } );
 
 test( "a narrated run, a run with notes and a run that may not be narrated show their sentence and no button", async () => {
@@ -2033,7 +2034,7 @@ test( "Hear the new pause sends only the changed pauses, an emptied one as null,
   hear().click();
   await flush();
   assert.deepEqual( posts( net ).map( ( one ) => [ one.path.split( "?" )[ 0 ], one.body ] ), [ [ RELISTEN_URL, { scenes_sha256: SHA, pauses: { a: 2.5, b: null } } ] ] );
-  assert.match( $( IDS.message ).textContent!, /speech already bought/ );
+  assert.equal( $( IDS.message ).hidden, true );
   assert.equal( $( IDS.stage ).textContent, "Drawing the narrated video again with your new pause. No speech is bought." );
   assert.equal( held().live[ "pause/a/" ], undefined );
   await page.relisten();   // nothing is unsent now, so nothing more leaves the page
@@ -2077,4 +2078,197 @@ test( "a half-typed pause beside a changed one holds the relisten back", async (
   await flush();
   assert.match( $( IDS.message ).textContent!, /The pause of the scene b is not a number/ );
   assert.equal( posts( net ).length, 0 );
+} );
+
+// ---- the live progress of a run ----
+
+const step = ( over: Partial<Progress> = {} ): Progress => ( { job: "preview", step: "drawing", words: "Drawing scene 12 of 14.", n: 12, of: 14, early: false, ...over } );
+const live = ( progress: Progress | null, over: Partial<RunView> = {} ): RunView =>
+  runView( { stage: "drawing", busy: true, working: true, progress, elapsed_seconds: 125, work_started: true, seconds: null, video: null, ...over } );
+const panel = (): HTMLElement => $( IDS.progress );
+const texts = ( testid: string ): string[] => all( testid ).map( ( one ) => one.textContent ?? "" );
+
+test( "durationWords gives seconds, and minutes from a minute on", () => {
+  assert.deepEqual( [ durationWords( 0 ), durationWords( 59.4 ), durationWords( 60 ), durationWords( 215.2 ) ], [ "0 s", "59 s", "1 min 0 s", "3 min 35 s" ] );
+} );
+
+test( "progressSteps lists a preview's steps, puts the checks last for an early drawing, and knows the narration's", () => {
+  assert.deepEqual( progressSteps( step() ).map( ( one ) => one.step ), [ "waiting", "checking", "timing", "drawing", "joining" ] );
+  const early = progressSteps( step( { early: true } ) );
+  assert.deepEqual( [ early.map( ( one ) => one.step ), early.at( -1 )!.name ], [ [ "waiting", "timing", "drawing", "joining", "checking" ], "Finishing the checks" ] );
+  for ( const job of [ "narration", "relisten" ] ) assert.deepEqual( progressSteps( step( { job } ) ).map( ( one ) => one.step ), [ "waiting", "speech", "drawing", "joining" ] );
+} );
+
+test( "isLive is true while a job holds the run, a narration waits, or the checks still run", () => {
+  assert.deepEqual( [ runView(), runView( { busy: true } ), runView( { working: true } ), runView( { checks_pending: true } ) ].map( isLive ), [ false, true, true, true ] );
+} );
+
+test( "while a run draws, the panel shows the step, the bar, the time so far and what is still to come", async () => {
+  open( fakeApi( live( step() ) ).api, fakeWindow().win );
+  await flush();
+  assert.equal( panel().hidden, false );
+  assert.equal( panel().dataset.state, "working" );
+  assert.deepEqual( texts( "explainer-progress-head" ), [ "Drawing scene 12 of 14." ] );
+  const bar = all( "explainer-progress-bar" )[ 0 ] as HTMLProgressElement;
+  assert.deepEqual( [ bar.value, bar.max ], [ 12, 14 ] );
+  assert.deepEqual( texts( "explainer-progress-time" ), [ "Elapsed 2 min 5 s." ] );
+  assert.deepEqual( all( "explainer-progress-step" ).map( ( one ) => one.dataset.state ), [ "done", "done", "done", "now", "todo" ] );
+  assert.deepEqual( texts( "explainer-progress-left" ), [ "Still to come: joining the video." ] );
+  assert.equal( all( "explainer-progress-picture" ).length, 0 );
+} );
+
+test( "a step with no count has a bar with no value, and the last step has nothing still to come", async () => {
+  open( fakeApi( live( step( { step: "joining", words: "Joining the video.", n: null, of: null } ), { elapsed_seconds: null } ) ).api, fakeWindow().win );
+  await flush();
+  assert.equal( ( all( "explainer-progress-bar" )[ 0 ] as HTMLProgressElement ).hasAttribute( "value" ), false );
+  assert.equal( all( "explainer-progress-time" ).length, 0 );
+  assert.equal( all( "explainer-progress-left" ).length, 0 );
+  buildPage();
+  open( fakeApi( live( step( { of: null } ) ) ).api, fakeWindow().win );
+  await flush();
+  assert.equal( ( all( "explainer-progress-bar" )[ 0 ] as HTMLProgressElement ).hasAttribute( "value" ), false );
+} );
+
+test( "a working run that records no step says where it stands, with no list of steps", async () => {
+  open( fakeApi( runView( { stage: "checking", busy: true } ) ).api, fakeWindow().win );
+  await flush();
+  assert.deepEqual( texts( "explainer-progress-head" ), [ "Checking the quotes and the narration." ] );
+  assert.equal( all( "explainer-progress-steps" ).length, 0 );
+} );
+
+test( "a picture that is ready while the checks run is said", async () => {
+  open( fakeApi( live( step( { step: "checking", words: "The preview can be watched. The checks are still running.", n: null, of: null, early: true } ), { stage: "ready", checks_pending: true } ) ).api, fakeWindow().win );
+  await flush();
+  assert.deepEqual( texts( "explainer-progress-picture" ), [ "The picture is ready to watch below. The checks are still running." ] );
+} );
+
+test( "a timed look that moves only the step redraws the panel and leaves the boxes alone", async () => {
+  const net = fakeApi( live( step() ), live( step( { words: "Drawing scene 13 of 14.", n: 13 } ), { elapsed_seconds: 128 } ), live( null, { title: "Another title" } ) );
+  const { win, timers } = fakeWindow();
+  open( net.api, win );
+  await flush();
+  const box = all( "explainer-box" )[ 0 ];
+  timers[ 0 ]!.callback();
+  await flush();
+  assert.equal( all( "explainer-box" )[ 0 ], box, "the same box, so a person keeps their place in it" );
+  assert.deepEqual( texts( "explainer-progress-head" ), [ "Drawing scene 13 of 14." ] );
+  timers[ 1 ]!.callback();
+  await flush();
+  assert.notEqual( all( "explainer-box" )[ 0 ], box, "a change of anything else draws the page again" );
+} );
+
+const done = ( over: Partial<RunView> = {} ): RunView => runView( { work_started: true, changed_sentences: 12, seconds: 215, ...over } );
+
+test( "outcome says the length, the changed sentences and the doubts of a ready preview", () => {
+  assert.deepEqual( outcome( done() ), { state: "ready", lines: [ "Your new preview is ready.", "It runs 3 min 35 s.", "12 of your sentences changed.", "The checker has 1 doubt." ] } );
+  assert.deepEqual( outcome( done( { changed_sentences: 0, scenes: [] } ) )!.lines.slice( 2 ), [ "None of your sentences changed.", "The checker has no doubts." ] );
+  assert.deepEqual( outcome( done( { changed_sentences: null } ) )!.lines, [ "The preview is ready.", "It runs 3 min 35 s.", "The checker has 1 doubt." ] );
+  const point = { number: 3, written_by: null, result: "refused", fault: "adds", reason: "r", acceptance: null, rests_on: "r9", accepted: false };
+  const two   = done();
+  two.scenes[ 0 ]!.key_point_check = point;
+  assert.equal( countDoubts( two ), 2 );
+  assert.equal( outcome( two )!.lines.at( -1 ), "The checker has 2 doubts." );
+} );
+
+test( "outcome of a narrated video gives its length when the sentences are timed", () => {
+  const narrated = done( { narrated: true } );
+  assert.deepEqual( outcome( narrated )!.lines, [ "Your narrated video is ready.", "The checker has 1 doubt." ] );
+  narrated.scenes[ 1 ]!.lines[ 0 ]!.narrated_end = 200;
+  assert.deepEqual( outcome( narrated )!.lines.slice( 0, 2 ), [ "Your narrated video is ready.", "It runs about 3 min 20 s." ] );
+} );
+
+test( "outcome says a failure with its cause, and is silent where there is nothing to say", () => {
+  assert.deepEqual( outcome( done( { stage: "failed", stopped_because: "the drawing broke" } ) ), { state: "failed", lines: [ "This run failed: the drawing broke." ] } );
+  assert.deepEqual( outcome( done( { stopped_because: "the narration failed: no voice" } ) ), { state: "failed", lines: [ "It failed: the narration failed: no voice." ] } );
+  assert.deepEqual( outcome( done( { checks_unfinished: true } ) ), { state: "stopped", lines: [ "The preview is drawn, but its checks did not finish. Press Submit to run them again." ] } );
+  assert.equal( outcome( done( { stage: "refused", stopped_because: "scene a-tap line 2" } ) )!.lines[ 1 ], "scene a-tap line 2" );
+  assert.equal( outcome( done( { stage: "refused" } ) )!.lines[ 1 ], "" );
+  assert.equal( outcome( done( { stage: "cancelled" } ) )!.state, "stopped" );
+  assert.equal( outcome( done( { work_started: false } ) ), null );
+  assert.equal( outcome( runView() ), null, "a run made before these fields" );
+  assert.equal( outcome( done( { notes: sentNotes() } ) ), null );
+  assert.equal( outcome( done( { seconds: null } ) ), null, "saved words with no preview yet" );
+} );
+
+test( "the finished panel leads to the doubts, and a run with none offers no way there", async () => {
+  open( fakeApi( done() ).api, fakeWindow().win );
+  await flush();
+  assert.equal( panel().dataset.state, "ready" );
+  assert.deepEqual( texts( "explainer-progress-head" ), [ "Your new preview is ready." ] );
+  assert.deepEqual( texts( "explainer-progress-line" ), [ "It runs 3 min 35 s.", "12 of your sentences changed.", "The checker has 1 doubt." ] );
+  let scrolled = 0;
+  $( IDS.doubts ).scrollIntoView = () => { scrolled += 1; };
+  all( "explainer-progress-go" )[ 0 ]!.dispatchEvent( new Event( "click" ) );
+  assert.equal( scrolled, 1 );
+  assert.ok( document.activeElement === $( IDS.doubts ).querySelector( "button" ), "the press takes the person to the first doubt" );
+  buildPage();
+  open( fakeApi( done( { scenes: [] } ) ).api, fakeWindow().win );
+  await flush();
+  assert.equal( all( "explainer-progress-go" ).length, 0 );
+} );
+
+test( "a failure is shown in the panel as a failure, and an old run shows no panel", async () => {
+  open( fakeApi( done( { stage: "failed", stopped_because: "the drawing broke" } ) ).api, fakeWindow().win );
+  await flush();
+  assert.equal( panel().dataset.state, "failed" );
+  assert.equal( all( "explainer-progress-go" ).length, 0 );
+  buildPage();
+  open( fakeApi( runView() ).api, fakeWindow().win );
+  await flush();
+  assert.equal( panel().hidden, true );
+  assert.equal( panel().dataset.state, undefined );
+} );
+
+test( "the panel goes from working to finished as the timed look sees the run end", async () => {
+  const net = fakeApi( live( step() ), done() );
+  const { win, timers } = fakeWindow();
+  open( net.api, win );
+  await flush();
+  assert.equal( panel().dataset.state, "working" );
+  timers[ 0 ]!.callback();
+  await flush();
+  assert.equal( panel().dataset.state, "ready" );
+  assert.equal( timers.length, 1, "nothing left to follow" );
+} );
+
+const noteOn  = ( words: string ): void => { const box = all( "explainer-note" )[ 0 ] as HTMLTextAreaElement; box.value = words; box.dispatchEvent( new Event( "input" ) ); };
+const tickFirst = ( on: boolean ): void => { const tick = all( "explainer-add-doc" )[ 0 ] as HTMLInputElement; tick.checked = on; tick.dispatchEvent( new Event( "change" ) ); };
+const doubted = (): RunView => { const view = runView(); view.scenes[ 0 ]!.lines[ 1 ]!.written_by = "rick@example.com"; return view; };
+
+test( "before the press, Submit says whether a ticked line goes beside the preview or a note holds it back", async () => {
+  open( fakeApi( doubted() ).api, fakeWindow().win );
+  await flush();
+  const note = (): [ boolean, string ] => [ $( IDS.submitNote ).hidden, $( IDS.submitNote ).textContent ?? "" ];
+  assert.deepEqual( note(), [ true, "" ] );
+  tickFirst( true );
+  assert.deepEqual( note(), [ false, FOR_CLAUDE_WORDS ] );
+  assert.equal( all( "explainer-add-said" )[ 0 ]!.hidden, false );
+  noteOn( "Move the arrow." );
+  assert.deepEqual( note(), [ false, FOR_NOTES_WORDS ] );
+  noteOn( "  " );
+  tickFirst( false );
+  assert.deepEqual( note(), [ true, "" ] );
+  assert.equal( all( "explainer-add-said" )[ 0 ]!.hidden, true );
+} );
+
+for ( const [ told, words ] of [ [ true, TOLD_WORDS ], [ false, UNTOLD_WORDS ] ] as const ) {
+  test( `after a Submit with lines for Claude the page says whether the message went (${told})`, async () => {
+    const net = fakeApi( doubted(), { job_id: "px-1", status: "waiting", told_claude: told }, runView( { stage: "queued", busy: true } ) );
+    open( net.api, fakeWindow().win );
+    await flush();
+    tickFirst( true );
+    ( $( IDS.submit ) as HTMLButtonElement ).click();
+    await flush();
+    assert.equal( $( IDS.message ).textContent, words );
+  } );
+}
+
+test( "notes that were sent but not announced say both", async () => {
+  const net = fakeApi( runView(), { job_id: null, status: "notes_sent", told_claude: false }, runView( { notes: sentNotes() } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  noteOn( "Move the arrow." );
+  ( $( IDS.submit ) as HTMLButtonElement ).click();
+  await flush();
+  assert.equal( $( IDS.message ).textContent, `Your words and notes are saved. ${UNTOLD_WORDS}` );
 } );

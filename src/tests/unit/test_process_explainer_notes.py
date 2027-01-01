@@ -227,3 +227,27 @@ def test_the_run_that_answers_notes_may_be_narrated_and_the_old_run_may_not( sit
     new = client().get( "/api/explainers/preview", params={ "id": newer.name } ).json()
     assert ( old[ "may_narrate" ], old[ "notes" ][ "answered_by" ] ) == ( False, newer.name )
     assert ( new[ "may_narrate" ], new[ "answers" ], new[ "notes" ] ) == ( True, RUN_ID, None )
+
+
+def test_additions_accumulate_once_each_and_a_broken_file_starts_afresh( tmp_path ):
+    one, two = { "scene": "a", "text": "One." }, { "scene": "b", "text": "Two." }
+    assert notes.save_additions( tmp_path, [ one ] )[ "add_to_document" ] == [ one ]
+    assert notes.save_additions( tmp_path, [ one, two ] )[ "add_to_document" ] == [ one, two ]
+    ( tmp_path / notes.ADDITIONS_NAME ).write_text( '{ "add_to_document": "nonsense" }' )
+    assert notes.save_additions( tmp_path, [ two ] )[ "add_to_document" ] == [ two ]
+
+
+def test_only_a_file_of_document_sentences_alone_holds_nothing_up( tmp_path ):
+    assert notes.read_chart_notes( tmp_path ) is None
+    notes.save_notes( tmp_path, [ "a" ], {}, [ { "scene": "a", "text": "One." } ] )
+    assert notes.read_chart_notes( tmp_path ) is None and notes.read_notes( tmp_path ) is not None
+    notes.save_notes( tmp_path, [ "a" ], { "a": "Move it." }, [ { "scene": "a", "text": "One." } ] )
+    assert notes.read_chart_notes( tmp_path )[ "notes" ] == { "a": "Move it." }
+    ( tmp_path / notes.NOTES_NAME ).write_text( "{}" )
+    assert notes.read_chart_notes( tmp_path ) is not None
+
+
+def test_an_answered_file_of_additions_is_still_given_so_the_run_links_its_answer( tmp_path ):
+    held = { "sent_at": "2027-01-01T00:00:00+00:00", "notes": { "a": "" }, "answered_by": "demo-new", "add_to_document": [ { "scene": "a", "text": "t" } ] }
+    ( tmp_path / notes.NOTES_NAME ).write_text( json.dumps( held ), encoding="utf-8" )
+    assert notes.read_chart_notes( tmp_path )[ "answered_by" ] == "demo-new"

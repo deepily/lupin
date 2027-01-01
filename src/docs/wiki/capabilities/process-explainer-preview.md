@@ -29,7 +29,7 @@ A queue job that turns an approved scene file ([[process-explainer]]) into a che
 
 ## The run folder
 - `find_run_folder( run_id, repos )` gives `( directory, run, scenes )`; `served_repos()` gives the repos. Every bad id raises `RunNotFound` with one message, and no file changes.
-- `run.json` holds `stage`: queued, checking, drawing, ready, refused, failed, cancelled or dry run. A running stage (queued, checking or drawing) with no live claim reads as interrupted.
+- `run.json` holds `stage`: queued, checking, drawing, ready, refused, failed, cancelled or dry run. A running stage (queued, checking or drawing) with no live claim reads as interrupted. While work runs it also holds `progress` (steps of `progress.py`) and `work_started_at`. The job writes the step in the words of its card. The drawing counts scenes finished.
 - `narration_refusal( directory, run, repos )` is `None` only for a real run whose checks pass now, with no notes sent and the same narrator.
 - `GET /api/explainers/preview?id=` (admin only, through `explainer_run`) returns `describe_run`. Each scene has its pause, key point and that point's verdict, beside `default_pause` and `key_point_limit`. It also returns lines with verdicts, `accepted` and times, stage, `claim_lost`, `scenes_sha256`, the stills, the video and the notes. Files are addressed by `docs_file_address`. The page plays a current narrated video (`narrated` true). A button changes to the silent `preview.mp4`. An out-of-date narrated video is not played. Each line has `start` and `end` for the preview. It has `narrated_start` and `narrated_end` for the narrated video, which the narrate job records. A run narrated before that has none. The page then says the lit sentence can be about a second out.
 

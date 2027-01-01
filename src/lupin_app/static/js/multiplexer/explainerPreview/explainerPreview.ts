@@ -14,6 +14,10 @@
  * then records the signed-in admin's own acceptance of exactly what the page shows. On words a person typed, a refusal is only advice and a check that did not run stops nothing: the
  * button reads Keep mine.
  *
+ * While work runs, a panel above the video says which step runs. It adds a bar where there is a count, the time so far and
+ * what is still to come. When the work ends, the panel says what came of it. That is the length, the changed sentences and the
+ * open doubts, or what failed and why.
+ *
  * What is typed and not sent is kept in this browser, and comes back after a refusal, a new preview or a reload.
  *
  * The server decides every rule: the length of a sentence, an empty scene, who may accept. This module only shows
@@ -75,7 +79,21 @@ export const IDS = {
   relisten: "explainer-relisten",
   narrate    : "explainer-narrate",
   notesState : "explainer-notes-state",
+  progress   : "explainer-progress",
+  submitNote : "explainer-submit-note",
 } as const;
+
+/** Said when the picture is there but its checks never ended. */
+export const UNCHECKED_WORDS = "The preview is drawn, but its checks did not finish. Press Submit to run them again.";
+
+/** Said beside Submit and a ticked box: the preview starts at once, and Claude asks too. */
+export const FOR_CLAUDE_WORDS = "This Submit also sends the ticked lines to Claude, who asks you on a card before adding them. The new preview starts now.";
+/** Said beside Submit with a note: only a chart note waits for Claude. */
+export const FOR_NOTES_WORDS  = "This Submit saves your words for Claude. The new preview follows when Claude has worked on your notes.";
+/** Said after a Submit whose lines went to Claude. */
+export const TOLD_WORDS       = "The ticked lines went to Claude, who asks you on a card.";
+/** Said after a Submit that saved what is for Claude but could not send the message. */
+export const UNTOLD_WORDS     = "What you left for Claude is saved, but the message to Claude did not go through.";
 
 /** A person's acceptance of one line, as checks.json holds it. */
 export interface Acceptance {
@@ -148,10 +166,32 @@ export interface TitleCard {
   topic   : string | null;
 }
 
+/** The step a working run is on, as its job last recorded it. */
+export interface Progress {
+  /** "preview", "narration" or "relisten". */
+  job   : string;
+  step  : string;
+  words : string;
+  n     : number | null;
+  of    : number | null;
+  /** True when the preview is drawn while the checks still run. */
+  early : boolean;
+}
+
 /** What GET /api/explainers/preview answers, in the parts this page reads. */
 export interface RunView {
   /** True while the checker is still working; absent from a server that never says so. */
   checks_pending? : boolean;
+  /** True when the picture was drawn first and the job that was to end its checks is gone. */
+  checks_unfinished? : boolean;
+  /** True while a job runs on this run, or a narration waits for its turn. */
+  working?        : boolean;
+  progress?       : Progress | null;
+  elapsed_seconds?   : number | null;
+  /** True when the run records when work last started; an older run does not. */
+  work_started?      : boolean;
+  /** How many sentences the last Submit changed, or null. */
+  changed_sentences? : number | null;
   notes           : NotesView | null;
   run_id          : string;
   answers         : string | null;
@@ -239,6 +279,79 @@ export function stageText( view: RunView ): string {
   return ownLookup( STAGE_WORDS, view.stage, view.stage );
 }
 
+const STEP_NAMES: Record<string, string> = {
+  waiting  : "Waiting in the queue",
+  checking : "Checking the words",
+  timing   : "Timing the sentences",
+  speech   : "Making the speech",
+  drawing  : "Drawing the scenes",
+  joining  : "Joining the video",
+};
+
+const NARRATION_STEPS = [ "waiting", "speech", "drawing", "joining" ];
+
+/** True while there is work to follow. */
+export function isLive( view: RunView ): boolean {
+  return view.busy || view.working === true || view.checks_pending === true;
+}
+
+/**
+ * The steps of the work in the order they run, each with the name the panel gives it.
+ *
+ * Ensures:
+ *   - a preview drawn beside its checks lists the checks last, as "Finishing the checks"
+ */
+export function progressSteps( progress: Progress ): Array<{ step: string; name: string }> {
+  const order = progress.job !== "preview" ? NARRATION_STEPS
+              : progress.early ? [ "waiting", "timing", "drawing", "joining", "checking" ] : [ "waiting", "checking", "timing", "drawing", "joining" ];
+  return order.map( ( step ) => ( { step, name: step === "checking" && progress.early ? "Finishing the checks" : ownLookup( STEP_NAMES, step, step ) } ) );
+}
+
+/** A length of time as minutes and seconds, such as "3 min 35 s". */
+export function durationWords( seconds: number ): string {
+  const whole = Math.round( seconds );
+  return whole < 60 ? `${whole} s` : `${Math.floor( whole / 60 )} min ${whole % 60} s`;
+}
+
+/** How many sentences and key points are still open before the video is narrated. */
+export function countDoubts( view: RunView ): number {
+  return view.scenes.flatMap( ( scene ) => [ ...scene.lines, ...( scene.key_point_check ? [ scene.key_point_check ] : [] ) ] ).filter( canAccept ).length;
+}
+
+/** What came of work that has ended: how it went, and the sentences that say so. */
+export interface Outcome {
+  state : "ready" | "failed" | "stopped";
+  lines : string[];
+}
+
+/**
+ * What the panel says once work has ended, or null when it has nothing to say.
+ *
+ * Ensures:
+ *   - null for a run that records no work, for one with notes sent, and for a ready run with neither preview nor narration
+ *   - a failure, of the run or of its narration, is given with its cause
+ *   - a ready run says its length, how many sentences changed when a Submit counted them, and how many doubts are open
+ */
+export function outcome( view: RunView ): Outcome | null {
+  if ( view.work_started !== true || view.notes !== null ) return null;
+  if ( view.stage === "failed" ) return { state: "failed", lines: [ stageText( view ) ] };
+  if ( view.stage === "refused" ) return { state: "failed", lines: [ stageText( view ), view.stopped_because ?? "" ] };
+  if ( view.stage !== "ready" ) return { state: "stopped", lines: [ stageText( view ) ] };
+  if ( view.stopped_because ) return { state: "failed", lines: [ `It failed: ${view.stopped_because}.` ] };
+  const heard = view.scenes.flatMap( ( scene ) => scene.lines.map( ( line ) => line.narrated_end ?? 0 ) );
+  const last  = Math.max( 0, ...heard );
+  if ( !view.narrated && view.seconds === null ) return null;
+  if ( view.checks_unfinished === true ) return { state: "stopped", lines: [ UNCHECKED_WORDS ] };
+  const changed = view.changed_sentences ?? null;
+  const lines   = view.narrated
+    ? [ "Your narrated video is ready.", ...( last > 0 ? [ `It runs about ${durationWords( last )}.` ] : [] ) ]
+    : [ changed === null ? "The preview is ready." : "Your new preview is ready.", `It runs ${durationWords( view.seconds as number )}.` ];
+  if ( changed !== null && !view.narrated ) lines.push( changed === 0 ? "None of your sentences changed." : `${changed} of your sentences changed.` );
+  const doubts = countDoubts( view );
+  lines.push( doubts === 0 ? "The checker has no doubts." : `The checker has ${doubts} ${doubts === 1 ? "doubt" : "doubts"}.` );
+  return { state: "ready", lines };
+}
+
 /**
  * What the page says in place of the Narrate button, or null when the button is offered.
  *
@@ -250,7 +363,7 @@ export function stageText( view: RunView ): string {
  */
 export function narrateWords( view: RunView ): string | null {
   if ( view.narrated ) return "This video is narrated.";
-  if ( view.notes !== null || view.busy ) return "";
+  if ( view.notes !== null || view.busy || view.working ) return "";
   if ( !view.may_narrate ) return view.why_not ?? "";
   return null;
 }
@@ -269,7 +382,7 @@ export function notesText( view: RunView ): string {
   if ( sent === null ) return "";
   if ( sent.answered_by !== null ) return "Your notes were answered by a new preview:";
   if ( sent.claude_working ) return "Your notes are sent. Claude is working on your notes.";
-  return `Your notes are saved. Start the skill again with this run's id, ${view.run_id}.`;
+  return "Your words and notes are saved. The new preview follows when Claude has worked on them.";
 }
 
 /** Words a person typed whose check did not run: nothing is asked of them. */
@@ -509,6 +622,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   let posting                 = false;
   let asking                  = false;
   let queued                  = false;
+  let drawnView               = "";    // the view as last drawn, without the step and the time, which move alone
 
   const say = ( text: string ): void => {
     $( IDS.message ).textContent = text;
@@ -547,7 +661,17 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     doc.querySelectorAll<HTMLButtonElement>( "[data-testid='explainer-accept'], [data-testid='explainer-doubt-accept'], [data-testid='explainer-keep-all']" )
       .forEach( ( button ) => { button.disabled = locked() || isDirty(); } );
     doc.querySelectorAll<HTMLInputElement>( "[data-testid='explainer-add-doc']" ).forEach( ( tick ) => { tick.disabled = frozen(); } );
+    sayForClaude();
     markTabs();
+  };
+  // Says, before the press, that a Submit with a ticked box or a note waits for Claude.
+  const sayForClaude = (): void => {
+    const ticks = Array.from( doc.querySelectorAll<HTMLInputElement>( "[data-testid='explainer-add-doc']" ) );
+    for ( const tick of ticks ) ( tick.parentElement!.nextElementSibling as HTMLElement ).hidden = !tick.checked;
+    const noted = current?.notes === null && noteBoxes().some( ( box ) => box.value.trim() !== "" );
+    const words = noted ? FOR_NOTES_WORDS : current?.notes === null && ticks.some( ( tick ) => tick.checked ) ? FOR_CLAUDE_WORDS : "";
+    $( IDS.submitNote ).textContent = words;
+    $( IDS.submitNote ).hidden      = words === "";
   };
   const markTabs = (): void => {
     // The opening's offers share the scene name "" with a lost order of scenes, so they are told apart by kind.
@@ -589,7 +713,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const isDoubt = ( one: Judged ): boolean => Boolean( one.written_by ) && canAccept( one );
 
   // The tick that asks for a doubted sentence to be added to the document.
-  function addTick( key: string ): HTMLElement {
+  function addTick( key: string ): DocumentFragment {
     const label     = element( "label", "explainer-add-label", "" );
     const tick      = element( "input", "explainer-add-doc", "" );
     tick.type       = "checkbox";
@@ -601,7 +725,12 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       enable();
     } );
     label.append( tick, " Add to the document" );
-    return label;
+    const said     = element( "p", "explainer-add-said", FOR_CLAUDE_WORDS );
+    said.className = "explainer-add-said";
+    said.hidden    = true;
+    const both     = doc.createDocumentFragment();
+    both.append( label, said );
+    return both;
   }
 
   const wantedKey  = (): string => `explainer_add:${( current as RunView ).run_id}`;
@@ -1165,8 +1294,60 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     showNotes( view );
     showDoubts( view );
     showNarrate( view );
+    showProgress( view );
     light();
     enable();
+  }
+
+  // The panel beside the video: the step that runs, or what came of the work.
+  function showProgress( view: RunView ): void {
+    const place = $( IDS.progress );
+    place.replaceChildren();
+    delete place.dataset.state;
+    const add = <K extends keyof HTMLElementTagNameMap>( tag: K, testid: string, text: string ): HTMLElementTagNameMap[ K ] => {
+      const made     = element( tag, testid, text );
+      made.className = testid;
+      place.append( made );
+      return made;
+    };
+    if ( isLive( view ) ) {
+      place.dataset.state = "working";
+      const progress      = view.progress ?? null;
+      add( "p", "explainer-progress-head", progress === null ? stageText( view ) : progress.words ).setAttribute( "role", "status" );
+      const bar = add( "progress", "explainer-progress-bar", "" );
+      bar.setAttribute( "aria-label", "Progress of this step" );
+      if ( progress?.n != null && progress.of != null ) {
+        bar.max   = progress.of;
+        bar.value = progress.n;
+      } else bar.removeAttribute( "value" );   // a bar with no value shows that something runs
+      if ( view.elapsed_seconds != null ) add( "p", "explainer-progress-time", `Elapsed ${durationWords( view.elapsed_seconds )}.` );
+      if ( progress !== null ) {
+        const steps = progressSteps( progress );
+        const now   = steps.findIndex( ( one ) => one.step === progress.step );
+        const list  = add( "ol", "explainer-progress-steps", "" );
+        steps.forEach( ( one, index ) => {
+          const item         = element( "li", "explainer-progress-step", one.name );
+          item.dataset.state = index < now ? "done" : index === now ? "now" : "todo";
+          list.append( item );
+        } );
+        const left = steps.slice( now + 1 ).map( ( one ) => one.name.toLowerCase() );
+        if ( left.length > 0 ) add( "p", "explainer-progress-left", `Still to come: ${left.join( ", then " )}.` );
+      }
+      if ( view.stage === "ready" && view.checks_pending ) add( "p", "explainer-progress-picture", "The picture is ready to watch below. The checks are still running." );
+      place.hidden = false;
+      return;
+    }
+    const ended  = outcome( view );
+    place.hidden = ended === null;
+    if ( ended === null ) return;
+    place.dataset.state = ended.state;
+    add( "p", "explainer-progress-head", ended.lines[ 0 ]! ).setAttribute( "role", "status" );
+    for ( const line of ended.lines.slice( 1 ) ) add( "p", "explainer-progress-line", line );
+    if ( ended.state !== "ready" || countDoubts( view ) === 0 ) return;
+    const go     = add( "button", "explainer-progress-go", "Show the doubts" );
+    go.type      = "button";
+    go.className = "btn btn-secondary";
+    go.addEventListener( "click", () => { $( IDS.doubts ).scrollIntoView( { block: "nearest" } ); ( $( IDS.doubts ).querySelector( "button" ) as HTMLButtonElement ).focus(); } );
   }
 
   function showNarrate( view: RunView ): void {
@@ -1174,7 +1355,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     place.replaceChildren();
     const words = narrateWords( view );
     if ( words === null && queued ) {
-      place.append( element( "p", "explainer-narrate-queued", "The narration is queued. It buys the speech when its turn comes; reload this page to follow it." ) );
+      place.append( element( "p", "explainer-narrate-queued", "The narration is queued. This page follows it." ) );
     } else if ( words === null && asking ) {
       place.append( element( "p", "explainer-narrate-ask", "Narrating buys speech and cannot be undone. Narrate this video now?" ) );
       const yes     = element( "button", "explainer-narrate-yes", "Yes, narrate" );
@@ -1240,7 +1421,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     }
   }
 
-  async function load(): Promise<void> {
+  // A look by the timer redraws only the panel when nothing but the step and the time moved, so a person's place is kept.
+  async function load( byTimer = false ): Promise<void> {
     win.clearTimeout( timer );
     timer = undefined;
     try {
@@ -1248,13 +1430,17 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     } catch ( error ) {
       say( refusalOf( error ).message );
       // A failed look, such as during a server restart, must not end the following of a working run.
-      if ( current?.busy ) timer = win.setTimeout( () => { void load(); }, POLL_MS );
+      if ( current !== null && isLive( current ) ) timer = win.setTimeout( () => { void load( true ); }, POLL_MS );
       return;
     }
     const view = current;
-    keepFocus( () => { render( view ); } );
+    const seen = JSON.stringify( { ...view, progress: null, elapsed_seconds: null } );
+    queued     = false;   // from here the view itself says whether a narration waits
+    if ( byTimer && seen === drawnView ) showProgress( view );
+    else keepFocus( () => { render( view ); } );
+    drawnView  = seen;
     await showVideo( current );
-    if ( current.busy || current.checks_pending || ( current.notes !== null && current.notes.answered_by === null ) ) timer = win.setTimeout( () => { void load(); }, POLL_MS );
+    if ( isLive( current ) || ( current.notes !== null && current.notes.answered_by === null ) ) timer = win.setTimeout( () => { void load( true ); }, POLL_MS );
   }
 
   async function narrate(): Promise<void> {
@@ -1276,6 +1462,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     queued  = true;
     showNarrate( current as RunView );   // load() has run, so there is a view
     enable();
+    await load();
   }
 
   // What a Submit saved is no longer unsent.
@@ -1321,7 +1508,6 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     posting = false;
     typed.forget( "pause" );
     await load();
-    say( "Your pause is saved. The narrated video is drawn again from the speech already bought." );
   }
 
   // What Submit and Play my changes send, or null with the reason said when a pause cannot be read.
@@ -1412,12 +1598,11 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     const state = pageState( current as RunView );   // frozen() is true while there is no view
     if ( state === null ) return;
     const { going } = state;
-    let status: string;
+    let reply: { status: string; told_claude?: boolean };
     posting = true;
     enable();
     try {
-      const reply = await api.post<{ status: string }>( `${SUBMIT_URL}${query}`, state.body );
-      status = reply.status;
+      reply = await api.post<{ status: string; told_claude?: boolean }>( `${SUBMIT_URL}${query}`, state.body );
     } catch ( error ) {
       posting = false;
       enable();
@@ -1434,10 +1619,12 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     posting = false;
     forgetSent();
     // Notes go only with notes_sent, and a dropped scene's note does not go: it is kept as an offer.
-    if ( status === "notes_sent" ) typed.forget( "note", droppedOf() );
+    const noted = reply.status === "notes_sent";
+    if ( noted ) typed.forget( "note", droppedOf() );
     await load();
-    say( status === "notes_sent" ? "Your words and notes are saved."
-                                 : "Your words are saved. The checks and the preview run again; this page follows them." );
+    // The panel says what runs; this line says only what went to Claude.
+    const told = reply.told_claude === false ? UNTOLD_WORDS : reply.told_claude === true && !noted ? TOLD_WORDS : "";
+    say( [ noted ? "Your words and notes are saved." : "", told ].filter( ( one ) => one !== "" ).join( " " ) );
   }
 
   submitEl.addEventListener( "click", () => { void submit(); } );

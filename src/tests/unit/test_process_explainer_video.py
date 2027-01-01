@@ -103,7 +103,7 @@ def pacing( monkeypatch ):
 def quick_recorder( monkeypatch ):
     """A recorder that writes one colour, as long as the times say, and keeps those times."""
     given = []
-    def record( scenes, times, output_path, on_progress, should_stop, opening=None, pieces=None ):
+    def record( scenes, times, output_path, on_progress, should_stop, opening=None, pieces=None, workers=1 ):
         if should_stop(): return None
         given.append( times )
         subprocess.run( [ "ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=red:size=64x36:rate={compose.FRAME_RATE}:duration={times[ -1 ][ 'end' ]}", str( output_path ) ], check=True )
@@ -138,7 +138,7 @@ def test_a_preview_is_made_without_the_paid_client( folder, pacing, monkeypatch 
     assert made[ "title_seconds" ] == pytest.approx( 0.6 )
     assert made[ "frames" ] == 30 and 1 < made[ "drawn" ] <= 30
     assert progress.voiced == [ ( 1, 4 ), ( 2, 4 ), ( 3, 4 ), ( 4, 4 ) ]
-    assert [ told[ :2 ] for told in progress.drawn ] == [ ( 1, 2 ), ( 2, 2 ), ( 2, 2 ) ]
+    assert progress.drawn[ 0 ][ :2 ] == ( 0, 2 ) and progress.drawn[ -1 ] == ( 2, 2, 30, 30 )   # how many calls come between depends on how many are drawn at once
     assert compose.read_video_seconds( folder / DRAWN_NAME )       == pytest.approx( 1.2, abs=FRAME )
     assert compose.read_video_seconds( folder / "preview.mp4" )    == pytest.approx( 0.6 + 1.2 + 0.4, abs=FRAME )
     assert compose.read_video_size( folder / "preview.mp4" )       == ( 1920, 1080 )

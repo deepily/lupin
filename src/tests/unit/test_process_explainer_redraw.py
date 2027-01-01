@@ -119,6 +119,15 @@ def test_boxes_that_do_not_match_the_lines_shown_are_refused( sent ):
         edits.apply_edits( scene_data(), sent, None )
 
 
+def test_a_sentence_changed_with_no_person_named_loses_the_old_writers_mark( site ):
+    data = scene_data()
+    for line in data[ "scenes" ][ 0 ][ "lines" ]: line[ "written_by" ] = "rick@deepily.ai"
+    result = edits.apply_edits( data, boxes( first=[ "The phone asks again.", LINES[ 1 ] ] ), site.repos )
+    changed, kept = result[ "scenes" ][ 0 ][ "lines" ]
+    assert "written_by" not in changed
+    assert kept[ "written_by" ] == "rick@deepily.ai"
+
+
 def test_a_fault_of_the_whole_file_is_refused_with_no_box( site ):
     data = scene_data()
     data[ "scenes" ][ 1 ][ "name" ] = "a-tap"   # check_scenes refuses a repeated name; no line rule looks at it
@@ -332,7 +341,7 @@ def test_accept_refuses_a_non_admin_and_a_bad_id( site ):
 
 # ---- the job a Redraw queues
 
-def four_lines( scenes, voice, output, on_voiced, on_progress, should_stop ):
+def four_lines( scenes, voice, output, on_voiced, on_progress, should_stop, on_joining=None ):
     """A make_video stand-in for the four lines a Redraw of two sentences in one box leaves."""
     output.write_bytes( b"mp4" )
     return { "times": times_for( scenes, [ 1.0, 1.0, 2.0, 1.5 ] ), "unconfirmed": [], "frames": 10, "drawn": 4 }

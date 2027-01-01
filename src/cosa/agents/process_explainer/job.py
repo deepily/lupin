@@ -11,6 +11,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from cosa.agents.process_explainer import architecture_check
 from cosa.agents.process_explainer import checks as checking
 from cosa.agents.process_explainer import cosa_interface
 from cosa.agents.process_explainer import notes
+from cosa.agents.process_explainer import progress as steps
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.agents.process_explainer.draw import draw
 from cosa.agents.process_explainer.mermaid import write_mermaid
@@ -170,6 +172,9 @@ class ProcessExplainerJob( AgenticJobBase ):
         self._directory   = None
         self._loop        = None
         self._told_at     = 0.0
+        self._early       = False
+        self._drawing     = False
+        self._writing     = threading.Lock()   # the checks and the drawing report from two threads
 
     @property
     def last_question_asked( self ):
@@ -192,7 +197,18 @@ class ProcessExplainerJob( AgenticJobBase ):
         """
         return self._run_execute( "ProcessExplainerJob", str( self.source ), "The explainer preview failed" )
 
-    async def _say( self, message ):
+    def _record( self, step, message, n=None, of=None ):
+        """Write the step into run.json, in the card's words, while this run holds the folder."""
+        with self._writing:
+            if folders.renew_narration( self._directory, self.owner ):
+                runs.update_run( self._directory, progress=steps.describe_step( steps.PREVIEW, step, message, n, of, self._early ) )
+
+    async def _say( self, message, step ):
+        """Record the step and put one progress line on this job's card, unspoken."""
+        self._record( step, message )
+        await self._send( message )
+
+    async def _send( self, message ):
         """Put one progress line on this job's card, unspoken."""
         self._told_at = time.monotonic()
         await cosa_interface.notify_progress( message, priority="low", job_id=self.id_hash )
@@ -206,7 +222,7 @@ class ProcessExplainerJob( AgenticJobBase ):
             - waits for the message to be handed over, on the job's own event loop, so it carries this job's identity
         """
         if time.monotonic() - self._told_at < PROGRESS_SECONDS: return
-        asyncio.run_coroutine_threadsafe( self._say( message ), self._loop ).result()
+        asyncio.run_coroutine_threadsafe( self._send( message ), self._loop ).result()
 
     def _answer_notes( self, repos, run_id ):
         """
@@ -240,17 +256,27 @@ class ProcessExplainerJob( AgenticJobBase ):
         """The checks' callback: keep the claim, see a cancel, and say which part of the check runs."""
         if self._cancel_requested: raise _Cancelled()
         self._hold()
+        if not self._drawing: self._record( steps.CHECKING, STEP_WORDS[ step ] )   # beside a drawing, the drawing's step stays
         self._tell( STEP_WORDS[ step ] )
 
     def _on_voiced( self, sentence, count ):
         """The voicing's callback: keep the claim and say how far the timing is."""
         self._hold()
-        self._tell( f"Timing sentence {sentence} of {count}." )
+        message = f"Timing sentence {sentence} of {count}."
+        self._record( steps.TIMING, message, sentence, count )
+        self._tell( message )
 
-    def _on_progress( self, scene, scenes, frame, frames ):
-        """The drawing's callback: keep the claim and say which scene is drawn."""
+    def _on_progress( self, done, scenes, frame, frames ):
+        """The drawing's callback: keep the claim and say how many scenes are drawn."""
         self._hold()
-        self._tell( f"Drawing scene {scene} of {scenes}." + ( " The joining follows." if scene == scenes else "" ) )
+        message = f"{done} of {scenes} scenes drawn."
+        self._record( steps.DRAWING, message, done, scenes )
+        self._tell( message + ( " The joining follows." if done == scenes else "" ) )
+
+    def _on_joining( self ):
+        """The join's callback: keep the claim and record that the video is being joined."""
+        self._hold()
+        self._record( steps.JOINING, steps.JOINING_WORDS )
 
     def _should_stop( self ):
         """Say whether to stop the voicing or drawing; otherwise renew the claim, as before joining."""
@@ -259,8 +285,15 @@ class ProcessExplainerJob( AgenticJobBase ):
         return False
 
     def _set_stage( self, stage, because=None, **more ):
-        """Record the run's stage in run.json, only while this run still holds the folder."""
-        if folders.renew_narration( self._directory, self.owner ): runs.update_run( self._directory, stage=stage, stopped_because=because, **more )
+        """
+        Record the run's stage in run.json, only while this run still holds the folder.
+
+        Ensures:
+            - the recorded step is cleared unless the run is drawing, or its checks are still running
+        """
+        if stage != runs.DRAWING and not more.get( "checks_pending" ): more[ "progress" ] = None
+        with self._writing:
+            if folders.renew_narration( self._directory, self.owner ): runs.update_run( self._directory, stage=stage, stopped_because=because, **more )
 
     def _check( self, copy, repos ):
         """
@@ -305,10 +338,13 @@ class ProcessExplainerJob( AgenticJobBase ):
         if self._cancel_requested:
             self._set_stage( runs.CANCELLED, "cancelled after the checks" )
             return f"The explainer preview was cancelled after the checks. Run {run_id} keeps the checks; nothing was drawn."
+        self._early = self._drawing = early
         self._set_stage( runs.DRAWING, checks_pending=early )
         narrator = narrator_of( scenes )   # the voice the preview is about to be timed for
-        await self._say( "Only typed words changed, so the preview is drawn while the checks run." if early else "The checks passed. Drawing the preview." )
-        made = await asyncio.to_thread( self.video_fn, scenes, PacingVoice(), self._directory / PREVIEW_NAME, self._on_voiced, self._on_progress, self._should_stop )
+        await self._say( "Only typed words changed, so the preview is drawn while the checks run." if early else "The checks passed. Drawing the preview.", steps.TIMING )
+        made = await asyncio.to_thread( self.video_fn, scenes, PacingVoice(), self._directory / PREVIEW_NAME, self._on_voiced, self._on_progress, self._should_stop,
+                                        on_joining=self._on_joining )
+        self._drawing = False
         if made is None:
             self._set_stage( runs.CANCELLED, "cancelled during the drawing", checks_pending=False )
             return f"The explainer preview was cancelled during the drawing. Run {run_id} keeps the {'scene file' if early else 'checks'}; no preview was made."
@@ -319,7 +355,7 @@ class ProcessExplainerJob( AgenticJobBase ):
         folders.write_title( self._directory, scenes[ "title" ] )
         self._set_stage( runs.READY, times=made[ "times" ], title_seconds=title_seconds, seconds=seconds, narrator=narrator, checks_pending=early )
         if early:
-            await self._say( "The preview can be watched. The checks are still running." )
+            await self._say( "The preview can be watched. The checks are still running.", steps.CHECKING )
             ended = await self._settle_check( judging, scenes, link, run_id, drawn=True )
             if ended is not None: return ended
             self._set_stage( runs.READY, checks_pending=False )
@@ -449,7 +485,7 @@ class ProcessExplainerJob( AgenticJobBase ):
                 runs.update_run( self._directory, job_id=self.id_hash, stage=runs.CHECKING )
                 copy = self._directory / runs.SCENES_NAME
             scenes = load_scenes( copy, repos )
-            await self._say( "Checking the quotes and the narration of the explainer." )
+            await self._say( "Checking the quotes and the narration of the explainer.", steps.CHECKING )
             early = not self.dry_run and checking.may_draw_first( copy, repos, self._directory )
             judging = asyncio.ensure_future( asyncio.to_thread( self._check, copy, repos ) )
             try:

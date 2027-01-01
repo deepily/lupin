@@ -22,6 +22,7 @@
         <p id="explainer-checks" class="error-message shown-by-hidden" data-testid="explainer-checks" hidden></p>
         <div class="explainer-layout">
             <section class="explainer-video-side" aria-label="The video">
+                <div id="explainer-progress" data-testid="explainer-progress" hidden></div>
                 <p id="explainer-playing" data-testid="explainer-playing" aria-live="polite" hidden></p>
                 <video id="explainer-video" controls preload="metadata" data-testid="explainer-video" hidden></video>
                 <button type="button" id="explainer-switch" class="btn btn-secondary" data-testid="explainer-switch" hidden></button>
@@ -36,6 +37,7 @@
                 <div id="explainer-scenes" data-testid="explainer-scenes"></div>
                 <div id="explainer-note-place" data-testid="explainer-note-place"></div>
                 <div class="explainer-actions">
+                    <p id="explainer-submit-note" data-testid="explainer-submit-note" aria-live="polite" hidden></p>
                     <button type="button" id="explainer-submit" class="btn btn-primary" data-testid="explainer-submit" disabled>Submit</button>
                     <button type="button" id="explainer-relisten" class="btn btn-secondary" data-testid="explainer-relisten" hidden>Hear the new pause</button>
                 </div>

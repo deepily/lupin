@@ -21,7 +21,7 @@ FPS = compose.FRAME_RATE
 def previewed( data, monkeypatch, folder ):
     """The times and screens the preview's recorder is given, with nothing drawn."""
     seen = {}
-    def record( scenes, times, output, on_progress, should_stop, screens=None, pieces=None ):
+    def record( scenes, times, output, on_progress, should_stop, screens=None, pieces=None, workers=1 ):
         seen.update( times=times, screens=screens )
     monkeypatch.setattr( mod, "record_video", record )
     monkeypatch.setattr( mod, "_check_tools", lambda: None )
