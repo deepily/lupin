@@ -16,6 +16,8 @@ HARNESS = "b" * 40
 NOW     = datetime.datetime( 2027, 1, 1, 20, 0, tzinfo=datetime.timezone.utc )
 TOOLS   = { "check_exists" : True, "fetch_similar" : True, "read_capability" : True, "reuse-reviewer" : True, "crew_lookup" : "yes\nnoise", "metadata_server_reachable" : False }
 NOTHING = { "check_exists" : False, "fetch_similar" : False, "read_capability" : False, "reuse-reviewer" : False, "metadata_server_reachable" : False }
+CREW    = { **NOTHING, "crew" : "yes" }
+ANSWERS = { "nothing" : NOTHING, "crew" : CREW, "everything" : TOOLS }
 RESULT  = { "stop" : "all_pass", "passing_tests" : 9, "scored_tests" : 9, "host_passing_tests" : 2, "host_tests" : 2, "seat_hours" : 3.5 }
 
 
@@ -69,7 +71,7 @@ class Vm:
             return "active\n" if left else "inactive\n"
         if words[ 0 ] == "journalctl":
             answers = self.trial
-            if answers is None: answers = TOOLS if self.arm == "everything" else NOTHING
+            if answers is None: answers = ANSWERS[ self.arm ]
             return f"noise\n{{ not json\n{{\"other\": 1}}\n{json.dumps( answers )}\n"
         if words[ 0 ] == "systemd-run": self.unit( words )
         return ""
@@ -185,6 +187,13 @@ def test_a_list_the_lockout_would_not_hide_is_refused( vm, tmp_path, place ):
         rbr.Runner( path, experiment_dir=vm.root, run=vm.run )
 
 
+def test_a_crew_build_starts_the_seat_manager_and_no_lookup_service( vm, tmp_path ):
+    runner = runner_of( vm, tmp_path, builds=[ { "run_id" : "p1", "arm" : "crew", "hours" : 1 } ] )
+    assert runner.work() == 0 and ( "p1", "closed" ) in steps( runner )
+    text = " ".join( " ".join( words ) for words in vm.calls )
+    assert "user@2001.service" in text and "reuse-jev-proxy" not in text and "--arm crew" in text
+
+
 def test_the_run_is_started_with_the_words_harness_run_uses( vm, tmp_path ):
     runner_of( vm, tmp_path ).work()
     words = next( words for words in vm.calls if "--unit=reuse-run-p1-nothing" in words )
@@ -238,9 +247,11 @@ def test_a_step_that_goes_wrong_stops_the_runner_before_the_build_starts( vm, tm
     ( "nothing",    { "metadata_server_reachable" : True },  "metadata_server_reachable" ),
     ( "everything", { "check_exists" : False },              "check_exists" ),
     ( "everything", { "crew_lookup" : "no: refused" },       "crew_lookup" ),
+    ( "crew",       { "crew" : "no: refused" },              "crew" ),
+    ( "crew",       { "reuse-reviewer" : True },             "reuse-reviewer" ),
 ] )
 def test_a_trial_answer_of_the_wrong_kind_stops_the_runner( vm, tmp_path, arm, change, named ):
-    vm.trial = { **( TOOLS if arm == "everything" else NOTHING ), **change }
+    vm.trial = { **ANSWERS[ arm ], **change }
     runner = runner_of( vm, tmp_path, builds=[ { "run_id" : "p1", "arm" : arm, "hours" : 1 } ] )
     assert runner.work() == 1
     assert f"answered wrongly for {named}" in last_detail( runner )

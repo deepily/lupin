@@ -13,7 +13,7 @@ The start command is on the wiki page reuse-build-runner.
 The list is a JSON object. Its key end_after is a time with its offset, and nothing starts at or after it.
 The key frozen_sha is the commit the builds start from. The key harness_sha is the commit the experiment clone must be at.
 The key model_id is the model. The key builds is a list, each with run_id, arm and hours.
-The arm is nothing or everything, and hours sets the stop timer.
+The arm is nothing, crew or everything, and hours sets the stop timer.
 The list must sit in a folder of the experiment folder that the seat lockout closes, so no builder reads it.
 A pause file, named as the list plus .pause, holds the runner before its next build.
 Each step is one JSON line in the status file. A build whose closed line is there is not built again.
@@ -43,8 +43,10 @@ STOP_SECONDS   = 900
 NEED_GB        = { EXPERIMENT_DIR : 20, "/" : 2 }
 
 TOOLS_ARM      = "everything"
-ARMS           = ( "nothing", TOOLS_ARM )
-# The four surfaces a trial start answers for; the arm with the tools must have all, the other none.
+# The build with a crew and a plan review but no reuse tools.
+CREW_ARM       = "crew"
+ARMS           = ( "nothing", CREW_ARM, TOOLS_ARM )
+# The four surfaces a trial start answers for; the arm with the tools must have all, the others none.
 SURFACES       = ( "check_exists", "fetch_similar", "read_capability", "reuse-reviewer" )
 SEAT_USER      = "lupin-seat"
 SERVICES       = ( "reuse-jev-proxy", "reuse-key-proxy" )
@@ -224,6 +226,7 @@ class Runner:
         self.lock_out()
         if build[ "arm" ] == TOOLS_ARM:
             for service in SERVICES: self.command( [ "systemctl", "is-active", service ] )
+        if build[ "arm" ] != "nothing":    # a crew is started through the seat account's own manager
             self.command( [ "sudo", "systemctl", "start", "user@2001.service" ] )
             self.command( [ "sudo", "ls", "/run/user/2001/bus" ] )
         self.say( run_id, "trial_starting" )
@@ -240,7 +243,8 @@ class Runner:
         if answers is None: raise Stop( f"the trial start of {run_id} gave no answers: {journal[ -600: ]}" )
         wanted = build[ "arm" ] == TOOLS_ARM
         wrong  = [ name for name in SURFACES if answers.get( name ) is not wanted ]
-        if wanted and not str( answers.get( "crew_lookup", "" ) ).startswith( "yes" ): wrong.append( "crew_lookup" )
+        crew   = { TOOLS_ARM : "crew_lookup", CREW_ARM : "crew" }.get( build[ "arm" ] )
+        if crew and not str( answers.get( crew, "" ) ).startswith( "yes" ): wrong.append( crew )
         if answers[ "metadata_server_reachable" ] is not False: wrong.append( "metadata_server_reachable" )
         if wrong: raise Stop( f"the trial start of {run_id} answered wrongly for {', '.join( wrong )}" )
         self.ended_well( trial )

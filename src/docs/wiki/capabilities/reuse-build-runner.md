@@ -2,7 +2,7 @@
 capability: reuse-build-runner
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - scripts.lib.reuse_build_runner.Runner@6766d3e20e
+  - scripts.lib.reuse_build_runner.Runner@b5621be0e4
   - scripts.lib.reuse_build_runner.load_list@edee0ccfbf
   - scripts.lib.reuse_build_runner.main@459c917c52
   - scripts.lib.reuse_build_runner.Stop@e72407e738
@@ -22,7 +22,8 @@ systemd-run --user --unit=reuse-runner --property=WorkingDirectory=$PWD --setenv
 - The login must linger, or `Runner` refuses: its units would stop with the connection.
 
 ## What one build does
-- Lockout, trial start, its four surface answers checked, lockout again.
+- Lockout, trial start, its answers checked, lockout again. The arm is `nothing`, `crew` or `everything`.
+- `crew` wants all four surfaces off and `"crew": "yes"`; `everything` wants them on and a crew lookup.
 - A stop timer, the real start, the token watch, and a look after three minutes.
 - A wait for the end, the end checks, then timer and token watch stopped and the seat account locked out.
 
