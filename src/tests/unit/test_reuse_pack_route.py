@@ -314,3 +314,18 @@ def test_a_run_name_the_ledger_already_holds_is_refused_as_a_ledger_error_not_a_
                            token_ceiling=1_000_000, run_name="stage1-a", ledger=led )
     r = rt.check_exists_impl( "read an RSS feed", ctx, language="all" )
     assert r[ "status" ] == "error" and r[ "error" ] == "SPEND_LEDGER" and posts == []
+
+
+def test_an_answer_the_ceiling_cut_says_so_on_this_call_and_not_in_the_stored_receipt( monkeypatch, env, tmp_path ):
+    monkeypatch.setenv( jt.KEY_VARIABLE, "fake-key" )
+    need = "read an RSS feed [cut]"
+    led  = rl.AccountLedger.create( tmp_path / "ledger.jsonl", limit_tokens=100_000_000, by="t", why="fixture" )
+    ctx  = rt.ReuseContext( env[ 0 ], env[ 1 ], out_dir=env[ 2 ], sweeper=rp.packed_sweeper( 2 ), request_shape=rp.SHAPE, pack_size=2,
+                            token_ceiling=1, run_name="cut-a", ledger=led, single_use=True )
+    r    = rt.check_exists_impl( need, ctx, language="all" )
+    note, = [ n for n in r[ "notes" ] if n[ "note" ] == "TOKEN_CEILING_REFUSED" ]
+    assert note[ "detail" ].startswith( "the token ceiling refused 2 of 2 requests, so 3 entries were not judged" )
+    assert r[ "missing_total" ] == 3 and "BUDGET_SPENT" in r[ "causes" ]
+    assert "notes" not in receipt_of( env, r )
+    end = json.loads( led.path.read_text( encoding="utf-8" ).splitlines()[ -1 ] )
+    assert end[ "kind" ] == "end" and end[ "ceiling_refusals" ] == 2

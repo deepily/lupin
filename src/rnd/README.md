@@ -408,6 +408,8 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**The crew arm of the reuse experiment (2027-01-01)**](v0.2.8/2027.01.01-crew-arm-reuse-review.md) — ticket `329b1270`. The author's outcome lines for the new definitions.
 
+**Code reuse review**: [**Lookups cut by the token ceiling (2027-01-01)**](v0.2.8/2027.01.01-lookup-token-ceiling-reuse-review.md) — row `eef5cf9e`. Rulings and outcome lines for its definitions.
+
 **Code reuse review**: [**The clean stop of the harness (2026-12-30)**](v0.2.6/2026.12.30-reuse-harness-clean-stop-reuse-review.md) — row `a38f4c8b`. Rulings and outcome lines for ten definitions.
 **Code reuse review**: [**The harness settings of step R2 (2026-12-16)**](v0.2.6/2026.12.16-harness-settings-reuse-review.md) — row `c9000a20`. Rulings and outcome lines for three definitions.
 

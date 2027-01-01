@@ -14,6 +14,7 @@ import pytest
 
 from cosa.repo.doc_lint import jev_transport as jt
 from lupin_mcp import reuse_ceiling as rc
+from lupin_mcp import reuse_ledger as rl
 from lupin_mcp import reuse_tools as rt
 
 ENV  = { jt.KEY_VARIABLE: "test-key" }
@@ -128,7 +129,7 @@ def test_eight_workers_in_flight_never_hold_more_than_the_ceiling():
     one      = rc.reserve_tokens( BODY, 1 )
     budget   = rc.TokenBudget( 100, one * 3 )
     gate, at = threading.Event(), threading.Barrier( 8 )
-    peak, lock, calls, refused = [ 0 ], threading.Lock(), [ 0 ], [ 0 ]
+    peak, lock, calls, errors = [ 0 ], threading.Lock(), [ 0 ], []
 
     def post( url, headers, body, timeout ):
         with lock:
@@ -140,16 +141,17 @@ def test_eight_workers_in_flight_never_hold_more_than_the_ceiling():
     def worker():
         at.wait( 5 )
         try: send( budget, post )
-        except jt.JevBudgetSpent:
-            with lock: refused[ 0 ] += 1
+        except jt.JevBudgetSpent as e: errors.append( e )
 
-    threads = [ threading.Thread( target=worker ) for _ in range( 8 ) ]
+    threads = [ threading.Thread( target=worker, daemon=True ) for _ in range( 8 ) ]
     for t in threads: t.start()
-    deadline = time.monotonic() + 10
-    while refused[ 0 ] < 5 and time.monotonic() < deadline: threading.Event().wait( 0.01 )     # a broken lock ends as a red test, never a hang
+    deadline = time.monotonic() + 5
+    while calls[ 0 ] < 3 and time.monotonic() < deadline: time.sleep( 0.01 )
+    time.sleep( 0.1 )
+    assert calls[ 0 ] == 3, "only three reserves fit at once; the other five wait"
     gate.set()
     for t in threads: t.join( 5 )
-    assert calls[ 0 ] == 3 and refused[ 0 ] == 5 and peak[ 0 ] <= one * 3 and budget.ceiling_refusals == 5
+    assert calls[ 0 ] == 8 and errors == [] and peak[ 0 ] <= one * 3 and budget.ceiling_refusals == 0
 
 
 def test_an_invalid_ceiling_or_attempt_limit_is_refused():
@@ -171,3 +173,97 @@ def test_an_attempt_the_attempt_cap_refuses_is_neither_reserved_nor_charged():
     with pytest.raises( jt.JevBudgetSpent ):
         send( budget, post )
     assert budget.spent_tokens == input_reserve( BODY ) and budget.reserved_tokens == 0           # the one attempt that was sent, charged once
+
+
+def test_a_request_that_does_not_fit_beside_those_in_flight_waits_for_them_and_is_sent():
+    """Requests sent together held more than the ceiling though they spent less."""
+    one    = rc.reserve_tokens( BODY, 1 )
+    budget = rc.TokenBudget( 100, int( one * 2.5 ) )                       # two reserves fit, three do not
+    gate   = threading.Event()
+    calls, errors, lock = [ 0 ], [], threading.Lock()
+
+    def post( url, headers, body, timeout ):
+        with lock: calls[ 0 ] += 1
+        gate.wait( 5 )
+        return reply( 10, 10 )
+
+    def worker():
+        try: send( budget, post )
+        except jt.JevBudgetSpent as e: errors.append( e )
+
+    threads = [ threading.Thread( target=worker, daemon=True ) for _ in range( 3 ) ]
+    for t in threads: t.start()
+    deadline = time.monotonic() + 5
+    while calls[ 0 ] < 2 and time.monotonic() < deadline: time.sleep( 0.01 )
+    time.sleep( 0.1 )
+    assert calls[ 0 ] == 2 and errors == [], "the third is neither sent nor refused while two are in flight"
+    gate.set()
+    for t in threads: t.join( 5 )
+    assert calls[ 0 ] == 3 and errors == [] and budget.ceiling_refusals == 0
+    assert budget.spent_tokens == 60 and budget.reserved_tokens == 0
+
+
+def test_a_waiting_request_is_refused_by_name_once_the_spend_leaves_it_no_room():
+    one    = rc.reserve_tokens( BODY, 1 )
+    budget = rc.TokenBudget( 100, int( one * 1.5 ) )
+    gate   = threading.Event()
+    calls, errors = [ 0 ], []
+
+    def post( url, headers, body, timeout ):
+        calls[ 0 ] += 1
+        gate.wait( 5 )
+        return reply( one, 0 )                                               # the first answer spends its whole reserve
+
+    def worker():
+        try: send( budget, post )
+        except jt.JevBudgetSpent as e: errors.append( e )
+
+    threads = [ threading.Thread( target=worker, daemon=True ) for _ in range( 2 ) ]
+    for t in threads: t.start()
+    time.sleep( 0.1 )
+    assert calls[ 0 ] == 1 and errors == []
+    gate.set()
+    for t in threads: t.join( 5 )
+    assert calls[ 0 ] == 1 and [ type( e ) for e in errors ] == [ rc.TokenCeilingRefused ] and budget.ceiling_refusals == 1
+
+
+def test_a_waiter_is_woken_when_the_attempt_cap_gives_a_reserve_back():
+    one    = rc.reserve_tokens( BODY, 1 )
+    budget = rc.TokenBudget( 1, int( one * 1.5 ) )
+    budget.open_request( copy.deepcopy( BODY ), 1 )
+    budget.take()
+    errors = []
+
+    def worker():
+        budget.open_request( copy.deepcopy( BODY ), 1 )
+        try: budget.take()
+        except jt.JevBudgetSpent as e: errors.append( e )
+
+    t = threading.Thread( target=worker, daemon=True )
+    t.start()
+    time.sleep( 0.1 )
+    assert errors == []
+    budget.fail_request()                                                    # settles at the input estimate, which leaves room for no output
+    t.join( 5 )
+    assert not t.is_alive() and len( errors ) == 1
+
+
+def test_the_attempt_cap_refusal_releases_its_reserve_and_is_not_named_as_the_ceiling():
+    budget = rc.TokenBudget( 1, 1_000_000 )
+    send( budget, Post( reply() ) )
+    with pytest.raises( jt.JevBudgetSpent ) as caught:
+        send( budget, Post( reply() ) )
+    assert not isinstance( caught.value, rc.TokenCeilingRefused ) and budget.reserved_tokens == 0
+
+
+def test_a_closed_run_records_the_ceilings_refusals_on_its_end_row_and_a_clean_run_records_none( tmp_path ):
+    led = rl.AccountLedger.create( tmp_path / "ledger.jsonl", limit_tokens=1_000_000, by="t", why="fixture" )
+    cut = rc.TokenBudget( 10, 5, ledger=led, run="cut" )
+    with pytest.raises( rc.TokenCeilingRefused ):
+        send( cut, Post( reply() ) )
+    cut.end()
+    clean = rc.TokenBudget( 10, 1_000, ledger=led, run="clean" )
+    clean.end()
+    ends = [ r for r in map( json.loads, led.path.read_text( encoding="utf-8" ).splitlines() ) if r[ "kind" ] == "end" ]
+    assert [ r[ "run" ] for r in ends ] == [ "cut", "clean" ] and ends[ 0 ][ "ceiling_refusals" ] == 1 and "ceiling_refusals" not in ends[ 1 ]
+    assert led.total() == 0, "the ledger still reads with the new field"

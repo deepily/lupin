@@ -197,7 +197,8 @@ def send_pack( transport, need, entries, template=rt.PROMPT_TEMPLATE, model=rt.J
         - a pair entry whose answer is present and wrong is failed, listed in the row's malformed, and its valid half is not used
         - a 422 splits the pack in half and resends each half, the larger half second; a 422 on one entry
           fails that entry
-        - an attempt refused by the budget before any HTTP leaves the pack not reached
+        - an attempt refused by the budget before any HTTP leaves the pack not reached; a row the token ceiling
+          refused, sent before or not, carries the error TokenCeilingRefused
         - a stopped breaker leaves the pack, or the halves not yet sent, not reached with no HTTP
         - a response whose model is not the one asked for fails every entry as ModelMismatch, keeps the served name in
           the row, counts its tokens, and stops a given breaker
@@ -265,6 +266,7 @@ def send_pack( transport, need, entries, template=rt.PROMPT_TEMPLATE, model=rt.J
         return { "answers": left[ "answers" ] + right[ "answers" ], "failed": left[ "failed" ] + right[ "failed" ],
                  "not_reached": left[ "not_reached" ] + right[ "not_reached" ], "rows": [ row ] + left[ "rows" ] + right[ "rows" ] }
     if not sent and row[ "attempts" ] == 0:
+        if isinstance( error, rc.TokenCeilingRefused ): row[ "error" ] = type( error ).__name__
         row[ "status" ] = "not_reached"
         return { "answers": [], "failed": [], "not_reached": row[ "ids" ], "rows": [ row ] }
     row[ "status" ], row[ "error" ] = "failed", type( error ).__name__

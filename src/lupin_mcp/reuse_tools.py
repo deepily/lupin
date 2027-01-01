@@ -83,6 +83,7 @@ INDEX_REFRESH_BOUND_SECONDS = 30                            # 30 s proposed by t
 CANDIDATE_STAGE_FAILED     = "CANDIDATE_STAGE_FAILED"       # note: the shortlist could not be made; the detail holds the stage's own error code
 JEV_PAYMENT_REQUIRED       = "JEV_PAYMENT_REQUIRED"         # note: Jev answered 402, so the account needs paying; the cause stays CALL_FAILED
 PAYMENT_NOTE               = { "note": JEV_PAYMENT_REQUIRED, "detail": "Jev answered 402 Payment Required during this call: the TypeSafe account needs paying, and every lookup fails until it is" }
+TOKEN_CEILING_REFUSED      = "TOKEN_CEILING_REFUSED"        # note: the token ceiling refused a request, so the answer is partial
 PURPOSE_LINE_TORN          = "PURPOSE_LINE_TORN"         # note: the purpose file ends in a line that is still being written, so it was skipped
 EXTRACTOR_LOGIC_STALE      = "EXTRACTOR_LOGIC_STALE"     # note: this server loaded older extractor code than the disk holds, so it may not build; restart it
 DROPPED_IDS_SHOWN          = 10                             # ids of each dropped reason a result and a receipt name
@@ -1480,6 +1481,7 @@ def run_question( ctx, tool, query, need, exclude_id=None, write=True, prepared=
     Ensures:
         - everything _run_question ensures
         - when any attempt of this call drew a 402, the returned receipt's notes end with PAYMENT_NOTE; the note is never stored
+        - when the token ceiling refused a request, the notes also hold TOKEN_CEILING_REFUSED; it is never stored
         - a single-use context closes its run in the ledger when the question ends, however it ends
         - sweep_only turns the candidate stage off for a check_exists question, so every entry is asked
     """
@@ -1800,11 +1802,31 @@ def _run_question( ctx, tool, query, need, exclude_id, write, prepared, sweep_on
     # The payment note describes this call, not the receipt: it is never written, because a stored receipt is reused by a later
     # call with the same id, which may have been answered or have failed for another reason
     if unpaid: stored = dict( stored, notes=( stored[ "notes" ] if "notes" in stored else [] ) + [ PAYMENT_NOTE ] )
+    # Also this call's own: which request a ceiling cuts depends on the order the packs went out
+    ceiling_note = _ceiling_note( rec[ "requests" ] ) if packed else None
+    if ceiling_note is not None: stored = dict( stored, notes=( stored[ "notes" ] if "notes" in stored else [] ) + [ ceiling_note ] )
     # A second failure of the same question reads the first one's receipt, so this call's own error is added to the answer and never written
     if stage_error is not None:
         failed_note = { "note": CANDIDATE_STAGE_FAILED, "detail": f"{stage_error[ 'code' ]}: {stage_error[ 'detail' ]}" }
         stored      = dict( stored, notes=( stored[ "notes" ] if "notes" in stored else [] ) + [ failed_note ] )
     return stored
+
+
+def _ceiling_note( rows ):
+    """
+    Name the requests the token ceiling refused.
+
+    Requires:
+        - rows are a call's request rows, each with its status, ids and error
+    Ensures:
+        - returns None when no row carries the ceiling's refusal
+        - otherwise returns the TOKEN_CEILING_REFUSED note, counting the refused requests and the entries they held
+    """
+    cut = [ r for r in rows if r[ "error" ] == "TokenCeilingRefused" ]
+    if not cut: return None
+    entries = sum( len( r[ "ids" ] ) for r in cut )
+    return { "note": TOKEN_CEILING_REFUSED,
+             "detail": f"the token ceiling refused {len( cut )} of {len( rows )} requests, so {entries} entries were not judged and this answer is partial; it is not a time-out" }
 
 
 def _public( receipt, extra=None ):
