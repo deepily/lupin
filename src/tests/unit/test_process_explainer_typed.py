@@ -217,3 +217,22 @@ def test_a_typed_sentence_that_could_not_be_checked_still_stops( site ):
     typed_and_doubted( site )
     with pytest.raises( checks.ChecksFailed, match="could not check" ):
         site.check( StandIn( said( "not a ruling" ) ) )
+
+
+def test_one_word_changed_after_typing_is_no_longer_the_typed_sentence( site ):
+    data = typed_and_doubted( site )
+    line = data[ "scenes" ][ 0 ][ "lines" ][ 0 ]
+    line[ "text" ] = line[ "text" ][ :-1 ] + " again."
+    site.write( data )
+    with pytest.raises( checks.ChecksFailed, match="line 1, adds" ):
+        site.check( refusing() )
+
+
+def test_a_file_of_typed_sentences_that_could_not_be_checked_stops( site ):
+    data  = scene_data()
+    lines = [ line for scene in data[ "scenes" ] for line in scene[ "lines" ] ]
+    for line in lines: line[ "written_by" ] = PERSON
+    site.write( data )
+    typed.record_typed( [ ( line[ "text" ], PERSON ) for line in lines ] )
+    failed = site.fails( StandIn( said( "not a ruling" ) ) )
+    assert [ ( line[ "result" ], line[ "typed_by" ], checks.is_advice( line ) ) for line in failed.checks[ "lines" ] ] == [ ( checks.COULD_NOT_CHECK, PERSON, False ) ] * len( lines )
