@@ -9,6 +9,7 @@ import time
 
 import pytest
 
+from cosa.repo.doc_lint import jev_transport as jt
 from lupin_mcp import reuse_ceiling as rc
 from lupin_mcp import reuse_ledger as rl
 from lupin_mcp import reuse_pack as rp
@@ -176,6 +177,34 @@ def test_a_row_the_ceiling_refused_says_so_and_a_row_the_attempt_cap_refused_doe
     capped = rc.TokenBudget( 1, 10_000_000 )
     rows   = sweep( ctx_for( Fake( budget=capped ) ), [ dict( e, doc=e[ "doc" ] + " again" ) for e in ENTRIES ], budget=capped )[ "rows" ]
     assert sorted( str( r[ "error" ] ) for r in rows ) == [ "None", "None", "None" ] and sorted( r[ "status" ] for r in rows ) == [ "answered", "not_reached", "not_reached" ]
+
+
+@pytest.mark.parametrize( "status", [ "refused", "mismatched" ] )
+def test_a_request_waiting_for_room_is_not_sent_once_the_breaker_has_stopped( status ):
+    one    = rc.reserve_tokens( rp.pack_request( NEED, ENTRIES[ :1 ] )[ 0 ], 1 )
+    budget = rc.TokenBudget( 10, int( one * 1.5 ) )
+    gate, posts, outs = threading.Event(), [], {}
+    breaker = rt.RefusalBreaker( 1 )
+
+    class Stopper:
+        def post_with_meta( self, body ):
+            budget.take()
+            posts.append( body )
+            gate.wait( 5 )
+            if status == "refused": raise jt.JevConfigError( "Jev refused the request with status 422", 422 )
+            return { "answers": {}, "model": "another-model" }, { "status": 200, "attempts": 1, "retry_after": None, "latency_ms": 1 }
+
+    def send( n ): outs[ n ] = rp.send_pack( Stopper(), NEED, ENTRIES[ n:n + 1 ], budget=budget, breaker=breaker )
+
+    first  = threading.Thread( target=send, args=( 0, ), daemon=True )
+    first.start()
+    time.sleep( 0.1 )
+    second = threading.Thread( target=send, args=( 1, ), daemon=True )
+    second.start()
+    time.sleep( 0.1 )
+    gate.set()
+    first.join( 5 ); second.join( 5 )
+    assert len( posts ) == 1 and outs[ 1 ][ "not_reached" ] == [ ENTRIES[ 1 ][ "id" ] ] and outs[ 1 ][ "rows" ][ 0 ][ "error" ] is None
 
 
 @pytest.mark.parametrize( "workers", [ 3, 9, 0, True, 4.0 ] )

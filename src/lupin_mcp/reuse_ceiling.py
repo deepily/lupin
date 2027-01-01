@@ -38,6 +38,7 @@ class _Open( threading.local ):
     input_estimate = None
     output_reserve = 0
     held           = 0
+    halted         = None
 
 
 class TokenCeilingRefused( jt.JevBudgetSpent ):
@@ -88,11 +89,20 @@ class TokenBudget( jt.CallBudget ):
         self._settled         = threading.Condition( self._token_lock )     # notified each time a reserve is released
         self._open            = _Open()
 
-    def open_request( self, body, entries ):
-        """Ensures: this thread's next attempts are priced from body and entries."""
+    def open_request( self, body, entries, halted=None ):
+        """
+        Price this thread's next attempts.
+
+        Requires:
+            - halted is None, or a function that returns True once the caller wants nothing more sent
+        Ensures:
+            - this thread's next attempts are priced from body and entries
+            - an attempt that had to wait is refused with JevBudgetSpent when halted() is then true
+        """
         self._open.input_estimate = input_reserve( body )
         self._open.output_reserve = OUTPUT_TOKENS_PER_ENTRY * entries
         self._open.held           = 0
+        self._open.halted         = halted
 
     def take( self ):
         """Ensures: reserves the attempt's tokens, then counts it; JevBudgetSpent for either limit."""
@@ -100,7 +110,9 @@ class TokenBudget( jt.CallBudget ):
         if o.input_estimate is None: raise RuntimeError( "take() needs open_request() first" )
         self._read_ledger()
         self._charge_unanswered()
-        while not self._reserve(): self._read_ledger()
+        while not self._reserve():
+            if o.halted is not None and o.halted(): raise jt.JevBudgetSpent( "stopped while waiting for room" )
+            self._read_ledger()
         try:
             super().take()
         except jt.JevBudgetSpent:

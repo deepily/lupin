@@ -227,7 +227,7 @@ def test_a_waiting_request_is_refused_by_name_once_the_spend_leaves_it_no_room()
     assert calls[ 0 ] == 1 and [ type( e ) for e in errors ] == [ rc.TokenCeilingRefused ] and budget.ceiling_refusals == 1
 
 
-def test_a_waiter_is_woken_when_the_attempt_cap_gives_a_reserve_back():
+def test_a_waiter_is_woken_when_a_request_in_flight_fails():
     one    = rc.reserve_tokens( BODY, 1 )
     budget = rc.TokenBudget( 1, int( one * 1.5 ) )
     budget.open_request( copy.deepcopy( BODY ), 1 )
@@ -267,3 +267,67 @@ def test_a_closed_run_records_the_ceilings_refusals_on_its_end_row_and_a_clean_r
     ends = [ r for r in map( json.loads, led.path.read_text( encoding="utf-8" ).splitlines() ) if r[ "kind" ] == "end" ]
     assert [ r[ "run" ] for r in ends ] == [ "cut", "clean" ] and ends[ 0 ][ "ceiling_refusals" ] == 1 and "ceiling_refusals" not in ends[ 1 ]
     assert led.total() == 0, "the ledger still reads with the new field"
+
+
+def waiter( budget, entries=1 ):
+    """Start one thread that opens and takes, and return it with the errors it raised."""
+    errors = []
+
+    def run():
+        budget.open_request( copy.deepcopy( BODY ), entries )
+        try: budget.take()
+        except jt.JevBudgetSpent as e: errors.append( e )
+
+    t = threading.Thread( target=run, daemon=True )
+    t.start()
+    time.sleep( 0.1 )
+    assert t.is_alive(), "it must be waiting for the reserve in flight"
+    return t, errors
+
+
+def test_a_waiter_is_woken_when_a_retry_charges_the_attempt_that_drew_no_answer():
+    budget = rc.TokenBudget( 10, rc.reserve_tokens( BODY, 3 ) + input_reserve( BODY ) - 1 )
+    budget.open_request( copy.deepcopy( BODY ), 1 )
+    budget.take()
+    t, errors = waiter( budget, entries=3 )
+    budget.take()                                                            # the retry: the first attempt is now spent, so the waiter cannot fit
+    t.join( 2 )
+    assert not t.is_alive() and [ type( e ) for e in errors ] == [ rc.TokenCeilingRefused ]
+
+
+def test_a_waiter_is_woken_when_the_attempt_cap_gives_a_reserve_back( monkeypatch ):
+    budget      = rc.TokenBudget( 10, int( rc.reserve_tokens( BODY, 1 ) * 1.5 ) )
+    gate, inside = threading.Event(), threading.Event()
+    real        = jt.CallBudget.take
+
+    def first_is_refused( self ):
+        if inside.is_set(): return real( self )
+        inside.set()
+        gate.wait( 5 )
+        raise jt.JevBudgetSpent( "call budget spent" )
+
+    monkeypatch.setattr( jt.CallBudget, "take", first_is_refused )
+
+    def holder():
+        budget.open_request( copy.deepcopy( BODY ), 1 )
+        with pytest.raises( jt.JevBudgetSpent ): budget.take()
+
+    h = threading.Thread( target=holder, daemon=True )
+    h.start()
+    assert inside.wait( 5 )
+    t, errors = waiter( budget )
+    gate.set()
+    t.join( 2 )
+    assert not t.is_alive() and errors == [] and budget.used == 1
+
+
+def test_a_waiter_reads_the_ledger_again_before_it_sends( tmp_path ):
+    led    = rl.AccountLedger.create( tmp_path / "ledger.jsonl", limit_tokens=1_000_000, by="t", why="fixture" )
+    budget = rc.TokenBudget( 10, int( rc.reserve_tokens( BODY, 1 ) * 1.5 ), ledger=led, run="r" )
+    budget.open_request( copy.deepcopy( BODY ), 1 )
+    budget.take()
+    t, errors = waiter( budget )
+    led.set_limit( 1, by="t", why="lowered while a request waits" )
+    budget.close_request( ( 1, 1 ) )
+    t.join( 2 )
+    assert not t.is_alive() and len( errors ) == 1 and "passes the account limit" in budget.stop_reason and budget.used == 1
