@@ -80,11 +80,11 @@ def record_video( scenes, times, output_path, on_progress, should_stop, opening=
     """
     output = Path( output_path ).resolve()
     if output.suffix != ".mp4" or output.name == NARRATED_NAME: raise ComposeError( f"A silent video must end in .mp4 and not be {NARRATED_NAME}, got {output}" )
-    draw( scenes, times, 0 )
+    draw( scenes, times, 0, opening )
     _remove_left_folders( output.parent )
     with tempfile.TemporaryDirectory( dir=output.parent, prefix=WORK_START ) as work, _hold( work ), _start_encoder( work ) as encoder, \
             _watch( encoder ) as deadline, _open_page( deadline ) as page:
-        result = _write_frames( scenes, times, page, encoder, work, on_progress, should_stop, deadline )
+        result = _write_frames( scenes, times, page, encoder, work, on_progress, should_stop, deadline, opening )
         if result is not None: ( Path( work ) / DRAWN_NAME ).replace( output )
     return result
 
@@ -140,7 +140,7 @@ def check_browser():
         deadline.renew()
 
 
-def _write_frames( scenes, times, page, encoder, work, on_progress, should_stop, deadline ):
+def _write_frames( scenes, times, page, encoder, work, on_progress, should_stop, deadline, opening ):
     """
     Give ffmpeg the picture of every frame, and wait until it has finished the video.
 
@@ -166,7 +166,7 @@ def _write_frames( scenes, times, page, encoder, work, on_progress, should_stop,
         before = scene
         deadline.renew()
         try:
-            svg = draw( scenes, times, t )
+            svg = draw( scenes, times, t, opening )
             if svg != shown:
                 page.evaluate( SHOW_SVG, svg )
                 picture = page.screenshot()
