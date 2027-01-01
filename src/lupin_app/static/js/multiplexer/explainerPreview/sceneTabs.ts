@@ -3,7 +3,7 @@
  * The explainer viewer's tabs: one per scene, left to right, above the chosen scene's words.
  *
  * Every scene's words and note box stay in the page and the ones not chosen are hidden, so Submit still reads every box. The tab
- * of the scene now playing is marked. The choice follows the video to a new scene, except while a box or a switch has the focus.
+ * of the scene now playing is marked. A tab can be dragged to another place. The choice follows the video to a new scene, except while a box or a switch has the focus.
  * The arrow keys, Home and End move between tabs.
  */
 
@@ -18,6 +18,7 @@ export interface ScenePanel {
 export interface TabMarks {
   unsent  : boolean;
   refused : boolean;
+  dropped?: boolean;
 }
 
 /** The handle {@link createSceneTabs} returns. */
@@ -33,6 +34,7 @@ export interface SceneTabs {
  *
  * Requires:
  *   - strip is the element the tabs go in, and it is in doc
+ *   - move puts one scene where another is; it may refuse by doing nothing
  *
  * Ensures:
  *   - render draws one tab per panel and keeps the chosen scene when it is still there, else chooses the first
@@ -40,14 +42,16 @@ export interface SceneTabs {
  *   - select shows that scene's panel and note box and hides the others; an unknown name changes nothing
  *   - follow marks the playing scene's tab, and chooses it when the playing scene is a new one and no text box or switch of a
  *     scene has the focus
+ *   - a tab dropped on another asks move to put its scene there
  *   - mark sets a tab's marks and says them in its accessible name
  */
 /* c8 ignore next */ // tsx phantom-branch artifact on function declaration line (same as bindExplainerPreview).
-export function createSceneTabs( doc: Document, strip: HTMLElement ): SceneTabs {
+export function createSceneTabs( doc: Document, strip: HTMLElement, move: ( name: string, onto: string ) => void ): SceneTabs {
   let panels: ScenePanel[]      = [];
   let tabs: HTMLButtonElement[] = [];
   let chosen: string | null     = null;
   let playing: string | null    = null;
+  let dragged: string | null    = null;
 
   const indexOf = ( name: string | null ): number => panels.findIndex( ( one ) => one.name === name );
 
@@ -98,6 +102,18 @@ export function createSceneTabs( doc: Document, strip: HTMLElement ): SceneTabs 
       tab.setAttribute( "aria-controls", `explainer-panel-${index + 1}` );
       tab.addEventListener( "click", () => { select( one.name ); } );
       tab.addEventListener( "keydown", step );
+      tab.draggable      = true;
+      tab.addEventListener( "dragstart", ( event ) => {
+        dragged = one.name;
+        event.dataTransfer?.setData( "text/plain", one.name );   // Firefox starts no drag without data
+      } );
+      tab.addEventListener( "dragover", ( event ) => { if ( dragged !== null ) event.preventDefault(); } );
+      tab.addEventListener( "drop", ( event ) => {
+        event.preventDefault();
+        if ( dragged !== null && dragged !== one.name ) move( dragged, one.name );
+        dragged = null;
+      } );
+      tab.addEventListener( "dragend", () => { dragged = null; } );
       one.panel.id = `explainer-panel-${index + 1}`;
       one.panel.setAttribute( "role", "tabpanel" );
       one.panel.setAttribute( "aria-labelledby", tab.id );
@@ -125,7 +141,9 @@ export function createSceneTabs( doc: Document, strip: HTMLElement ): SceneTabs 
     const tab = tabs[ at ]!;
     tab.dataset.unsent  = String( marks.unsent );
     tab.dataset.refused = String( marks.refused );
+    tab.dataset.dropped = String( marks.dropped === true );
     const words = [ `Scene ${at + 1}: ${name}` ];
+    if ( marks.dropped ) words.push( "dropped" );
     if ( marks.unsent ) words.push( "unsent changes" );
     if ( marks.refused ) words.push( "a check refused something" );
     tab.setAttribute( "aria-label", words.join( ", " ) );
