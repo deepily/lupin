@@ -17,6 +17,7 @@ import {
   notesText, narrateWords, stageText, verdictText, canAccept, lineAt, videoChoice, playingWords, spanOf, refusalOf, videoLoader, bindExplainerPreview, loadTimeFormatter,
 } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 import type { LineView, RunView, PreviewWindowLike } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
+import { createSceneTabs } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/sceneTabs";
 
 before( () => { if ( typeof globalThis.document === "undefined" ) GlobalRegistrator.register(); } );
 
@@ -134,7 +135,7 @@ function buildPage(): void {
     <h1 id="${IDS.title}"></h1><p id="${IDS.stage}"></p>
     <p id="${IDS.message}" hidden></p><p id="${IDS.checks}" hidden></p>
     <p id="${IDS.playing}" hidden></p><video id="${IDS.video}" hidden></video><button id="${IDS.switch}" hidden></button><p id="${IDS.length}"></p>
-    <div id="${IDS.scenes}"></div>
+    <div id="${IDS.tabs}" role="tablist"></div><div id="${IDS.scenes}"></div><div id="${IDS.notePlace}"></div>
     <div id="${IDS.narrate}" hidden></div>
     <button id="${IDS.redraw}" disabled>Redraw</button>
     <button id="${IDS.notesSend}" disabled>Send notes</button><p id="${IDS.notesState}" hidden></p>`;
@@ -949,4 +950,140 @@ test( "a scene named like a built-in property gets an empty note box", async () 
   open( fakeApi( view ).api, fakeWindow().win );
   await flush();
   assert.equal( ( all( "explainer-note" )[ 0 ] as HTMLTextAreaElement ).value, "" );
+} );
+
+// ---- one tab per scene ----
+
+const tabs    = (): HTMLButtonElement[] => all( "explainer-tab" ) as HTMLButtonElement[];
+const chosen  = (): string[] => tabs().filter( ( tab ) => tab.getAttribute( "aria-selected" ) === "true" ).map( ( tab ) => tab.dataset.scene as string );
+const showing = (): string[] => all( "explainer-scene" ).filter( ( panel ) => !panel.hidden ).map( ( panel ) => panel.dataset.scene as string );
+const press   = ( tab: HTMLElement, key: string ): boolean => {
+  const event = new KeyboardEvent( "keydown", { key, cancelable: true } );
+  tab.dispatchEvent( event );
+  return event.defaultPrevented;
+};
+const play = ( seconds: number ): void => {
+  const video = $( IDS.video ) as HTMLVideoElement;
+  video.currentTime = seconds;
+  video.dispatchEvent( new Event( "timeupdate" ) );
+};
+
+test( "there is one tab per scene, the first scene shows, and a click shows another", async () => {
+  open( fakeApi( runView() ).api, fakeWindow().win );
+  await flush();
+  assert.deepEqual( tabs().map( ( tab ) => [ tab.textContent, tab.title, tab.getAttribute( "role" ) ] ), [ [ "1", "a-tap", "tab" ], [ "2", "a-restart", "tab" ] ] );
+  assert.deepEqual( [ chosen(), showing() ], [ [ "a-tap" ], [ "a-tap" ] ] );
+  assert.deepEqual( tabs().map( ( tab ) => tab.tabIndex ), [ 0, -1 ] );
+  const panel = all( "explainer-scene" )[ 1 ]!;
+  assert.deepEqual( [ tabs()[ 1 ]!.getAttribute( "aria-controls" ), panel.getAttribute( "aria-labelledby" ), panel.getAttribute( "role" ) ],
+                    [ panel.id, tabs()[ 1 ]!.id, "tabpanel" ] );
+  tabs()[ 1 ]!.click();
+  assert.deepEqual( [ chosen(), showing() ], [ [ "a-restart" ], [ "a-restart" ] ] );
+  assert.equal( all( "explainer-box" ).length, 3, "the hidden scene's boxes stay in the page, so Redraw reads them" );
+} );
+
+test( "the arrow keys, Home and End move between tabs and wrap at both ends", async () => {
+  open( fakeApi( runView() ).api, fakeWindow().win );
+  await flush();
+  const went: string[] = [];
+  for ( const key of [ "ArrowRight", "ArrowRight", "ArrowLeft", "Home", "End" ] ) {
+    assert.equal( press( tabs().find( ( tab ) => tab.tabIndex === 0 )!, key ), true );
+    went.push( chosen()[ 0 ]! );
+    assert.equal( ( document.activeElement as HTMLElement ).dataset.scene, chosen()[ 0 ] );
+  }
+  assert.deepEqual( went, [ "a-restart", "a-tap", "a-restart", "a-tap", "a-restart" ] );
+  assert.equal( press( tabs()[ 1 ]!, "Enter" ), false, "any other key is left alone" );
+  assert.deepEqual( chosen(), [ "a-restart" ] );
+} );
+
+test( "the playing scene's tab is marked and chosen, unless a box has the focus", async () => {
+  open( fakeApi( runView() ).api, fakeWindow().win );
+  await flush();
+  const playing = (): boolean[] => tabs().map( ( tab ) => tab.classList.contains( "is-playing" ) );
+  play( 8.5 );
+  assert.deepEqual( [ chosen(), playing() ], [ [ "a-restart" ], [ false, true ] ] );
+  tabs()[ 0 ]!.click();
+  play( 9 );
+  assert.deepEqual( chosen(), [ "a-tap" ], "the same scene still playing does not take back a tab chosen by hand" );
+  ( all( "explainer-box" )[ 0 ] as HTMLTextAreaElement ).focus();
+  play( 20 );
+  play( 8.5 );
+  assert.deepEqual( [ chosen(), playing() ], [ [ "a-tap" ], [ false, true ] ], "typing is not interrupted" );
+  ( document.activeElement as HTMLElement ).blur();
+  play( 4.5 );
+  assert.deepEqual( [ chosen(), playing() ], [ [ "a-tap" ], [ true, false ] ] );
+  play( 20 );
+  assert.deepEqual( playing(), [ false, false ] );
+} );
+
+test( "the chosen scene's note box shows outside the list of words, and the others are hidden", async () => {
+  open( fakeApi( runView() ).api, fakeWindow().win );
+  await flush();
+  const notes = (): unknown[] => Array.from( $( IDS.notePlace ).children ).map( ( place ) => [ ( place as HTMLElement ).hidden, place.querySelector( "textarea" )!.dataset.scene ] );
+  assert.deepEqual( notes(), [ [ false, "a-tap" ], [ true, "a-restart" ] ] );
+  tabs()[ 1 ]!.click();
+  assert.deepEqual( notes(), [ [ true, "a-tap" ], [ false, "a-restart" ] ] );
+  ( all( "explainer-note" )[ 1 ] as HTMLTextAreaElement ).focus();
+  play( 4.5 );
+  assert.deepEqual( chosen(), [ "a-restart" ], "typing a note is not interrupted" );
+} );
+
+test( "a sentence's play button and verdict are said in words to a reader who cannot see the icons", async () => {
+  open( fakeApi( runView() ).api, fakeWindow().win );
+  await flush();
+  const button = all( "explainer-play" )[ 0 ]!;
+  assert.deepEqual( [ button.title, button.getAttribute( "aria-label" ) ], [ "Play from here", "Play from here" ] );
+  assert.equal( all( "explainer-verdict" )[ 0 ]!.title, "Passed the checks." );
+} );
+
+test( "a tab says in its marks that its scene has unsent words or a refused check", async () => {
+  const quotes = [ { scene: "a-restart", quote: "nothing is lost", fault: "is not in the explainer", nearest: "x" } ];
+  open( fakeApi( runView( { checks: { result: "refused", cause: null, detail: null, quotes } } ) ).api, fakeWindow().win );
+  await flush();
+  const marks = (): unknown[] => tabs().map( ( tab ) => [ tab.dataset.unsent, tab.dataset.refused, tab.getAttribute( "aria-label" ) ] );
+  assert.deepEqual( marks(), [ [ "false", "true", "Scene 1: a-tap, a check refused something" ], [ "false", "true", "Scene 2: a-restart, a check refused something" ] ] );
+  const note = all( "explainer-note" )[ 1 ] as HTMLTextAreaElement;
+  note.value = "the arrow is backwards";
+  note.dispatchEvent( new Event( "input" ) );
+  assert.deepEqual( marks()[ 1 ], [ "true", "true", "Scene 2: a-restart, unsent changes, a check refused something" ] );
+  assert.equal( tabs()[ 0 ]!.dataset.unsent, "false" );
+} );
+
+test( "the chosen tab is kept through a reload, and gives way when its scene is gone", async () => {
+  const one = runView().scenes;
+  const { page } = open( fakeApi( runView(), runView(), runView( { scenes: [ one[ 0 ]! ] } ), runView( { scenes: [] } ) ).api, fakeWindow().win );
+  await flush();
+  tabs()[ 1 ]!.click();
+  await page.load();
+  assert.deepEqual( [ chosen(), showing() ], [ [ "a-restart" ], [ "a-restart" ] ] );
+  await page.load();
+  assert.deepEqual( [ chosen(), showing() ], [ [ "a-tap" ], [ "a-tap" ] ] );
+  await page.load();
+  assert.equal( tabs().length, 0 );
+} );
+
+test( "a refused Redraw shows the tab of the first box it names, and marks it", async () => {
+  const detail = { code: "words_refused", message: "Some words could not be saved.", refusals: [ { scene: null, box: null, message: "Too long a file." }, { scene: "a-restart", box: 1, message: "Too long." } ] };
+  open( fakeApi( runView( { scenes: [ { name: "a-tap", quote: "q", lines: [ line() ] }, runView().scenes[ 1 ]! ] } ), answer( 422, REDRAW_URL, detail ),
+                 ).api, fakeWindow().win );
+  await flush();
+  assert.equal( tabs()[ 1 ]!.dataset.refused, "false" );
+  ( $( IDS.redraw ) as HTMLButtonElement ).click();
+  await flush();
+  assert.deepEqual( [ chosen(), showing() ], [ [ "a-restart" ], [ "a-restart" ] ] );
+  assert.equal( tabs()[ 1 ]!.dataset.refused, "true" );
+} );
+
+test( "the tabs ignore a scene they do not have", async () => {
+  const strip = document.createElement( "div" );
+  document.body.append( strip );
+  const panel = document.createElement( "section" );
+  document.body.append( panel );
+  const note = document.createElement( "div" );
+  const made = createSceneTabs( document, strip );
+  made.render( [ { name: "only", panel, note } ] );
+  made.select( "gone" );
+  made.mark( "gone", { unsent: true, refused: true } );
+  assert.equal( panel.hidden, false );
+  assert.equal( strip.firstElementChild!.getAttribute( "aria-label" ), "Scene 1: only" );
 } );
