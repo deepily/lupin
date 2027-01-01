@@ -1777,7 +1777,7 @@ test( "Play my changes sends Submit's body with the scene and plays the drawing 
   const tick = (): void => { const next = fake.timers.pop()!; assert.equal( next.ms, 40 ); next.callback(); };
   const first = all( "explainer-instant-stage" )[ 0 ]!.firstElementChild;
   now = 1500; tick();
-  assert.equal( all( "explainer-instant-stage" )[ 0 ]!.firstElementChild, first );   // an unchanged drawing is left alone
+  assert.ok( all( "explainer-instant-stage" )[ 0 ]!.firstElementChild === first, "an unchanged drawing is left alone" );
   now = 2100; tick();
   assert.match( stageHtml(), /two/ );
   assert.equal( all( "explainer-instant-caption" )[ 0 ]!.textContent, "" );
@@ -1916,7 +1916,7 @@ const titleSent  = ( net: ReturnType<typeof fakeApi> ): unknown => ( net.calls.f
 test( "the opening tab comes before tab 1, shows the card and the greetings, and the first scene is still the one chosen", async () => {
   open( fakeApi( carded() ).api, fakeWindow().win );
   await flush();
-  assert.equal( $( IDS.tabs ).firstElementChild, openingTab() );
+  assert.ok( $( IDS.tabs ).firstElementChild === openingTab(), "the opening tab is the first tab" );
   assert.deepEqual( [ openingTab().textContent, openingTab().draggable === true, openingTab().getAttribute( "aria-selected" ), tabs()[ 0 ]!.textContent, chosen() ],
                     [ "Opening", false, "false", "1", [ "a" ] ] );
   assert.deepEqual( opening(), [ "Snooze", "Two taps\nOne wait", "Why two taps." ] );
