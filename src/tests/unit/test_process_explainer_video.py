@@ -102,7 +102,7 @@ def pacing( monkeypatch ):
 def quick_recorder( monkeypatch ):
     """A recorder that writes one colour, as long as the times say, and keeps those times."""
     given = []
-    def record( scenes, times, output_path, on_progress, should_stop ):
+    def record( scenes, times, output_path, on_progress, should_stop, opening=None ):
         if should_stop(): return None
         given.append( times )
         subprocess.run( [ "ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=red:size=64x36:rate={compose.FRAME_RATE}:duration={times[ -1 ][ 'end' ]}", str( output_path ) ], check=True )

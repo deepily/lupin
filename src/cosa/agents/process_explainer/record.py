@@ -49,12 +49,12 @@ ENCODE = [ "ffmpeg", "-y", "-loglevel", "error", "-xerror", "-f", "image2pipe", 
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-threads", "4", "-movflags", "+faststart" ]
 
 
-def record_video( scenes, times, output_path, on_progress, should_stop ):
+def record_video( scenes, times, output_path, on_progress, should_stop, opening=None ):
     """
     Draw every moment of the chart into a silent mp4.
 
     Requires:
-        - scenes and times are as draw takes them, and the last scene ends after 0
+        - scenes, times and opening are as draw takes them, and the last scene ends after 0
         - output_path is an .mp4 in a folder that exists, and not narrated.mp4, which would list it as narrated
         - on_progress takes ( scene, scene count, frame, frame count ), each counted from 1
         - should_stop takes nothing and says whether to stop

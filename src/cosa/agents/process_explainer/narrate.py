@@ -15,6 +15,7 @@ from cosa.agents.podcast_generator.tts_client import PodcastTTSClient
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.agents.process_explainer.job import ClaimLost
 from cosa.agents.process_explainer.scenes import load_scenes
+from cosa.agents.process_explainer.opening import read_opening
 from cosa.agents.process_explainer.video import list_sentences, make_video
 from cosa.agents.process_explainer.voices import SavedVoice
 from cosa.utils.atomic_json import load_json_dict
@@ -65,7 +66,8 @@ def spoken_text( directory, repos=None ):
         scenes = load_scenes( directory / runs.SCENES_NAME, runs.served_repos() if repos is None else repos )
     except ScriptError as error:
         raise ValueError( f"The scene file cannot be used: {error}" ) from error
-    return "\n\n".join( list_sentences( scenes ) ) + "\n"
+    said = ( read_opening( scenes ) or { "lines": [] } )[ "lines" ]
+    return "\n\n".join( [ line[ "text" ] for line in said ] + list_sentences( scenes ) ) + "\n"
 
 
 def copy_back_note( directory ):
