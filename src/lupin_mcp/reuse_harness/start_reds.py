@@ -193,7 +193,7 @@ def measure( trees_port, sha, data_root, tier=run_tier, count=causes_of, rerun=r
         - trees_port is a worktree.Worktrees of the checkout; sha is a full commit sha; data_root is a folder
 
     Ensures:
-        - one start tree per arm of FIRST_PAIR is cut, and the unit tier runs twice in each; the other arms have the first one's tree
+        - one start tree per arm of FIRST_PAIR is cut, and the unit tier runs twice in each; the crew arm has the tree of nothing, and the other two that of everything
         - the files of every test red in any of those runs then run twice in a plain tree; with none red, no plain tree is cut
         - a test that fails only in a full plain run could be listed, since the plain tree runs only those files
         - writes list_path( data_root, sha ) with frozen_sha, ids, counts by cause, per_arm and the unsettled ids, and returns that dict

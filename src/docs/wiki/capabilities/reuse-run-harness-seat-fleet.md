@@ -27,7 +27,7 @@ A run's seats start as the separate account `lupin-seat`, through five verbs of 
 - `scoped_runner` starts that seat in the account's own systemd user scope, because a program started through sudo stays in the caller's session. The account's limits do not bind it there. `check_slice` then reads the control group of the seat's panes, and stops and refuses a seat that is not under the account's slice.
 - `list_seats` prints the live records and how many claude processes the account runs.
 - `wake` types the fixed resume prompt into a live seat, then the harness's test result from stdin, stripped of control characters. `dismiss` ends one seat.
-- `probe` runs a short session that tries one named surface, with hooks off. For the surface `crew` it calls `crew_probe`: one real crew member is spawned under the profile, then dismissed. `crew_lookup_answer` reads its lookup from its own transcripts.
+- `probe` runs a short session that tries one named surface, with hooks off. For the surface `crew` it calls `crew_probe`: one real crew member is spawned under the profile, then dismissed. `crew_lookup_answer` reads its lookup from its own transcripts. Where the profile denies every reuse surface, yes means the member wrote its line and no lookup of it answered.
 - `main` takes the verb and its arguments. `Refused` is the error that carries a refusal back to the wrapper.
 
 ## Install
