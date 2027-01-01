@@ -700,3 +700,12 @@ def test_compose_leaves_these_narrations_unpaused( inputs, ffmpeg, script, actio
 def test_a_change_after_the_cut_is_not_held( inputs, ffmpeg ):
     timeline = write_changes( inputs, [ ( 0.2, "open", "Page.goto" ), ( 5.0, "btn", "Locator.click" ) ], last=0.5, tail=0.5 )
     assert "loop=" not in run_filters( inputs, ffmpeg, "[at open] Look here.", timeline, seconds=8 )
+
+
+def test_chapters_in_a_narration_with_no_action_mark_do_not_pause_it( inputs, ffmpeg ):
+    # Chapters make compose read the actions, so only the mark condition keeps this narration unpaused.
+    cards    = write_cards( inputs, { "title": None, "closing": None, "chapters": [ { "at": "open", "caption": "Open it" } ] } )
+    timeline = write_changes( inputs, [ ( 0.0, "open", "Page.goto" ), ( 1.0, "btn", "Locator.click" ) ] )
+    ( inputs / "script.txt" ).write_text( "Look here.", encoding="utf-8" )
+    run_compose( inputs, FakeTTS( pcm=ONE_SECOND * 3 ), timeline_path=timeline, cards_path=cards )
+    assert not any( "loop=" in part for part in ffmpeg[ "command" ] )
