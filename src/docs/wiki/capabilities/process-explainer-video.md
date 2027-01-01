@@ -24,7 +24,7 @@ pins:
 - A redraw with the same words and cards leaves `narration.txt` and `cards.json` untouched, so a narrated folder stays narrated (`is_narrated`).
 - The cards last as long as `demo video title card seconds` and `demo video closing card seconds` say. A `title_card.topic` replaces the silent title card. `read_opening` then gives two drawn screens, spoken by Maria and Mr. Radio.
 
-Each scene is also a video in `pieces/`, named by a hash of its drawings, browser, ffmpeg and settings, and reused while that holds. Scenes start on whole frames.
+Each scene is also a video in `pieces/`, named by a hash of what draws it. That covers its drawings without their font, the font file, browser and ffmpeg, and reused while that holds. Scenes start on whole frames.
 When every sentence changed since the last passed check is one a person typed, the preview is drawn while the judge works. The view then says `checks_pending`, with stage `ready` while the run is still busy, and a refusal afterwards blocks narration.
 `show_scene( scenes, name )` (`player.py`) gives one scene's drawings and captions, timed as a preview, for the page's player (`POST /api/explainers/frames`).
 
