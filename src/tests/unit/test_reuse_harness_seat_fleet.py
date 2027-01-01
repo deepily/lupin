@@ -580,6 +580,22 @@ def test_a_crew_member_with_a_working_lookup_and_no_commons_line_is_a_no( world,
     assert "commons_post" in seen[ "spawn" ][ 0 ][ 1 ]
 
 
+def test_a_commons_line_that_arrives_after_the_lookup_is_waited_for( world, monkeypatch ):
+    monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
+    shared, briefs = world.home / "runs" / "run-1" / "io" / "commons", []
+
+    def spawn( count, brief, *args, **kwargs ):
+        briefs.append( brief )
+        return { "spawned" : [ { "status" : "spawned", "session_name" : "tmux-crew", "work_dir" : "/crew", "reason" : None } ] }
+
+    def sleep( seconds ):
+        if not ( world.home / ".claude" / "projects" / "-crew" ).exists(): return transcript_of( world, "/crew", WORKED )
+        shared.mkdir( parents=True, exist_ok=True )
+        ( shared / "crew-check.md" ).write_text( re.search( r'body "([^"]+)"', briefs[ 0 ] ).group( 1 ) )
+
+    assert crew_in( world, spawn=spawn, sleep=sleep )[ 0 ] == "yes\n"
+
+
 def test_another_tools_result_and_a_linked_transcript_are_not_the_answer( world, tmp_path ):
     folder = transcript_of( world, "/t", WORKED, name="Bash" )
     assert fleet.crew_lookup_answer( "/t", world.home ) is None
