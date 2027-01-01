@@ -7,6 +7,7 @@ import pytest
 
 from cosa.agents.podcast_generator.audio_stitcher import StitchingResult
 from cosa.agents.podcast_generator.tts_client import TTSSegmentResult
+from lupin_mcp.demo_video import cards as card_kit
 from lupin_mcp.demo_video import compose as mod
 
 ONE_SECOND = b"\x00\x00" * 24000
@@ -609,5 +610,93 @@ def test_a_step_name_wins_over_an_earlier_target_that_holds_the_same_words():
 
 def test_the_reader_keeps_each_actions_step( tmp_path ):
     path = tmp_path / "timeline.json"
-    path.write_text( json.dumps( { "actions": [ { "target": "#a", "t": 1, "step": "1.1 open" }, { "target": "#b", "t": 2 } ] } ) )
-    assert mod.read_actions( path ) == [ { "target": "#a", "t": 1.0, "step": "1.1 open" }, { "target": "#b", "t": 2.0, "step": "" } ]
+    path.write_text( json.dumps( { "actions": [ { "target": "#a", "t": 1, "step": "1.1 open", "action": "Page.goto" }, { "target": "#b", "t": 2 } ] } ) )
+    assert mod.read_actions( path ) == [ { "target": "#a", "t": 1.0, "step": "1.1 open", "action": "Page.goto" },
+                                         { "target": "#b", "t": 2.0, "step": "", "action": "" } ]
+
+
+# --- no click, tap or key press while a sentence is spoken -----------------------------------------------------
+
+def test_a_change_waits_for_the_sentence_being_spoken():
+    # The click at 1.0 s would fall inside the 3 s sentence, so its frame before is held 2 s.
+    starts, holds = mod.place_sentences( [ 3.0, 1.0 ], [ None, None ], [ 1.0 ] )
+    assert ( starts, holds ) == ( [ 0.0, 3.0 ], [ ( 24, 50 ) ] )
+
+
+def test_each_following_sentence_lets_one_change_through():
+    starts, holds = mod.place_sentences( [ 2.0, 2.0, 1.0 ], [ None, None, None ], [ 1.0, 1.5 ] )
+    # The first change happens as sentence 2 starts, and the second one waits for its end.
+    assert starts == [ 0.0, 2.0, 4.0 ]
+    assert holds == [ ( 24, 25 ), ( 61, 38 ) ]
+    assert card_kit.finished_time( 1.0, holds, mod.FRAME_RATE ) == 2.0
+    assert card_kit.finished_time( 1.5, holds, mod.FRAME_RATE ) == pytest.approx( 4.02 )
+
+
+def test_a_sentence_that_ends_before_the_next_change_holds_nothing():
+    assert mod.place_sentences( [ 1.0, 1.0 ], [ None, None ], [ 2.0 ] ) == ( [ 0.0, 1.0 ], [] )
+
+
+def test_a_change_a_sentence_starts_on_does_not_wait_for_it():
+    assert mod.place_sentences( [ 3.0 ], [ 2.0 ], [ 2.0 ] ) == ( [ 2.0 ], [] )
+
+
+def test_an_anchored_sentence_holds_the_next_change_after_its_action():
+    starts, holds = mod.place_sentences( [ 4.0 ], [ 2.0 ], [ 2.0, 3.0 ] )
+    assert ( starts, holds ) == ( [ 2.0 ], [ ( 74, 75 ) ] )
+
+
+def test_a_change_past_the_next_marked_action_is_left_to_that_sentence():
+    # The mark at 2.0 s is not itself a change. Holding before the 3.0 s click would let 2.0 s pass mid-sentence.
+    starts, holds = mod.place_sentences( [ 4.0, 2.0 ], [ None, 2.0 ], [ 3.0 ] )
+    assert holds == [ ( 49, 50 ), ( 124, 25 ) ]
+    assert starts == [ 0.0, 4.0 ]
+
+
+def test_a_sentence_between_marks_may_not_hold_past_the_later_mark():
+    starts, holds = mod.place_sentences( [ 1.0, 3.0, 1.0 ], [ None, None, 2.0 ], [ 2.5 ] )
+    assert starts == [ 0.0, 1.0, 4.0 ]
+    # The later mark's own sentence then holds the click that follows it.
+    assert holds == [ ( 49, 50 ), ( 111, 13 ) ]
+
+
+def write_changes( root, actions, last=7.0, tail=1.5 ):
+    path = root / "timeline.json"
+    path.write_text( json.dumps( { "last_action_seconds": last, "tail_seconds": tail,
+                                   "actions": [ { "t": t, "target": target, "action": action } for t, target, action in actions ] } ),
+                     encoding="utf-8" )
+    return path
+
+
+def run_filters( inputs, ffmpeg, script, timeline, seconds=3 ):
+    ( inputs / "script.txt" ).write_text( script, encoding="utf-8" )
+    run_compose( inputs, FakeTTS( pcm=ONE_SECOND * seconds ), timeline_path=timeline )
+    return ffmpeg[ "command" ][ ffmpeg[ "command" ].index( "-vf" ) + 1 ]
+
+
+@pytest.mark.parametrize( "action", [ "Locator.click", "Page.dblclick", "Locator.tap", "Keyboard.press" ] )
+def test_compose_holds_before_each_kind_of_change_in_a_marked_narration( inputs, ffmpeg, action ):
+    timeline = write_changes( inputs, [ ( 0.0, "open", "Page.goto" ), ( 1.0, "btn", action ) ] )
+    assert "loop=loop=50:size=1:start=24," in run_filters( inputs, ffmpeg, "[at open] Look here.", timeline )
+
+
+@pytest.mark.parametrize( "script, actions", [
+    ( "Look here.",           [ ( 0.2, "open", "Page.goto" ), ( 1.0, "btn", "Locator.click" ) ] ),     # no mark at all
+    ( "[at title] Look here.", [ ( 0.2, "open", "Page.goto" ), ( 1.0, "btn", "Locator.click" ) ] ),    # a card mark is not an action mark
+    ( "[at open] Look here.", [ ( 0.2, "open", "Page.goto" ), ( 1.0, "btn", "Locator.fill" ) ] ),      # typing is not a change
+    ( "[at open] Look here.", [ ( 0.2, "open", "Page.goto" ), ( 1.0, "url", "Page.goto" ) ] ),        # a page load is never held
+    ( "[at open] Look here.", [ ( 0.2, "open", "Page.goto" ), ( 1.0, "url", "Page.reload" ) ] ),
+    ( "[at open] Look here.", [ ( 0.2, "open", "Page.goto" ), ( 1.0, "url", "Page.go_back" ) ] ),
+] )
+def test_compose_leaves_these_narrations_unpaused( inputs, ffmpeg, script, actions ):
+    kwargs = { }
+    if "title" in script:
+        cards  = write_cards( inputs, { "title": CARDS[ "title" ], "closing": None, "chapters": [] } )
+        kwargs = { "cards_path": cards, "title_seconds": 2.0 }
+    ( inputs / "script.txt" ).write_text( script, encoding="utf-8" )
+    run_compose( inputs, FakeTTS( pcm=ONE_SECOND * 3 ), timeline_path=write_changes( inputs, actions ), **kwargs )
+    assert not any( "loop=" in part for part in ffmpeg[ "command" ] )
+
+
+def test_a_change_after_the_cut_is_not_held( inputs, ffmpeg ):
+    timeline = write_changes( inputs, [ ( 0.2, "open", "Page.goto" ), ( 5.0, "btn", "Locator.click" ) ], last=0.5, tail=0.5 )
+    assert "loop=" not in run_filters( inputs, ffmpeg, "[at open] Look here.", timeline, seconds=8 )
