@@ -132,7 +132,7 @@ def test_onboarding_writes_a_complete_repo_and_only_composes_hooks_and_cron( wor
     data    = demo.parent.parent / "projects-data"
     for leaf in ( "code-health", "reuse-review" ):
         assert len( [ l for l in compose if l.strip().startswith( "- " ) and f"projects-data/demo/{leaf}:" in l and l.endswith( ":ro" ) ] ) == 2
-    assert len( [ l for l in compose if l.strip().startswith( ob.EXTRA_ROOTS ) and l.endswith( f"lupin-mobile/reuse-review:{data}/demo/reuse-review" ) ] ) == 2
+    assert len( [ l for l in compose if l.strip().startswith( ob.EXTRA_ROOTS ) and l.endswith( f"lupin-mobile/reuse-review:{data}/planning-is-prompting/reuse-review:{data}/demo/reuse-review" ) ] ) == 2
 
     # host folders, and the ledger seeded with a limit row equal to the key
     ledger = rl.AccountLedger( rl.ledger_path( demo ) )

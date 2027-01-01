@@ -288,6 +288,13 @@ KNOWN_DIVERGENT_MOUNTS = {
     "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin-mobile/reuse-review": {
         "cloud-gpu" : "2026-11-29 — the mobile app's vectors and librarian files live on the dev host (row 2d8cf252).",
     },
+    # ── planning-is-prompting's code-health data (row fe75146b) ──────────────
+    "/mnt/DATA01/include/www.deepily.ai/projects-data/planning-is-prompting/code-health": {
+        "cloud-gpu" : "2026-12-31 — its code health runs on the dev host; the VM has no job for it (row fe75146b).",
+    },
+    "/mnt/DATA01/include/www.deepily.ai/projects-data/planning-is-prompting/reuse-review": {
+        "cloud-gpu" : "2026-12-31 — its vectors and librarian files live on the dev host (row fe75146b).",
+    },
     # ── the VM DM relay's state (row 3529bce2) ──
     # The relay runs on the dev host and only the dev host's servers read its roster of VM seats.
     "/mnt/DATA01/include/www.deepily.ai/projects-data/lupin/vm-dm-relay": {
