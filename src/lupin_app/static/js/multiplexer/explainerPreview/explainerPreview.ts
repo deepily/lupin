@@ -136,7 +136,7 @@ export interface NotesView {
   claude_working : boolean;
 }
 
-/** The opening tab's fields: kind, label, and whether it holds several rows. */
+/** The title card of a scene file: heading, lines under it and topic sentence. */
 export interface TitleCard {
   heading : string;
   lines   : string[];
