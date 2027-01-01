@@ -11,10 +11,11 @@
     }
   },
   "title_card": {
-    "heading": "Your PR is a postmortem",
+    "heading": "Your PR is a postmortem:",
     "lines": [
       "Human attention before and after Lupin AF"
-    ]
+    ],
+    "topic": "We're here today, talking about how your PR has become a postmortem in the age of generative AI"
   },
   "closing_card": {
     "heading": "Humans moved from blocking every step, into planning and using"
@@ -842,11 +843,12 @@
       "quote": "Generative AI has changed software engineering almost beyond recognition.",
       "lines": [
         {
-          "text": "Generative AI has changed software engineering almost beyond recognition.",
+          "text": "Generative AI has changed software engineering beyond recognition.",
           "on": [
             "gen-ai"
           ],
-          "speaker": "Mr. Radio"
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
           "text": "Agents can now write the code, run the tests and review the result.",
@@ -856,11 +858,12 @@
           "speaker": "Mr. Radio"
         },
         {
-          "text": "Where should human attention go?",
+          "text": "If that's the case, then where does the human attention go?",
           "on": [
             "human-attention"
           ],
-          "speaker": "Maria"
+          "speaker": "Maria",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
           "text": "To answer it, let's look at the same work twice, before and after.",
@@ -885,11 +888,12 @@
       "quote": "The developer writes the code on a branch in dev.",
       "lines": [
         {
-          "text": "How did it work before?",
+          "text": "So, Mr. Radio, how did PRs work before?",
           "on": [
             "ticket"
           ],
-          "speaker": "Maria"
+          "speaker": "Maria",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
           "text": "Before Lupin AF, a ticket arrives, and a developer plans briefly, often in their head.",
@@ -907,11 +911,20 @@
           "speaker": "Mr. Radio"
         },
         {
-          "text": "Then they open a pull request, and they wait.",
+          "text": "Then they open a pull request and wait.",
           "on": [
             "open-pr"
           ],
-          "speaker": "Mr. Radio"
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
+        },
+        {
+          "text": "And sometimes, wait some more",
+          "on": [
+            "open-pr"
+          ],
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         }
       ]
     },
@@ -946,11 +959,12 @@
           "speaker": "Mr. Radio"
         },
         {
-          "text": "Where's the bottleneck?",
+          "text": "Where's the bottleneck in this scenario?",
           "on": [
             "gate"
           ],
-          "speaker": "Maria"
+          "speaker": "Maria",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
           "text": "The pull request is the gate, with work queued in front of it.",
@@ -1063,8 +1077,20 @@
           "speaker": "Mr. Radio"
         },
         {
-          "text": "It is spent on mechanics as much as on judgment, and there is a wait at every handoff.",
-          "speaker": "Mr. Radio"
+          "text": "And incessant polling while waiting, too.",
+          "on": [
+            "att-code",
+            "att-open",
+            "att-gate",
+            "att-test"
+          ],
+          "speaker": "Maria",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
+        },
+        {
+          "text": "It's spent on mechanics as much as on judgment, and there is a wait at every handoff.",
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         }
       ]
     },
@@ -1087,12 +1113,13 @@
       "quote": "Humans moved from blocking every step, into planning and using.",
       "lines": [
         {
-          "text": "After Lupin AF, humans move from blocking every step into planning and using.",
+          "text": "After Lupin AF, humans move from blocking multiple steps into the planning and using stages.",
           "on": [
             "developer",
             "tester"
           ],
-          "speaker": "Mr. Radio"
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
           "text": "Is the gate gone?",
@@ -1102,12 +1129,13 @@
           "speaker": "Maria"
         },
         {
-          "text": "No, it is in the same place, but a manager agent stands in it.",
+          "text": "No, it's in the same place, but a manager agent stands in it instead of the human operator.",
           "on": [
             "reviewer",
             "gate"
           ],
-          "speaker": "Mr. Radio"
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         }
       ]
     },
@@ -1340,18 +1368,20 @@
       "quote": "The chart draws all of that as one box",
       "lines": [
         {
-          "text": "Is cascade review really just one box?",
+          "text": "Is cascaded parallel review sounds complex, is it really just one box?",
           "on": [
             "open-box"
           ],
-          "speaker": "Maria"
+          "speaker": "Maria",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
-          "text": "No, that chart hides a great deal.",
+          "text": "No, that chart hides a great deal of detail.",
           "on": [
             "open-box"
           ],
-          "speaker": "Mr. Radio"
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
           "text": "Inside it, the plan is split into sections.",
@@ -1364,25 +1394,28 @@
           "speaker": "Mr. Radio"
         },
         {
-          "text": "Reviewers with different questions work on different sections at the same time.",
+          "text": "Reviewers with different lenses work on different sections at the same time.",
           "on": [
             "rev-1",
             "rev-2",
             "rev-3"
           ],
-          "speaker": "Mr. Radio"
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
-          "text": "Voting judges settle most of what they find, and only the strategic issues reach the operator.",
+          "text": "Voting by reviewers settles most of what they find, and only the strategic issues reach the operator.",
           "on": [
             "judges",
             "op-small"
           ],
-          "speaker": "Mr. Radio"
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
-          "text": "It has a video of its own, called How a cascaded plan review works.",
-          "speaker": "Mr. Radio"
+          "text": "It even has a video of its own, called \"How a cascaded plan review works\".",
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         }
       ]
     },
@@ -1410,11 +1443,12 @@
       "quote": "The smallest line carries the biggest change",
       "lines": [
         {
-          "text": "What's that small line for?",
+          "text": "What's that small line pointing back to the dev server?",
           "on": [
             "use-slot"
           ],
-          "speaker": "Maria"
+          "speaker": "Maria",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
           "text": "The smallest line on the chart carries the biggest change.",
@@ -1525,19 +1559,21 @@
       "quote": "The aim is to prove that with experiments.",
       "lines": [
         {
-          "text": "But is the code any better?",
+          "text": "But is the generated code any better?",
           "on": [
             "adversarial"
           ],
-          "speaker": "Maria"
+          "speaker": "Maria",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
-          "text": "The charts show where attention goes; on their own, they do not prove it.",
+          "text": "The charts only shows where attention goes; on their own, they do not prove it.",
           "on": [
             "adversarial",
             "yolo"
           ],
-          "speaker": "Mr. Radio"
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
           "text": "Our claim is that it is better: an adversarial plan and build beats a YOLO run any day of the week.",
@@ -1547,11 +1583,12 @@
           "speaker": "Mr. Radio"
         },
         {
-          "text": "We want to prove that with experiments.",
+          "text": "And we want to prove that with experiments.",
           "on": [
             "platform"
           ],
-          "speaker": "Mr. Radio"
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
           "text": "So Lupin is being ported to a new kernel that can run AGY and Jetski.",
@@ -1561,18 +1598,20 @@
           "speaker": "Mr. Radio"
         },
         {
-          "text": "When does it arrive?",
+          "text": "Sounds cool, when does it arrive?",
           "on": [
             "platform"
           ],
-          "speaker": "Maria"
+          "speaker": "Maria",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
-          "text": "RealSoonNow, which every software developer knows is a precise unit of time.",
+          "text": "RealSoonNow, which every software developer knows is an extremely precise unit of time.",
           "on": [
             "platform"
           ],
-          "speaker": "Mr. Radio"
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
           "text": "The experiment, the outcomes and the explainer videos, TBD.",
@@ -1581,7 +1620,10 @@
           ],
           "speaker": "Mr. Radio"
         }
-      ]
+      ],
+      "pause": 2.0,
+      "key_point": "Lupin AF kernel for AGY & Jetski, coming RealSoonNow!",
+      "key_point_by": "ricardo.felipe.ruiz@gmail.com"
     },
     {
       "name": "the-pr-is-a-postmortem",
@@ -1607,25 +1649,28 @@
       "quote": "The pull request survives as a record of what merged.",
       "lines": [
         {
-          "text": "A background check for duplicate code also runs off to the side, and it gets a video of its own.",
+          "text": "A quick note: background check for duplicate code also runs off to the side, and merits an explainer video of its own.",
           "on": [
             "reuse-check"
           ],
-          "speaker": "Mr. Radio"
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
-          "text": "Where did the pull request go?",
+          "text": "So where did the pull request go?",
           "on": [
             "record"
           ],
-          "speaker": "Maria"
+          "speaker": "Maria",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
-          "text": "The pull request is still there, off to the side too.",
+          "text": "The pull request is still there, off to the side.",
           "on": [
             "record"
           ],
-          "speaker": "Mr. Radio"
+          "speaker": "Mr. Radio",
+          "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
           "text": "The decision it used to carry is made earlier now, in the plan.",
