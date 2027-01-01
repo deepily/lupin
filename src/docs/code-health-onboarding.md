@@ -46,7 +46,7 @@ Read the `note:` lines it prints. They say what the index will read, and what wo
 ## What it does, in order
 
 1. Writes the settings: the repository in `external repos`, the doc-viewer pair, each per-repo setting, and a switch for each new job. Every job switch starts **off** unless you pass `--switches on`. The shadow-audit switch stays off even then, because the audit spends tokens; its settings copy lupin-mobile's budgets. The wiki-librarian job also stays off when the repository has no capability page.
-2. Writes the job registry rows, copied from lupin-mobile's with the names changed.
+2. Writes the job registry rows, copied from lupin-mobile's with the names changed. The vector refresh gets a start time no other row uses, between 10:00 and 23:00. The command refuses when none is free. It also adds the repository's `reuse vector set is stale` title to the self-closing titles, so that ticket needs no approval.
 3. Adds the compose mounts and the extra search root to both servers. It refuses when those mounts are not under the data folder this host's jobs write.
 4. Makes the host data folders, before any container recreate, so Docker does not create them owned by root.
 5. Seeds the token ledger and checks it for drift.
@@ -84,7 +84,7 @@ python -m lupin_mcp.code_health_offboard <name> --dry-run
 python -m lupin_mcp.code_health_offboard <name>
 ```
 
-It removes the keys and job switches from both settings files, the registry rows, the mounts in `docker-compose.yml` and the two git hook links. The doc-viewer entry goes only when the onboarding wrote it. On two hosts, run `--part settings` where Lupin is committed and `--part host --checkout <path>` where the repository is.
+It removes the keys and job switches from both settings files, the registry rows, the mounts in `docker-compose.yml` and the two git hook links. It removes the stale-set title too, unless another registered repository uses the same title. The doc-viewer entry goes only when the onboarding wrote it. On two hosts, run `--part settings` where Lupin is committed and `--part host --checkout <path>` where the repository is.
 
 It leaves three things to you, and prints each:
 

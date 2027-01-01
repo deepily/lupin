@@ -930,3 +930,129 @@ def test_a_dry_run_says_what_it_does_not_list_or_write( world, tmp_path ):
     out = _settings( lupin, tmp_path / "vm" / "demo", "--dry-run" )[ 1 ]
     assert "not listed: the content of the registry rows\n" in out and "EXTRA_ROOTS" not in out
     assert "already committed" not in out
+
+
+# ── the start time and the self-closing title ────────────────────────────────
+
+def _registry_rows( lupin ):
+    return job_registry.load_registry( str( lupin ) )[ "jobs" ]
+
+
+def _vector_cron( lupin ):
+    row = next( j for j in _registry_rows( lupin ) if j[ "job" ] == "vector-refresh-demo" )
+    return [ e[ "cron" ] for e in row[ "schedule" ] if "cron" in e ]
+
+
+def _add_row( lupin, cron ):
+    """Put a switched-off row of no repo in the scratch registry, firing on `cron`."""
+    path = lupin / job_registry.REGISTRY_FILE
+    doc  = json.loads( path.read_text() )
+    like = next( j for j in doc[ "jobs" ] if j[ "job" ] == "context-tick" )
+    doc[ "jobs" ].append( { **like, "job": f"extra-{len( doc[ 'jobs' ] )}", "enabled_key": "no such switch", "cron_managed": False, "schedule": [ { "cron": cron } ] } )
+    path.write_text( json.dumps( doc, indent=2 ) + "\n" )
+
+
+def _titles( lupin ):
+    return ini_io.read_value_from_disk( str( lupin / ob.INI_REL ), ob.TITLES_KEY ).split( ", " )
+
+
+def test_busy_times_holds_hourly_listed_and_weekly_rows_and_leaves_out_an_every_minute_row():
+    rows = [ { "schedule": [ { "cron": "30 10-11 * * *" }, { "after_boot_seconds": 1 } ] }, { "schedule": [ { "cron": "9,19 12 * * 1" } ] },
+             { "schedule": [ { "cron": "* * * * *" } ] }, {} ]
+    assert ob.busy_times( rows ) == { ( 10, 30 ), ( 11, 30 ), ( 12, 9 ), ( 12, 19 ) }
+
+
+@pytest.mark.parametrize( "cron, busy, moved", [
+    ( "17 11 * * *", set(),                          "17 11 * * *" ),      # a free template time is kept
+    ( "17 11 * * *", { ( 11, 17 ) },                 "27 11 * * *" ),
+    ( "57 11 * * 1", { ( 11, 57 ), ( 12, 7 ) },      "17 12 * * 1" ),      # the hour rolls over; the day fields stay
+    ( "17 3 * * *",  set(),                          "0 10 * * *" ),       # before the waking hours
+] )
+def test_move_to_free_time_takes_the_first_free_time_in_the_waking_hours( cron, busy, moved ):
+    row = { "job": "v", "schedule": [ { "cron": cron }, { "after_boot_seconds": 360 } ] }
+    ob.move_to_free_time( row, busy )
+    assert row[ "schedule" ] == [ { "cron": moved }, { "after_boot_seconds": 360 } ]
+
+
+@pytest.mark.parametrize( "schedule", [ [], [ { "cron": "17 10-12 * * *" } ], [ { "cron": "0,30 11 * * *" } ], [ { "cron": "1 11 * * *" }, { "cron": "2 11 * * *" } ] ] )
+def test_move_to_free_time_refuses_a_row_without_one_daily_time( schedule ):
+    with pytest.raises( ob.OnboardRefused, match="one cron entry" ): ob.move_to_free_time( { "job": "v", "schedule": schedule }, set() )
+
+
+def test_move_to_free_time_refuses_when_no_time_before_the_host_sleeps_is_free():
+    with pytest.raises( ob.OnboardRefused, match="before 23:00 is taken" ):
+        ob.move_to_free_time( { "job": "v", "schedule": [ { "cron": "47 22 * * *" } ] }, { ( 22, 47 ), ( 22, 57 ) } )
+
+
+def test_the_vector_refresh_starts_at_a_time_no_other_row_fires_at( world ):
+    lupin, _ = world
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_OK, out
+    others = [ j for j in _registry_rows( lupin ) if j[ "job" ] != "vector-refresh-demo" ]
+    minute, hour = _vector_cron( lupin )[ 0 ].split()[ :2 ]
+    assert ( int( hour ), int( minute ) ) not in ob.busy_times( others )
+
+
+def test_an_hourly_row_at_the_next_candidate_is_stepped_over( world ):
+    """An hourly row on the time the run would otherwise take makes it take another."""
+    lupin, _ = world
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--dry-run" ] )
+    assert rc == ob.EXIT_OK, out
+    first = _lines( out, "start time: vector-refresh-demo: cron " )[ 0 ]
+    minute, hour = first.split()[ :2 ]
+    _add_row( lupin, f"{minute} {int( hour ) - 1}-{hour} * * *" )
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_OK, out
+    assert _vector_cron( lupin )[ 0 ] != first
+
+
+def test_onboarding_is_refused_and_writes_nothing_when_no_start_time_is_free( world ):
+    lupin, _ = world
+    _add_row( lupin, "* 10-22 * * *" )                                        # every minute: left out
+    for minute in range( 7, 60, 10 ): _add_row( lupin, f"{minute} 10-22 * * *" )
+    before = _snapshot( lupin )
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_REFUSED and "is taken in" in out and _snapshot( lupin ) == before
+
+
+def test_the_stale_set_title_is_listed_once_with_the_repo_prefix( world ):
+    lupin, _ = world
+    before = _titles( lupin )
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_OK, out
+    assert _titles( lupin ) == before + [ "[DEMO] reuse vector set is stale" ]
+    assert "done: [DEMO] reuse vector set is stale is listed" in out
+
+
+def test_a_configured_prefix_names_the_title_and_one_already_listed_is_not_added_again( world ):
+    lupin, _ = world
+    before = _titles( lupin )
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--set", "filed title prefix=[UHW]" ] )
+    assert rc == ob.EXIT_OK, out
+    assert _titles( lupin ) == before
+
+
+@pytest.mark.parametrize( "old, new, extra, said", [
+    ( None, None, [ "--set", "filed title prefix=[A,B]" ], "holds a comma" ),
+    ( "task approval self-closing titles that mint queued", "task approval gone", [], "has no key" ),
+] )
+def test_a_title_that_cannot_be_listed_refuses_before_any_write( world, old, new, extra, said ):
+    lupin, _ = world
+    ini = lupin / ob.INI_REL
+    if old: ini.write_text( ini.read_text().replace( f"\n{old}", f"\n{new}" ) )
+    before = _snapshot( lupin )
+    rc, out = _onboard( lupin, list( ARGS ) + extra )
+    assert rc == ob.EXIT_REFUSED and said in out and _snapshot( lupin ) == before
+
+
+def test_the_dry_run_and_the_host_dry_run_show_the_start_time_and_the_title( world ):
+    lupin, demo = world
+    rc, out = _onboard( lupin, list( ARGS ) + [ "--dry-run" ] )
+    assert rc == ob.EXIT_OK, out
+    assert _lines( out, "self-closing title: " ) == [ "[DEMO] reuse vector set is stale" ]
+    planned = _lines( out, "start time: " )
+    assert len( planned ) == 1 and planned[ 0 ].startswith( "vector-refresh-demo: cron " )
+    assert _onboard( lupin )[ 0 ] == ob.EXIT_OK
+    rc, out = _host( lupin, demo, "--dry-run" )
+    assert rc == ob.EXIT_OK, out
+    assert _lines( out, "start time: " ) == planned and _lines( out, "self-closing title: " ) == [ "[DEMO] reuse vector set is stale" ]

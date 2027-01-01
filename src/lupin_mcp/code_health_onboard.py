@@ -23,7 +23,8 @@ It composes what exists. It checks every input before it writes anything, then w
   1. the INI and splainer keys: the repo in `external repos`, the doc-viewer pair, every per-repo kind, and a switch per new job.
      The shadow-audit keys copy lupin-mobile's budgets and are written switched off. So is the shadow-audit job's switch.
      The audit spends tokens, so a person switches it on after installing its cron line
-  2. the registry rows, copied from lupin-mobile's rows with the names changed, the shadow-audit row among them
+  2. the registry rows, copied from lupin-mobile's rows with the names changed, the shadow-audit row among them.
+     The vector refresh takes a time of day no other row starts at. Its stale-set ticket title joins the titles that mint queued
   3. the compose mounts and the extra search root, copied from lupin-mobile's lines in both servers
   4. the host data folders, made before any recreate so that Docker does not make them owned by root
   5. the Jev ledger, seeded through reuse_ledger_sync, then its drift check
@@ -52,9 +53,13 @@ import types
 from cosa.repo import code_health_settings as chs
 from cosa.repo.symindex import paths as sym_paths
 from cosa.repo.symindex import spec as sym_spec
+from cosa.repo.symindex import vector_status
 from cosa.repo.symindex.candidates.errors import CandidateError
 from cosa.repo.symindex.errors import DependencyMissing
+from cosa.rest import job_cron
 from cosa.rest import job_registry
+from cosa.rest import task_approval_settings
+from cosa.utils.csv_text import split_csv
 from cosa.utils.main_checkout import main_checkout_of
 from cosa.utils.pytest_collection_diagnosis import _strip_ansi
 from lupin_cli.claude_code.hooks.lib.heartbeat_hold import fleet_data_root
@@ -80,6 +85,10 @@ NAME_FORM       = re.compile( r"[a-z0-9][a-z0-9-]*" )
 REQUIRED        = { chs.JEV_LIMIT_KIND: "jev_token_limit", chs.CEILING_KIND: "ceiling", chs.OWNER_KIND: "owner", chs.MANAGER_KIND: "manager" }
 SHADOW_JOB      = "shadow-audit-"                                          # the prefix of the job whose switch is always written false
 LIBRARIAN_JOB   = "wiki-librarian-"                                        # written false by --part all when the wiki has no capability page
+RETIMED_JOB     = "vector-refresh-"                                        # the prefix of the job that gets a start time of its own
+START_STEP      = 10                                                       # minutes between the start times tried, from the template's
+WAKING_HOURS    = ( 10, 23 )                                               # the dev host is usually powered on from 10:00 to 23:00 local time
+TITLES_KEY      = task_approval_settings.INI_KEY_SELF_CLOSING_TITLES
 COPIED_KINDS    = ( chs.SHADOW_CEILING_KIND, chs.SHADOW_LIFETIME_KIND, chs.SHADOW_WEEKLY_KIND, chs.SHADOW_BUDGETS_KIND )   # copied from the template unless --set
 EXIT_OK         = 0
 EXIT_REFUSED    = 1
@@ -239,6 +248,66 @@ def new_rows( registry, name, checkout, owner, manager ):
         row[ "owner" ] = owner.lower()
         row[ "run" ][ "env" ][ new_var ] = manager
     return rows
+
+
+def busy_times( jobs ):
+    """
+    List the times of day at which the registry's cron lines fire.
+
+    Requires:
+        - jobs is a list of registry rows
+
+    Ensures:
+        - returns a set of ( hour, minute ) over every cron entry, hourly rows and switched-off rows among them
+        - the day fields are ignored, so a weekly row holds its time on every day
+        - a line that fires every minute is left out, because no start time could avoid it
+
+    Raises:
+        - ValueError for a cron line job_cron cannot parse
+    """
+    specs = [ job_cron.parse_cron( entry[ "cron" ] ) for job in jobs for entry in job.get( "schedule", [] ) if "cron" in entry ]
+    return { ( hour, minute ) for spec in specs if len( spec[ "minutes" ] ) < 60 for hour in spec[ "hours" ] for minute in spec[ "minutes" ] }
+
+
+def move_to_free_time( row, busy ):
+    """
+    Give a copied daily row a start time that no other row fires at.
+
+    Requires:
+        - row is a registry row whose one cron entry names one minute and one hour; busy is what busy_times returned
+
+    Ensures:
+        - the entry's minute and hour become the first time not in busy, trying the row's own and then every START_STEP minutes
+        - a tried time is inside WAKING_HOURS; one before them moves up to their first minute
+        - the entry's day fields and the row's other entries are unchanged
+
+    Raises:
+        - OnboardRefused naming the row when it has no such entry, or no tried time is free
+    """
+    crons = [ entry for entry in row[ "schedule" ] if "cron" in entry ]
+    spec  = job_cron.parse_cron( crons[ 0 ][ "cron" ] ) if len( crons ) == 1 else None
+    if spec is None or len( spec[ "minutes" ] ) != 1 or len( spec[ "hours" ] ) != 1: raise OnboardRefused( f"{row[ 'job' ]} needs one cron entry with one minute and one hour to be given a free start time" )
+    first, last = ( hour * 60 for hour in WAKING_HOURS )
+    for start in range( max( spec[ "hours" ][ 0 ] * 60 + spec[ "minutes" ][ 0 ], first ), last, START_STEP ):
+        hour, minute = divmod( start, 60 )
+        if ( hour, minute ) not in busy:
+            crons[ 0 ][ "cron" ] = " ".join( [ str( minute ), str( hour ), *crons[ 0 ][ "cron" ].split()[ 2: ] ] )
+            return
+    raise OnboardRefused( f"{row[ 'job' ]}: every start time tried before {WAKING_HOURS[ 1 ]}:00 is taken in {job_registry.REGISTRY_FILE}; free one there, then run this again" )
+
+
+def stale_set_title( name, read ):
+    """
+    Name the ticket the stale-vector check files for a repo.
+
+    Requires:
+        - read is a callable from a key to its text, "" for an absent key
+
+    Ensures:
+        - returns the repo's `filed title prefix`, or its name in capitals in brackets, then the stale-set subject
+    """
+    config = types.SimpleNamespace( get=lambda key, default="", silent=True: read( key ) )
+    return vector_status.stale_title( chs.filed_title_prefix( config, name ) )
 
 
 def compose_edit( text, name ):
@@ -458,6 +527,7 @@ def build_dry_run_report( p ):
         - part "host" lists each per-repo key and job switch as the committed INI holds it, since that part writes none
         - the other parts list each key with the value the INI will hold, marking a key already there as kept, then each
           job switch, each registry row and each mounted folder
+        - then the vector refresh's cron line as the row holds it, and the stale-set title that mints queued
         - part "host" says first that its keys and switches are already committed and that it writes none of them
         - the other parts say which of their writes are not listed
         - the last lines say whether the hooks are installed, then build_index_report's counts
@@ -469,6 +539,8 @@ def build_dry_run_report( p ):
     lines += [ f"key: {key} = {value}{'  (already there, kept)' if key in p.kept_keys else ''}" for key, value in p.values.items() ]
     lines += [ f"switch: {key} = {value}" for key, value in p.switches ]
     lines += [ f"registry row: {row[ 'job' ]}" for row in p.rows ]
+    lines += [ f"start time: {row[ 'job' ]}: cron {entry[ 'cron' ]}" for row in p.rows if row[ "job" ].startswith( RETIMED_JOB ) for entry in row[ "schedule" ] if "cron" in entry ]
+    lines.append( f"self-closing title: {p.title}" )
     lines += [ f"mounted folder: {folder}" for folder in p.folders ]
     if p.part == "all": lines.append( "not listed: the LUPIN_REUSE_REVIEW_EXTRA_ROOTS entry added to each server, and the content of the registry rows" )
     if p.part == "settings": lines.append( "not listed: the content of the registry rows" )
@@ -542,7 +614,7 @@ def plan_host( root, args, run ):
     return types.SimpleNamespace(
         values={ key: read( key ) for key in keys }, kept_keys=set(), switches=[ ( row[ "enabled_key" ], read( row[ "enabled_key" ] ) ) for row in rows ], rows=rows, read=read,
         name=name, part="host", wants_hooks=args.wants_hooks, checkout=checkout, root=root, ini=ini, folders=[], data_root=str( data_root ),
-        compose_text=None, notes=checkout_notes( name, checkout, read, librarian_on ),
+        title=stale_set_title( name, read ), compose_text=None, notes=checkout_notes( name, checkout, read, librarian_on ),
         jev_limit=int( read( chs.repo_key( name, chs.JEV_LIMIT_KIND ) ) ), ledger=str( rl.ledger_path( checkout ) ),
         hooks=[ "bash", os.path.join( root, HOOKS_REL ), "--target", checkout, "--chain-dir", chain ],
     )
@@ -561,6 +633,8 @@ def plan( root, args, run ):
           the ledger path, the hook command and the notes (empty for part "settings")
         - values holds each key with the value the INI will hold, `external repos` among them when the run changes it; kept_keys
           names the keys that are already there
+        - the vector-refresh row starts at a time of day that no row of the planned registry fires at
+        - title is the repo's stale-set ticket title, and titles_text the self-closing list with it, or None when it is listed
         - with part "all": the voice check has exited 0; root is a main checkout holding both chain scripts; the checkout is a main checkout named name
         - with part "settings": the checkout is an absolute path whose folder is named name, which need not exist on this host; no command
           is run, and the compose text is None and the folders empty, so the compose file is not edited
@@ -592,6 +666,9 @@ def plan( root, args, run ):
     if taken or name in chs.registry_repo_names( registry ): raise OnboardRefused( f"{name} is already onboarded or half onboarded: {', '.join( taken ) or 'it has registry rows'}" )
     rows = new_rows( registry, name, checkout, args.owner, args.manager )
     with open( os.path.join( root, job_registry.REGISTRY_FILE ), encoding="utf-8" ) as handle: raw = json.load( handle )      # the file as written, not the checked shape
+    busy = busy_times( raw[ "jobs" ] + [ row for row in rows if not row[ "job" ].startswith( RETIMED_JOB ) ] )
+    for row in rows:
+        if row[ "job" ].startswith( RETIMED_JOB ): move_to_free_time( row, busy )
     at   = max( i for i, job in enumerate( raw[ "jobs" ] ) if chs.repo_of( job ) == TEMPLATE ) + 1
     raw[ "jobs" ][ at:at ] = rows
     compose_text, folders = None, []
@@ -622,7 +699,12 @@ def plan( root, args, run ):
     repos      = [ r.strip() for r in ( ini_io.read_value_from_disk( ini, REPOS_KEY ) or "" ).split( "," ) if r.strip() ]
     repos_text = ", ".join( repos + [ name ] ) if name not in repos else None
     ini_pairs  = keep( ini )
-    ini_keys   = [ anchors[ "ini" ], anchors[ "ini_switch" ] ] + ( [ REPOS_KEY ] if repos_text is not None else [ ] ) + [ key for key, _ in ini_pairs + switches ]
+    title      = stale_set_title( name, planned )
+    if "," in title: raise OnboardRefused( f"{chs.repo_key( name, chs.TITLE_KIND )} holds a comma, so its stale-set title cannot be listed in {TITLES_KEY!r}" )
+    titles     = ini_io.read_value_from_disk( ini, TITLES_KEY )
+    if titles is None: raise OnboardRefused( f"{INI_REL} has no key {TITLES_KEY!r}, so the stale-set title of {name} cannot be listed" )
+    titles_text = None if title in split_csv( titles ) else ", ".join( split_csv( titles ) + [ title ] )
+    ini_keys   = [ anchors[ "ini" ], anchors[ "ini_switch" ] ] + ( [ REPOS_KEY ] if repos_text is not None else [ ] ) + [ TITLES_KEY ] + [ key for key, _ in ini_pairs + switches ]
     splainer_keys = [ anchors[ "splainer" ], anchors[ "splainer_switch" ] ] + [ key for key, _ in splainer_pairs + switches ]
     for path, key in [ ( ini, key ) for key in ini_keys ] + [ ( splainer, key ) for key in splainer_keys ]:
         try:
@@ -640,7 +722,7 @@ def plan( root, args, run ):
         kept_keys=kept_keys, switches=switches, read=planned,
         name=name, part=args.part, wants_hooks=args.wants_hooks, checkout=checkout, root=root, ini=ini, splainer=splainer, compose=compose, values=shown, rows=rows, folders=folders,
         notes=notes,
-        repos_text=repos_text, ini_pairs=ini_pairs, splainer_pairs=splainer_pairs,
+        title=title, titles_text=titles_text, repos_text=repos_text, ini_pairs=ini_pairs, splainer_pairs=splainer_pairs,
         ini_switches=switches, splainer_switches=[ ( key, SWITCH_TEXT.format( job=key.split()[ 2 ], value=value ) ) for key, value in switches ],
         anchors=anchors, registry_text=registry_text, compose_text=compose_text,
         jev_limit=int( values[ chs.repo_key( name, chs.JEV_LIMIT_KIND ) ] ), ledger=str( rl.ledger_path( checkout ) ), data_root=str( fleet_data_root( checkout ) ),
@@ -698,18 +780,20 @@ def apply_settings( p, out ):
         - p is what plan returned; out is a text stream
 
     Ensures:
-        - every key, switch and row is written; the compose file is written only when p.compose_text is not None
+        - every key, switch and row is written, and the stale-set title is listed; the compose file is written only when p.compose_text is not None
 
     Raises:
         - whatever a write raises
     """
     if p.repos_text is not None: ini_io.write_text_to_disk( p.ini, REPOS_KEY, p.repos_text )
+    if p.titles_text is not None: ini_io.write_text_to_disk( p.ini, TITLES_KEY, p.titles_text )
     write_pairs( p.ini, p.ini_pairs, p.anchors[ "ini" ] )
     write_pairs( p.splainer, p.splainer_pairs, p.anchors[ "splainer" ] )
     write_pairs( p.ini, p.ini_switches, p.anchors[ "ini_switch" ] )
     write_pairs( p.splainer, p.splainer_switches, p.anchors[ "splainer_switch" ] )
     out.write( f"done: keys in {INI_REL} and {SPLAINER_REL}\n" )
     out.write( f"done: job switches {', '.join( f'{key} = {value}' for key, value in p.ini_switches )}\n" )
+    out.write( f"done: {p.title} is listed in {TITLES_KEY!r}\n" )
     write_atomically( os.path.join( p.root, job_registry.REGISTRY_FILE ), p.registry_text )
     out.write( f"done: {len( p.rows )} registry rows ({', '.join( row[ 'job' ] for row in p.rows )})\n" )
     if p.compose_text is not None:

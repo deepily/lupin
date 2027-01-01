@@ -4,7 +4,8 @@ Take a repository off the code-health services: the undo of lupin_mcp.code_healt
     python -m lupin_mcp.code_health_offboard <name> [--part all|settings|host] [--checkout <path>] [--dry-run]
 
 --part settings runs where Lupin is committed. It removes the repo's keys and job switches from both INI files, its
-registry rows, and its mounts and search root in docker-compose.yml. The doc-viewer entry (`external repos`, `path`,
+registry rows, and its mounts and search root in docker-compose.yml.
+Its stale-set ticket title leaves the self-closing list unless another registered repo has the same title. The doc-viewer entry (`external repos`, `path`,
 `allowed prefixes`) goes only when the splainer says the onboarding wrote it.
 --part host runs where the checkout lives. It removes the two git hook links and nothing else.
 --part all, the default, does both. A half-onboarded repo is cleaned the same way.
@@ -91,7 +92,8 @@ def plan_settings( root, name ):
 
     Ensures:
         - returns a namespace: the INI and splainer keys present, the new `external repos` text or None, the registry text and
-          removed rows or None, the compose text or None, the cron tags of the removed rows, and whether the doc viewer entry stays
+          removed rows or None, the compose text or None,
+          the self-closing list without the repo's title or None, the cron tags of the removed rows, and whether the doc viewer entry stays
         - the switch keys are those of the repo's rows and of the rows an onboarding copies, so a half-removed repo is finished
 
     Raises:
@@ -107,6 +109,10 @@ def plan_settings( root, name ):
     keys  = [ chs.repo_key( name, kind ) for kind in chs.PER_REPO_KINDS ] + [ f"cron job {job} enabled" for job in sorted( jobs ) ] + ( pair if ours else [] )
     held  = lambda path: [ key for key in keys if ini_io.read_value_from_disk( path, key ) is not None ]
     repos = split_csv( ini_io.read_value_from_disk( ini, ob.REPOS_KEY ) or "" )
+    read  = lambda key: ini_io.read_value_from_disk( ini, key ) or ""
+    title = ob.stale_set_title( name, read )                                                      # read before the keys go
+    shared = any( ob.stale_set_title( other, read ) == title for other in { chs.DEFAULT_REPO, *chs.registry_repo_names( raw ) } - { name } )
+    titles = split_csv( read( ob.TITLES_KEY ) )
     registry_text = None
     if rows:
         raw[ "jobs" ] = [ job for job in raw[ "jobs" ] if chs.repo_of( job ) != name ]
@@ -116,10 +122,11 @@ def plan_settings( root, name ):
     p = types.SimpleNamespace(
         ini=ini, splainer=splainer, compose=compose, root=root, ini_keys=held( ini ), splainer_keys=held( splainer ),
         repos_text=", ".join( repo for repo in repos if repo != name ) if ours and name in repos else None,
+        titles_text=", ".join( t for t in titles if t != title ) if title in titles and not shared else None,
         registry_text=registry_text, rows=[ job[ "job" ] for job in rows ], compose_text=after if after != before else None,
         tags=[ job[ "cron_tag" ] for job in rows if job.get( "cron_tag" ) ], viewer_stays=not ours and name in repos,
     )
-    if not ( p.ini_keys or p.splainer_keys or p.rows or p.compose_text is not None or p.repos_text is not None ):
+    if not ( p.ini_keys or p.splainer_keys or p.rows or p.compose_text is not None or p.repos_text is not None or p.titles_text is not None ):
         raise ob.OnboardRefused( f"{name} has no code-health key, registry row or compose mount in {root}, so there is nothing to remove" )
     return p
 
@@ -132,13 +139,14 @@ def apply_settings( p, out ):
         - p is what plan_settings returned; out is a text stream
 
     Ensures:
-        - the keys, switches, `external repos` entry, rows and compose lines of the plan are gone
+        - the keys, switches, `external repos` entry, self-closing title, rows and compose lines of the plan are gone
         - a registry the cron generator refuses is put back as it was before the error is raised
 
     Raises:
         - whatever a write raises
     """
     if p.repos_text is not None: ini_io.write_text_to_disk( p.ini, ob.REPOS_KEY, p.repos_text )
+    if p.titles_text is not None: ini_io.write_text_to_disk( p.ini, ob.TITLES_KEY, p.titles_text )
     for rel, path, keys in ( ( ob.INI_REL, p.ini, p.ini_keys ), ( ob.SPLAINER_REL, p.splainer, p.splainer_keys ) ):
         out.write( f"done: {ini_io.remove_keys_from_disk( path, keys )} lines removed from {rel}\n" )
     if p.registry_text is not None:
@@ -231,7 +239,7 @@ def main( argv=None, root=None, run=None, out=None ):
         out.write( f"REFUSED, nothing was written: {e}\n" )
         return ob.EXIT_REFUSED
     if args.dry_run:
-        if p is not None: out.write( f"dry run for {name}: {len( p.ini_keys )} INI lines, {len( p.splainer_keys )} splainer lines, {len( p.rows )} registry rows, compose {'edited' if p.compose_text is not None else 'unchanged'}\n" )
+        if p is not None: out.write( f"dry run for {name}: {len( p.ini_keys )} INI lines, {len( p.splainer_keys )} splainer lines, {len( p.rows )} registry rows, self-closing title {'removed' if p.titles_text is not None else 'unchanged'}, compose {'edited' if p.compose_text is not None else 'unchanged'}\n" )
         if args.part != "settings": out.write( f"dry run for {name}: hooks of {checkout} {'would be removed' if here else 'skipped, the checkout is not here'}\n" )
         out.write( "nothing was written\n" )
         return ob.EXIT_OK
