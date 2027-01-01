@@ -774,7 +774,8 @@ def _build_demo_narration( command, args_dict, user_id, user_email, session_id, 
         from cosa.agents.process_explainer.run_folder import SCENES_NAME
         if directory.name != explainer or not ( directory / SCENES_NAME ).is_file():
             raise ValueError( f"{folder!r} is not the folder of the process explainer run {explainer!r}" )
-        options = { "needs": ( SCENES_NAME, ), "spoken_fn": narrate.spoken_text, "note_fn": narrate.copy_back_note }
+        options = { "needs": ( SCENES_NAME, ), "spoken_fn": narrate.spoken_text, "note_fn": narrate.copy_back_note,
+                    "ended_fn": functools.partial( narrate.note_job_ended, directory ) }
     job = DemoNarrationJob(
         folder     = folder,
         row_id     = row_id,

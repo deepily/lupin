@@ -65,7 +65,7 @@ class Joined:
         self.after  = None
         self.asked  = 0
 
-    def __call__( self, scenes, voice, output, on_voiced, on_progress, should_stop ):
+    def __call__( self, scenes, voice, output, on_voiced, on_progress, should_stop, on_joining=None ):
         self.asked += 1
         sentences = [ " ".join( line[ "text" ].split() ) for scene in scenes[ "scenes" ] for line in scene[ "lines" ] ]
         for index, text in enumerate( sentences ):
@@ -352,21 +352,21 @@ def test_the_job_card_says_where_the_run_is( narration ):
     words = [ ( message, kwargs[ "priority" ] ) for message, kwargs in narration.cards ]
     assert words == [ ( "Narrating the demo video.", "low" ), ( "Voiced sentence 1 of 3; 0 came from saved clips.", "low" ),
                       ( "Voiced sentence 2 of 3; 0 came from saved clips.", "low" ), ( "Voiced sentence 3 of 3; 0 came from saved clips.", "low" ),
-                      ( "Drawing scene 1 of 2, 75 percent.", "low" ), ( "Drawing scene 2 of 2, 100 percent. The joining follows.", "low" ), ( "The narrated demo video is ready.", "low" ) ]
+                      ( "1 of 2 scenes drawn, 75 percent.", "low" ), ( "2 of 2 scenes drawn, 100 percent. The joining follows.", "low" ), ( "The narrated demo video is ready.", "low" ) ]
 
 
 def test_the_drawing_lines_share_one_progress_group_so_the_card_updates_one_line_in_place( narration ):
     build().do_all()
-    groups = [ kwargs.get( "progress_group_id" ) for message, kwargs in narration.cards if message.startswith( "Drawing scene" ) ]
+    groups = [ kwargs.get( "progress_group_id" ) for message, kwargs in narration.cards if "scenes drawn" in message ]
     assert len( groups ) == 2 and groups[ 0 ] is not None and groups[ 0 ] == groups[ 1 ] and groups[ 0 ].startswith( "pg-" )
-    others = [ kwargs for message, kwargs in narration.cards if not message.startswith( ( "Drawing scene", "Voiced sentence" ) ) ]
+    others = [ kwargs for message, kwargs in narration.cards if not ( "scenes drawn" in message or message.startswith( "Voiced sentence" ) ) ]
     assert others and all( "progress_group_id" not in kwargs for kwargs in others )
 
 
 def test_the_voicing_lines_share_one_progress_group_of_their_own( narration ):
     build().do_all()
     voiced  = [ kwargs.get( "progress_group_id" ) for message, kwargs in narration.cards if message.startswith( "Voiced sentence" ) ]
-    drawing = { kwargs.get( "progress_group_id" ) for message, kwargs in narration.cards if message.startswith( "Drawing scene" ) }
+    drawing = { kwargs.get( "progress_group_id" ) for message, kwargs in narration.cards if "scenes drawn" in message }
     assert len( voiced ) == 3 and len( set( voiced ) ) == 1 and str( voiced[ 0 ] ).startswith( "pg-" )
     assert voiced[ 0 ] not in drawing
 
@@ -440,7 +440,7 @@ def test_a_failure_gives_the_run_back_with_its_reason( narration ):
 
 def test_a_claim_taken_when_the_run_asks_whether_to_stop_ends_it_before_anything_more_is_done( narration, monkeypatch ):
     marker = narration.run / folders.MARKER_NAME
-    def only_asks( scenes, voice, output, on_voiced, on_progress, should_stop ):
+    def only_asks( scenes, voice, output, on_voiced, on_progress, should_stop, on_joining=None ):
         marker.write_text( "px-other" )
         return should_stop()
     monkeypatch.setattr( narrate, "make_video", only_asks )
@@ -451,7 +451,7 @@ def test_a_claim_taken_when_the_run_asks_whether_to_stop_ends_it_before_anything
 
 def test_a_failure_after_the_claim_was_taken_leaves_the_run_to_its_new_holder( narration, monkeypatch ):
     marker = narration.run / folders.MARKER_NAME
-    def loses_then_fails( scenes, voice, output, on_voiced, on_progress, should_stop ):
+    def loses_then_fails( scenes, voice, output, on_voiced, on_progress, should_stop, on_joining=None ):
         marker.write_text( "px-other" )
         raise OSError( "disk full" )
     monkeypatch.setattr( narrate, "make_video", loses_then_fails )

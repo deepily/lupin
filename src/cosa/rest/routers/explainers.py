@@ -5,6 +5,7 @@ A run is named by its own demo id. Every door here takes an admin's login, becau
 words and later buys their speech. A run id that names no readable run gets one answer, whatever was wrong with it.
 """
 
+import asyncio
 from typing import Annotated, Dict, List, Optional
 from uuid import uuid4
 
@@ -17,6 +18,7 @@ from cosa.agents.process_explainer import edits as editing
 from cosa.agents.process_explainer import narrate as narrating
 from cosa.agents.process_explainer import notes as chart_notes
 from cosa.agents.process_explainer import player
+from cosa.agents.process_explainer import progress as steps
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.agents.process_explainer import typed
 from cosa.agents.process_explainer.voices import narrator_of
@@ -24,7 +26,9 @@ from cosa.rest import agentic_job_factory as factory
 from cosa.rest.auth_middleware import require_admin
 from cosa.rest.routers.approved_jobs import _refuse
 from cosa.rest.routers.v2_ask import get_ask_flow
+from cosa.config.configuration_manager import ConfigurationManager
 from cosa.utils.file_hash import file_sha256
+from lupin_cli.claude_code.hooks.lib.session_bridge import canonical_persona_key, find_active_voice_persona_sessions, find_session_by_id
 from lupin_mcp.demo_video.demo_script import ScriptError
 
 router  = APIRouter( prefix="/api/explainers", tags=[ "explainers" ] )
@@ -34,7 +38,45 @@ NARRATE_COMMAND = "agent router go to demo narration"   # the narrate run is the
 # How long a redraw's claim stays live while its job waits in the queue, on top of the ordinary stale age. A job that
 # runs renews it at once. A job removed from the queue before it ran leaves the run held until this runs out; the
 # refusal names that job meanwhile.
-QUEUE_WAIT_SECONDS = 2 * 60 * 60
+QUEUE_WAIT_SECONDS = steps.QUEUE_WAIT_SECONDS
+
+
+PICKUP_KEY        = "process explainer pickup persona"   # the seat told when a Submit leaves something for Claude
+PICKUP_SESSION_ID = "explainer-viewer"
+PICKUP_PERSONA    = "explainer viewer"
+
+
+def tell_the_seat( run_id, notes_sent, additions ):
+    """
+    Send the pickup seat a direct message about what a Submit left for Claude.
+
+    Requires:
+        - the caller is not on the server's event loop
+        - notes_sent says whether chart notes were saved, and additions counts the sentences asked into the document
+
+    Ensures:
+        - returns True once the message is stored and queued for the seat, which is not proof it was read
+        - returns False, never raising, when no seat is configured or live, or the send fails; the reason is printed
+    """
+    try:
+        wanted = ConfigurationManager( env_var_name="LUPIN_CONFIG_MGR_CLI_ARGS" ).get( PICKUP_KEY, default="" ).strip()
+        if not wanted: return False
+        key   = canonical_persona_key( wanted )
+        found = [ session_id for _, session_id, persona in find_active_voice_persona_sessions() if canonical_persona_key( persona.get( "name" ) ) == key ]
+        if not found:
+            print( f"[explainers] nobody told about run {run_id}: no live session of {wanted}" )
+            return False
+        bridge = find_session_by_id( found[ 0 ], check_pid=False )
+        from cosa.rest.routers import dm
+        from cosa.rest.routers.notifications import get_notification_queue
+        what = ( [ "notes about its charts (notes.json)" ] if notes_sent else [] ) + ( [ f"{additions} sentences to add to the document (additions.json)" ] if additions else [] )
+        text = f"Rick pressed Submit on explainer run {run_id} and left {' and '.join( what )}. Please pick it up with the process explainer skill."
+        body = dm.DmSendRequest( sender_session_id=PICKUP_SESSION_ID, sender_persona=PICKUP_PERSONA, sender_project="lupin", recipient_session_id=found[ 0 ], body=text )
+        asyncio.run( dm._run_dm_send( body, bridge[ "user_id" ], get_notification_queue() ) )
+    except Exception as failure:   # the words are already saved, so no failure here may fail the Submit
+        print( f"[explainers] nobody told about run {run_id}: {failure!r}" )
+        return False
+    return True
 
 
 class SceneWords( BaseModel ):
@@ -327,8 +369,9 @@ def _read_additions( body ):
 @router.post(
     "/submit",
     summary     = "Save every scene's order, words, settings and note at once",
-    description = "Saves the scenes in the order sent, without the dropped ones. Edits alone queue a new preview of the same run. "
-                  "With a note, or a sentence to add to the document, the edits are saved and the skill's session answers. "
+    description = "Saves the scenes in the order sent, without the dropped ones, and queues a new preview of the same run. "
+                  "With a chart note, the edits are saved and no preview starts until Claude has answered. Sentences to add to "
+                  "the document go to Claude beside the preview. "
                   "Refused, with no file changed, while another job holds the run. Auth: Bearer JWT of an admin."
 )
 def submit_explainer(
@@ -344,10 +387,13 @@ def submit_explainer(
         - explainer_run has refused a non-admin and every bad id, before the body is read
 
     Ensures:
-        - with a note or an addition, returns { job_id: None, status: "notes_sent", queue_position: None } after saving
-          the edits, when there are any, and notes.json
+        - with a note, returns { job_id: None, status: "notes_sent", queue_position: None, told_claude } after saving the
+          edits, when there are any, and notes.json with the notes and any additions
         - otherwise returns { job_id, status, queue_position } for a new preview job, also with no edit when the run has
-          no preview of its saved words
+          no preview of its saved words or sentences are asked into the document
+        - additions beside a preview are saved in additions.json and reported as told_claude; they are also saved, and the
+          seat told, when the queue does not take the job
+        - told_claude says whether tell_the_seat sent its message, which never fails the Submit
         - 409 busy, changed as Redraw gives them; 409 notes_sent when notes were already sent for this run; 409
           nothing_to_send for no edit, note or addition over a current preview; 422 words_refused with refusals
         - every refusal above changes no file
@@ -357,7 +403,7 @@ def submit_explainer(
     holder = folders.claim_holder( directory )
     if holder is not None: raise busy_refusal( holder, again="Submit" )
     if file_sha256( directory / runs.SCENES_NAME ) != body.scenes_sha256: raise _refuse( 409, "changed", editing.NOT_AS_SHOWN )
-    if chart_notes.read_notes( directory ) is not None:
+    if chart_notes.read_chart_notes( directory ) is not None:
         raise _refuse( 409, "notes_sent", "Notes were already sent for this run, so nothing was saved. Wait for the new preview they bring." )
     edited = _apply_page( scenes, body, user, repos )
     try:
@@ -366,9 +412,10 @@ def submit_explainer(
         raise _refuse( 409, "changed", str( error ) )
     words = editing.list_typed( scenes, edited, user[ "email" ] )
     texts = { scene.name: scene.note.strip() for scene in body.scenes }
-    if not any( texts.values() ) and not additions:
-        if edited == scenes and run.get( "times" ): raise _refuse( 409, "nothing_to_send", "Nothing has changed since this preview was drawn." )
-        return _queue_preview( directory, run, edited, user, flow, button="Submit", words=words )
+    if not any( texts.values() ):
+        if edited == scenes and run.get( "times" ) and not run.get( "checks_pending" ) and not additions: raise _refuse( 409, "nothing_to_send", "Nothing has changed since this preview was drawn." )
+        if not additions: return _queue_preview( directory, run, edited, user, flow, button="Submit", words=words )
+        return _queue_with_additions( directory, run, edited, user, flow, words, additions )
     owner = f"submit-{uuid4().hex[ :8 ]}"
     if not folders.claim_narration( directory, owner ): raise busy_refusal( folders.claim_holder( directory ) or "", again="Submit" )
     try:
@@ -377,7 +424,32 @@ def submit_explainer(
         chart_notes.save_notes( directory, [ scene[ "name" ] for scene in edited[ "scenes" ] ], texts, additions )
     finally:
         folders.release_narration( directory, owner )
-    return { "job_id": None, "status": "notes_sent", "queue_position": None }
+    return { "job_id": None, "status": "notes_sent", "queue_position": None, "told_claude": tell_the_seat( run[ "run_id" ], True, len( additions ) ) }
+
+
+def _queue_with_additions( directory, run, edited, user, flow, words, additions ):
+    """
+    Queue the preview of a Submit with sentences for the document, and hand those to Claude.
+
+    Requires:
+        - as _queue_preview, with additions as _read_additions gives them, not empty
+
+    Ensures:
+        - returns _queue_preview's answer with told_claude added
+        - the additions are saved and the seat told also when the words were saved but the queue did not take the job
+
+    Raises:
+        - HTTPException as _queue_preview raises it; for every code but queue_failed nothing was written
+    """
+    def hand_over():
+        chart_notes.save_additions( directory, additions )
+        return tell_the_seat( run[ "run_id" ], False, len( additions ) )
+    try:
+        reply = _queue_preview( directory, run, edited, user, flow, button="Submit", words=words )
+    except HTTPException as refusal:
+        if refusal.detail[ "code" ] == "queue_failed": hand_over()
+        raise
+    return { **reply, "told_claude": hand_over() }
 
 
 @router.post(
@@ -490,12 +562,13 @@ def relisten_explainer(
     if not folders.claim_narration( directory, job.id_hash ): raise busy_refusal( folders.claim_holder( directory ) or "", again="Re-listen" )
     try:
         runs.save_words( directory, edited, job.id_hash, queued=False )   # the stage stays ready until the job starts
+        runs.update_run( directory, stopped_because=None, **steps.queue_work( steps.RELISTEN ) )
     finally:
         folders.release_narration( directory, job.id_hash )
     result = flow.submit( job=job, user_id=user[ "uid" ], user_email=user[ "email" ], session_id=session_id, websocket_id=session_id, speak=False )
     if result.get( "status" ) != "waiting" or not result.get( "job_id" ):
         print( f"[explainers] relisten {run[ 'run_id' ]} not queued: {result.get( 'status' )!r} {result.get( 'error' )}" )
-        runs.update_run( directory, stage=runs.FAILED, stopped_because="the new narration could not be queued" )
+        runs.update_run( directory, stage=runs.FAILED, stopped_because="the new narration could not be queued", progress=None )
         raise _refuse( 502, "queue_failed", "The pauses were saved, but the narration could not be queued. Press Hear the new pause again." )
     return { "job_id": result[ "job_id" ], "status": result[ "status" ], "queue_position": result.get( "queue_position" ) }
 
@@ -603,6 +676,7 @@ def narrate_explainer(
     if not folders.claim_narration( directory, job.id_hash ): raise busy_refusal( folders.claim_holder( directory ) or "", again="Narrate" )
     try:
         runs.pin_approved( directory, repos )
+        runs.update_run( directory, stopped_because=None, **steps.queue_work( steps.NARRATION ) )
     except ( ValueError, ScriptError ) as error:
         raise _refuse( 409, "not_pinned", f"The drawing could not be pinned, so nothing was narrated or bought. {error}" )
     finally:
@@ -610,5 +684,6 @@ def narrate_explainer(
     result = flow.submit( job=job, user_id=user[ "uid" ], user_email=user[ "email" ], session_id=session_id, websocket_id=session_id, speak=False )
     if result.get( "status" ) != "waiting" or not result.get( "job_id" ):
         print( f"[explainers] narrate {run[ 'run_id' ]} not queued: {result.get( 'status' )!r} {result.get( 'error' )}" )
+        runs.update_run( directory, progress=None )
         raise _refuse( 502, "queue_failed", "The narration could not be queued. Nothing was bought; press Narrate again." )
     return { "job_id": result[ "job_id" ], "status": result[ "status" ], "queue_position": result.get( "queue_position" ) }

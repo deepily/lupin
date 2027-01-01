@@ -13,6 +13,7 @@ import uuid
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.podcast_generator.state import ScriptSegment
 from cosa.agents.podcast_generator.tts_client import PodcastTTSClient
+from cosa.agents.process_explainer import progress as steps
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.agents.process_explainer.job import ClaimLost
 from cosa.agents.process_explainer.scenes import load_scenes
@@ -122,6 +123,24 @@ def copy_back_note( directory ):
              f"{COPY_BACK_COMMAND.format( run_id=run[ 'run_id' ] )}" )
 
 
+def note_job_ended( directory, failure ):
+    """
+    Clear the waiting step of a narration job that ended before it voiced anything.
+
+    Requires:
+        - directory is the run's folder, and failure is what ended the job, or None
+
+    Ensures:
+        - a run.json still saying waiting loses its progress, and gains stopped_because when there is a failure
+        - nothing is written while a job holds the folder, or when the narration itself already recorded a step
+    """
+    run = load_json_dict( directory / runs.RUN_NAME, default=None )
+    if run is None or folders.is_narrating( directory ): return
+    if ( run.get( "progress" ) or {} ).get( "step" ) != steps.WAITING: return
+    because = {} if failure is None else { "stopped_because": f"the narration failed: {failure}" }
+    runs.update_run( directory, progress=None, **because )
+
+
 def make_compose( job, directory, voice=None, make=None, repos=None, saved_only=False ):
     """
     Build the compose function that an explainer's narration job runs.
@@ -139,6 +158,7 @@ def make_compose( job, directory, voice=None, make=None, repos=None, saved_only=
         - a finished video's own sentence times go to run.json as narrated_times and narrated_title_seconds
         - the claim is renewed after the checks, after each sentence, after the drawing and after the joining
         - a run whose claim another took stops before the next sentence, notes that in run.json and leaves the other claim
+        - each step is also written to run.json's progress in the card's words, and cleared when the function ends
         - progress goes on the job's card at low priority; the voicing lines share one progress group and the drawing's lines another, so each updates one line in place
         - the drawing's line carries a percentage
 
@@ -154,6 +174,11 @@ def make_compose( job, directory, voice=None, make=None, repos=None, saved_only=
 
         voicing = f"pg-{uuid.uuid4().hex[ :8 ]}"
         drawing = f"pg-{uuid.uuid4().hex[ :8 ]}"
+
+        kind = steps.RELISTEN if saved_only else steps.NARRATION
+
+        def record( step, message, n=None, of=None ):
+            runs.update_run( directory, progress=steps.describe_step( kind, step, message, n, of ) )
 
         def tell( message, group=None ):
             asyncio.run_coroutine_threadsafe( job._notify( message, "low", progress_group_id=group ), job.loop ).result()
@@ -176,14 +201,23 @@ def make_compose( job, directory, voice=None, make=None, repos=None, saved_only=
         runs.update_run( directory, job_id=owner, stage=runs.RELISTENING if saved_only else runs.NARRATING, stopped_because=None, claim_lost=None )
         client   = NoBuyClient( PodcastTTSClient() ) if saved_only and voice is None else None
         counting = _CountingVoice( voice if voice is not None else SavedVoice( client or PodcastTTSClient() ) )
+        record( steps.SPEECH, "Making the speech." )
 
         def on_voiced( sentence, count ):
             hold()
-            tell( f"Voiced sentence {sentence} of {count}; {counting.saved} came from saved clips.", voicing )
+            message = f"Voiced sentence {sentence} of {count}; {counting.saved} came from saved clips."
+            record( steps.SPEECH, message, sentence, count )
+            tell( message, voicing )
 
-        def on_progress( scene, scene_count, frame, frames ):
+        def on_progress( done, scene_count, frame, frames ):
             hold()
-            tell( f"Drawing scene {scene} of {scene_count}, {round( 100 * frame / frames )} percent." + ( " The joining follows." if scene == scene_count else "" ), drawing )
+            message = f"{done} of {scene_count} scenes drawn, {round( 100 * frame / frames )} percent." + ( " The joining follows." if done == scene_count else "" )
+            record( steps.DRAWING, message, done, scene_count )
+            tell( message, drawing )
+
+        def on_joining():
+            hold()
+            record( steps.JOINING, steps.JOINING_WORDS )
 
         def should_stop():
             if job._cancel_requested: return True
@@ -191,15 +225,15 @@ def make_compose( job, directory, voice=None, make=None, repos=None, saved_only=
             return False
 
         try:
-            made = ( make or make_video )( scenes, counting, narrated, on_voiced, on_progress, should_stop )
+            made = ( make or make_video )( scenes, counting, narrated, on_voiced, on_progress, should_stop, on_joining=on_joining )
             if made is None: raise RuntimeError( "The narration was cancelled. Speech already bought is saved, so a new run buys nothing for it." )
         except ClaimLost:
             raise
         except BaseException as failure:
-            if folders.renew_narration( directory, owner ): runs.update_run( directory, stage=runs.READY, stopped_because=f"the narration failed: {failure}" )
+            if folders.renew_narration( directory, owner ): runs.update_run( directory, stage=runs.READY, progress=None, stopped_because=f"the narration failed: {failure}" )
             raise
         # The narrated video is timed to the bought speech, so its sentences start at other moments than the preview's.
-        runs.update_run( directory, stage=runs.READY, stopped_because=None, narrated_times=made[ "times" ], narrated_title_seconds=made[ "title_seconds" ] )
+        runs.update_run( directory, stage=runs.READY, progress=None, stopped_because=None, narrated_times=made[ "times" ], narrated_title_seconds=made[ "title_seconds" ] )
         return made
 
     return compose_explainer

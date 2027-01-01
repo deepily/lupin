@@ -20,11 +20,12 @@ from cosa.agents.process_explainer.record import DRAWN_NAME, check_browser, reco
 from cosa.agents.process_explainer.opening import read_opening
 from cosa.agents.process_explainer.timing import times_for
 from cosa.agents.process_explainer.voices import silences_of, speakers_of
-from cosa.agents.shared.config_loader import required_non_negative_float
+from cosa.agents.shared.config_loader import required_non_negative_float, required_positive_int
 from lupin_mcp.demo_video.compose import FRAME_RATE, ComposeError, compose, resolve_output_path, voice_sentences
 
 PREVIEW_NAME = "preview.mp4"   # the silent video's name in a run folder; a narrated one is video_folder.NARRATED_NAME
 PIECES_NAME  = "pieces"   # one video per scene, kept between recordings of one folder
+WORKERS_KEY  = "process explainer drawing workers"
 TIME_PLACES = 9           # decimals kept of a time in seconds
 
 
@@ -105,7 +106,7 @@ def place_words( scenes, words, spoken ):
     return screens, times, silences
 
 
-def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop ):
+def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop, on_joining=None ):
     """
     Make the video of a checked scene file, in the run folder that output_path is in.
 
@@ -115,6 +116,7 @@ def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop 
         - output_path is PREVIEW_NAME or NARRATED_NAME in a run folder that exists, under io/demo-videos
         - on_voiced takes ( sentence, sentence count ), counted from 1
         - on_progress and should_stop are as record_video takes them
+        - on_joining is None, or takes nothing
         - the caller runs it in a thread of its own, because it starts event loops
 
     Ensures:
@@ -127,6 +129,7 @@ def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop 
         - every sentence is voiced before anything is drawn, and compose() gets the same voice, so it buys nothing
         - the cards last as long as the INI settings of every demo video say, read now
         - on_voiced is called after each sentence, and on_progress as record_video calls it
+        - on_joining, when given, is called once, between the drawing and the joining
         - should_stop is also asked before each sentence, and once the joining has ended; a yes returns None
         - the joining itself is not stopped part way, because compose() takes no stop
         - everything is made in a working folder, and moved into the run folder only when the video is whole
@@ -157,11 +160,11 @@ def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop 
     except OSError as error:
         raise ComposeError( f"Cannot write in {folder}: {error}" ) from error
     with holder as work:
-        made = _make_in( Path( work ), texts, scenes, opening, sentences, speakers, silences, voice, output, lengths, on_voiced, on_progress, should_stop )
+        made = _make_in( Path( work ), texts, scenes, opening, sentences, speakers, silences, voice, output, lengths, on_voiced, on_progress, should_stop, on_joining )
     return made
 
 
-def _make_in( work, texts, scenes, opening, sentences, speakers, silences, voice, output, lengths, on_voiced, on_progress, should_stop ):
+def _make_in( work, texts, scenes, opening, sentences, speakers, silences, voice, output, lengths, on_voiced, on_progress, should_stop, on_joining ):
     """
     Write, check, voice, draw and join in work, then move what changed into output's folder.
 
@@ -183,8 +186,9 @@ def _make_in( work, texts, scenes, opening, sentences, speakers, silences, voice
     spoken  = [ result.duration_seconds for result in results ]
     screens, times, silences = place_words( scenes, { "opening": opening, "silences": silences }, spoken )
     if opening: lengths = { **lengths, "title_seconds": 0.0 }   # the drawn opening takes the silent title card's place
-    counts = record_video( scenes, times, work / DRAWN_NAME, on_progress, should_stop, screens, output.parent / PIECES_NAME )
+    counts = record_video( scenes, times, work / DRAWN_NAME, on_progress, should_stop, screens, output.parent / PIECES_NAME, required_positive_int( WORKERS_KEY ) )
     if counts is None: return None
+    if on_joining is not None: on_joining()
     compose( work / DRAWN_NAME, work / NARRATION, work / output.name, speaker=speakers, silences=silences, tts_client=voice, cards_path=work / CARDS, **lengths )
     if should_stop(): return None
     # The video goes last, so a failure part way never leaves it beside files it was not made from.
