@@ -1,6 +1,6 @@
 # Accepting a new agy version
 
-agy updates itself. An unlisted version is refused, and the refusal is logged with the tag `[AGY-UNKNOWN-VERSION]`. Commit `cd3108d61`, which added 1.5.30, is the worked example.
+agy updates itself when started by hand; every call Lupin makes switches that off. Set `AGY_CLI_DISABLE_AUTO_UPDATE=true` for your own commands too. An unlisted version is refused, and the refusal is logged with the tag `[AGY-UNKNOWN-VERSION]`. Commit `cd3108d61`, which added 1.5.30, is the worked example.
 
 1. On the host that runs agy, make two calls from an empty scratch folder, with the default agent. Pass `LOCKDOWN_SETTINGS`.
    - One prompt asks for the single word `pong`.
