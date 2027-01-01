@@ -170,7 +170,7 @@ def test_a_three_step_script_records_on_7999_with_a_token( tmp_path, capsys ):
     assert timeline[ "last_action_seconds" ] == max( a[ "end" ] for a in timeline[ "actions" ] ) > 0
     # The narration step's own readers must take the file, or a replayed demo could never be narrated.
     assert read_trim_seconds( folder / "timeline.json" ) == pytest.approx( timeline[ "last_action_seconds" ] + 0.5 )
-    assert read_actions( folder / "timeline.json" ) == [ { key: a[ key ] for key in ( "target", "t", "step" ) } for a in timeline[ "actions" ] ]
+    assert read_actions( folder / "timeline.json" ) == [ { key: a[ key ] for key in ( "target", "t", "step", "action" ) } for a in timeline[ "actions" ] ]
     report = json.loads( ( folder / "report.json" ).read_text( encoding="utf-8" ) )
     assert ( report[ "status" ], report[ "venue" ], report[ "denied" ], report[ "blocked_requests" ] ) == ( "recorded", "7999", [], [] )
 
