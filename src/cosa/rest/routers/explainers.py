@@ -17,6 +17,7 @@ from cosa.agents.process_explainer import edits as editing
 from cosa.agents.process_explainer import notes as chart_notes
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.agents.process_explainer import typed
+from cosa.agents.process_explainer.voices import narrator_of
 from cosa.rest import agentic_job_factory as factory
 from cosa.rest.auth_middleware import require_admin
 from cosa.rest.routers.approved_jobs import _refuse
@@ -64,6 +65,7 @@ class SubmittedScene( BaseModel ):
 
     name           : str             = Field( ..., min_length=1, max_length=200 )
     boxes          : List[ str ]     = Field( ..., max_length=200 )
+    speakers       : Optional[ List[ str ] ] = Field( None, max_length=200 )
     pause          : Optional[ float ] = Field( ..., allow_inf_nan=False )
     key_point      : str             = Field( ..., max_length=2000 )
     key_point_page : bool            = Field( ... )
@@ -325,7 +327,7 @@ def submit_explainer(
     if chart_notes.read_notes( directory ) is not None:
         raise _refuse( 409, "notes_sent", "Notes were already sent for this run, so nothing was saved. Wait for the new preview they bring." )
     try:
-        edited    = editing.apply_submission( scenes, [ scene.model_dump() for scene in body.scenes ], body.dropped, user[ "email" ], repos )
+        edited    = editing.apply_submission( scenes, [ scene.model_dump() for scene in body.scenes ], body.dropped, user[ "email" ], repos, narrator_of( scenes ) )
         additions = _read_additions( body )
     except editing.EditsRefused as refused:
         message = "Some changes could not be saved. The reason is beside each one; nothing was changed."

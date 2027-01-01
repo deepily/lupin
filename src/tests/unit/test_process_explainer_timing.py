@@ -100,3 +100,9 @@ def test_the_hand_written_scene_file_gets_a_time_for_every_line():
     times  = times_for( REVIEW, [ 2.0 ] * sum( counts ) )
     assert [ len( time[ "lines" ] ) for time in times ] == counts
     assert times[ -1 ][ "end" ] == 2 * sum( counts )
+
+
+def test_a_silence_moves_what_comes_after_it_and_ends_neither_line():
+    times = times_for( scenes_of( 2, 1 ), [ 1.0, 2.0, 1.5 ], [ 0.5, 0.25, 0.0 ] )
+    assert [ ( line[ "start" ], line[ "end" ] ) for time in times for line in time[ "lines" ] ] == [ ( 0.0, 1.0 ), ( 1.5, 3.5 ), ( 3.75, 5.25 ) ]
+    assert [ ( time[ "start" ], time[ "end" ] ) for time in times ] == [ ( 0.0, 3.75 ), ( 3.75, 5.25 ) ]

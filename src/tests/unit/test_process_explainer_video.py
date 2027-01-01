@@ -185,7 +185,7 @@ def test_the_scene_file_says_who_speaks( folder, quick_recorder, more, spoken_by
             asked.append( segment.speaker )
             return await super().generate_segment_audio( segment, index, language )
     make( folder, Voice(), scenes_of( **more ) )
-    assert asked == [ more.get( "speaker", "Mr. Radio" ) ] * 8
+    assert asked == [ spoken_by ] * 8
     assert PodcastTTSClient( api_key="x" ).get_voice_config_for_speaker( asked[ 0 ] ).name == PodcastTTSClient( api_key="x" ).get_voice_config_for_speaker( spoken_by ).name
 
 
@@ -377,3 +377,43 @@ def test_the_preview_s_name_is_not_one_the_gallery_or_the_narrate_door_look_for(
 def test_the_sentences_are_every_line_in_file_order_with_single_spaces():
     scenes = scenes_of( ( "Ann  asks.", " Bob reads\nwhat she wrote. ", "He answers.", "Both are done." ) )
     assert mod.list_sentences( scenes ) == SENTENCES
+
+
+# ---- two voices ----
+
+def two_voices():
+    data = scenes_of()
+    data[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "speaker" ] = "Maria"
+    data[ "scenes" ][ 1 ][ "lines" ][ 1 ][ "speaker" ] = "Maria"
+    return data
+
+
+def test_the_sentence_times_of_two_speakers_agree_with_the_joined_sound( folder, quick_recorder, monkeypatch ):
+    joined, shown = [], []
+    real_stitch, real_srt = compose.PodcastAudioStitcher.stitch_segments, compose.build_srt
+    def stitch( self, results, output_path ):
+        made = real_stitch( self, results, output_path )
+        joined.append( made.total_duration_seconds )
+        return made
+    def build_srt( sentences, durations, starts=None ):
+        shown.extend( zip( sentences, starts ) )
+        return real_srt( sentences, durations, starts )
+    monkeypatch.setattr( compose.PodcastAudioStitcher, "stitch_segments", stitch )
+    monkeypatch.setattr( compose, "build_srt", build_srt )
+    made  = make( folder, silent(), two_voices() )
+    lines = [ line for time in made[ "times" ] for line in time[ "lines" ] ]
+    words, breaths = [ 2, 5, 2, 3 ], [ 0.3, 0.3, 0.3 ]   # the voice changes after each of the first three sentences
+    assert [ line[ "start" ] for line in lines ] == pytest.approx( [ sum( words[ :n ] ) * 60 / RATE + sum( breaths[ :n ] ) for n in range( 4 ) ], abs=0.001 )
+    assert joined == pytest.approx( [ lines[ -1 ][ "end" ] ], abs=0.002 )
+    assert [ at for _, at in shown ] == pytest.approx( [ line[ "start" ] for line in lines ], abs=0.001 )
+    assert [ text for text, _ in shown ] == [ "Maria: Ann asks.", "Mr. Radio: Bob reads what she wrote.", "Maria: He answers.", "Mr. Radio: Both are done." ]
+
+
+def test_a_switched_speaker_buys_only_that_sentence_again_in_the_other_voice( folder, tmp_path, quick_recorder ):
+    first = CountingClient()
+    make( folder, voices.SavedVoice( first, tmp_path / "clips" ), name="narrated.mp4" )
+    data = scenes_of()
+    data[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "speaker" ] = "Maria"
+    second = CountingClient()
+    make( folder, voices.SavedVoice( second, tmp_path / "clips" ), data, name="narrated.mp4" )
+    assert second.bought == SENTENCES[ :1 ] and second.voices != first.voices[ :1 ]

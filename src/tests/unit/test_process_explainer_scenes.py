@@ -156,7 +156,7 @@ def test_the_wiki_pages_own_example_loads( tmp_path ):
 
 def test_only_what_a_later_phase_imports_is_public():
     borrowed = { **vars( compose ), "VOICE_TYPE_BY_SPEAKER": None }
-    assert { name for name in vars( scenes ) if name.isupper() and not name.startswith( "_" ) and name not in borrowed } == { "KINDS", "PROCESS_KINDS", "ARCHITECTURE_KINDS", "NO_DETAIL_KINDS", "STATUSES", "MOTIONS", "MAX_LINE_LENGTH", "MAX_KEY_POINT_LENGTH" }
+    assert { name for name in vars( scenes ) if name.isupper() and not name.startswith( "_" ) and name not in borrowed } == { "KINDS", "PROCESS_KINDS", "ARCHITECTURE_KINDS", "NO_DETAIL_KINDS", "STATUSES", "MOTIONS", "MAX_LINE_LENGTH", "MAX_KEY_POINT_LENGTH", "LINE_SPEAKERS" }
 
 
 def test_the_wiki_page_names_every_field_kind_and_motion():
@@ -928,3 +928,14 @@ def test_a_blank_writer_of_a_line_is_refused( repos ):
     data = small()
     put( data, ( "scenes", 0, "lines", 0, "written_by" ), " " )
     assert problems_of( data, repos ) == [ "scene 'first', line 1: 'written_by' must be text, and not blank" ]
+
+
+@pytest.mark.parametrize( "speaker, fine", [ ( "Maria", True ), ( "Mr. Radio", True ), ( "maria", False ), ( "Nora", False ), ( 3, False ) ] )
+def test_a_line_names_one_of_the_two_voices_or_nobody( repos, speaker, fine ):
+    data = small()
+    data[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "speaker" ] = speaker
+    if fine:
+        assert scenes.check_scenes( data, repos ) is data
+        return
+    with pytest.raises( ScriptError, match='\'speaker\' must be "Maria" or "Mr. Radio"' ):
+        scenes.check_scenes( data, repos )

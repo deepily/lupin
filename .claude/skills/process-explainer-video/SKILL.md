@@ -3,8 +3,8 @@ name: process-explainer-video
 description: Turn a process explainer into a short animated video. Reads an existing explainer, or interviews the user about a topic, or applies the notes Rick sent from the preview viewer. Drafts the scene file and words, shows a still per scene, and submits a preview run. Use when asked to make, redo or fix a process explainer video, an animated explainer, or the chart of one.
 metadata:
   author: lupin-team
-  version: "1.1"
-  last-updated: "2026-12-31"
+  version: "1.2"
+  last-updated: "2027-01-01"
 ---
 
 # Process explainer video
@@ -21,9 +21,11 @@ Nothing is spoken until Rick clicks Narrate in the preview viewer. A preview buy
 - **Every quote is exact.** Each scene's `quote` must be in the explainer, character for character. The check refuses a wrapped line or a curly quote mark.
 - **Every line must be in the explainer.** A line may reword or shorten it, or point at the chart. It may not add a fact, a number, a name, a cause or an order the explainer does not give.
 - **Agree the misreadings first.** Ask what a viewer could wrongly take away, and list each as a sentence in `misreadings`. The judge refuses a line that invites one.
-- **Mr. Radio narrates unless Rick says otherwise.** Write `speaker` in the scene file only when Rick's request names a narrator, and then write that name. Never add a speaker Rick did not ask for, and keep one a file already has.
+- **A new video has two voices: Maria asks, Mr. Radio answers.** This is Rick's ruling. Give each of Maria's lines `"speaker": "Maria"`, about one line in four. A line with no `speaker` is Mr. Radio's. Leave the file's own `speaker` field out, and keep names out of `text`.
+- **Maria's question adds no fact.** It asks what the next line answers, from what the explainer says.
+- **One narrator only when Rick asks.** When his request names one, write that name in the file's `speaker` field and no `speaker` on any line. Never change the speakers of a file that already has its words, unless Rick asks.
 - **Say what you leave out, and point to it.** This is Rick's rule. A video may leave a concept out to keep the story simple or to save time. It then says so, and names or links a drill-down video for that concept. File a ticket for that video with `task_create`. The line that says so must be in the explainer, like every other line. If the explainer does not say it, tell Rick.
-- **Use the word budget.** Run `python -m cosa.agents.process_explainer.host_command budget "<length>"` and write no more words than it prints. When Rick named a narrator, add `--speaker "<name>"`, because the voices talk at different speeds. When the command cannot read the length, say the length you understood in seconds and ask Rick to confirm it.
+- **Use the word budget.** Run `python -m cosa.agents.process_explainer.host_command budget "<length>"` and write no more words than it prints. It counts for the two voices. When Rick named one narrator, add `--speaker "<name>"`, because the voices talk at different speeds. When the command cannot read the length, say the length you understood in seconds and ask Rick to confirm it.
 - **Only the motions the chart needs.** Use `build` to add boxes, `trace` to follow a route, and `morph` only when there are two states.
 - **Show a still per scene, and change them until Rick says yes.** Then submit.
 
