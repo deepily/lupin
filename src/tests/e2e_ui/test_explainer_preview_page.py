@@ -318,6 +318,21 @@ def test_explainer_preview_moves_a_tab_by_dragging_and_drops_a_scene( page, serv
     assert server.submits[ 0 ][ "dropped" ] == [ "a-tap" ]
 
 
+def test_explainer_preview_plays_a_scene_from_the_unsent_changes( page, server ):
+    asked   = []
+    drawing = { "fps": 25, "end": 60, "font": "<style></style>", "captions": [ { "start": 0, "end": 60, "text": "Hello.", "speaker": "Maria" } ],
+                "frames": [ { "at": 0, "svg": '<svg viewBox="0 0 16 9"><rect width="16" height="9"/></svg>' } ] }
+    page.route( re.compile( r".*/api/explainers/frames\?.*" ), lambda route: ( asked.append( route.request.post_data_json ), route.fulfill( status=200, content_type="application/json", body=json.dumps( drawing ) ) ) )
+    _tab( page, "a-restart" ).click()
+    page.get_by_role( "button", name="Play this scene with your unsent changes, without sound" ).click()
+    expect( page.get_by_test_id( "explainer-instant-caption" ) ).to_have_text( "Maria: Hello." )
+    expect( page.get_by_test_id( "explainer-instant-stage" ).locator( "svg" ) ).to_be_visible()
+    expect( page.get_by_test_id( "explainer-video" ) ).to_be_hidden()
+    assert asked[ 0 ][ "scene" ] == "a-restart"
+    page.get_by_test_id( "explainer-instant-close" ).click()
+    expect( page.get_by_test_id( "explainer-video" ) ).to_be_visible()
+
+
 def test_explainer_preview_shows_each_refusal_beside_its_box( page, server ):
     too_long = "This sentence is 150 characters long, and the most is 140."
     server.answers = [ ( 422, { "detail": { "code": "words_refused", "message": "Some words could not be saved. The reason is beside each box; nothing was changed.",
