@@ -1,0 +1,1647 @@
+{
+  "title": "Your PR is a postmortem",
+  "explainer": "lupin/src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-the-pr-is-a-postmortem.md",
+  "target_seconds": 220,
+  "grid": {
+    "columns": 7,
+    "rows": 4,
+    "canvas": {
+      "width": 2200,
+      "height": 990
+    }
+  },
+  "title_card": {
+    "heading": "Your PR is a postmortem",
+    "lines": [
+      "Human attention before and after Lupin AF"
+    ]
+  },
+  "closing_card": {
+    "heading": "Humans moved from blocking every step, into planning and using"
+  },
+  "misreadings": [
+    "the gate is gone",
+    "the human is out of the loop",
+    "using the software is testing under another name",
+    "the second pipeline is proven to produce better code",
+    "new features cost nothing at all",
+    "passing tests alone are enough to merge"
+  ],
+  "states": [
+    "before",
+    "after"
+  ],
+  "elements": {
+    "developer": {
+      "before": {
+        "column": 2,
+        "row": 1,
+        "label": "Developer",
+        "kind": "person",
+        "width": 1,
+        "height": 1
+      },
+      "after": {
+        "column": 1,
+        "row": 1,
+        "label": "Operator",
+        "kind": "person",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "reviewer": {
+      "before": {
+        "column": 4,
+        "row": 1,
+        "label": "Reviewer",
+        "kind": "person",
+        "width": 1,
+        "height": 1
+      },
+      "after": {
+        "column": 4,
+        "row": 1,
+        "label": "Manager agent",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "tester": {
+      "before": {
+        "column": 6,
+        "row": 1,
+        "label": "Tester",
+        "kind": "person",
+        "width": 1,
+        "height": 1
+      },
+      "after": {
+        "column": 6,
+        "row": 1,
+        "label": "Operator",
+        "kind": "person",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "ticket": {
+      "before": {
+        "column": 1,
+        "row": 2,
+        "label": "Ticket arrives",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "code": {
+      "before": {
+        "column": 2,
+        "row": 2,
+        "label": "Write the code",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "open-pr": {
+      "before": {
+        "column": 3,
+        "row": 2,
+        "label": "Open the PR",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "gate": {
+      "before": {
+        "column": 4,
+        "row": 2,
+        "label": "The gate: pull request",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      },
+      "after": {
+        "column": 4,
+        "row": 2,
+        "label": "The gate: merge",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "deploy": {
+      "before": {
+        "column": 5,
+        "row": 2,
+        "label": "Merge, CI, deploy",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      },
+      "after": {
+        "column": 5,
+        "row": 2,
+        "label": "Push to test",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "use-slot": {
+      "before": {
+        "column": 6,
+        "row": 2,
+        "label": "Test by hand",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      },
+      "after": {
+        "column": 6,
+        "row": 2,
+        "label": "Use",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "release": {
+      "before": {
+        "column": 7,
+        "row": 2,
+        "label": "People use it",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "bug": {
+      "before": {
+        "column": 4,
+        "row": 4,
+        "label": "Bug ticket",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-code": {
+      "before": {
+        "column": 2,
+        "row": 3,
+        "label": "Attention",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-open": {
+      "before": {
+        "column": 3,
+        "row": 3,
+        "label": "Attention",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-gate": {
+      "before": {
+        "column": 4,
+        "row": 3,
+        "label": "Attention",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-test": {
+      "before": {
+        "column": 6,
+        "row": 3,
+        "label": "Attention",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "gen-ai": {
+      "before": {
+        "column": 3,
+        "row": 1,
+        "label": "Generative AI",
+        "kind": "card",
+        "width": 3,
+        "height": 1
+      }
+    },
+    "human-attention": {
+      "before": {
+        "column": 3,
+        "row": 3,
+        "label": "Human attention",
+        "kind": "finding",
+        "width": 3,
+        "height": 1
+      }
+    },
+    "was": {
+      "before": {
+        "column": 1,
+        "row": 3,
+        "label": "Before Lupin AF",
+        "kind": "section",
+        "width": 2,
+        "height": 1
+      }
+    },
+    "now": {
+      "before": {
+        "column": 6,
+        "row": 3,
+        "label": "After Lupin AF",
+        "kind": "section",
+        "width": 2,
+        "height": 1
+      }
+    },
+    "plan": {
+      "after": {
+        "column": 1,
+        "row": 2,
+        "label": "Write the plan",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "cascade": {
+      "after": {
+        "column": 2,
+        "row": 2,
+        "label": "Cascade review",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "build": {
+      "after": {
+        "column": 3,
+        "row": 2,
+        "label": "Agents build",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "tests": {
+      "after": {
+        "column": 3,
+        "row": 3,
+        "label": "Tests run",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-plan": {
+      "after": {
+        "column": 1,
+        "row": 3,
+        "label": "Attention",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-use": {
+      "after": {
+        "column": 6,
+        "row": 3,
+        "label": "Attention",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "att-small": {
+      "after": {
+        "column": 2,
+        "row": 3,
+        "label": "A little",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "record": {
+      "after": {
+        "column": 5,
+        "row": 1,
+        "label": "Pull request: a record",
+        "kind": "group",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "small-ticket": {
+      "after": {
+        "column": 5,
+        "row": 4,
+        "label": "Ticket",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "dev-agents": {
+      "after": {
+        "column": 3,
+        "row": 4,
+        "label": "Agents on dev",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "reuse-check": {
+      "after": {
+        "column": 6,
+        "row": 4,
+        "label": "Background reuse check",
+        "kind": "group",
+        "width": 2,
+        "height": 1
+      }
+    },
+    "open-box": {
+      "after": {
+        "column": 2,
+        "row": 1,
+        "label": "Inside one box: cascade review",
+        "kind": "group",
+        "width": 4,
+        "height": 4
+      }
+    },
+    "part-1": {
+      "after": {
+        "column": 2,
+        "row": 2,
+        "label": "Plan section 1",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "part-2": {
+      "after": {
+        "column": 3,
+        "row": 2,
+        "label": "Plan section 2",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "part-3": {
+      "after": {
+        "column": 4,
+        "row": 2,
+        "label": "Plan section 3",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "part-4": {
+      "after": {
+        "column": 5,
+        "row": 2,
+        "label": "Plan section 4",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "rev-1": {
+      "after": {
+        "column": 2,
+        "row": 3,
+        "label": "Reviewer",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "rev-2": {
+      "after": {
+        "column": 3,
+        "row": 3,
+        "label": "Reviewer",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "rev-3": {
+      "after": {
+        "column": 4,
+        "row": 3,
+        "label": "Reviewer",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "judges": {
+      "after": {
+        "column": 3,
+        "row": 4,
+        "label": "Voting judges",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "op-small": {
+      "after": {
+        "column": 5,
+        "row": 4,
+        "label": "Operator",
+        "kind": "person",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "team-box": {
+      "after": {
+        "column": 2,
+        "row": 1,
+        "label": "Inside the build: an adversarial team",
+        "kind": "group",
+        "width": 4,
+        "height": 4
+      }
+    },
+    "spec": {
+      "after": {
+        "column": 2,
+        "row": 3,
+        "label": "The original spec",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "builders": {
+      "after": {
+        "column": 3,
+        "row": 2,
+        "label": "Agents who build",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "testers": {
+      "after": {
+        "column": 3,
+        "row": 4,
+        "label": "Agents who test",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "the-code": {
+      "after": {
+        "column": 4,
+        "row": 2,
+        "label": "The code",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "the-tests": {
+      "after": {
+        "column": 4,
+        "row": 4,
+        "label": "The tests",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "checkers": {
+      "after": {
+        "column": 5,
+        "row": 3,
+        "label": "Review agents",
+        "kind": "reviewer",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "idea": {
+      "after": {
+        "column": 1,
+        "row": 2,
+        "label": "An idea between tasks",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "ask": {
+      "after": {
+        "column": 3,
+        "row": 2,
+        "label": "One easy question",
+        "kind": "card",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "grew": {
+      "after": {
+        "column": 5,
+        "row": 2,
+        "label": "A plan",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "made": {
+      "after": {
+        "column": 7,
+        "row": 2,
+        "label": "The tool behind this video",
+        "kind": "section",
+        "width": 1,
+        "height": 1
+      }
+    },
+    "adversarial": {
+      "after": {
+        "column": 1,
+        "row": 1,
+        "label": "Adversarial plan and build",
+        "kind": "section",
+        "width": 2,
+        "height": 1
+      }
+    },
+    "yolo": {
+      "after": {
+        "column": 1,
+        "row": 3,
+        "label": "YOLO run",
+        "kind": "finding",
+        "width": 2,
+        "height": 1
+      }
+    },
+    "platform": {
+      "after": {
+        "column": 4,
+        "row": 1,
+        "label": "Experiment Platform",
+        "kind": "blackbox",
+        "width": 3,
+        "height": 3,
+        "detail": [
+          "Lupin AF with New Kernel",
+          "(RealSoonNow)",
+          "for AGY and Jetski"
+        ]
+      }
+    },
+    "outcomes": {
+      "after": {
+        "column": 7,
+        "row": 2,
+        "label": "Outcomes: TBD",
+        "kind": "finding",
+        "width": 1,
+        "height": 1
+      }
+    }
+  },
+  "arrows": {
+    "before": [
+      {
+        "name": "g-h",
+        "from": "gen-ai",
+        "to": "human-attention"
+      },
+      {
+        "name": "h-w",
+        "from": "human-attention",
+        "to": "was"
+      },
+      {
+        "name": "h-n",
+        "from": "human-attention",
+        "to": "now"
+      },
+      {
+        "name": "t-c",
+        "from": "ticket",
+        "to": "code"
+      },
+      {
+        "name": "c-o",
+        "from": "code",
+        "to": "open-pr"
+      },
+      {
+        "name": "o-g",
+        "from": "open-pr",
+        "to": "gate"
+      },
+      {
+        "name": "g-d",
+        "from": "gate",
+        "to": "deploy"
+      },
+      {
+        "name": "d-t",
+        "from": "deploy",
+        "to": "use-slot"
+      },
+      {
+        "name": "t-r",
+        "from": "use-slot",
+        "to": "release"
+      },
+      {
+        "name": "t-b",
+        "from": "use-slot",
+        "to": "bug"
+      },
+      {
+        "name": "b-t",
+        "from": "bug",
+        "to": "ticket"
+      },
+      {
+        "name": "g-c",
+        "from": "gate",
+        "to": "code"
+      }
+    ],
+    "after": [
+      {
+        "name": "p-c",
+        "from": "plan",
+        "to": "cascade"
+      },
+      {
+        "name": "c-b",
+        "from": "cascade",
+        "to": "build"
+      },
+      {
+        "name": "b-t",
+        "from": "build",
+        "to": "tests"
+      },
+      {
+        "name": "t-g",
+        "from": "tests",
+        "to": "gate"
+      },
+      {
+        "name": "g-d",
+        "from": "gate",
+        "to": "deploy"
+      },
+      {
+        "name": "d-u",
+        "from": "deploy",
+        "to": "use-slot"
+      },
+      {
+        "name": "u-t",
+        "from": "use-slot",
+        "to": "small-ticket"
+      },
+      {
+        "name": "t-b",
+        "from": "small-ticket",
+        "to": "dev-agents"
+      },
+      {
+        "name": "j-o",
+        "from": "judges",
+        "to": "op-small",
+        "label": "strategic issues"
+      },
+      {
+        "name": "r1-j",
+        "from": "rev-1",
+        "to": "judges"
+      },
+      {
+        "name": "r2-j",
+        "from": "rev-2",
+        "to": "judges"
+      },
+      {
+        "name": "r3-j",
+        "from": "rev-3",
+        "to": "judges"
+      },
+      {
+        "name": "s-b",
+        "from": "spec",
+        "to": "builders"
+      },
+      {
+        "name": "s-t",
+        "from": "spec",
+        "to": "testers"
+      },
+      {
+        "name": "b-k",
+        "from": "builders",
+        "to": "the-code"
+      },
+      {
+        "name": "t-k",
+        "from": "testers",
+        "to": "the-tests"
+      },
+      {
+        "name": "k-r",
+        "from": "the-code",
+        "to": "checkers"
+      },
+      {
+        "name": "x-r",
+        "from": "the-tests",
+        "to": "checkers"
+      },
+      {
+        "name": "s-r",
+        "from": "spec",
+        "to": "checkers"
+      },
+      {
+        "name": "a-p",
+        "from": "adversarial",
+        "to": "platform"
+      },
+      {
+        "name": "y-p",
+        "from": "yolo",
+        "to": "platform"
+      },
+      {
+        "name": "p-o",
+        "from": "platform",
+        "to": "outcomes"
+      },
+      {
+        "name": "i-a",
+        "from": "idea",
+        "to": "ask"
+      },
+      {
+        "name": "a-g",
+        "from": "ask",
+        "to": "grew"
+      },
+      {
+        "name": "g-m",
+        "from": "grew",
+        "to": "made"
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "name": "why-watch",
+      "motion": "build",
+      "state": "before",
+      "shows": [
+        "gen-ai",
+        "human-attention",
+        "was",
+        "now"
+      ],
+      "quote": "Generative AI has changed software engineering almost beyond recognition.",
+      "lines": [
+        {
+          "text": "Generative AI has changed software engineering almost beyond recognition.",
+          "on": [
+            "gen-ai"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Agents can now write the code, run the tests and review the result.",
+          "on": [
+            "gen-ai"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Where should human attention go?",
+          "on": [
+            "human-attention"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "To answer it, let's look at the same work twice, before and after.",
+          "on": [
+            "was",
+            "now"
+          ],
+          "speaker": "Mr. Radio"
+        }
+      ]
+    },
+    {
+      "name": "the-old-way",
+      "motion": "build",
+      "state": "before",
+      "shows": [
+        "ticket",
+        "developer",
+        "code",
+        "open-pr"
+      ],
+      "quote": "The developer writes the code on a branch in dev.",
+      "lines": [
+        {
+          "text": "How did it work before?",
+          "on": [
+            "ticket"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "Before Lupin AF, a ticket arrives, and a developer plans briefly, often in their head.",
+          "on": [
+            "ticket",
+            "developer"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "They write the code on a branch.",
+          "on": [
+            "code"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Then they open a pull request, and they wait.",
+          "on": [
+            "open-pr"
+          ],
+          "speaker": "Mr. Radio"
+        }
+      ]
+    },
+    {
+      "name": "the-gate",
+      "motion": "build",
+      "state": "before",
+      "shows": [
+        "ticket",
+        "developer",
+        "code",
+        "open-pr",
+        "reviewer",
+        "gate"
+      ],
+      "quote": "This loops until approval.",
+      "lines": [
+        {
+          "text": "A human reviewer reads the changes and comments.",
+          "on": [
+            "reviewer",
+            "gate"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "The developer revises, and this loops until approval.",
+          "on": [
+            "code",
+            "gate"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Where's the bottleneck?",
+          "on": [
+            "gate"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "The pull request is the gate, with work queued in front of it.",
+          "on": [
+            "gate"
+          ],
+          "speaker": "Mr. Radio"
+        }
+      ]
+    },
+    {
+      "name": "the-tester",
+      "motion": "build",
+      "state": "before",
+      "shows": [
+        "ticket",
+        "developer",
+        "code",
+        "open-pr",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot",
+        "release",
+        "bug"
+      ],
+      "quote": "The tester files a bug ticket.",
+      "lines": [
+        {
+          "text": "What happens after approval?",
+          "on": [
+            "deploy"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "Automated tests run, and the change goes to the test server.",
+          "on": [
+            "deploy"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "There, a human tester works through the screens by hand.",
+          "on": [
+            "tester",
+            "use-slot"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Every bug becomes a ticket, waits in a queue, and goes back to the start.",
+          "on": [
+            "bug",
+            "ticket"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "What survives testing finally reaches the people who use the software.",
+          "on": [
+            "release"
+          ],
+          "speaker": "Mr. Radio"
+        }
+      ]
+    },
+    {
+      "name": "where-attention-goes",
+      "motion": "build",
+      "state": "before",
+      "shows": [
+        "ticket",
+        "developer",
+        "code",
+        "open-pr",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot",
+        "release",
+        "bug",
+        "att-code",
+        "att-open",
+        "att-gate",
+        "att-test"
+      ],
+      "quote": "Human attention is spent on mechanics as much as on judgment.",
+      "lines": [
+        {
+          "text": "Where does all that attention go?",
+          "on": [
+            "att-code",
+            "att-open",
+            "att-gate",
+            "att-test"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "Writing, opening, reviewing and testing.",
+          "on": [
+            "att-code",
+            "att-open",
+            "att-gate",
+            "att-test"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "It is spent on mechanics as much as on judgment, and there is a wait at every handoff.",
+          "speaker": "Mr. Radio"
+        }
+      ]
+    },
+    {
+      "name": "the-human-moves",
+      "motion": "morph",
+      "state": "after",
+      "shows": [
+        "plan",
+        "developer",
+        "cascade",
+        "build",
+        "tests",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot"
+      ],
+      "quote": "Humans moved from blocking every step, into planning and using.",
+      "lines": [
+        {
+          "text": "After Lupin AF, humans move from blocking every step into planning and using.",
+          "on": [
+            "developer",
+            "tester"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Is the gate gone?",
+          "on": [
+            "gate"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "No, it is in the same place, but a manager agent stands in it.",
+          "on": [
+            "reviewer",
+            "gate"
+          ],
+          "speaker": "Mr. Radio"
+        }
+      ]
+    },
+    {
+      "name": "the-new-way",
+      "motion": "trace",
+      "state": "after",
+      "shows": [
+        "plan",
+        "developer",
+        "cascade",
+        "build",
+        "tests",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot",
+        "att-plan",
+        "att-use",
+        "att-small"
+      ],
+      "quote": "The plan is the prompt, and nearly all human judgment about the change is spent here.",
+      "lines": [
+        {
+          "text": "The human writes the plan with planning agents, and nearly all the human judgment goes in here.",
+          "on": [
+            "plan",
+            "developer",
+            "att-plan"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Who checks the plan?",
+          "on": [
+            "cascade"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "Reviewers attack the plan before anything is built, and only strategic issues come back to the operator.",
+          "on": [
+            "cascade",
+            "att-small"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "A team of agents builds what the plan asks for.",
+          "on": [
+            "build"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Tests run, scaled to how much the change could affect.",
+          "on": [
+            "tests"
+          ],
+          "speaker": "Mr. Radio"
+        }
+      ],
+      "route": [
+        "plan",
+        "cascade",
+        "build",
+        "tests"
+      ]
+    },
+    {
+      "name": "the-adversarial-build",
+      "motion": "build",
+      "state": "after",
+      "shows": [
+        "team-box",
+        "spec",
+        "builders",
+        "testers",
+        "the-code",
+        "the-tests",
+        "checkers"
+      ],
+      "quote": "Reviewers then compare both the code and the tests with the original spec",
+      "lines": [
+        {
+          "text": "That build is adversarial: the members of the team check each other.",
+          "on": [
+            "team-box"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "What do they build from?",
+          "on": [
+            "spec"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "The original spec, which is the reviewed plan.",
+          "on": [
+            "spec"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Some agents write the code, and others write and run the tests.",
+          "on": [
+            "builders",
+            "the-code",
+            "testers",
+            "the-tests"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Reviewers then compare both the code and the tests with that spec.",
+          "on": [
+            "checkers"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Aren't passing tests enough?",
+          "on": [
+            "the-tests"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "No, a test can agree with the code and still miss what the plan asked for.",
+          "on": [
+            "the-tests"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "When either one drifts from the spec, it goes back to be fixed.",
+          "on": [
+            "the-code",
+            "the-tests"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Every claim needs a receipt that somebody else can verify.",
+          "on": [
+            "checkers"
+          ],
+          "speaker": "Mr. Radio"
+        }
+      ]
+    },
+    {
+      "name": "the-gate-and-the-use",
+      "motion": "trace",
+      "state": "after",
+      "shows": [
+        "plan",
+        "developer",
+        "cascade",
+        "build",
+        "tests",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot",
+        "att-plan",
+        "att-use",
+        "att-small"
+      ],
+      "quote": "A manager agent reviews the result and merges it into the local repo.",
+      "lines": [
+        {
+          "text": "The manager agent reviews the result and merges it.",
+          "on": [
+            "gate",
+            "reviewer"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "A few times a day, the merged work goes to the test server.",
+          "on": [
+            "deploy"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Who tests it by hand now?",
+          "on": [
+            "tester"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "Where the tester once stood, the human simply uses the software for real work.",
+          "on": [
+            "use-slot",
+            "tester",
+            "att-use"
+          ],
+          "speaker": "Mr. Radio"
+        }
+      ],
+      "route": [
+        "gate",
+        "deploy",
+        "use-slot"
+      ]
+    },
+    {
+      "name": "inside-one-box",
+      "motion": "build",
+      "state": "after",
+      "shows": [
+        "open-box",
+        "part-1",
+        "part-2",
+        "part-3",
+        "part-4",
+        "rev-1",
+        "rev-2",
+        "rev-3",
+        "judges",
+        "op-small"
+      ],
+      "quote": "The chart draws all of that as one box",
+      "lines": [
+        {
+          "text": "Is cascade review really just one box?",
+          "on": [
+            "open-box"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "No, that chart hides a great deal.",
+          "on": [
+            "open-box"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Inside it, the plan is split into sections.",
+          "on": [
+            "part-1",
+            "part-2",
+            "part-3",
+            "part-4"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Reviewers with different questions work on different sections at the same time.",
+          "on": [
+            "rev-1",
+            "rev-2",
+            "rev-3"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Voting judges settle most of what they find, and only the strategic issues reach the operator.",
+          "on": [
+            "judges",
+            "op-small"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "It has a video of its own, called How a cascaded plan review works.",
+          "speaker": "Mr. Radio"
+        }
+      ]
+    },
+    {
+      "name": "the-smallest-line",
+      "motion": "trace",
+      "state": "after",
+      "shows": [
+        "plan",
+        "developer",
+        "cascade",
+        "build",
+        "tests",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot",
+        "att-plan",
+        "att-use",
+        "att-small",
+        "small-ticket",
+        "dev-agents"
+      ],
+      "quote": "The smallest line carries the biggest change",
+      "lines": [
+        {
+          "text": "What's that small line for?",
+          "on": [
+            "use-slot"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "The smallest line on the chart carries the biggest change.",
+          "on": [
+            "use-slot",
+            "tester"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "The operator is using the software, has an idea, and says it once to an agent there.",
+          "on": [
+            "tester",
+            "use-slot"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "The agent files the ticket.",
+          "on": [
+            "small-ticket"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Who carries it back?",
+          "on": [
+            "small-ticket"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "The ticket travels back by itself, and the agents on dev pick it up.",
+          "on": [
+            "dev-agents"
+          ],
+          "speaker": "Mr. Radio"
+        }
+      ],
+      "route": [
+        "use-slot",
+        "small-ticket",
+        "dev-agents"
+      ],
+      "dot": true,
+      "dim": true
+    },
+    {
+      "name": "almost-free",
+      "motion": "build",
+      "state": "after",
+      "shows": [
+        "idea",
+        "ask",
+        "grew",
+        "made"
+      ],
+      "quote": "What became almost free is the asking.",
+      "lines": [
+        {
+          "text": "The tool that made this video started that way, as an idea between larger tasks.",
+          "on": [
+            "idea"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "The operator asked one easy question: what would it look like to turn a process into a video?",
+          "on": [
+            "ask"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "That question grew into a plan.",
+          "on": [
+            "grew"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "The plan became a working feature.",
+          "on": [
+            "made"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "So features are free now?",
+          "speaker": "Maria"
+        },
+        {
+          "text": "No: the agents still spend time and tokens; what became almost free is the asking.",
+          "speaker": "Mr. Radio"
+        }
+      ]
+    },
+    {
+      "name": "the-claim",
+      "motion": "build",
+      "state": "after",
+      "shows": [
+        "adversarial",
+        "yolo",
+        "platform",
+        "outcomes"
+      ],
+      "quote": "The aim is to prove that with experiments.",
+      "lines": [
+        {
+          "text": "But is the code any better?",
+          "on": [
+            "adversarial"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "The charts show where attention goes; on their own, they do not prove it.",
+          "on": [
+            "adversarial",
+            "yolo"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Our claim is that it is better: an adversarial plan and build beats a YOLO run any day of the week.",
+          "on": [
+            "adversarial"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "We want to prove that with experiments.",
+          "on": [
+            "platform"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "So Lupin is being ported to a new kernel that can run AGY and Jetski.",
+          "on": [
+            "platform"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "When does it arrive?",
+          "on": [
+            "platform"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "RealSoonNow, which every software developer knows is a precise unit of time.",
+          "on": [
+            "platform"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "The experiment, the outcomes and the explainer videos, TBD.",
+          "on": [
+            "outcomes"
+          ],
+          "speaker": "Mr. Radio"
+        }
+      ]
+    },
+    {
+      "name": "the-pr-is-a-postmortem",
+      "motion": "still",
+      "state": "after",
+      "shows": [
+        "plan",
+        "developer",
+        "cascade",
+        "build",
+        "tests",
+        "reviewer",
+        "gate",
+        "deploy",
+        "tester",
+        "use-slot",
+        "att-plan",
+        "att-use",
+        "att-small",
+        "record",
+        "reuse-check"
+      ],
+      "quote": "The pull request survives as a record of what merged.",
+      "lines": [
+        {
+          "text": "A background check for duplicate code also runs off to the side, and it gets a video of its own.",
+          "on": [
+            "reuse-check"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "Where did the pull request go?",
+          "on": [
+            "record"
+          ],
+          "speaker": "Maria"
+        },
+        {
+          "text": "The pull request is still there, off to the side too.",
+          "on": [
+            "record"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "The decision it used to carry is made earlier now, in the plan.",
+          "on": [
+            "plan"
+          ],
+          "speaker": "Mr. Radio"
+        },
+        {
+          "text": "It records what merged, and it gates nothing: the PR is a postmortem.",
+          "on": [
+            "record"
+          ],
+          "speaker": "Mr. Radio"
+        }
+      ]
+    }
+  ]
+}
