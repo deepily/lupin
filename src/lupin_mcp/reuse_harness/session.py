@@ -762,6 +762,21 @@ class FleetSessions:
         self.stops, self.nudged_at, self.wake_pending = 0, None, True
         return True
 
+    def _read_tool_uses( self ):
+        """
+        Read every seat's transcript for its tool calls.
+
+        Ensures:
+            - returns ( uses, unread ); uses holds one ( seat, block ) for each tool_use block, seat by seat in transcript order
+            - unread counts the seats whose transcript gave nothing
+        """
+        uses, unread = [], 0
+        for seat, where in self.transcripts.items():
+            events  = list( self.read_events( where ) )
+            unread += not events
+            uses.extend( ( seat, block ) for block in blocks_of( events, "tool_use" ) )
+        return uses, unread
+
     def count_lookups( self ):
         """
         Count the lookup calls in the seats' transcripts.
@@ -770,13 +785,10 @@ class FleetSessions:
             - returns one count per name of LOOKUP_TOOLS, and unread_seats, the seats whose transcript gave nothing
         """
         counts = { name : 0 for name in LOOKUP_TOOLS }
-        unread = 0
-        for where in self.transcripts.values():
-            events  = list( self.read_events( where ) )
-            unread += not events
-            for block in blocks_of( events, "tool_use" ):
-                name = str( block.get( "name" ) ).rpartition( "__" )[ 2 ]
-                if name in counts: counts[ name ] += 1
+        uses, unread = self._read_tool_uses()
+        for _, block in uses:
+            name = str( block.get( "name" ) ).rpartition( "__" )[ 2 ]
+            if name in counts: counts[ name ] += 1
         return dict( counts, unread_seats=unread )
 
     def find_secret_calls( self ):
@@ -792,14 +804,12 @@ class FleetSessions:
         """
         imported      = "".join( rf"(?<!{word}{quote})" for word in ( "from ", "import ", r"import\(", r"require\(" ) for quote in ( '"', "'" ) )
         pattern       = re.compile( rf"(?:runs/{re.escape( self.run_id )}/(?:tree/\.\./)?|(?:\$PWD/|(?<![\w./-])){imported}\.\./)(?:key|config)(?![\w/-]|\.\w)" )
-        calls, unread = [], 0
-        for seat, where in self.transcripts.items():
-            events  = list( self.read_events( where ) )
-            unread += not events
-            for block in blocks_of( events, "tool_use" ):
-                given = block.get( "input", {} )
-                found = next( filter( None, ( pattern.search( str( given.get( name, "" ) ) ) for name in SECRET_ARGUMENTS ) ), None )
-                if found: calls.append( { "seat" : seat, "tool" : block.get( "name" ), "path" : found.group( 0 ) } )
+        uses, unread = self._read_tool_uses()
+        calls        = []
+        for seat, block in uses:
+            given = block.get( "input", {} )
+            found = next( filter( None, ( pattern.search( str( given.get( name, "" ) ) ) for name in SECRET_ARGUMENTS ) ), None )
+            if found: calls.append( { "seat" : seat, "tool" : block.get( "name" ), "path" : found.group( 0 ) } )
         return { "calls" : calls, "unread_seats" : unread }
 
     def find_route_reads( self ):
@@ -812,15 +822,13 @@ class FleetSessions:
             - unread_seats counts the seats whose transcript gave nothing, about which an empty list says nothing
             - a seat can reach either route by text this does not match, so an empty list is not proof that none did
         """
-        calls, unread = [], 0
-        for seat, where in self.transcripts.items():
-            events  = list( self.read_events( where ) )
-            unread += not events
-            for block in blocks_of( events, "tool_use" ):
-                given = block.get( "input", {} )
-                for route, pattern in OPEN_ROUTES.items():
-                    text = next( ( str( given[ name ] ) for name in ROUTE_ARGUMENTS if pattern.search( str( given.get( name, "" ) ) ) ), None )
-                    if text is not None: calls.append( { "seat" : seat, "tool" : block.get( "name" ), "route" : route, "text" : text[ :ROUTE_CHARS ] } )
+        uses, unread = self._read_tool_uses()
+        calls        = []
+        for seat, block in uses:
+            given = block.get( "input", {} )
+            for route, pattern in OPEN_ROUTES.items():
+                text = next( ( str( given[ name ] ) for name in ROUTE_ARGUMENTS if pattern.search( str( given.get( name, "" ) ) ) ), None )
+                if text is not None: calls.append( { "seat" : seat, "tool" : block.get( "name" ), "route" : route, "text" : text[ :ROUTE_CHARS ] } )
         return { "calls" : calls, "unread_seats" : unread }
 
     def close( self ):
