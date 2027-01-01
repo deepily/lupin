@@ -95,7 +95,8 @@ def write_list( tmp_path, **changes ):
     data = { "end_after" : "2027-01-03T21:00:00-05:00", "frozen_sha" : FROZEN, "harness_sha" : HARNESS, "model_id" : "claude-opus-5-5",
              "builds" : [ { "run_id" : "p1-nothing", "arm" : "nothing", "hours" : 5 }, { "run_id" : "p1-tools", "arm" : "everything", "hours" : 0.5 } ] }
     data.update( changes )
-    path = tmp_path / "list.json"
+    path = tmp_path / "experiment" / "runner" / "list.json"
+    path.parent.mkdir( parents=True, exist_ok=True )
     path.write_text( json.dumps( data ) )
     return str( path )
 
@@ -125,13 +126,63 @@ def last_detail( runner ):
 def test_a_list_of_two_builds_runs_each_from_trial_to_close( vm, tmp_path ):
     runner = runner_of( vm, tmp_path )
     assert runner.work() == 0
-    assert steps( runner ) == [ ( run_id, step ) for run_id in ( "p1-nothing", "p1-tools" ) for step in ( "trial_passed", "started", "first_check", "ended", "closed" ) ] + [ ( None, "finished" ) ]
+    assert steps( runner ) == [ ( run_id, step ) for run_id in ( "p1-nothing", "p1-tools" ) for step in ( "trial_starting", "trial_passed", "started", "first_check", "ended", "closed" ) ] + [ ( None, "finished" ) ]
     text = [ " ".join( words ) for words in vm.calls ]
     assert sum( "reuse-seat-lockout.sh" in line for line in text ) == 6
     assert sum( "user@2001.service" in line for line in text ) == 1
     assert "--on-active=18000s" in " ".join( text ) and "--on-active=1800s" in " ".join( text )
     order = [ next( i for i, line in enumerate( text ) if mark in line ) for mark in ( "--dry-run", "--unit=reuse-stop-p1-nothing", "--unit=reuse-run-p1-nothing ", "--unit=reuse-tokens-p1-nothing" ) ]
     assert order == sorted( order )
+
+
+def test_an_end_time_that_comes_during_the_trial_start_leaves_the_run_unstarted( vm, tmp_path ):
+    runner = runner_of( vm, tmp_path, end_after=( NOW + datetime.timedelta( seconds=30 ) ).isoformat() )
+    assert runner.work() == 0
+    assert steps( runner )[ -2: ] == [ ( "p1-nothing", "trial_passed" ), ( None, "finished" ) ]
+    assert not any( "--unit=reuse-run-p1-nothing" in words for words in vm.calls )
+
+
+def test_a_build_refused_before_anything_ran_can_be_tried_again( vm, tmp_path ):
+    open( os.path.join( vm.root, "HOLD.d", "other" ), "w" ).close()
+    runner = runner_of( vm, tmp_path )
+    assert runner.work() == 1
+    os.remove( os.path.join( vm.root, "HOLD.d", "other" ) )
+    assert runner.work() == 0
+
+
+def four_builds():
+    """A list of four control builds."""
+    return [ { "run_id" : f"p{n}", "arm" : "nothing", "hours" : 1 } for n in range( 1, 5 ) ]
+
+
+def test_two_builds_in_a_row_short_of_all_pass_stop_the_list_after_closing_the_second( vm, tmp_path ):
+    vm.result = { **RESULT, "stop" : "session_ended" }
+    runner = runner_of( vm, tmp_path, builds=four_builds() )
+    assert runner.work() == 1
+    assert steps( runner )[ -2: ] == [ ( "p2", "closed" ), ( "p2", "stopped" ) ]
+    assert "2 builds in a row" in last_detail( runner )
+
+
+def test_one_build_short_of_all_pass_between_two_that_pass_does_not_stop_the_list( vm, tmp_path ):
+    ends = iter( [ "cap", "all_pass", "final_not_all_pass", "all_pass" ] )
+    unit = vm.unit
+
+    def next_end( words ):
+        """Give each real run the next stop reason."""
+        if any( word.startswith( "--unit=reuse-run-" ) for word in words ) and "--dry-run" not in words: vm.result = { **RESULT, "stop" : next( ends ) }
+        unit( words )
+
+    vm.unit = next_end
+    runner = runner_of( vm, tmp_path, builds=four_builds() )
+    assert runner.work() == 0 and ( "p4", "closed" ) in steps( runner )
+
+
+@pytest.mark.parametrize( "place", [ "list.json", "lupin/list.json", "test-trees/deep/list.json", "../list.json" ] )
+def test_a_list_the_lockout_would_not_hide_is_refused( vm, tmp_path, place ):
+    path = os.path.join( vm.root, place )
+    os.makedirs( os.path.dirname( path ), exist_ok=True )
+    with pytest.raises( rbr.Stop, match="that the seat lockout closes" ):
+        rbr.Runner( path, experiment_dir=vm.root, run=vm.run )
 
 
 def test_the_run_is_started_with_the_words_harness_run_uses( vm, tmp_path ):
@@ -299,7 +350,7 @@ def test_main_works_through_the_list_or_says_why_not( tmp_path, capsys ):
     worker = lambda path: seen.append( path ) or types.SimpleNamespace( work=lambda: 0 )
     assert rbr.main( [ "list.json" ], runner=worker ) == 0 and seen == [ os.path.abspath( "list.json" ) ]
     assert rbr.main( [ str( tmp_path / "no-such.json" ) ] ) == 2
-    assert "is not usable" in capsys.readouterr().err
+    assert "that the seat lockout closes" in capsys.readouterr().err
 
 
 def test_the_default_clock_is_aware( vm, tmp_path ):

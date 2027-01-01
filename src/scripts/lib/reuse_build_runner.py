@@ -6,6 +6,7 @@ So it needs neither this computer nor a Google login.
 For each build it locks the seat account out and does a trial start, whose answers it checks.
 It then arms a stop timer, starts the build, watches its tokens, checks its end and closes.
 It goes on only after a clean end. After anything else it stops and leaves everything as it is.
+A clean end that did not pass everything is a result. Two of those in a row stop the list.
 It changes nothing in the harness or in what a builder sees.
 The start command is on the wiki page reuse-build-runner.
 
@@ -13,6 +14,7 @@ The list is a JSON object. Its key end_after is a time with its offset, and noth
 The key frozen_sha is the commit the builds start from. The key harness_sha is the commit the experiment clone must be at.
 The key model_id is the model. The key builds is a list, each with run_id, arm and hours.
 The arm is nothing or everything, and hours sets the stop timer.
+The list must sit in a folder of the experiment folder that the seat lockout closes, so no builder reads it.
 A pause file, named as the list plus .pause, holds the runner before its next build.
 Each step is one JSON line in the status file. A build whose closed line is there is not built again.
 """
@@ -29,6 +31,7 @@ import sys
 import time
 
 from cosa.utils.polling import poll_until
+from lupin_mcp.reuse_harness import seat_wrapper
 from lupin_mcp.reuse_harness import unit_start
 
 # The places harness-run of lupin-vm.sh names; a test holds these equal to the shell's.
@@ -49,6 +52,9 @@ RUNNING        = ( "active", "activating", "deactivating" )
 POLL_SECONDS   = 60
 EARLY_SECONDS  = 185
 UNKNOWN_LIMIT  = 8
+PASSED         = "all_pass"
+# This many clean ends in a row without a full pass stop the list.
+SHORT_LIMIT    = 2
 RUN_ID         = re.compile( r"[a-z0-9][a-z0-9-]{0,35}" )
 
 
@@ -97,8 +103,12 @@ class Runner:
             - run, sleep, now and disk stand for subprocess.run, time.sleep, an aware clock and shutil.disk_usage
 
         Raises:
-            - Stop when the list is not usable
+            - Stop when the list is not usable, or sits where the lockout would not hide it from the seat account
         """
+        inside = os.path.relpath( os.path.dirname( os.path.realpath( list_path ) ), os.path.realpath( experiment_dir ) ).split( os.sep )[ 0 ]
+        if inside in ( ".", ".." ) or inside in seat_wrapper.SEAT_MAY_ENTER:
+            raise Stop( f"put the list in a folder of {experiment_dir} that the seat lockout closes, not at {list_path}" )
+        self.short      = 0    # clean ends in a row that did not pass everything
         self.data       = load_list( list_path )
         self.status     = f"{list_path}.status.jsonl"
         self.pause_file = f"{list_path}.pause"
@@ -216,6 +226,7 @@ class Runner:
             for service in SERVICES: self.command( [ "systemctl", "is-active", service ] )
             self.command( [ "sudo", "systemctl", "start", "user@2001.service" ] )
             self.command( [ "sudo", "ls", "/run/user/2001/bus" ] )
+        self.say( run_id, "trial_starting" )
         since = f"@{int( self.now().timestamp() )}"
         self.start( trial, build, [ "--dry-run" ] )
         self.wait_for_end( trial, 55 * 15 + STOP_SECONDS )
@@ -240,6 +251,10 @@ class Runner:
         """
         Take one build from trial start to close.
 
+        Ensures:
+            - returns True for a closed build, and False when the end time came during the trial start, so the run was not started
+            - short counts the clean ends in a row whose stop is not all_pass
+
         Raises:
             - Stop at the first step that does not go as it should; nothing after it is done
         """
@@ -252,6 +267,7 @@ class Runner:
             free = self.disk( path ).free // 2**30
             if free < need: raise Stop( f"not enough free space on the disk of {path}: {free} GB free, {need} GB needed" )
         self.trial_start( build )
+        if self.now() >= self.data[ "end_after" ]: return False
         timer = f"reuse-stop-{run_id}"
         self.command( [ "systemd-run", "--user", f"--unit={timer}", f"--on-active={int( build[ 'hours' ] * 3600 )}s", "systemctl", "--user", "stop", f"{unit_start.RUN_PREFIX}{run_id}" ] )
         if f"{timer}.timer" not in self.command( [ "systemctl", "--user", "list-timers", "--no-pager", "reuse-stop-*" ] ): raise Stop( f"no stop timer for {run_id}, so it was not started" )
@@ -271,10 +287,12 @@ class Runner:
         except ( OSError, ValueError, KeyError ) as error:
             raise Stop( f"the result of {run_id} could not be read: {error}" ) from error
         self.say( run_id, "ended", detail )
+        self.short = 0 if detail[ "stop" ] == PASSED else self.short + 1
         self.command( [ "systemctl", "--user", "stop", f"{timer}.timer", f"reuse-tokens-{run_id}" ], check=False )
         self.check_free()
         self.lock_out()
         self.say( run_id, "closed" )
+        return True
 
     def work( self ):
         """
@@ -291,7 +309,8 @@ class Runner:
                 with open( self.status, encoding="utf-8" ) as f:
                     for line in f:
                         row = json.loads( line )
-                        if row[ "build" ]: steps.setdefault( row[ "build" ], set() ).add( row[ "step" ] )
+                        # A stop before anything ran uses nothing up, so the build may be tried again.
+                        if row[ "build" ] and row[ "step" ] != "stopped": steps.setdefault( row[ "build" ], set() ).add( row[ "step" ] )
             linger = self.command( [ "loginctl", "show-user", getpass.getuser(), "--property=Linger" ] )
             if linger != "Linger=yes": raise Stop( "this login does not linger, so its units would stop with the connection: sudo loginctl enable-linger it" )
             for build in self.data[ "builds" ]:
@@ -302,10 +321,10 @@ class Runner:
                     self.say( None, "paused", f"before {current}; remove {self.pause_file} to go on" )
                     while os.path.exists( self.pause_file ): self.sleep( POLL_SECONDS )
                     self.say( None, "resumed" )
-                if self.now() >= self.data[ "end_after" ]:
+                if self.now() >= self.data[ "end_after" ] or not self.build( build ):
                     self.say( None, "finished", f"the end time has come; {current} and what follows were not started" )
                     return 0
-                self.build( build )
+                if self.short >= SHORT_LIMIT: raise Stop( f"{self.short} builds in a row ended without passing everything, the last {current}" )
         except ( Stop, OSError, ValueError, KeyError, subprocess.SubprocessError ) as error:
             self.say( current, "stopped", f"{type( error ).__name__}: {error}" )
             return 1
