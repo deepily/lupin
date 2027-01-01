@@ -11,13 +11,14 @@ import asyncio
 import uuid
 
 from cosa.agents.demo_narration import video_folder as folders
+from cosa.agents.podcast_generator.state import ScriptSegment
 from cosa.agents.podcast_generator.tts_client import PodcastTTSClient
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.agents.process_explainer.job import ClaimLost
 from cosa.agents.process_explainer.scenes import load_scenes
 from cosa.agents.process_explainer.opening import read_opening
-from cosa.agents.process_explainer.video import list_sentences, make_video
-from cosa.agents.process_explainer.voices import SavedVoice
+from cosa.agents.process_explainer.video import list_sentences, make_video, plan_words
+from cosa.agents.process_explainer.voices import NoBuyClient, SavedVoice
 from cosa.utils.atomic_json import load_json_dict
 from lupin_mcp.demo_video.demo_script import ScriptError
 
@@ -70,6 +71,40 @@ def spoken_text( directory, repos=None ):
     return "\n\n".join( [ line[ "text" ] for line in said ] + list_sentences( scenes ) ) + "\n"
 
 
+def unsaved_speech( scenes, voice=None ):
+    """
+    Count the sentences a narrate run would have to buy.
+
+    Requires:
+        - scenes is a scene file's data, as load_scenes returns it
+        - voice is None for a SavedVoice that cannot buy, or a stand-in with its has_saved
+
+    Ensures:
+        - returns how many of the sentences make_video would voice have no saved clip; nothing is bought
+
+    Raises:
+        - as plan_words raises it
+    """
+    held  = voice if voice is not None else SavedVoice( NoBuyClient( PodcastTTSClient() ) )
+    words = plan_words( scenes )
+    return sum( not held.has_saved( ScriptSegment( speaker=speaker, role="expert", text=text ) )   # the segment compose() voices
+                for text, speaker in zip( words[ "sentences" ], words[ "speakers" ], strict=True ) )
+
+
+def can_relisten( directory, run, scenes, repos ):
+    """
+    Say whether a narrated run can be narrated again for a change of pause, buying nothing.
+
+    Requires:
+        - directory, run and scenes are a run's folder, run.json and scene copy; repos is as narration_refusal takes it
+
+    Ensures:
+        - True when the folder holds a narrated video, current or not, the run may be narrated, and every sentence's speech is saved
+    """
+    if not ( directory / folders.NARRATED_NAME ).is_file() or runs.narration_refusal( directory, run, repos ) is not None: return False
+    return unsaved_speech( scenes ) == 0
+
+
 def copy_back_note( directory ):
     """
     Say on the finished card that the changed scene file is not in git, and how to copy it.
@@ -87,13 +122,14 @@ def copy_back_note( directory ):
              f"{COPY_BACK_COMMAND.format( run_id=run[ 'run_id' ] )}" )
 
 
-def make_compose( job, directory, voice=None, make=None, repos=None ):
+def make_compose( job, directory, voice=None, make=None, repos=None, saved_only=False ):
     """
     Build the compose function that an explainer's narration job runs.
 
     Requires:
         - job is the DemoNarrationJob that holds the folder's claim by the time the function runs
         - directory is the run's folder; voice is None for a SavedVoice over the paid client, or a stand-in
+        - saved_only is True for a change of pause: the default voice then cannot buy, and the stage reads relistening
         - make is None for make_video, read when the function runs, or a stand-in; repos is None for the served repos
 
     Ensures:
@@ -137,8 +173,9 @@ def make_compose( job, directory, voice=None, make=None, repos=None ):
         if refusal is not None: raise ValueError( refusal )
         hold()
         if run.get( "narrator" ) is None: tell( runs.NARRATOR_NOT_RECORDED )
-        runs.update_run( directory, job_id=owner, stage=runs.NARRATING, stopped_because=None, claim_lost=None )
-        counting = _CountingVoice( voice if voice is not None else SavedVoice( PodcastTTSClient() ) )
+        runs.update_run( directory, job_id=owner, stage=runs.RELISTENING if saved_only else runs.NARRATING, stopped_because=None, claim_lost=None )
+        client   = NoBuyClient( PodcastTTSClient() ) if saved_only and voice is None else None
+        counting = _CountingVoice( voice if voice is not None else SavedVoice( client or PodcastTTSClient() ) )
 
         def on_voiced( sentence, count ):
             hold()

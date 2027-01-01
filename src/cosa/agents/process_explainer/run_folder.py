@@ -38,13 +38,14 @@ QUEUED      = "queued"     # Redraw saved the words and the new preview job wait
 CHECKING    = "checking"
 DRAWING     = "drawing"
 NARRATING   = "narrating"  # the narrate run buys speech, draws the narrated video and joins it
+RELISTENING = "relistening"   # the narrate run again after a change of pause, with saved speech only
 READY       = "ready"
 REFUSED     = "refused"
 FAILED      = "failed"
 CANCELLED   = "cancelled"
 DRY_RUN     = "dry run"
 INTERRUPTED = "interrupted"   # never written: the view says it for a running stage whose claim is gone
-RUNNING     = ( QUEUED, CHECKING, DRAWING, NARRATING )
+RUNNING     = ( QUEUED, CHECKING, DRAWING, NARRATING, RELISTENING )
 
 
 class RunNotFound( ValueError ):
@@ -403,7 +404,8 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         "why_not"         : refusal,
         "narrator_note"   : NARRATOR_NOT_RECORDED if run.get( "narrator" ) is None and ( directory / PREVIEW_NAME ).is_file() and not folders.is_narrated( directory ) else None,
         "narrated"        : folders.is_narrated( directory ),
-        "narrated_video"  : docs_file_address( directory, folders.NARRATED_NAME, project_root ) if ( directory / folders.NARRATED_NAME ).is_file() else None,
+        # A narration made again has the same name, so the file's time gives it a new address.
+        "narrated_video"  : f"{docs_file_address( directory, folders.NARRATED_NAME, project_root )}&v={( directory / folders.NARRATED_NAME ).stat().st_mtime_ns}" if ( directory / folders.NARRATED_NAME ).is_file() else None,
         "target_seconds"  : scenes[ "target_seconds" ],
         "seconds"         : run.get( "seconds" ),
         "default_pause"   : required_non_negative_float( PAUSE_KEY ),

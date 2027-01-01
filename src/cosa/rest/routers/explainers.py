@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.process_explainer import checks as checking
 from cosa.agents.process_explainer import edits as editing
+from cosa.agents.process_explainer import narrate as narrating
 from cosa.agents.process_explainer import notes as chart_notes
 from cosa.agents.process_explainer import player
 from cosa.agents.process_explainer import run_folder as runs
@@ -140,6 +141,19 @@ class SceneNote( BaseModel ):
     text  : str = Field( ..., max_length=2000 )
 
 
+class RelistenIn( BaseModel ):
+    """
+    Body for POST /api/explainers/relisten: changed pauses only.
+
+    `pauses` maps a scene's name to its new pause in seconds, or null for the default. A scene left out keeps its pause.
+    """
+
+    model_config = ConfigDict( extra="forbid" )
+
+    scenes_sha256 : str                                                          = Field( ..., min_length=64, max_length=64 )
+    pauses        : Dict[ str, Optional[ Annotated[ float, Field( allow_inf_nan=False ) ] ] ] = Field( ..., max_length=200 )
+
+
 class NotesIn( BaseModel ):
     """
     Body for POST /api/explainers/notes.
@@ -203,10 +217,10 @@ def explainer_preview( found: Annotated[ tuple, Depends( explainer_run ) ] ):
     Describe one run from the files on disk.
 
     Ensures:
-        - returns what run_folder.describe_run returns
+        - returns what run_folder.describe_run returns, and can_relisten as narrate.can_relisten says
     """
     directory, run, scenes, repos = found
-    return runs.describe_run( directory, run, scenes, repos )
+    return { **runs.describe_run( directory, run, scenes, repos ), "can_relisten": narrating.can_relisten( directory, run, scenes, repos ) }
 
 
 @router.post(
@@ -421,6 +435,69 @@ def _apply_page( scenes, body, user, repos ):
         raise HTTPException( status_code=422, detail={ "code": "words_refused", "message": message, "refusals": refused.refusals } )
     except ValueError as error:
         raise _refuse( 409, "changed", str( error ) )
+
+
+@router.post(
+    "/relisten",
+    summary     = "Narrate a run again with new pauses, buying nothing",
+    description = "Saves changed pauses and queues the narration job again with saved speech only. It refuses when any sentence "
+                  "would have to be bought. Auth: Bearer JWT of an admin."
+)
+def relisten_explainer(
+    found: Annotated[ tuple, Depends( explainer_run ) ],
+    body: RelistenIn,
+    user: Annotated[ Dict, Depends( require_admin ) ],
+    flow = Depends( get_ask_flow ),
+):
+    """
+    Queue the narration of a narrated run again, after a change of pause.
+
+    Requires:
+        - explainer_run has refused a non-admin and every bad id, before the body is read
+
+    Ensures:
+        - returns { job_id, status, queue_position } for a queued job that cannot buy speech
+        - the pauses are saved in the run's scene copy before the job is queued; the run's times are cleared
+        - 409 busy, changed as Submit gives them; 409 not_narratable for a run not narrated yet or not narratable now;
+          409 nothing_to_send when the pauses are the saved ones and the video is current; 409 would_buy when a sentence's
+          speech is not saved; 422 words_refused for a pause the scene file refuses; 403 refused
+        - every refusal above changes no file
+        - 502 queue_failed when the queue does not take the job: the pauses stay saved and the run says it failed
+    """
+    directory, run, scenes, repos = found
+    holder = folders.claim_holder( directory )
+    if holder is not None: raise busy_refusal( holder, again="Re-listen" )
+    if file_sha256( directory / runs.SCENES_NAME ) != body.scenes_sha256: raise _refuse( 409, "changed", editing.NOT_AS_SHOWN )
+    if not ( directory / folders.NARRATED_NAME ).is_file(): raise _refuse( 409, "not_narratable", "This run has not been narrated yet, so press Narrate." )
+    refusal = runs.narration_refusal( directory, run, repos )
+    if refusal is not None: raise _refuse( 409, "not_narratable", refusal )
+    try:
+        edited = editing.apply_pauses( scenes, body.pauses, repos )
+    except editing.EditsRefused as refused:
+        message = "The pauses could not be saved; nothing was changed."
+        raise HTTPException( status_code=422, detail={ "code": "words_refused", "message": message, "refusals": refused.refusals } )
+    except ValueError as error:
+        raise _refuse( 409, "changed", str( error ) )
+    if edited == scenes and folders.is_narrated( directory ): raise _refuse( 409, "nothing_to_send", "No pause has changed since this video was narrated." )
+    unsaved = narrating.unsaved_speech( edited )
+    if unsaved: raise _refuse( 409, "would_buy", f"{unsaved} sentences have no saved speech, so nothing was changed. Press Narrate to buy them." )
+    session_id = f"process-explainer-narrate-{run[ 'run_id' ]}"
+    try:
+        job = factory.create_agentic_job( NARRATE_COMMAND, { "folder": folders.relative_name( directory ), "explainer": run[ "run_id" ], "saved_only": True },
+                                          user[ "uid" ], user[ "email" ], session_id )
+    except factory.SubmitRefused as refused:
+        raise _refuse( 403, "refused", str( refused ) )
+    if not folders.claim_narration( directory, job.id_hash ): raise busy_refusal( folders.claim_holder( directory ) or "", again="Re-listen" )
+    try:
+        runs.save_words( directory, edited, job.id_hash, queued=False )   # the stage stays ready until the job starts
+    finally:
+        folders.release_narration( directory, job.id_hash )
+    result = flow.submit( job=job, user_id=user[ "uid" ], user_email=user[ "email" ], session_id=session_id, websocket_id=session_id, speak=False )
+    if result.get( "status" ) != "waiting" or not result.get( "job_id" ):
+        print( f"[explainers] relisten {run[ 'run_id' ]} not queued: {result.get( 'status' )!r} {result.get( 'error' )}" )
+        runs.update_run( directory, stage=runs.FAILED, stopped_because="the new narration could not be queued" )
+        raise _refuse( 502, "queue_failed", "The pauses were saved, but the narration could not be queued. Press Re-listen again." )
+    return { "job_id": result[ "job_id" ], "status": result[ "status" ], "queue_position": result.get( "queue_position" ) }
 
 
 @router.post(
