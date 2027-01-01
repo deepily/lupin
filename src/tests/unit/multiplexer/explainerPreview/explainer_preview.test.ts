@@ -1828,7 +1828,7 @@ test( "only the last drawing asked for is shown, and a run that takes no words d
 
 const mixed = ( over: Partial<RunView> = {} ): RunView => runView( { scenes: [
   { name: "a", quote: "q", ...SETTINGS, key_point: "Wait.", key_point_check: checked( { written_by: "r@x" } ), lines: [
-    line( { result: "refused", fault: "adds", written_by: "r@x", text: "Mine." } ), line( { number: 2, result: "refused", fault: "adds", text: "Claude's." } ) ] } ], ...over } );
+    line( { result: "refused", fault: "adds", written_by: "r@x", text: "Mine." } ), line( { number: 2, result: "refused", fault: "adds", reason: null, text: "Claude's." } ) ] } ], ...over } );
 const ticks = (): HTMLInputElement[] => all( "explainer-add-doc" ) as HTMLInputElement[];
 const tickIt = ( on: boolean ): void => { ticks()[ 0 ]!.checked = on; ticks()[ 0 ]!.dispatchEvent( new Event( "change" ) ); };
 const keepAll = (): HTMLButtonElement => all( "explainer-keep-all" )[ 0 ] as HTMLButtonElement;
@@ -1859,6 +1859,7 @@ test( "the list holds doubts and Claude's stops, goes to the scene, and Keep all
   await flush();
   assert.deepEqual( all( "explainer-doubt-go" ).map( ( one ) => one.textContent ), [ "Scene 1: Mine.", "Scene 1: Claude's.", "Scene 1: Key point: Wait." ] );
   assert.equal( all( "explainer-doubt-accept" ).length, 1 );
+  assert.deepEqual( all( "explainer-doubt-why" ).map( ( one ) => one.textContent ), [ "Doubt: ok", "Stops the run: not checked", "Doubt: Not there." ] );
   ( all( "explainer-doubt-go" )[ 0 ] as HTMLButtonElement ).click();
   keepAll().click();
   await flush();

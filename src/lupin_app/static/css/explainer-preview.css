@@ -288,12 +288,26 @@
 }
 
 .explainer-doubt {
-    margin-bottom: 0.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    padding: 0.35rem;
+    margin-bottom: 0.35rem;
+}
+
+.explainer-doubt-why {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 0.85rem;
+    color: #57606a;
 }
 
 .explainer-doubt .explainer-doubt-go {
-    display: inline;
-    width: auto;
+    flex: 2 1 0;
+    min-width: 0;
     margin: 0;
     padding: 0;
     border: 0;
@@ -304,6 +318,11 @@
     text-decoration: underline;
     color: #1d4ed8;
     cursor: pointer;
+}
+
+.explainer-doubt p {
+    flex: 1 0 100%;
+    margin: 0;
 }
 
 .explainer-doubt button.btn {

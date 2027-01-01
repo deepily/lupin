@@ -571,6 +571,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     const place = $( IDS.doubts );
     place.replaceChildren();
     const list                                  = element( "ul", "explainer-doubt-list", "" );
+    list.className                              = "explainer-doubt-list";
     const doubts: Array<[ SceneView, Judged ]> = [];
     view.scenes.forEach( ( scene, index ) => {
       const pieces: Array<[ Judged, string ]> = scene.lines.map( ( line ) => [ line, line.text ] );
@@ -578,11 +579,16 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       for ( const [ one, words ] of pieces ) {
         if ( !canAccept( one ) ) continue;
         const item = element( "li", "explainer-doubt", "" );
+        item.className = "explainer-doubt";
         const go   = element( "button", "explainer-doubt-go", `Scene ${index + 1}: ${words}` );
         go.type      = "button";
         go.className = "explainer-doubt-go";
         go.addEventListener( "click", () => { tabs.select( scene.name ); } );
-        item.append( go );
+        // One row: the sentence, why it is open, and its button when it stops the run.
+        const why     = element( "span", "explainer-doubt-why", `${isDoubt( one ) ? "Doubt" : "Stops the run"}: ${one.reason ?? "not checked"}` );
+        why.className = "explainer-doubt-why";
+        why.title     = verdictText( one, deps.formatTime );
+        item.append( go, why );
         if ( isDoubt( one ) ) doubts.push( [ scene, one ] );
         else {
           const press   = element( "button", "explainer-doubt-accept", "Accept" );
@@ -592,7 +598,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
           refusal.className = "error-message shown-by-hidden";
           refusal.hidden    = true;
           press.addEventListener( "click", () => { void accept( scene, one, refusal ); } );
-          item.append( " It stops the run. ", press, refusal );
+          item.append( press, refusal );
         }
         list.append( item );
       }

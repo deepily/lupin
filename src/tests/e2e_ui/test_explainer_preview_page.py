@@ -340,6 +340,7 @@ def test_explainer_preview_lists_open_doubts_and_ticks_one_for_the_document( pag
     server.answers = [ ( 200, { "job_id": None, "status": "notes_sent", "queue_position": None } ) ]
     page.reload( wait_until="networkidle" )
     expect( page.get_by_test_id( "explainer-doubts" ) ).to_contain_text( "Scene 1:" )
+    expect( page.get_by_test_id( "explainer-doubt-go" ).first ).to_have_css( "text-decoration-line", "underline" )
     _tab( page, "a-tap" ).click()
     page.get_by_label( "Add to the document" ).check()
     page.get_by_test_id( "explainer-submit" ).click()
