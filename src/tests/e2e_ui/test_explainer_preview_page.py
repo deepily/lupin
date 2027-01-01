@@ -686,13 +686,13 @@ def test_explainer_preview_real_notes_are_kept_in_the_folder_and_the_viewer_foll
     kept = json.loads( ( real_run.folder / "notes.json" ).read_text( encoding="utf-8" ) )
     assert ( kept[ "notes" ][ "a-small-plan" ], kept[ "answered_by" ] ) == ( "The arrow points the wrong way.", None )
     state = page.get_by_test_id( "explainer-notes-state" )
-    expect( state ).to_contain_text( "Start the skill again with this run's id", timeout=TIMEOUT_MS )
+    expect( state ).to_have_text( "Your words and notes are saved. The new preview follows when Claude has worked on them.", timeout=TIMEOUT_MS )
     ( real_run.folder / "waiting" ).touch()                    # a fresh waiting file
     page.reload( wait_until="networkidle" )
     expect( state ).to_have_text( "Your notes are sent. Claude is working on your notes.", timeout=TIMEOUT_MS )
     os.utime( real_run.folder / "waiting", ( 1, 1 ) )          # an old one
     page.reload( wait_until="networkidle" )
-    expect( state ).to_contain_text( "Start the skill again with this run's id", timeout=TIMEOUT_MS )
+    expect( state ).to_have_text( "Your words and notes are saved. The new preview follows when Claude has worked on them.", timeout=TIMEOUT_MS )
     kept[ "answered_by" ] = "demo-20261221T180000Z-beef"
     ( real_run.folder / "notes.json" ).write_text( json.dumps( kept ), encoding="utf-8" )
     page.reload( wait_until="networkidle" )

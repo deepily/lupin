@@ -22,8 +22,8 @@
  *
  * The server decides every rule: the length of a sentence, an empty scene, who may accept. This module only shows
  * what the server answers. Each scene has a box for notes about its chart, and Submit saves them in the run's
- * folder. Once they are sent the boxes are read-only and show the notes. The page then says whether Claude is working
- * on them, whether to start the skill again, or which new preview answers them. A run with notes sent is read-only. Narrate asks once, yes or no, and only
+ * folder. Once they are sent the boxes are read-only and show the notes. The page then says whether they are saved,
+ * whether Claude is at work, or which new preview answers them. A run with notes sent is read-only. Narrate asks once, yes or no, and only
  * Yes sends a request, because the narration buys speech. The server decides whether a run may be narrated. The page
  * offers the button when the server says so, and only while the boxes show the words that were checked.
  */
@@ -375,7 +375,7 @@ export function narrateWords( view: RunView ): string | null {
  *   - no notes sent gives ""
  *   - notes a new run answered name that run's id
  *   - notes Claude is working on say so
- *   - notes nobody is working on say to start the skill again with this run's id
+ *   - notes nobody is working on say they are saved and that the new preview follows Claude's work
  */
 export function notesText( view: RunView ): string {
   const sent = view.notes;
