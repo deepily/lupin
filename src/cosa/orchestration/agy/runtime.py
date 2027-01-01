@@ -29,7 +29,7 @@ Design:
       run. `binary_fingerprint` identifies the binary on disk. Pass the fingerprint taken
       at the start of a run as `pinned_fingerprint`. `run_agy` then refuses to call a
       binary that has changed, and refuses an answer when the binary changed during
-      the call.
+      the call. `agy_env` switches updating off here; the pin guards against a start by hand.
     - `pictures` lets the model look at pictures, under `picture_settings`.
       Every agy process runs under `agy_env`, so cron, systemd and SSH read the same file login.
     - There is no retry here. A timeout, a non-zero exit, a missing or failed result, and
@@ -38,7 +38,7 @@ The message and result shapes were read from agy 1.2.17, and again, unchanged, f
 1.5.26, 1.5.27, 1.5.29, 1.5.30, 1.5.32, 1.6.0, 1.6.1, 1.6.6 and 1.6.7. On each of those ten, under
 LOCKDOWN_SETTINGS, agy denied a `write_file` and listed it in `denied_actions`. In 1.6.6 and 1.6.7
 the step also ends in `ERROR`. Allow rules in the user's settings file still apply under `strict`.
-The 503 text is from 1.2.17 only, the picture settings from 1.6.0, picture calls from 1.6.0 and 1.6.1.
+The 503 text is from 1.2.17 only, the picture settings from 1.6.0, picture calls from 1.6.0, 1.6.1, 1.6.6 and 1.6.7.
 """
 
 import contextlib
@@ -74,10 +74,14 @@ DEFAULT_TIMEOUT_SECONDS = 300
 # fails with "authentication required" again.
 FILE_LOGIN_VARIABLE = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"
 
+# agy's own switch against updating itself, and the only value it documents. agy renames its own file in the
+# middle of a call. On 1 January 2027 that turned an explainer check into "could not check".
+NO_SELF_UPDATE_VARIABLE = "AGY_CLI_DISABLE_AUTO_UPDATE"
+
 # The agy versions a call with pictures may use. A version is here only when somebody has read what it does with
 # the picture settings: its step events, a read outside the picture folder and a refused write. It is a shorter
 # list than KNOWN_AGY_VERSIONS, whose calls have no tools. src/docs/agy-accept-a-new-version.md has the steps.
-PICTURE_AGY_VERSIONS = ( "1.6.0", "1.6.1" )
+PICTURE_AGY_VERSIONS = ( "1.6.0", "1.6.1", "1.6.6", "1.6.7" )
 
 # The outer subprocess timeout exceeds agy's own --print-timeout by this many seconds, so
 # agy reports its timeout itself before the subprocess is killed.
@@ -101,7 +105,7 @@ PICTURE_FOLDER_NAME        = re.compile( re.escape( PICTURE_FOLDER_PREFIX ) + "[
 PICTURE_FOLDER_AGE_SECONDS = 24 * 60 * 60
 
 # The events, the step types and their fields that a call with pictures may show. Each was seen in captured 1.6.0
-# and 1.6.1 runs, and no captured run showed another. A finished read of a picture carried its path, and from 1.6.1 on
+# and 1.6.1 runs, and no captured run showed another, in those versions or in 1.6.6 and 1.6.7. A finished read of a picture carried its path, and from 1.6.1 on
 # sometimes the option below as well. A read of a text file could carry a line range or an output, and a failed read
 # carried an error.
 PICTURE_EVENT_FIELDS = {
@@ -109,9 +113,9 @@ PICTURE_EVENT_FIELDS = {
     "step_update" : { "event", "step_update" },
     "result"      : { "event", "result" }
 }
-# The one option agy 1.6.1 added to a picture read, in 2 of 3 captured runs. Any other value, or any other option, is refused.
+# The one option agy 1.6.1 added to a picture read, in 2 of 3 captured runs; 1.6.6 and 1.6.7 send it on some reads too. Any other value, or any other option, is refused.
 PICTURE_IMAGE_OPTIONS = { "MediaResolution" : "high" }
-PICTURE_IMAGE_OPTION_VERSIONS = ( "1.6.1", )   # 1.6.0 picture calls never showed it
+PICTURE_IMAGE_OPTION_VERSIONS = ( "1.6.1", "1.6.6", "1.6.7" )   # 1.6.0 picture calls never showed it
 PICTURE_STEP_FIELDS = {
     "user_input"     : { "conversation_id", "step_index", "step_type", "state" },
     "agent_response" : { "conversation_id", "step_index", "step_type", "state", "duration_seconds", "text_delta", "usage" },
@@ -147,9 +151,10 @@ def agy_env( **extra ):
     Ensures:
         - returns a copy of this process's environment; os.environ is not changed
         - FILE_LOGIN_VARIABLE is "1" unless this process already has a value for it
+        - NO_SELF_UPDATE_VARIABLE is "true", whatever this process holds, so no agy process updates its own program
         - the variables in extra are set last
     """
-    return { FILE_LOGIN_VARIABLE : "1", **os.environ, **extra }
+    return { FILE_LOGIN_VARIABLE : "1", **os.environ, NO_SELF_UPDATE_VARIABLE : "true", **extra }
 
 
 class AgyCallError( Exception ):
@@ -207,7 +212,7 @@ def binary_fingerprint( agy_bin=DEFAULT_AGY_BIN ):
     """
     Identify the agy binary on disk without starting it.
 
-    Starting agy can trigger its updater, so the identity is read from the file itself.
+    The identity is read from the file itself, so taking it starts nothing.
 
     Requires:
         - agy_bin is a command name on the search path, or a path to the binary
@@ -243,8 +248,8 @@ def agy_version( agy_bin=DEFAULT_AGY_BIN, runner=None ):
     """
     Ask agy for its version string.
 
-    This starts agy, which may trigger its updater. Call it once at the start of a run,
-    then take the fingerprint.
+    This starts agy, under agy_env, so the start updates nothing. Call it once at the start
+    of a run, then take the fingerprint.
 
     Requires:
         - agy_bin is a command name on the search path, or a path to the binary
@@ -800,7 +805,7 @@ def run_agy( prompt, *, model, workspace_dir, timeout_seconds=DEFAULT_TIMEOUT_SE
         if version not in PICTURE_AGY_VERSIONS:
             raise AgyCallError( f"agy {version} is not a version whose picture behaviour has been read: {', '.join( PICTURE_AGY_VERSIONS )}. See src/docs/agy-accept-a-new-version.md" )
 
-        # Asking for the version can start agy's updater, so the version holds only for an unchanged binary.
+        # An agy started by hand can update the file meanwhile, so the version holds only for an unchanged binary.
         if binary_fingerprint( fingerprint[ "path" ] ) != fingerprint:
             raise AgyBinaryChanged( f"agy binary changed while it was asked for its version: was {fingerprint}" )
         pinned_fingerprint = fingerprint
