@@ -1722,3 +1722,29 @@ test( "a dragged tab gives the browser the scene's name, without which Firefox s
   tabs()[ 1 ]!.dispatchEvent( start );
   assert.deepEqual( given, [ [ "text/plain", "b" ] ] );
 } );
+
+test( "a dropped scene's note does not go with the others: it is offered, and the sent ones are forgotten", async () => {
+  const left = three( { scenes: three().scenes.slice( 1 ), notes: { texts: { b: "About B." }, answered_by: null } as never } );
+  const net = fakeApi( three(), { job_id: null, status: "notes_sent" }, left );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  [ "About A.", "About B." ].forEach( ( words, at ) => {
+    const box = all( "explainer-note" )[ at ] as HTMLTextAreaElement;
+    box.value = words;
+    box.dispatchEvent( new Event( "input" ) );
+  } );
+  onScene( "explainer-scene-drop", "a" );
+  await page.submit();
+  assert.deepEqual( offered().length, 1 );
+  assert.match( offered()[ 0 ]!, /scene a, which is no longer there.*About A\./ );
+} );
+
+test( "a moved scene is unsent: Narrate waits for it and leaving the page warns", async () => {
+  const fake = fakeWindow();
+  open( fakeApi( three( { may_narrate: true, why_not: null } ) ).api, fake.win );
+  await flush();
+  const start = (): HTMLButtonElement => all( "explainer-narrate-start" )[ 0 ] as HTMLButtonElement;
+  assert.deepEqual( [ start().disabled, fake.leave().prevented ], [ false, false ] );
+  onScene( "explainer-scene-right", "a" );
+  assert.deepEqual( [ start().disabled, fake.leave().prevented ], [ true, true ] );
+} );

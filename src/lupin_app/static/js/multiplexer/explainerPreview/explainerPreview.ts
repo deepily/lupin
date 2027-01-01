@@ -1154,8 +1154,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     }
     posting = false;
     forgetSent();
-    // A note goes only with notes_sent, and then every note went.
-    if ( status === "notes_sent" ) typed.forget( "note" );
+    // Notes go only with notes_sent, and a dropped scene's note does not go: it is kept as an offer.
+    if ( status === "notes_sent" ) typed.forget( "note", droppedOf() );
     await load();
     say( status === "notes_sent" ? "Your words and notes are saved."
                                  : "Your words are saved. The checks and the preview run again; this page follows them." );

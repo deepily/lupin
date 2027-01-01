@@ -76,7 +76,7 @@ export interface TypedWords {
   offers  : () => Offer[];
   accept  : ( offer: Offer, field: HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement ) => void;
   discard : ( offer: Offer ) => void;
-  forget  : ( kind: FieldKind ) => void;
+  forget  : ( kind: FieldKind, unsent?: string[] ) => void;
   arrange     : ( scene: string, base: string[], rows: Placed[] | null ) => void;
   arrangement : ( scene: string, base: string[] ) => Placed[] | null;
   settle      : ( scenes: string[] ) => void;
@@ -104,7 +104,7 @@ const nameOfOffer = ( offer: Offer ): string => `${offer.kind}/${offer.scene}/${
  *     already holds them, and otherwise changes nothing and makes them an offer
  *   - sweep makes an offer of each kept field of one kind that is not among the fields given
  *   - accept puts an offer's words in the field; words typed there meanwhile become an offer in its place
- *   - forget drops the kept fields of one kind and no offer
+ *   - forget drops the kept fields of one kind and no offer; those of the scenes named as unsent become offers
  *   - arrange keeps a scene's order, and drops it when given null
  *   - arrangement gives the kept order over the same sentences; over others it drops it and offers each added one,
  *     with one more offer, of kind order, when a sentence had been moved or removed
@@ -185,8 +185,12 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
     discard( offer );
   }
 
-  function forget( kind: FieldKind ): void {
-    for ( const name of Object.keys( held.live ) ) if ( name.startsWith( `${kind}/` ) ) delete held.live[ name ];
+  function forget( kind: FieldKind, unsent: string[] = [] ): void {
+    for ( const [ name, kept ] of Object.entries( held.live ) ) {
+      if ( !name.startsWith( `${kind}/` ) ) continue;
+      if ( unsent.includes( name.split( "/" )[ 1 ] as string ) ) offerUp( name, kept.typed );
+      delete held.live[ name ];
+    }
     write();
   }
 
