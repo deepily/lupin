@@ -4,6 +4,8 @@ The preview viewer's Submit: the scenes' order, words, settings and notes, saved
 Edits alone queue a new preview. A note, or a sentence to add to the document, leaves the run for the skill's session.
 """
 
+import json
+
 import pytest
 
 from cosa.agents.demo_narration import video_folder as folders
@@ -126,6 +128,30 @@ def test_submit_records_what_was_typed_under_the_login( door ):
     changed = [ tab( "a-tap", boxes=[ "The phone asks for more time.", LINES[ 1 ] ], key_point="Wait" ), tab( "a-restart" ) ]
     assert submit( door, scenes=changed ).status_code == 200
     assert typed.read_typed() == { ( "The phone asks for more time.", PERSON ), ( "Wait", PERSON ) }
+
+
+def test_a_key_point_left_alone_is_not_marked_for_its_edge_spaces( site ):
+    data = scene_data()
+    data[ "scenes" ][ 0 ][ "key_point" ] = " Wait "
+    shown = [ tab( "a-tap", key_point=" Wait " ), tab( "a-restart" ) ]
+    assert applied( data, shown, repos=site.repos ) == data
+
+
+def test_a_submit_that_loses_the_claim_records_nothing( door, monkeypatch ):
+    monkeypatch.setattr( folders, "claim_narration", lambda *args, **kwargs: False )
+    changed = [ tab( "a-tap", boxes=[ "The phone asks for more time.", LINES[ 1 ] ] ), tab( "a-restart" ) ]
+    assert submit( door, scenes=changed ).status_code == 409
+    assert typed.read_typed() == set()
+
+
+def test_the_view_names_a_writer_only_when_the_record_holds_the_words( door ):
+    copy = copy_of( door )
+    copy[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "written_by" ] = PERSON
+    ( door.run / runs.SCENES_NAME ).write_text( json.dumps( copy ), encoding="utf-8" )
+    def writer(): return door.client.get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "written_by" ]
+    assert writer() is None
+    typed.record_typed( [ ( LINES[ 0 ], PERSON ) ] )
+    assert writer() == PERSON
 
 
 def test_emptying_a_scenes_last_sentence_points_at_dropping_it( site ):

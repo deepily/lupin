@@ -49,7 +49,7 @@ _LINE_FIELDS   = ( { "scene": scenes._TEXT, "line": scenes._WHOLE, "text": scene
 _GIVEN_FIELDS  = ( { "by": scenes._TEXT, "at": scenes._TEXT, "rests_on": scenes._TEXT, "fault": _NOTE }, {} )
 
 # What makes a saved line one of the scene file's own lines, what a person was shown, and what an acceptance is bound to.
-_UNJUDGED = ( "pause", "key_point_page" )   # scene settings that change the video and nothing a check rules on
+_UNJUDGED = ( "pause", "key_point", "key_point_page", "key_point_by" )   # scene settings no check rules on yet
 _WHICH = operator.itemgetter( "scene", "line", "text", "rests_on" )
 _SHOWN = operator.itemgetter( "rests_on", "fault", "reason" )
 _BOUND = operator.itemgetter( "rests_on", "fault" )
@@ -78,7 +78,7 @@ def hash_content( data ):
         - data is a scene file's data
 
     Ensures:
-        - returns a sha256 that does not change with a scene's pause or full-page choice, or with how the file is laid out
+        - returns a sha256 that does not change with a scene's pause, key point or full-page choice, or with how the file is laid out
     """
     content = canonical_json( { **data, "scenes": [ _judged_scene( scene ) for scene in data[ "scenes" ] ] } )
     return hashlib.sha256( content.encode( "utf-8", "surrogatepass" ) ).hexdigest()
@@ -113,7 +113,7 @@ def read_checked_files( scene_path, repos ):
         - a line's rests_on is a hash over its words, its scene with the quote, the chart, the misreadings and the explainer.
           It also covers how many identical lines of the scene came before it, so no two lines share one
         - the explainer is reached only through find_explainer, and its text and its hash come from the same bytes
-        - a scene's pause and full-page choice reach neither hash, so changing them keeps the saved verdicts and acceptances
+        - a scene's pause, key point and full-page choice reach neither hash, so changing them keeps the saved verdicts and acceptances
 
     Raises:
         - ScriptError when either file cannot be read, or as load_scenes raises it

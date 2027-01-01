@@ -178,7 +178,7 @@ def _put_settings( scene, edit, person ):
     if not key_point:
         scene.pop( "key_point", None )
         scene.pop( "key_point_by", None )
-    elif key_point != scene.get( "key_point" ):
+    elif key_point != scene.get( "key_point", "" ).strip():
         scene[ "key_point" ]    = key_point
         scene[ "key_point_by" ] = person
     if edit[ "key_point_page" ] != scene.get( "key_point_page", False ): scene[ "key_point_page" ] = edit[ "key_point_page" ]

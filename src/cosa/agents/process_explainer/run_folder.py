@@ -19,6 +19,7 @@ from cosa.agents.process_explainer import notes
 from cosa.agents.process_explainer.architecture_check import pin_architecture
 from cosa.agents.process_explainer.code_check import read_code_sources
 from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_be_narrated, settle_saved
+from cosa.agents.process_explainer.typed import read_typed
 from cosa.agents.process_explainer.scenes import MAX_KEY_POINT_LENGTH, load_scenes
 from cosa.agents.process_explainer.video import PREVIEW_NAME
 from cosa.agents.process_explainer.voices import narrator_of
@@ -333,6 +334,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
     voiced    = run.get( "narrated_times" )
     lead      = run.get( "narrated_title_seconds" ) or 0
     busy      = folders.is_narrating( directory )
+    proven    = read_typed( project_root )
     stage     = INTERRUPTED if run.get( "stage" ) in RUNNING and not busy else run.get( "stage" )
     shown     = []
     for index, scene in enumerate( scenes[ "scenes" ] ):
@@ -341,7 +343,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
             verdict = judged.get( ( scene[ "name" ], number ), {} )
             span    = times[ index ][ "lines" ][ number - 1 ] if times else None
             heard   = voiced[ index ][ "lines" ][ number - 1 ] if voiced else None
-            lines.append( { "number": number, "text": line[ "text" ], "on": line.get( "on", [] ), "written_by": line.get( "written_by" ),
+            lines.append( { "number": number, "text": line[ "text" ], "on": line.get( "on", [] ), "written_by": line.get( "written_by" ) if ( line[ "text" ], line.get( "written_by" ) ) in proven else None,
                             **{ key: verdict.get( key ) for key in ( "result", "fault", "reason", "acceptance", "rests_on" ) },
                             "accepted": is_accepted( verdict ) if verdict else False,
                             "start": span[ "start" ] + offset if span else None, "end": span[ "end" ] + offset if span else None,

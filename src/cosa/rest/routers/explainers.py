@@ -232,13 +232,14 @@ def redraw_explainer(
     return _queue_preview( directory, run, edited, user, flow, button="Redraw" )
 
 
-def _queue_preview( directory, run, edited, user, flow, button ):
+def _queue_preview( directory, run, edited, user, flow, button, words=() ):
     """
     Save a run's edited words and queue its new preview job, which holds the run from now.
 
     Requires:
         - directory and run are what find_run_folder returned, and no job holds the run
         - edited is the scene file's data to save, and button is the name of the button the person pressed
+        - words is what the person typed, as edits.list_typed gives it; it is recorded only once the claim is taken
 
     Ensures:
         - returns { job_id, status, queue_position } for the queued job
@@ -255,6 +256,7 @@ def _queue_preview( directory, run, edited, user, flow, button ):
         raise _refuse( 403, "refused", str( refusal ) )
     if not folders.claim_narration( directory, job.claim, wait_seconds=QUEUE_WAIT_SECONDS ): raise busy_refusal( folders.claim_holder( directory ) or "", again=button )
     try:
+        typed.record_typed( words )
         runs.save_words( directory, edited, job.claim )
     except BaseException:
         folders.release_narration( directory, job.claim )
@@ -330,14 +332,15 @@ def submit_explainer(
         raise HTTPException( status_code=422, detail={ "code": "words_refused", "message": message, "refusals": refused.refusals } )
     except ValueError as error:
         raise _refuse( 409, "changed", str( error ) )
-    typed.record_typed( editing.list_typed( scenes, edited, user[ "email" ] ) )
+    words = editing.list_typed( scenes, edited, user[ "email" ] )
     texts = { scene.name: scene.note.strip() for scene in body.scenes }
     if not any( texts.values() ) and not additions:
         if edited == scenes and run.get( "times" ): raise _refuse( 409, "nothing_to_send", "Nothing has changed since this preview was drawn." )
-        return _queue_preview( directory, run, edited, user, flow, button="Submit" )
+        return _queue_preview( directory, run, edited, user, flow, button="Submit", words=words )
     owner = f"submit-{uuid4().hex[ :8 ]}"
     if not folders.claim_narration( directory, owner ): raise busy_refusal( folders.claim_holder( directory ) or "", again="Submit" )
     try:
+        typed.record_typed( words )
         if edited != scenes: runs.save_words( directory, edited, owner, queued=False )
         chart_notes.save_notes( directory, [ scene[ "name" ] for scene in edited[ "scenes" ] ], texts, additions )
     finally:

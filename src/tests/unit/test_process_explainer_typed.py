@@ -52,8 +52,8 @@ def test_a_pause_and_a_full_page_choice_keep_the_saved_verdicts_and_acceptance( 
     site.write( with_settings( scene_data(), pause=3, key_point_page=True ) )
     again = site.check( unread )
     assert again[ "lines" ][ 0 ][ "acceptance" ][ "by" ] == PERSON
-    site.write( with_settings( scene_data(), pause=3, key_point="Wait" ) )
-    assert checks.read_checks( site.scene, site.repos, site.folder ) is None   # a key point is new words
+    site.write( with_settings( scene_data(), pause=3, key_point="Wait", key_point_by=PERSON ) )
+    assert checks.read_checks( site.scene, site.repos, site.folder )[ "lines" ][ 0 ][ "acceptance" ][ "by" ] == PERSON
 
 
 def test_changing_the_pause_alone_keeps_every_line_hash( site ):
