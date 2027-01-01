@@ -11,7 +11,8 @@ pins:
   - lupin_mcp.reuse_harness.seat_client.SeatClient@772760824d
   - scripts.lib.reuse_key_proxy.NoRedirect@2a71a2bd3f
   - scripts.lib.reuse_key_proxy.forward@65eb5b904a
-  - scripts.lib.reuse_key_proxy.handler_for@2ef2e40739
+  - scripts.lib.reuse_key_proxy.handler_for@26ae28c523
+  - scripts.lib.reuse_key_proxy.write_answer@f81e878534
   - scripts.lib.reuse_key_proxy.main@7f9d8e526e
 ---
 # Reuse run harness: testing as the seat account
@@ -36,5 +37,4 @@ The test VM has a separate account for a run's seats, `lupin-seat`. This page co
 ## The key proxy
 `src/scripts/lib/reuse_key_proxy.py` stands between a run's container and the model server, so the container holds no key.
 - `forward` sends on only the calls in its route list and adds the key. Any other call answers 404. The caller's own headers are dropped, except its content type.
-- `NoRedirect` follows no redirect, so the key never goes to another address. `handler_for` builds the handler.
-- `main` takes a listen address, a port, the model server and a key file. It never listens on every address.
+- `NoRedirect` follows no redirect, so the key never goes to another address. `handler_for` builds the handler, and answers are written by `write_answer`. `main` takes a listen address, a port, the model server and a key file. It never listens on every address.
