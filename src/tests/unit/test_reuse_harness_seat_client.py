@@ -177,8 +177,18 @@ def test_a_runtime_folder_left_by_a_past_run_stops_the_start_and_one_that_stays_
     run = manager_run()
     left = seat_client.SeatClient( command=( sys.executable, "-I", "-c", ECHO ), run=run, exists=lambda path : path == seat_client.RUNTIME_FOLDER )
     assert code_of( lambda : left.start( "run1", 8123, "k", "p", "b" ) ) == err.SEAT_FAILED and run.calls == []
-    stays = seat_client.SeatClient( command=( sys.executable, "-I", "-c", STOPPED ), run=run, exists=lambda path : True )
+    now   = [ 0.0 ]
+    stays = seat_client.SeatClient( command=( sys.executable, "-I", "-c", STOPPED ), run=run, exists=lambda path : True,
+                                    clock=lambda : now[ 0 ], sleep=lambda seconds : now.__setitem__( 0, now[ 0 ] + seconds ) )
     assert code_of( stays.stop_all ) == err.SEATS_NOT_STOPPED
+
+
+def test_stop_all_waits_for_the_runtime_folder_that_goes_after_the_stop_returned():
+    looks, slept = [], []
+    port = seat_client.SeatClient( command=( sys.executable, "-I", "-c", STOPPED ), run=manager_run(), sleep=slept.append,
+                                   exists=lambda path : looks.append( path ) is None and len( looks ) < 3 )
+    port.stop_all()
+    assert len( slept ) == 2 and set( looks ) == { seat_client.RUNTIME_FOLDER }
 
 
 def test_stop_all_names_the_run_it_belongs_to_and_none_when_it_does_not_know():

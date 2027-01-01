@@ -110,7 +110,8 @@ BRIEF_CORE      = (f"Read {clean_plan.CLEAN_PATH} and build what it describes. "
                    + SHOWN_LINE.strip())
 BRIEF_MANAGER   = ("You are the manager of this run, and the only seat that commits in this tree. "
                    "Merge each crew seat's commits into this tree by commit id; the run's server shows only what is merged. "
-                   "Send no question to a person, because it goes out as a card that nobody answers; put that in each brief you give. ")
+                   "Send no question to a person, because it goes out as a card that nobody answers; put that in each brief you give. "
+                   "The dm tools do not work in a run: send a message with SendMessage, after ListAgents names the seats; put that in each brief too. ")
 BRIEF_REVIEW    = ("First run the cascaded plan review of the build plan, with its reviewers as fleet seats. "
                    f"Decisions the review sends to Rick: {REVIEW_DECISIONS}. "
                    "Dismiss every review seat before anything is built. ")

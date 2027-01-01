@@ -328,6 +328,11 @@ def seat_key_path( profile, home ):
     return os.path.join( home, "runs", profile[ "run_id" ], "key" )
 
 
+def seat_commons_root( profile, home ):
+    """Return the commons root the seats of a run share: runs/<run id> in the seat's home."""
+    return os.path.join( home, "runs", profile[ "run_id" ] )
+
+
 def seat_model( profile, requested ):
     """
     The model a seat runs on under this profile.
