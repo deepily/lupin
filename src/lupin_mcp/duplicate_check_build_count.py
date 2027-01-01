@@ -20,11 +20,12 @@ import tarfile
 import tempfile
 import time
 
-from cosa.repo.duplicate_check import cluster, config as cfg_mod, extract, pipeline
+from cosa.repo.duplicate_check import cluster, config as cfg_mod, extract, frozen, pipeline
 from cosa.repo.duplicate_check.proof import proof_cli
 from cosa.repo.symindex import model_server_power as msp
 from cosa.repo.symindex.candidates import vector_build
 from lupin_mcp.duplicate_check_daily import Counting
+from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness.worktree import CLIENT_ROOT, HOST_FILES
 
 CLIENT_PATH   = CLIENT_ROOT                                   # the folder the builder may write in
@@ -46,6 +47,8 @@ SCRIPT        = re.compile( r"<script\b([^>]*)>(.*?)</script\s*>", re.DOTALL | r
 NOT_CODE      = re.compile( r"\bsrc\s*=|\btype\s*=\s*[\"']?(?!module|text/javascript|application/javascript)[a-z]", re.IGNORECASE )
 COMPARED      = ( "the builder's page code against itself; the builder's test files against each other, on their own line; "
                   "no server code, none of the files the builder was given, no built bundle" )
+# The frozen scrub list does not hold these, so a client that names one is refused: neither the judge nor a blind reader may see it.
+UNSCRUBBED    = tuple( label for label in arms.ARM_LABELS.values() if label not in frozen.ARM_LABELS )
 SERVER_OFF    = "the embedding server is switched off; ask maria before anything switches it on"
 
 
@@ -245,6 +248,7 @@ def main( argv, wiring_for=live_wiring, out=print ):
 
     Raises:
         - FileExistsError when a version already has its report
+        - ValueError when a client file, or its name, holds a run label the frozen scrub list does not, before anything is judged
     """
     parser = argparse.ArgumentParser( description="Count duplicate functions in a finished build's client." )
     parser.add_argument( "--run-dir", required=True )
@@ -269,6 +273,8 @@ def main( argv, wiring_for=live_wiring, out=print ):
             copy_client( ( run_dir if version == STANDING else saved ) / args.client_path, root )
             wiring, cfg = wiring_for( str( root ), args.cli_path, args.parallel, run_dir, version )
             files = client_files( root )
+            named = [ f for f in files if any( label in f"{f}\n{pathlib.Path( f ).read_text( encoding='utf-8', errors='replace' )}" for label in UNSCRUBBED ) ]
+            if named: raise ValueError( f"a run label is in {[ pathlib.Path( f ).relative_to( root ).as_posix() for f in named ]} at {version}; nothing was judged for it" )
             apart = [ f for f in files if TEST_FILE.search( pathlib.Path( f ).relative_to( root ).as_posix() ) ]
             judged.append( judge_version( str( root ), [ f for f in files if f not in apart ], wiring, cfg ) )
             tests.append( judge_version( str( root ), apart, wiring, cfg ) )

@@ -197,7 +197,8 @@ def dry_run( spec, ports ):
         - with seats of the seat account, its tree is made before the probes, and its processes are stopped and its leftovers moved aside at the end
         - the run profile the probes needed and the worktree are removed whether or not the proof holds
         - when stopping the seat account fails, the refusal also says what the proof gave
-        - returns { surface : answered } as verify_arm does; for an arm with a crew also crew_lookup, "yes" or "no: " and why
+        - returns { surface : answered } as verify_arm does; for an arm with a crew also "yes" or "no: " and why, under crew_lookup where the arm
+          has the tools, and under crew where it has none and the yes says that a crew member started and its lookup did not answer
 
     Raises:
         - HarnessError SURFACE_REACHABLE or SURFACE_MISSING from the arm proof
@@ -216,7 +217,7 @@ def dry_run( spec, ports ):
         shape   = arms.SHAPES[ spec[ "arm" ] ]
         if ( shape[ "team" ] or shape[ "review" ] ) and hasattr( ports.session, "probe_crew" ):
             crew = ports.session.probe_crew( config )
-            if crew is not None: answers[ "crew_lookup" ] = crew
+            if crew is not None: answers[ "crew_lookup" if shape[ "tools" ] else "crew" ] = crew
         proof   = f"answered {answers}"
         return answers
     except Exception as error:

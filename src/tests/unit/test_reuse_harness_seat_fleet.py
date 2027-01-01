@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from lupin_mcp import run_profile
+from lupin_mcp.reuse_harness import arms
 from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import seat_fleet as fleet
 from lupin_mcp.reuse_harness import seat_fleet_client
@@ -696,3 +697,26 @@ def test_the_probe_verb_runs_the_crew_check_for_the_crew_surface( world ):
     given = []
     fleet.probe( "run-1", "crew", "8123", "in", "out", root=world.root, home=str( world.home ), crew=lambda *args, **kwargs : given.append( ( args, kwargs[ "home" ] ) ) )
     assert given == [ ( ( "run-1", "8123", "in", "out" ), world.home ) ]
+
+
+def deny_every_surface( world ):
+    """Rewrite the run's profile as an arm without the tools has it."""
+    profile = json.loads( ( world.root / "run-1.json" ).read_text() )
+    profile[ "deny_rules" ] = [ arms.DENY_RULES[ surface ] for surface in arms.SURFACES ]
+    ( world.root / "run-1.json" ).write_text( json.dumps( profile ) )
+
+
+REFUSED_CALL = json.dumps( { "status" : "error", "error" : "no such tool" } )
+
+
+@pytest.mark.parametrize( "answers, posts, said", [
+    ( [ REFUSED_CALL ], True,  "yes" ),
+    ( [],               True,  "yes" ),
+    ( [ WORKED ],       True,  "no: its lookup answered although the arm denies it" ),
+    ( [],               False, f"no: it wrote no line in the shared commons within {fleet.CREW_SECONDS} seconds" ) ] )
+def test_where_the_arm_denies_the_tools_yes_means_a_line_written_and_no_lookup_answered( world, monkeypatch, answers, posts, said ):
+    monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
+    deny_every_surface( world )
+    for answer in answers: transcript_of( world, str( world.tree / ".claude" / "worktrees" / "crew-1" ), answer )
+    text, seen = crew_in( world, posts=posts )
+    assert text == said + "\n" and len( seen[ "reaped" ] ) == 1

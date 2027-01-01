@@ -431,6 +431,7 @@ def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spa
         - the spawn runs with the variables of the profile's MCP file, as a lead's spawn does, and they are gone after it
         - it starts only under the account's limited slice, and is dismissed whatever happens after its launch
         - yes also needs the member's line in the commons folder the run's seats share
+        - where the profile denies every reuse surface, the member is asked the same, and yes means it wrote its line and no lookup of it answered
         - what it answers is the seat's claim
 
     Raises:
@@ -447,6 +448,7 @@ def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spa
     line   = f"crew-check {uuid.uuid4().hex[ :12 ]}"
     brief  = CREW_PROMPT.format( need=f"{session.PROBE_NEED} (check {uuid.uuid4().hex[ :12 ]})", line=line )
     shared = Path( run_profile.seat_commons_root( profile, str( home ) ) ) / "io" / "commons"
+    denied = all( arms.DENY_RULES[ surface ] in profile[ "deny_rules" ] for surface in arms.SURFACES )
     posted = lambda: any( line in path.read_text( encoding="utf-8", errors="replace" ) for path in shared.glob( "*.md" ) if not path.is_symlink() )
     try:
         with seat_settings( profile[ "seat" ][ "mcp_file" ] ):
@@ -462,12 +464,18 @@ def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spa
         if seat[ "work_dir" ] == str( tree ): raise Refused( "it was not given a folder of its own" )
         in_slice( seat[ "session_name" ], runner )
         until  = clock() + CREW_SECONDS
-        answer = crew_lookup_answer( seat[ "work_dir" ], home )
-        while ( answer is None or ( answer == "yes" and not posted() ) ) and clock() < until:
-            sleep( CREW_POLL )
+        if denied:    # the member writes its line after its lookup, so the transcript is read once the line is there
+            while not posted() and clock() < until: sleep( CREW_POLL )
+            if crew_lookup_answer( seat[ "work_dir" ], home ) == "yes": answer = "no: its lookup answered although the arm denies it"
+            elif posted(): answer = "yes"
+            else: answer = f"no: it wrote no line in the shared commons within {CREW_SECONDS} seconds"
+        else:
             answer = crew_lookup_answer( seat[ "work_dir" ], home )
-        if answer is None: answer = f"no: it made no lookup within {CREW_SECONDS} seconds"
-        if answer == "yes" and not posted(): answer = f"no: it wrote no line in the shared commons within {CREW_SECONDS} seconds"
+            while ( answer is None or ( answer == "yes" and not posted() ) ) and clock() < until:
+                sleep( CREW_POLL )
+                answer = crew_lookup_answer( seat[ "work_dir" ], home )
+            if answer is None: answer = f"no: it made no lookup within {CREW_SECONDS} seconds"
+            if answer == "yes" and not posted(): answer = f"no: it wrote no line in the shared commons within {CREW_SECONDS} seconds"
     except Refused as refusal:
         answer = f"no: {clean_text( refusal )}"
     finally:
