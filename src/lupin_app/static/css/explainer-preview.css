@@ -382,3 +382,20 @@
 .explainer-preview .dashboard-header .subtitle {
     margin: 0;
 }
+
+/* The opening tab: each field under its own label, with the two fixed greetings read-only between them. */
+.explainer-opening > label {
+    display    : block;
+    margin-top : 0.75rem;
+}
+
+.explainer-opening > input,
+.explainer-opening > textarea {
+    box-sizing : border-box;
+    width      : 100%;
+}
+
+.explainer-greeting,
+.explainer-opening-hint {
+    color : var( --text-secondary );
+}
