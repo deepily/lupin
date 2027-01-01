@@ -3,18 +3,18 @@
 E2E test of the process explainer's preview viewer, /app/explainers/preview?id=<run id>.
 
 The page is the real server's and its bundle is the real one. The first group of tests answers every door the page
-calls: the view, Redraw, Accept, the notes and the video file. So what is checked is what Rick sees and what the page sends.
+calls: the view, Submit, Accept and the video file. So what is checked is what Rick sees and what the page sends.
 
 The second group uses the real doors on a real run folder. The folder is made from the committed cascaded-review
 scene file, under io/demo-videos/e2e-explainer-viewer/, and teardown removes it. Its explainer is in
-planning-is-prompting, which the test server serves. The run is a dry run. So the job a Redraw queues has a stand-in
+planning-is-prompting, which the test server serves. The run is a dry run. So the job a Submit queues has a stand-in
 judge pass every line, and draws nothing: no AGY call and no speech. Each test removes the job it queued. These tests
 sign in as the e2e admin, because the explainer doors answer only an admin.
 
 One run is not a dry run: its drawing names a function, and its checks are passed by the stand-in judge. Narrate on it
 writes the pins into the run's scene copy and queues the narration, which teardown removes before the queue is free.
 
-The second Redraw is refused because the first Redraw's job holds the run. The job holds it while it waits in the
+The second Submit is refused because the first Submit's job holds the run. The job holds it while it waits in the
 queue. It waits for the whole test, because this suite holds the test server's queue in monopolize mode.
 
 Venue: :8000, scheduled. It writes under io/demo-videos and queues jobs. It lives in half A, so the suite is `e2e_a`.
@@ -60,8 +60,11 @@ def _login( page ):
     )
 
 
+SETTINGS = { "pause": None, "key_point": "", "key_point_page": False }   # a scene whose file says none
+
+
 def _line( number, text, start, **over ):
-    return { "number": number, "text": text, "on": [], "result": "pass", "fault": None, "reason": "ok", "acceptance": None, "accepted": False,
+    return { "number": number, "text": text, "speaker": "Mr. Radio", "on": [], "result": "pass", "fault": None, "reason": "ok", "acceptance": None, "accepted": False,
              "rests_on": f"r{number}", "start": start, "end": start + 2, "narrated_start": None, "narrated_end": None, **over }
 
 
@@ -69,12 +72,12 @@ def _view( **over ):
     return {
         "run_id": RUN, "notes": None, "may_narrate": True, "why_not": None, "narrated": False, "narrated_video": None, "title": "How a snooze works", "stage": "ready", "stopped_because": None, "busy": False, "claim_lost": None,
         "checks": { "result": "refused", "cause": None, "detail": None, "quotes": [] }, "target_seconds": 20, "seconds": 12, "video": VIDEO,
-        "scenes_sha256": SHA,
+        "scenes_sha256": SHA, "speakers": [ "Maria", "Mr. Radio" ],
         "scenes": [
-            { "name": "a-tap", "quote": "q", "lines": [
+            { "name": "a-tap", "quote": "q", **SETTINGS, "lines": [
                 _line( 1, "The phone asks the server to wait.", 4 ),
                 _line( 2, "The server keeps the reminder.", 6, result="refused", fault="adds", reason="The page says nothing of keeping." ) ] },
-            { "name": "a-restart", "quote": "q", "lines": [ _line( 1, "A restart loses nothing.", 8 ) ] },
+            { "name": "a-restart", "quote": "q", **SETTINGS, "lines": [ _line( 1, "A restart loses nothing.", 8 ) ] },
         ],
         **over,
     }
@@ -85,15 +88,13 @@ class Server:
 
     def __init__( self, page ):
         self.views    = [ _view() ]
-        self.redraws  = []          # what each Redraw sent
+        self.submits  = []          # what each Submit sent
         self.accepts  = []
-        self.notes    = []          # what each Send notes sent
         self.narrates = []          # one entry for each Narrate request that left the page; the route answers it, so no server run starts
-        self.answers  = []          # ( status, body ) for each Redraw, in turn
+        self.answers  = []          # ( status, body ) for each Submit, in turn
         page.route( re.compile( r".*/api/explainers/preview\?.*" ), self.view )
-        page.route( re.compile( r".*/api/explainers/redraw\?.*" ), self.redraw )
+        page.route( re.compile( r".*/api/explainers/submit\?.*" ), self.submit )
         page.route( re.compile( r".*/api/explainers/accept\?.*" ), self.accept )
-        page.route( re.compile( r".*/api/explainers/notes\?.*" ), self.send_notes )
         page.route( re.compile( r".*/api/explainers/narrate\?.*" ), self.narrate )
         page.route( re.compile( r".*/api/docs/file\?.*" ), lambda route: route.fulfill( status=200, content_type="video/mp4", body=b"\x00" * 64 ) )
 
@@ -101,21 +102,14 @@ class Server:
         body = self.views.pop( 0 ) if len( self.views ) > 1 else self.views[ 0 ]
         route.fulfill( status=200, content_type="application/json", body=json.dumps( body ) )
 
-    def redraw( self, route ):
-        self.redraws.append( route.request.post_data_json )
+    def submit( self, route ):
+        self.submits.append( route.request.post_data_json )
         status, body = self.answers.pop( 0 )
         route.fulfill( status=status, content_type="application/json", body=json.dumps( body ) )
 
     def narrate( self, route ):
         self.narrates.append( route.request.url )
         route.fulfill( status=200, content_type="application/json", body=json.dumps( { "job_id": "dn-e2e", "status": "waiting", "queue_position": 1 } ) )
-
-    def send_notes( self, route ):
-        sent = route.request.post_data_json
-        self.notes.append( sent )
-        texts = { one[ "scene" ]: one[ "text" ] for one in sent[ "notes" ] }
-        self.views = [ _view( notes={ "sent_at": "2026-12-21T15:00:00+00:00", "texts": texts, "answered_by": None, "claude_working": False } ) ]
-        route.fulfill( status=200, content_type="application/json", body=json.dumps( { "sent_at": "x", "notes": texts, "answered_by": None } ) )
 
     def accept( self, route ):
         self.accepts.append( route.request.post_data_json )
@@ -177,7 +171,7 @@ def test_explainer_preview_shows_one_scene_at_a_time_beside_the_video( page, ser
     expect( first ).to_have_attribute( "aria-selected", "true" )
     expect( page.get_by_test_id( "explainer-video" ) ).to_be_in_viewport()
     expect( _line_row( page, "a-tap/1" ) ).to_be_in_viewport()
-    expect( page.get_by_test_id( "explainer-redraw" ) ).to_be_in_viewport()
+    expect( page.get_by_test_id( "explainer-submit" ) ).to_be_in_viewport()
     note = page.locator( "[data-testid='explainer-note'][data-scene='a-tap']" )
     expect( note ).to_be_in_viewport()
     assert note.bounding_box()[ "width" ] > 400, "the note box takes the width of the words side"
@@ -235,16 +229,17 @@ def test_explainer_preview_keeps_the_silent_preview_when_the_narration_is_out_of
     expect( page.get_by_test_id( "explainer-switch" ) ).to_be_hidden()
 
 
-def test_explainer_preview_redraw_sends_the_boxes_and_follows_the_new_run( page, server ):
+def test_explainer_preview_submit_sends_every_scene_and_follows_the_new_run( page, server ):
     server.answers = [ ( 200, { "job_id": "px-1", "status": "waiting", "queue_position": 1 } ) ]
     server.views   = [ _view( stage="queued", busy=True, seconds=None, video=None ), _view() ]
     _box( page, "a-tap/2" ).fill( "The server keeps it. It waits." )
-    page.get_by_test_id( "explainer-redraw" ).click()
+    _line_row( page, "a-tap/1" ).get_by_test_id( "explainer-speaker" ).select_option( "Maria" )
+    page.get_by_test_id( "explainer-submit" ).click()
     expect( page.get_by_test_id( "explainer-stage" ) ).to_have_text( "Your words are saved. The new preview is waiting for its turn." )
-    assert server.redraws == [ { "scenes_sha256": SHA, "scenes": [
-        { "name": "a-tap", "boxes": [ "The phone asks the server to wait.", "The server keeps it. It waits." ] },
-        { "name": "a-restart", "boxes": [ "A restart loses nothing." ] } ] } ]
-    expect( page.get_by_test_id( "explainer-redraw" ) ).to_be_disabled()
+    assert server.submits == [ { "scenes_sha256": SHA, "dropped": [], "add_to_document": [], "scenes": [
+        { "name": "a-tap", "boxes": [ "The phone asks the server to wait.", "The server keeps it. It waits." ], "speakers": [ "Maria", "Mr. Radio" ], "note": "", **SETTINGS },
+        { "name": "a-restart", "boxes": [ "A restart loses nothing." ], "speakers": [ "Mr. Radio" ], "note": "", **SETTINGS } ] } ]
+    expect( page.get_by_test_id( "explainer-submit" ) ).to_be_disabled()
     expect( page.get_by_test_id( "explainer-stage" ) ).to_have_text( "The preview is ready.", timeout=TIMEOUT_MS )   # the next look, 3 s later
 
 
@@ -255,7 +250,7 @@ def test_explainer_preview_shows_each_refusal_beside_its_box( page, server ):
                                                           { "scene": "a-restart", "box": 1, "message": "A scene needs at least one sentence." } ] } } ) ]
     _box( page, "a-tap/1" ).fill( "x" * 150 )
     _box( page, "a-restart/1" ).fill( "" )
-    page.get_by_test_id( "explainer-redraw" ).click()
+    page.get_by_test_id( "explainer-submit" ).click()
     expect( _line_row( page, "a-tap/1" ).get_by_test_id( "explainer-box-refusal" ) ).to_have_text( too_long )
     expect( _line_row( page, "a-tap/1" ).get_by_test_id( "explainer-box-refusal" ) ).to_be_visible()
     expect( _line_row( page, "a-restart/1" ).get_by_test_id( "explainer-box-refusal" ) ).to_have_text( "A scene needs at least one sentence." )
@@ -267,10 +262,10 @@ def test_explainer_preview_shows_each_refusal_beside_its_box( page, server ):
 
 
 def test_explainer_preview_names_the_job_that_holds_the_run( page, server ):
-    busy = "Job dn-1234 is working on this run now, so nothing was changed. Wait until it finishes, then press Redraw again."
+    busy = "Job dn-1234 is working on this run now, so nothing was changed. Wait until it finishes, then press Submit again."
     server.answers = [ ( 409, { "detail": { "code": "busy", "message": busy, "holder": "dn-1234" } } ) ]
     _box( page, "a-tap/1" ).fill( "The phone asks." )
-    page.get_by_test_id( "explainer-redraw" ).click()
+    page.get_by_test_id( "explainer-submit" ).click()
     expect( page.get_by_test_id( "explainer-message" ) ).to_have_text( busy )
 
 
@@ -317,17 +312,18 @@ def _notes_of( server, **over ):
                           "answered_by": None, "claude_working": False, **over } )
 
 
-def test_explainer_preview_notes_are_sent_kept_and_read_only( page, server ):
-    send = page.get_by_test_id( "explainer-notes-send" )
-    expect( send ).to_be_disabled()
+def test_explainer_preview_notes_are_sent_with_the_edits_and_the_run_turns_read_only( page, server ):
+    server.answers = [ ( 200, { "job_id": None, "status": "notes_sent", "queue_position": None } ) ]
+    server.views   = [ _notes_of( server ) ]
+    _box( page, "a-tap/1" ).fill( "The phone asks." )
     page.locator( "[data-testid='explainer-note'][data-scene='a-tap']" ).fill( "The arrow points the wrong way." )
-    expect( send ).to_be_enabled()
-    send.click()
+    page.get_by_test_id( "explainer-submit" ).click()
     expect( page.get_by_test_id( "explainer-notes-state" ) ).to_contain_text( "Start the skill again with this run's id", timeout=TIMEOUT_MS )
-    assert server.notes == [ { "notes": [ { "scene": "a-tap", "text": "The arrow points the wrong way." }, { "scene": "a-restart", "text": "" } ] } ]
-    expect( page.locator( "[data-testid='explainer-note'][data-scene='a-tap']" ) ).to_have_value( "The arrow points the wrong way." )
+    sent = server.submits[ 0 ][ "scenes" ][ 0 ]
+    assert ( sent[ "boxes" ][ 0 ], sent[ "note" ] ) == ( "The phone asks.", "The arrow points the wrong way." )
     expect( page.locator( "[data-testid='explainer-note'][data-scene='a-tap']" ) ).not_to_be_editable()
-    expect( send ).to_be_disabled()
+    expect( _box( page, "a-tap/1" ) ).not_to_be_editable()
+    expect( page.get_by_test_id( "explainer-submit" ) ).to_be_disabled()
     expect( page.get_by_test_id( "explainer-narrate" ) ).to_be_hidden()
 
 
@@ -394,22 +390,22 @@ def _open_real( page ):
     expect( page.get_by_test_id( "explainer-title" ) ).to_have_text( "How a cascaded plan review works", timeout=TIMEOUT_MS )
 
 
-def _redraw_from_the_page( page, run ):
-    """Press Redraw, wait for the real door's answer, and keep the job it queued for teardown."""
-    with page.expect_response( re.compile( r".*/api/explainers/redraw\\?.*" ), timeout=TIMEOUT_MS ) as answer:
-        page.get_by_test_id( "explainer-redraw" ).click()
+def _submit_from_the_page( page, run ):
+    """Press Submit, wait for the real door's answer, and keep any job it queued for teardown."""
+    with page.expect_response( re.compile( r".*/api/explainers/submit\\?.*" ), timeout=TIMEOUT_MS ) as answer:
+        page.get_by_test_id( "explainer-submit" ).click()
     body = answer.value.json()
-    if answer.value.status == 200: run.queued.append( body[ "job_id" ] )
+    if answer.value.status == 200 and body[ "job_id" ]: run.queued.append( body[ "job_id" ] )
     return answer.value.status, body
 
 
-def test_explainer_preview_real_two_sentences_in_a_box_become_two_lines_and_a_second_redraw_names_the_busy_job( admin_page, real_run ):
+def test_explainer_preview_real_two_sentences_in_a_box_become_two_lines_and_a_second_submit_names_the_busy_job( admin_page, real_run ):
     page  = admin_page
-    other = page.context.new_page()           # opened before the first Redraw, so its own Redraw button is still on
+    other = page.context.new_page()           # opened before the first Submit, so its own Submit button is still on
     for each in ( page, other ): _open_real( each )
     before_lines = real_run.lines( "a-small-plan" )
     _box( page, "a-small-plan/3" ).fill( "Each section stands alone. Each one can be judged by itself." )
-    status, body = _redraw_from_the_page( page, real_run )
+    status, body = _submit_from_the_page( page, real_run )
     assert status == 200, body
     after_lines = real_run.lines( "a-small-plan" )
     assert [ line[ "text" ] for line in after_lines[ 2:4 ] ] == [ "Each section stands alone.", "Each one can be judged by itself." ]
@@ -418,11 +414,11 @@ def test_explainer_preview_real_two_sentences_in_a_box_become_two_lines_and_a_se
 
     before = real_run.files()
     _box( other, "one-at-a-time/3" ).fill( "Every finding reaches the human." )
-    status, refused = _redraw_from_the_page( other, real_run )
+    status, refused = _submit_from_the_page( other, real_run )
     holder = refused[ "detail" ][ "holder" ]
     assert ( status, refused[ "detail" ][ "code" ] ) == ( 409, "busy" ) and holder and body[ "job_id" ].startswith( holder )
     expect( other.get_by_test_id( "explainer-message" ) ).to_contain_text( f"Job {holder} is working on this run now" )
-    assert real_run.files() == before, "a refused Redraw changes no file"
+    assert real_run.files() == before, "a refused Submit changes no file"
 
 
 def test_explainer_preview_real_an_emptied_box_removes_its_line( admin_page, real_run ):
@@ -430,7 +426,7 @@ def test_explainer_preview_real_an_emptied_box_removes_its_line( admin_page, rea
     _open_real( page )
     before_lines = real_run.lines( "a-small-plan" )
     _box( page, "a-small-plan/3" ).fill( "" )
-    status, body = _redraw_from_the_page( page, real_run )
+    status, body = _submit_from_the_page( page, real_run )
     assert status == 200, body
     assert real_run.lines( "a-small-plan" ) == before_lines[ :2 ] + before_lines[ 3: ]
     expect( page.locator( "[data-testid='explainer-scene'][data-scene='a-small-plan'] [data-testid='explainer-line']" ) ).to_have_count( 5, timeout=TIMEOUT_MS )
@@ -441,9 +437,8 @@ def test_explainer_preview_real_notes_are_kept_in_the_folder_and_the_viewer_foll
     _open_real( page )
     _tab( page, "a-small-plan" ).click()
     page.locator( "[data-testid='explainer-note'][data-scene='a-small-plan']" ).fill( "The arrow points the wrong way." )
-    with page.expect_response( re.compile( r".*/api/explainers/notes\\?.*" ), timeout=TIMEOUT_MS ) as answer:
-        page.get_by_test_id( "explainer-notes-send" ).click()
-    assert answer.value.status == 200, answer.value.text()
+    status, body = _submit_from_the_page( page, real_run )
+    assert ( status, body[ "status" ] ) == ( 200, "notes_sent" ), body
     kept = json.loads( ( real_run.folder / "notes.json" ).read_text( encoding="utf-8" ) )
     assert ( kept[ "notes" ][ "a-small-plan" ], kept[ "answered_by" ] ) == ( "The arrow points the wrong way.", None )
     state = page.get_by_test_id( "explainer-notes-state" )

@@ -10,9 +10,9 @@
     <link rel="stylesheet" href="/static/css/explainer-preview.css">
 </head>
 <body>
-    <!-- Row 9993fe2e, step 5.2: a process explainer's preview, with its words in boxes. Redraw saves the words and
-         runs the checks and the preview again. Narrate (step 5.4) asks yes or no once, then queues the narration. The chart
-         notes (step 5.3) are one box per scene and one Send notes button. The logic is src/lupin_app/static/js/multiplexer/explainerPreview/. -->
+    <!-- Row 9993fe2e, step 5.2: a process explainer's preview, with its words in boxes. Submit saves the words and
+         the notes of every scene; with no note it runs the checks and the preview again. Narrate (step 5.4) asks yes or no once, then queues the narration. The chart
+         notes (step 5.3) are one box per scene, sent by Submit. The logic is src/lupin_app/static/js/multiplexer/explainerPreview/. -->
     <div class="admin-dashboard-container explainer-preview">
         <div class="dashboard-header">
             <h1 id="explainer-title" data-testid="explainer-title">Explainer preview</h1>
@@ -34,8 +34,7 @@
                 <div id="explainer-scenes" data-testid="explainer-scenes"></div>
                 <div id="explainer-note-place" data-testid="explainer-note-place"></div>
                 <div class="explainer-actions">
-                    <button type="button" id="explainer-redraw" class="btn btn-primary" data-testid="explainer-redraw" disabled>Redraw</button>
-                    <button type="button" id="explainer-notes-send" class="btn btn-secondary" data-testid="explainer-notes-send" disabled>Send notes</button>
+                    <button type="button" id="explainer-submit" class="btn btn-primary" data-testid="explainer-submit" disabled>Submit</button>
                 </div>
                 <p id="explainer-notes-state" data-testid="explainer-notes-state" aria-live="polite" hidden></p>
             </section>

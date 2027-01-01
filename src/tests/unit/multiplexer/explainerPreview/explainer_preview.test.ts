@@ -13,7 +13,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { ApiError } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import type { ApiClient } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import {
-  VIEW_URL, REDRAW_URL, ACCEPT_URL, NOTES_URL, NARRATE_URL, VIEWER_URL, POLL_MS, IDS,
+  VIEW_URL, SUBMIT_URL, ACCEPT_URL, NARRATE_URL, VIEWER_URL, POLL_MS, IDS,
   notesText, narrateWords, stageText, verdictText, canAccept, lineAt, videoChoice, playingWords, spanOf, refusalOf, videoLoader, bindExplainerPreview, loadTimeFormatter,
 } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 import type { LineView, RunView, PreviewWindowLike } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
@@ -29,7 +29,7 @@ const SHA = "a".repeat( 64 );
 
 test( "the page calls the explainer doors, written out", () => {
   // The other cases compare against the imported constants, so this one pins the literals.
-  assert.deepEqual( [ VIEW_URL, REDRAW_URL, ACCEPT_URL, POLL_MS ], [ "/api/explainers/preview", "/api/explainers/redraw", "/api/explainers/accept", 3000 ] );
+  assert.deepEqual( [ VIEW_URL, SUBMIT_URL, ACCEPT_URL, POLL_MS ], [ "/api/explainers/preview", "/api/explainers/submit", "/api/explainers/accept", 3000 ] );
 } );
 
 function line( over: Partial<LineView> = {} ): LineView {
@@ -37,17 +37,20 @@ function line( over: Partial<LineView> = {} ): LineView {
            rests_on: "r1", start: 4, end: 6, narrated_start: null, narrated_end: null, ...over };
 }
 
+// A scene's settings when its file says none.
+const SETTINGS = { pause: null, key_point: "", key_point_page: false };
+
 function runView( over: Partial<RunView> = {} ): RunView {
   return {
     run_id: RUN, answers: null, title: "How a snooze works", stage: "ready", stopped_because: null, busy: false,
     checks: { result: "refused", cause: null, detail: null, quotes: [] }, target_seconds: 20, seconds: 12.4,
     video: "/api/docs/file?path=preview.mp4", notes: null, may_narrate: true, why_not: null, narrator_note: null, narrated: false, narrated_video: null, claim_lost: null, scenes_sha256: SHA,
     scenes: [
-      { name: "a-tap", quote: "The phone asks the server to wait.", lines: [
+      { name: "a-tap", quote: "The phone asks the server to wait.", ...SETTINGS, lines: [
         line(),
         line( { number: 2, text: "The server keeps the reminder.", result: "refused", fault: "adds", reason: "The page says nothing of keeping.", rests_on: "r2", start: 6, end: 8 } ),
       ] },
-      { name: "a-restart", quote: "nothing is lost on the way", lines: [ line( { text: "A restart loses nothing.", rests_on: "r3", start: 8, end: 10 } ) ] },
+      { name: "a-restart", quote: "nothing is lost on the way", ...SETTINGS, lines: [ line( { text: "A restart loses nothing.", rests_on: "r3", start: 8, end: 10 } ) ] },
     ],
     ...over,
   };
@@ -100,11 +103,11 @@ test( "lineAt finds the sentence being shown, and nothing between or outside the
   assert.equal( lineAt( scenes, 8 ), "a-restart/1" );
   assert.equal( lineAt( scenes, 3 ), null );
   assert.equal( lineAt( scenes, 10 ), null );
-  assert.equal( lineAt( [ { name: "s", quote: "q", lines: [ line( { start: null, end: null } ), line( { start: 1, end: null } ) ] } ], 1 ), null );
+  assert.equal( lineAt( [ { name: "s", quote: "q", ...SETTINGS, lines: [ line( { start: null, end: null } ), line( { start: 1, end: null } ) ] } ], 1 ), null );
 } );
 
 test( "refusalOf reads the server's refusal, its box refusals, and every other kind of failure", () => {
-  const refusal = ( status: number, body: string ): ApiError => new ApiError( status, `${REDRAW_URL}?id=x`, body );
+  const refusal = ( status: number, body: string ): ApiError => new ApiError( status, `${SUBMIT_URL}?id=x`, body );
   const boxes   = [ { scene: "a-tap", box: 2, message: "Too long." } ];
   assert.deepEqual( refusalOf( refusal( 422, JSON.stringify( { detail: { code: "words_refused", message: "Some words.", refusals: boxes } } ) ) ),
                     { status: 422, code: "words_refused", message: "Some words.", refusals: boxes } );
@@ -140,8 +143,7 @@ function buildPage(): void {
     <p id="${IDS.playing}" hidden></p><video id="${IDS.video}" hidden></video><button id="${IDS.switch}" hidden></button><p id="${IDS.length}"></p>
     <div id="${IDS.leftOver}"></div><div id="${IDS.tabs}" role="tablist"></div><div id="${IDS.scenes}"></div><div id="${IDS.notePlace}"></div>
     <div id="${IDS.narrate}" hidden></div>
-    <button id="${IDS.redraw}" disabled>Redraw</button>
-    <button id="${IDS.notesSend}" disabled>Send notes</button><p id="${IDS.notesState}" hidden></p>`;
+    <button id="${IDS.submit}" disabled>Submit</button><p id="${IDS.notesState}" hidden></p>`;
 }
 beforeEach( buildPage );
 
@@ -218,12 +220,12 @@ for ( const search of [ "", "?id=" ] ) {
     assert.equal( net.calls.length, 0 );
     assert.equal( $( IDS.message ).hidden, false );
     assert.match( $( IDS.message ).textContent ?? "", /needs a run id/ );
-    assert.equal( ( $( IDS.redraw ) as HTMLButtonElement ).disabled, true );
+    assert.equal( ( $( IDS.submit ) as HTMLButtonElement ).disabled, true );
   } );
 }
 
 test( "a run with no check yet shows its words with nothing beside them", async () => {
-  const net = fakeApi( runView( { checks: null, scenes: [ { name: "s", quote: "q", lines: [ line( { result: null, reason: null } ) ] } ] } ) );
+  const net = fakeApi( runView( { checks: null, scenes: [ { name: "s", quote: "q", ...SETTINGS, lines: [ line( { result: null, reason: null } ) ] } ] } ) );
   open( net.api, fakeWindow().win );
   await flush();
   assert.equal( $( IDS.checks ).hidden, true );
@@ -253,7 +255,7 @@ test( "a ready run shows its words in boxes, the verdicts beside them, the lengt
   assert.deepEqual( loaded, [ "/api/docs/file?path=preview.mp4" ] );
   assert.equal( ( $( IDS.video ) as HTMLVideoElement ).getAttribute( "src" ), "blob:/api/docs/file?path=preview.mp4" );
   assert.equal( $( IDS.video ).hidden, false );
-  assert.equal( ( $( IDS.redraw ) as HTMLButtonElement ).disabled, false );
+  assert.equal( ( $( IDS.submit ) as HTMLButtonElement ).disabled, false );
   assert.equal( timers.length, 0, "a run that is not working is not looked at again" );
 } );
 
@@ -273,7 +275,7 @@ test( "the sentence being shown is lit, and only that one", async () => {
 } );
 
 test( "a box's play button plays from its sentence, and a refused play is left to the video's own button", async () => {
-  const net = fakeApi( runView( { scenes: [ { name: "s", quote: "q", lines: [ line( { start: 6.25, end: 7 } ), line( { number: 2, start: null, end: null } ) ] } ] } ) );
+  const net = fakeApi( runView( { scenes: [ { name: "s", quote: "q", ...SETTINGS, lines: [ line( { start: 6.25, end: 7 } ), line( { number: 2, start: null, end: null } ) ] } ] } ) );
   open( net.api, fakeWindow().win );
   await flush();
   const video = $( IDS.video ) as HTMLVideoElement;
@@ -298,7 +300,7 @@ test( "a working run is read-only and is looked at again every three seconds, un
   assert.equal( $( IDS.length ).textContent, "No preview has been drawn for these words yet. The target is 20 seconds." );
   assert.equal( $( IDS.video ).hidden, true );
   assert.equal( all( "explainer-box" ).every( ( box ) => ( box as HTMLTextAreaElement ).readOnly ), true );
-  assert.equal( ( $( IDS.redraw ) as HTMLButtonElement ).disabled, true );
+  assert.equal( ( $( IDS.submit ) as HTMLButtonElement ).disabled, true );
   assert.equal( ( all( "explainer-accept" )[ 0 ] as HTMLButtonElement ).disabled, true );
   assert.deepEqual( timers.map( ( t ) => t.ms ), [ POLL_MS ] );
   timers[ 0 ]!.callback();
@@ -388,7 +390,7 @@ test( "an edit makes the page warn on leaving and turns Accept off; the saved wo
   assert.equal( warned.returnValue, "" );
 } );
 
-test( "Redraw sends every box with the hash it read, then follows the new run", async () => {
+test( "Submit sends every scene's sentences, settings and note with the hash it read, then follows the new run", async () => {
   const queued = runView( { stage: "queued", busy: true, seconds: null } );
   const net    = fakeApi( runView(), { job_id: "px-1", status: "waiting" }, queued );
   const { win, timers } = fakeWindow();
@@ -397,36 +399,38 @@ test( "Redraw sends every box with the hash it read, then follows the new run", 
   const boxes = all( "explainer-box" ) as HTMLTextAreaElement[];
   boxes[ 1 ]!.value = "The server keeps it. It waits.";
   boxes[ 2 ]!.value = "";
-  ( $( IDS.redraw ) as HTMLButtonElement ).click();
+  ( $( IDS.submit ) as HTMLButtonElement ).click();
   await flush();
-  assert.deepEqual( net.calls[ 1 ], { method: "POST", path: `${REDRAW_URL}?id=${RUN}`, body: {
+  assert.deepEqual( net.calls[ 1 ], { method: "POST", path: `${SUBMIT_URL}?id=${RUN}`, body: {
     scenes_sha256: SHA,
-    scenes: [ { name: "a-tap", boxes: [ "The phone asks the server to wait.", "The server keeps it. It waits." ] }, { name: "a-restart", boxes: [ "" ] } ] } } );
+    scenes: [ { name: "a-tap", boxes: [ "The phone asks the server to wait.", "The server keeps it. It waits." ], ...SETTINGS, note: "" },
+              { name: "a-restart", boxes: [ "" ], ...SETTINGS, note: "" } ],
+    dropped: [], add_to_document: [] } } );
   assert.deepEqual( net.calls[ 2 ], { method: "GET", path: `${VIEW_URL}?id=${RUN}` } );
-  assert.match( $( IDS.message ).textContent ?? "", /Your words are saved/ );
+  assert.match( $( IDS.message ).textContent ?? "", /The checks and the preview run again/ );
   assert.equal( $( IDS.stage ).textContent, "Your words are saved. The new preview is waiting for its turn." );
   assert.equal( page.isDirty(), false );
   assert.equal( timers.length, 1 );
-  await page.redraw();
-  assert.equal( net.calls.length, 3, "a working run takes no Redraw" );
+  await page.submit();
+  assert.equal( net.calls.length, 3, "a working run takes no Submit" );
 } );
 
 test( "a refused Redraw shows each reason beside its box, and the others on the page", async () => {
   const refusals = [ { scene: "a-tap", box: 2, message: "This sentence is 150 characters long, and the most is 140." },
                      { scene: "a-restart", box: 1, message: "A scene needs at least one sentence." },
                      { scene: null, box: null, message: "The scene file has a fault." } ];
-  const net = fakeApi( runView(), answer( 422, `${REDRAW_URL}?id=${RUN}`, { code: "words_refused", message: "Some words could not be saved.", refusals } ),
-                       answer( 409, `${REDRAW_URL}?id=${RUN}`, { code: "busy", message: "Job dn-1234 is working on this run now.", holder: "dn-1234" } ) );
+  const net = fakeApi( runView(), answer( 422, `${SUBMIT_URL}?id=${RUN}`, { code: "words_refused", message: "Some words could not be saved.", refusals } ),
+                       answer( 409, `${SUBMIT_URL}?id=${RUN}`, { code: "busy", message: "Job dn-1234 is working on this run now.", holder: "dn-1234" } ) );
   const { page } = open( net.api, fakeWindow().win );
   await flush();
   ( all( "explainer-box" )[ 2 ] as HTMLTextAreaElement ).value = "";
-  await page.redraw();
+  await page.submit();
   const shown = all( "explainer-box-refusal" ).map( ( el ) => [ el.closest( "[data-testid='explainer-line']" )!.getAttribute( "data-key" ), el.hidden, el.textContent ] );
   assert.deepEqual( shown, [ [ "a-tap/1", true, "" ], [ "a-tap/2", false, refusals[ 0 ]!.message ], [ "a-restart/1", false, refusals[ 1 ]!.message ] ] );
   assert.equal( $( IDS.message ).textContent, "Some words could not be saved. The scene file has a fault." );
-  assert.equal( ( $( IDS.redraw ) as HTMLButtonElement ).disabled, false );
+  assert.equal( ( $( IDS.submit ) as HTMLButtonElement ).disabled, false );
   assert.equal( page.isDirty(), true, "the edits stay in their boxes" );
-  await page.redraw();
+  await page.submit();
   assert.equal( $( IDS.message ).textContent, "Job dn-1234 is working on this run now." );
   assert.equal( all( "explainer-box-refusal" ).every( ( el ) => el.hidden ), true, "the old reasons are cleared at the next Redraw" );
 } );
@@ -489,26 +493,26 @@ test( "a look that fails when no run was working schedules nothing", async () =>
 test( "after a Redraw that saved the words but was not queued, the page reads the run again, so the next Redraw sends the new hash", async () => {
   const saved = runView( { stage: "failed", stopped_because: "the redraw could not be queued", scenes_sha256: "b".repeat( 64 ) } );
   saved.scenes[ 0 ]!.lines[ 0 ] = { ...saved.scenes[ 0 ]!.lines[ 0 ]!, text: "The phone asks." };
-  const net = fakeApi( runView(), answer( 502, `${REDRAW_URL}?id=${RUN}`, { code: "queue_failed", message: "Your words were saved, but the redraw could not be queued. Press Redraw again." } ),
+  const net = fakeApi( runView(), answer( 502, `${SUBMIT_URL}?id=${RUN}`, { code: "queue_failed", message: "Your words were saved, but the redraw could not be queued. Press Redraw again." } ),
                        saved, { job_id: "px-2", status: "waiting" }, runView( { stage: "queued", busy: true } ) );
   const { page } = open( net.api, fakeWindow().win );
   await flush();
   ( all( "explainer-box" )[ 0 ] as HTMLTextAreaElement ).value = "The phone asks.";
-  await page.redraw();
+  await page.submit();
   assert.deepEqual( net.calls[ 2 ], { method: "GET", path: `${VIEW_URL}?id=${RUN}` } );
   assert.equal( $( IDS.message ).textContent, "Your words were saved, but the redraw could not be queued. Press Redraw again." );
   assert.equal( page.isDirty(), false, "the boxes hold the saved words" );
-  await page.redraw();
+  await page.submit();
   assert.equal( ( net.calls[ 3 ]!.body as { scenes_sha256: string } ).scenes_sha256, "b".repeat( 64 ) );
 } );
 
 test( "every refusal about the whole file is shown, not only the last", async () => {
   const refusals = [ { scene: null, box: null, message: "First fault." }, { scene: null, box: null, message: "Second fault." } ];
-  const net = fakeApi( runView(), answer( 422, `${REDRAW_URL}?id=${RUN}`, { code: "words_refused", message: "Some words could not be saved.", refusals } ) );
+  const net = fakeApi( runView(), answer( 422, `${SUBMIT_URL}?id=${RUN}`, { code: "words_refused", message: "Some words could not be saved.", refusals } ) );
   const { page } = open( net.api, fakeWindow().win );
   await flush();
   ( all( "explainer-box" )[ 0 ] as HTMLTextAreaElement ).value = "Changed.";
-  await page.redraw();
+  await page.submit();
   assert.equal( $( IDS.message ).textContent, "Some words could not be saved. First fault. Second fault." );
 } );
 
@@ -540,7 +544,7 @@ test( "a Redraw that never reached the server says so and reads nothing again", 
   const { page } = open( net.api, fakeWindow().win );
   await flush();
   ( all( "explainer-box" )[ 0 ] as HTMLTextAreaElement ).value = "Changed.";
-  await page.redraw();
+  await page.submit();
   assert.equal( $( IDS.message ).textContent, "The server could not be reached: offline" );
   assert.equal( net.calls.length, 2 );
   assert.equal( page.isDirty(), true );
@@ -551,10 +555,10 @@ test( "a Redraw that never reached the server says so and reads nothing again", 
 const sentNotes = ( over: Partial<NonNullable<RunView[ "notes" ]>> = {} ): NonNullable<RunView[ "notes" ]> =>
   ( { sent_at: "2026-12-21T15:00:00+00:00", texts: { "a-tap": "The arrow points the wrong way.", "a-restart": "" }, answered_by: null, claude_working: false, ...over } );
 const noteBox = ( index: number ): HTMLTextAreaElement => all( "explainer-note" )[ index ] as HTMLTextAreaElement;
-const sendButton = (): HTMLButtonElement => $( IDS.notesSend ) as HTMLButtonElement;
+const sendButton = (): HTMLButtonElement => $( IDS.submit ) as HTMLButtonElement;
 
-test( "the notes doors are written out", () => {
-  assert.deepEqual( [ NOTES_URL, VIEWER_URL ], [ "/api/explainers/notes", "/app/explainers/preview" ] );
+test( "the viewer's address is written out", () => {
+  assert.equal( VIEWER_URL, "/app/explainers/preview" );
 } );
 
 test( "notesText says nothing before notes are sent, and the right thing after", () => {
@@ -564,39 +568,34 @@ test( "notesText says nothing before notes are sent, and the right thing after",
   assert.equal( notesText( runView( { notes: sentNotes( { answered_by: "demo-2" } ) } ) ), "Your notes were answered by a new preview:" );
 } );
 
-test( "each scene has an empty notes box, and Send notes is off until a box has words", async () => {
+test( "each scene has an empty notes box, and Submit is on with or without a note", async () => {
   const net = fakeApi( runView() );
   open( net.api, fakeWindow().win );
   await flush();
   assert.deepEqual( all( "explainer-note" ).map( ( box ) => [ ( box as HTMLTextAreaElement ).value, ( box as HTMLTextAreaElement ).readOnly ] ), [ [ "", false ], [ "", false ] ] );
-  assert.equal( sendButton().disabled, true );
+  assert.equal( sendButton().disabled, false, "the server says whether there is anything to send" );
   assert.equal( $( IDS.notesState ).hidden, true );
-  noteBox( 1 ).value = "   ";
-  noteBox( 1 ).dispatchEvent( new Event( "input" ) );
-  assert.equal( sendButton().disabled, true );
-  noteBox( 1 ).value = "Wrong colours.";
-  noteBox( 1 ).dispatchEvent( new Event( "input" ) );
-  assert.equal( sendButton().disabled, false );
 } );
 
-test( "Send notes sends every scene's note, then reads the run again and shows them kept", async () => {
+test( "Submit sends edits and notes together, then shows the notes kept and the run read-only", async () => {
   const kept = runView( { notes: sentNotes( { texts: { "a-tap": "The arrow points the wrong way.", "a-restart": "Wrong colours." } } ) } );
-  const net = fakeApi( runView(), { sent_at: "x" }, kept );
+  const net = fakeApi( runView(), { job_id: null, status: "notes_sent", queue_position: null }, kept );
   const { win, timers } = fakeWindow();
   const { page } = open( net.api, win );
   await flush();
+  ( all( "explainer-box" )[ 0 ] as HTMLTextAreaElement ).value = "Edited too.";
   noteBox( 0 ).value = "The arrow points the wrong way.";
   noteBox( 1 ).value = "Wrong colours.";
-  noteBox( 1 ).dispatchEvent( new Event( "input" ) );
   sendButton().dispatchEvent( new Event( "click" ) );
   await flush();
-  assert.deepEqual( net.calls[ 1 ], { method: "POST", path: `${NOTES_URL}?id=${RUN}`, body: { notes: [
-    { scene: "a-tap", text: "The arrow points the wrong way." }, { scene: "a-restart", text: "Wrong colours." } ] } } );
+  const sent = net.calls[ 1 ]!.body as { scenes: Array<{ boxes: string[]; note: string }> };
+  assert.deepEqual( [ sent.scenes[ 0 ]!.boxes[ 0 ], sent.scenes.map( ( scene ) => scene.note ) ], [ "Edited too.", [ "The arrow points the wrong way.", "Wrong colours." ] ] );
   assert.equal( net.calls.length, 3 );
   assert.deepEqual( all( "explainer-note" ).map( ( box ) => [ ( box as HTMLTextAreaElement ).value, ( box as HTMLTextAreaElement ).readOnly ] ),
                     [ [ "The arrow points the wrong way.", true ], [ "Wrong colours.", true ] ] );
+  assert.equal( all( "explainer-box" ).every( ( box ) => ( box as HTMLTextAreaElement ).readOnly ), true );
   assert.equal( sendButton().disabled, true );
-  assert.equal( $( IDS.notesState ).hidden, false );
+  assert.equal( $( IDS.message ).textContent, "Your words and notes are saved." );
   assert.match( $( IDS.notesState ).textContent ?? "", /Start the skill again with this run's id/ );
   assert.equal( page.isDirty(), false );
   assert.equal( timers.length, 1, "unanswered notes are looked at again" );
@@ -623,36 +622,35 @@ test( "answered notes link the new preview, and the old page stops looking again
   assert.equal( sendButton().disabled, true );
 } );
 
-test( "a refused Send notes shows the reason, keeps the words, and lets the person send again", async () => {
-  const refused = answer( 409, NOTES_URL, { code: "notes_refused", message: "A new preview run has already answered the notes on this run, so they cannot be changed." } );
+test( "a refused note shows the reason, keeps the words, and lets the person send again", async () => {
+  const refused = answer( 409, SUBMIT_URL, { code: "notes_refused", message: "A new preview run has already answered the notes on this run, so they cannot be changed." } );
   const net = fakeApi( runView(), refused );
   const { page } = open( net.api, fakeWindow().win );
   await flush();
   noteBox( 0 ).value = "Wrong arrow.";
   noteBox( 0 ).dispatchEvent( new Event( "input" ) );
-  await page.sendNotes();
+  await page.submit();
   assert.match( $( IDS.message ).textContent ?? "", /already answered the notes/ );
   assert.equal( noteBox( 0 ).value, "Wrong arrow." );
   assert.equal( sendButton().disabled, false );
   assert.equal( net.calls.length, 2 );
 } );
 
-test( "Send notes with nothing to send, or once notes were sent, asks the server nothing", async () => {
+test( "Submit with no view yet, or once notes were sent, asks the server nothing", async () => {
   const net = fakeApi( runView() );
   const { page } = open( net.api, fakeWindow().win );
-  await page.sendNotes();   // no view yet: the page is still loading
+  await page.submit();   // no view yet: the page is still loading
   await flush();
-  await page.sendNotes();   // every box is empty
   assert.equal( net.calls.length, 1 );
   const sent = fakeApi( runView( { notes: sentNotes() } ) );
   const second = open( sent.api, fakeWindow().win );
   await flush();
-  await second.page.sendNotes();
+  await second.page.submit();
   assert.equal( sent.calls.length, 1 );
 } );
 
 test( "leaving the page with unsent notes asks the browser to warn, and not after they are sent", async () => {
-  const net = fakeApi( runView(), { sent_at: "x" }, runView( { notes: sentNotes() } ) );
+  const net = fakeApi( runView(), { status: "notes_sent" }, runView( { notes: sentNotes() } ) );
   const { win, leave } = fakeWindow();
   const { page } = open( net.api, win );
   await flush();
@@ -660,7 +658,7 @@ test( "leaving the page with unsent notes asks the browser to warn, and not afte
   noteBox( 0 ).value = "Wrong arrow.";
   noteBox( 0 ).dispatchEvent( new Event( "input" ) );
   assert.equal( leave().prevented, true );
-  await page.sendNotes();
+  await page.submit();
   assert.equal( leave().prevented, false );
 } );
 
@@ -777,7 +775,7 @@ test( "the run that answers notes offers Narrate, and the old run whose notes we
   assert.equal( all( "explainer-notes-answer" ).length, 1 );
 } );
 
-test( "a second Send notes while the first is in flight sends once", async () => {
+test( "a second Submit while the first is in flight sends once", async () => {
   const posts: unknown[] = [];
   let finish: ( value: unknown ) => void = () => { /* set when the first post starts */ };
   const api = {
@@ -788,12 +786,12 @@ test( "a second Send notes while the first is in flight sends once", async () =>
   await flush();
   noteBox( 0 ).value = "Wrong arrow.";
   noteBox( 0 ).dispatchEvent( new Event( "input" ) );
-  const first  = page.sendNotes();
-  const second = page.sendNotes();
+  const first  = page.submit();
+  const second = page.submit();
   sendButton().dispatchEvent( new Event( "click" ) );
   assert.equal( posts.length, 1, "one request while the first is in flight" );
   assert.equal( sendButton().disabled, true );
-  finish( { sent_at: "x" } );
+  finish( { status: "notes_sent" } );
   await Promise.all( [ first, second ] );
 } );
 
@@ -958,7 +956,7 @@ test( "a stage or fault named like a built-in property is shown as it is", () =>
 } );
 
 test( "a scene named like a built-in property gets an empty note box", async () => {
-  const view = runView( { scenes: [ { name: "toString", quote: "q", lines: [ line() ] } ] } );
+  const view = runView( { scenes: [ { name: "toString", quote: "q", ...SETTINGS, lines: [ line() ] } ] } );
   open( fakeApi( view ).api, fakeWindow().win );
   await flush();
   assert.equal( ( all( "explainer-note" )[ 0 ] as HTMLTextAreaElement ).value, "" );
@@ -1076,11 +1074,11 @@ test( "the chosen tab is kept through a reload, and gives way when its scene is 
 
 test( "a refused Redraw shows the tab of the first box it names, and marks it", async () => {
   const detail = { code: "words_refused", message: "Some words could not be saved.", refusals: [ { scene: null, box: null, message: "Too long a file." }, { scene: "a-restart", box: 1, message: "Too long." } ] };
-  open( fakeApi( runView( { scenes: [ { name: "a-tap", quote: "q", lines: [ line() ] }, runView().scenes[ 1 ]! ] } ), answer( 422, REDRAW_URL, detail ),
+  open( fakeApi( runView( { scenes: [ { name: "a-tap", quote: "q", ...SETTINGS, lines: [ line() ] }, runView().scenes[ 1 ]! ] } ), answer( 422, SUBMIT_URL, detail ),
                  ).api, fakeWindow().win );
   await flush();
   assert.equal( tabs()[ 1 ]!.dataset.refused, "false" );
-  ( $( IDS.redraw ) as HTMLButtonElement ).click();
+  ( $( IDS.submit ) as HTMLButtonElement ).click();
   await flush();
   assert.deepEqual( [ chosen(), showing() ], [ [ "a-restart" ], [ "a-restart" ] ] );
   assert.equal( tabs()[ 1 ]!.dataset.refused, "true" );
@@ -1150,7 +1148,7 @@ test( "unsent words and notes come back after a reload, and words typed back to 
   const { page } = await reload( runView() );
   assert.deepEqual( [ box( 0 ).value, note( 1 ).value, page.isDirty() ], [ "My own first sentence.", "The arrow is backwards.", true ] );
   assert.equal( tabs()[ 0 ]!.dataset.unsent, "true" );
-  assert.equal( ( $( IDS.notesSend ) as HTMLButtonElement ).disabled, false );
+  assert.equal( ( $( IDS.submit ) as HTMLButtonElement ).disabled, false );
   type( box( 0 ), "The phone asks the server to wait." );
   type( note( 1 ), "" );
   assert.deepEqual( [ kept(), backend.length ], [ [], 0 ] );
@@ -1192,35 +1190,36 @@ test( "words the server now holds are let go without an offer", async () => {
   assert.deepEqual( [ all( "explainer-typed" ).length, backend.length ], [ 0, 0 ] );
 } );
 
-test( "a refused Redraw keeps the words, and a Redraw that saved them lets them go while the notes stay", async () => {
-  const refused = answer( 422, REDRAW_URL, { code: "words_refused", message: "No.", refusals: [] } );
+test( "a refused Submit keeps the words and the note, and one that queues a preview lets the words go", async () => {
+  const refused = answer( 422, SUBMIT_URL, { code: "words_refused", message: "No.", refusals: [] } );
   const { page } = await reload( runView(), refused, { job_id: "j", status: "waiting" }, runView() );
   type( box( 0 ), "Mine." );
   type( note( 0 ), "A note." );
-  await page.redraw();
+  await page.submit();
   assert.deepEqual( kept(), [ "box/a-tap/1", "note/a-tap/" ] );
-  await page.redraw();
-  assert.deepEqual( kept(), [ "note/a-tap/" ] );
+  await page.submit();
+  assert.deepEqual( kept(), [ "note/a-tap/" ], "a queued preview took no note" );
 } );
 
-test( "a Redraw that saved the words and could not queue lets them go", async () => {
-  const failed = answer( 502, REDRAW_URL, { code: "queue_failed", message: "Saved, not queued." } );
+test( "a Submit that saved the words and could not queue lets them go", async () => {
+  const failed = answer( 502, SUBMIT_URL, { code: "queue_failed", message: "Saved, not queued." } );
   const scenes = structuredClone( runView().scenes );
   scenes[ 0 ]!.lines[ 0 ]!.text = "Mine.";
   const { page } = await reload( runView(), failed, runView( { scenes } ) );
   type( box( 0 ), "Mine." );
-  await page.redraw();
+  await page.submit();
   assert.deepEqual( [ backend.length, all( "explainer-typed" ).length ], [ 0, 0 ] );
 } );
 
-test( "sent notes are let go, and unsent words in the boxes stay", async () => {
+test( "a Submit with a note lets the words and the note go", async () => {
   const sent = { sent_at: "x", texts: { "a-tap": "A note." }, answered_by: null, claude_working: false };
-  const { page } = await reload( runView(), {}, runView( { notes: sent } ) );
+  const scenes = structuredClone( runView().scenes );
+  scenes[ 0 ]!.lines[ 0 ]!.text = "Mine.";
+  const { page } = await reload( runView(), { status: "notes_sent" }, runView( { notes: sent, scenes } ) );
   type( box( 0 ), "Mine." );
   type( note( 0 ), "A note." );
-  await page.sendNotes();
-  assert.deepEqual( [ kept(), box( 0 ).value, note( 0 ).value ], [ [ "box/a-tap/1" ], "Mine.", "A note." ] );
-  assert.equal( all( "explainer-typed" ).length, 0 );
+  await page.submit();
+  assert.deepEqual( [ backend.length, all( "explainer-typed" ).length ], [ 0, 0 ] );
 } );
 
 test( "a run that answers another takes over its unsent words", async () => {
@@ -1256,7 +1255,7 @@ test( "the keeper reads a run's words once", () => {
   assert.equal( field.value, "a" );
 } );
 
-test( "an unanswered offer outlives a Redraw, Send notes, new typing and a reload", async () => {
+test( "an unanswered offer outlives two Submits, new typing and a reload", async () => {
   await reload( runView() );
   type( box( 0 ), "Mine one." );
   const sent = { sent_at: "x", texts: {}, answered_by: null, claude_working: false };
@@ -1265,10 +1264,10 @@ test( "an unanswered offer outlives a Redraw, Send notes, new typing and a reloa
   const want = [ "You had typed this before the words changed: Mine one." ];
   type( box( 0 ), "Typed after the offer." );
   assert.deepEqual( offered(), want );
-  await page.redraw();
+  await page.submit();
   assert.deepEqual( offered(), want );
   type( note( 0 ), "A note." );
-  await page.sendNotes();
+  await page.submit();
   assert.deepEqual( offered(), want );
   await reload( runView( { scenes: changed() } ) );
   assert.deepEqual( offered(), want );
@@ -1298,7 +1297,7 @@ test( "words for a sentence or a scene that is gone are listed above the tabs un
   type( box( 1 ), "Second." );
   type( box( 2 ), "Restart words." );
   type( note( 1 ), "Restart note." );
-  const scenes = [ { name: "a-tap", quote: "q", lines: [ line() ] } ];
+  const scenes = [ { name: "a-tap", quote: "q", ...SETTINGS, lines: [ line() ] } ];
   await reload( runView( { scenes } ) );
   assert.deepEqual( offered(), [
     "You had typed this for sentence 2 of the scene a-tap, which is no longer there: Second.",
@@ -1310,4 +1309,80 @@ test( "words for a sentence or a scene that is gone are listed above the tabs un
   assert.equal( tabs()[ 0 ]!.dataset.unsent, "true" );
   for ( let i = 0; i < 3; i++ ) all( "explainer-typed-drop" )[ 0 ]!.click();
   assert.deepEqual( [ offered(), backend.length, tabs()[ 0 ]!.dataset.unsent ], [ [], 0, "false" ] );
+} );
+
+// ---- the speaker switch (Rick, 1 January 2027: two voices)
+
+const SPEAKERS = [ "Maria", "Mr. Radio" ];
+const spoken = ( ...lines: Array<Partial<LineView>> ): RunView => runView( { speakers: SPEAKERS, scenes: [ { name: "s", quote: "q", ...SETTINGS,
+  lines: lines.map( ( over, index ) => line( { number: index + 1, speaker: "Mr. Radio", ...over } ) ) } ] } );
+const voice  = ( index: number ): HTMLSelectElement => all( "explainer-speaker" )[ index ] as HTMLSelectElement;
+const choose = ( index: number, name: string ): void => {
+  voice( index ).value = name;
+  voice( index ).dispatchEvent( new Event( "change" ) );
+};
+
+test( "each sentence has a switch for who says it, and Submit sends one speaker for each box", async () => {
+  const view = spoken( { text: "Why wait?", speaker: "Maria" }, { text: "To be polite." } );
+  const net  = fakeApi( view, { job_id: "j", status: "waiting" }, view );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  assert.deepEqual( [ voice( 0 ).value, voice( 1 ).value ], [ "Maria", "Mr. Radio" ] );
+  assert.deepEqual( Array.from( voice( 0 ).options ).map( ( one ) => one.textContent ), SPEAKERS );
+  assert.equal( voice( 1 ).getAttribute( "aria-label" ), "Who says sentence 2 of the scene s" );
+  choose( 1, "Maria" );
+  assert.deepEqual( [ page.isDirty(), tabs()[ 0 ]!.dataset.unsent, kept().length ], [ true, "true", 1 ] );
+  await page.submit();
+  assert.deepEqual( ( net.calls[ 1 ]!.body as { scenes: Array<{ speakers: string[] }> } ).scenes[ 0 ]!.speakers, [ "Maria", "Maria" ] );
+  assert.deepEqual( kept(), [] );
+} );
+
+test( "a run with no choice of speakers has no switch and sends no speakers", async () => {
+  const net = fakeApi( runView( { speakers: [ "Mr. Radio" ] } ), { status: "waiting" }, runView() );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( all( "explainer-speaker" ).length, 0 );
+  await page.submit();
+  assert.equal( "speakers" in ( net.calls[ 1 ]!.body as { scenes: object[] } ).scenes[ 0 ]!, false );
+} );
+
+test( "a voice the scene file names itself is shown on its sentence, not blanked", async () => {
+  open( fakeApi( spoken( { speaker: "Nova" } ) ).api, fakeWindow().win );
+  await flush();
+  assert.equal( voice( 0 ).value, "Nova" );
+} );
+
+test( "a chosen speaker stays with its sentence through a reload, and is offered when that sentence is gone", async () => {
+  await reload( spoken( { text: "One/two." }, { text: "Second." } ) );
+  choose( 0, "Maria" );
+  await reload( spoken( { text: "Added first." }, { text: "One/two." } ) );
+  assert.deepEqual( [ voice( 0 ).value, voice( 1 ).value ], [ "Mr. Radio", "Maria" ] );
+  await reload( spoken( { text: "Second." } ) );
+  assert.equal( voice( 0 ).value, "Mr. Radio" );
+  assert.deepEqual( offered(), [ "You had chosen a speaker for a sentence of the scene s (\"One/two.\"): Maria" ] );
+  await reload( spoken( { text: "One/two." } ) );
+  all( "explainer-typed-back" )[ 0 ]!.click();
+  assert.deepEqual( [ voice( 0 ).value, offered() ], [ "Maria", [] ] );
+} );
+
+test( "the switch is off while a job works, and a look leaves the focus on it without changing the tab", async () => {
+  const working = { ...spoken( {} ), busy: true, stage: "checking" };
+  await reload( working );
+  assert.equal( voice( 0 ).disabled, true );
+  const two = spoken( {} );
+  two.scenes.push( { ...two.scenes[ 0 ]!, name: "t", lines: [ line( { speaker: "Maria", start: 8, end: 10 } ) ] } );
+  const { page } = await reload( two, two );
+  voice( 0 ).focus();
+  ( $( IDS.video ) as HTMLVideoElement ).currentTime = 9;
+  $( IDS.video ).dispatchEvent( new Event( "timeupdate" ) );
+  assert.equal( tabs()[ 0 ]!.getAttribute( "aria-selected" ), "true" );
+  await page.load();
+  assert.ok( document.activeElement === voice( 0 ), "the switch has the focus again" );
+} );
+
+test( "two sentences with the same words keep their own speaker choices", async () => {
+  await reload( spoken( { text: "Why?" }, { text: "Why?" } ) );
+  choose( 1, "Maria" );
+  await reload( spoken( { text: "Why?" }, { text: "Why?" } ) );
+  assert.deepEqual( [ voice( 0 ).value, voice( 1 ).value ], [ "Mr. Radio", "Maria" ] );
 } );
