@@ -261,7 +261,7 @@ def test_a_stop_while_drawing_leaves_the_folder_as_it_was( folder, pacing ):
 
 def test_a_drawing_that_fails_names_the_time_and_leaves_no_video( folder, pacing, monkeypatch ):
     from cosa.agents.process_explainer import record
-    def fail_late( scenes, times, t ):
+    def fail_late( scenes, times, t, opening=None ):
         if t >= 0.5: raise RuntimeError( "no more ink" )
         return draw( scenes, times, t )
     monkeypatch.setattr( record, "draw", fail_late )
