@@ -3,6 +3,7 @@ Unruled settings keep saved checks, and a writer's name needs the server's recor
 
 Every check runs with a stand-in judge, so nothing is sent.
 """
+import copy
 import json
 
 import pytest
@@ -249,3 +250,48 @@ def test_claudes_unchecked_sentence_still_stops_beside_typed_ones( site ):
     typed.record_typed( [ ( line[ "text" ], PERSON ) for line in lines[ 1: ] ] )
     failed = site.fails( StandIn( said( "not a ruling" ) ) )
     assert [ checks.is_advice( line ) for line in failed.checks[ "lines" ] ] == [ False ] + [ True ] * ( len( lines ) - 1 )
+
+
+def first_check( site ):
+    """A checked file, then Rick types over its first sentence."""
+    site.write( scene_data() )
+    site.check( StandIn( said( json.dumps( rulings( "ok", "ok", "ok" ) ) ) ) )
+    data = scene_data()
+    line = data[ "scenes" ][ 0 ][ "lines" ][ 0 ]
+    line[ "text" ], line[ "written_by" ] = line[ "text" ][ :-1 ] + " again.", PERSON
+    return data
+
+
+def may( site, data ):
+    site.write( data )
+    return checks.may_draw_first( str( site.scene ), site.repos, str( site.folder ) )
+
+
+def test_only_typed_changes_may_be_drawn_before_the_judge_answers( site ):
+    data = first_check( site )
+    assert not may( site, data )      # the record does not hold the words yet
+    typed.record_typed( [ ( data[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "text" ], PERSON ) ] )
+    assert may( site, data )
+    del data[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "written_by" ]
+    assert not may( site, data )      # the file names nobody, so the sentence is Claude's
+
+
+def test_a_file_never_checked_or_unchanged_is_not_drawn_early( site ):
+    assert not may( site, scene_data() )
+    site.check( StandIn( said( json.dumps( rulings( "ok", "ok", "ok" ) ) ) ) )
+    assert not may( site, scene_data() )
+
+
+def test_a_false_quote_a_new_explainer_or_a_failed_check_is_not_drawn_early( site ):
+    data = first_check( site )
+    typed.record_typed( [ ( data[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "text" ], PERSON ) ] )
+    quoted = copy.deepcopy( data )
+    quoted[ "scenes" ][ 1 ][ "quote" ] = "everything is lost on the way"
+    assert not may( site, quoted )
+    saved = site.folder / checks.CHECKS_NAME
+    held  = json.loads( saved.read_text() )
+    saved.write_text( json.dumps( { **held, "judged": { **held[ "judged" ], "explainer": "0" * 64 } } ) )
+    assert not may( site, data )
+    held[ "lines" ][ 1 ].update( result=checks.REFUSED, fault="adds", reason="no" )
+    saved.write_text( json.dumps( held ) )
+    assert not may( site, data )

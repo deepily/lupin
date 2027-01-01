@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import subprocess
+import threading
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -432,3 +433,64 @@ def test_a_dry_run_makes_no_architecture_check( site, monkeypatch ):
     job = make_job( site, dry_run=True, check_fn=lambda *args, **kwargs: { "result": "pass" } )
     job._directory = site.scene.parent
     assert job._check( site.scene, site.repos ) == { "result": "pass" }
+
+
+# ---------------------------------------------------------------- drawing while the judge works
+
+@pytest.fixture
+def early( monkeypatch ):
+    """Only typed words changed, so the job draws early."""
+    monkeypatch.setattr( checks, "may_draw_first", lambda *_: True )
+
+
+def held_judge( site, drawn, agy=None ):
+    """The real check, started only once the preview is drawn."""
+    check = passing_judge( site ) if agy is None else functools.partial( checks.check_explainer, config=site.config, agy_bin=str( site.agy ), runner=agy, sleep=lambda seconds: None )
+    def run( *args, **kwargs ):
+        assert drawn.wait( 20 ), "the preview was not drawn while the check waited"
+        return check( *args, **kwargs )
+    return run
+
+
+def test_typed_words_are_drawn_while_the_judge_works( site, cards, early ):
+    drawn, seen = threading.Event(), []
+    def look( directory ):
+        seen.append( run_of( directory )[ "checks_pending" ] )
+        drawn.set()
+    job = make_job( site, check_fn=held_judge( site, drawn ), video_fn=fake_video( [], look ) )
+    assert job.do_all().startswith( "The preview of How a snooze works is ready." )
+    run = run_of( the_folder( site ) )
+    assert seen == [ True ] and ( run[ "stage" ], run[ "checks_pending" ] ) == ( runs.READY, False )
+    told = [ message for message, _, _ in cards ]
+    assert "Only typed words changed, so the preview is drawn while the checks run." in told and "The preview can be watched. The checks are still running." in told
+
+
+def test_a_refusal_after_the_drawing_says_the_preview_cannot_be_narrated( site, cards, early ):
+    drawn = threading.Event()
+    agy   = Looker( json.dumps( rulings( "ok", "adds", "ok" ) ) )
+    job   = make_job( site, check_fn=held_judge( site, drawn, agy ), video_fn=fake_video( [], lambda _: drawn.set() ) )
+    assert job.do_all() == "The preview of How a snooze works was refused by its checks, so the preview already drawn cannot be narrated. The faults are on the card."
+    directory = the_folder( site )
+    run       = run_of( directory )
+    assert ( run[ "stage" ], run[ "checks_pending" ] ) == ( runs.REFUSED, False ) and ( directory / "preview.mp4" ).exists() and free( directory )
+
+
+def test_a_cancelled_drawing_waits_for_the_check_before_giving_the_folder_back( site, cards, early ):
+    drawn, done = threading.Event(), []
+    check = held_judge( site, drawn )
+    def run( *args, **kwargs ):
+        try: return check( *args, **kwargs )
+        finally: done.append( True )
+    job = make_job( site, check_fn=run )
+    def cancel( directory ):
+        job._cancel_requested = True
+        drawn.set()
+    job.video_fn = fake_video( [], cancel )
+    assert job.do_all().startswith( "The explainer preview was cancelled during the drawing." )
+    assert done == [ True ] and run_of( the_folder( site ) )[ "checks_pending" ] is False and free( the_folder( site ) )
+
+
+def test_a_dry_run_never_draws_early( site, cards, early ):
+    calls = []
+    job   = make_job( site, dry_run=True, check_fn=functools.partial( checks.check_explainer, config=site.config ), video_fn=fake_video( calls ) )
+    assert job.do_all().startswith( "The dry run of" ) and calls == []

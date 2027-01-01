@@ -26,6 +26,8 @@ pins:
 
 Each scene is also a video in `pieces/`, named by a hash of its drawings, browser, ffmpeg and settings, and reused while that holds. Scenes start on whole frames.
 
+When every sentence changed since the last passed check is one a person typed, the preview is drawn while the judge works. The view then says `checks_pending`, with stage `ready` while the run is still busy, and a refusal afterwards blocks narration.
+
 `show_scene( scenes, name )` (`player.py`) gives one scene's drawings and captions, timed as a preview, for the page's player (`POST /api/explainers/frames`).
 
 `times_for( scenes, durations )` (`timing.py`) takes one length per line, over all scenes, and returns the `times` of [[process-explainer-charts]]. The first line starts at 0, or after the spoken opening. Silence follows as `silences_of` says. A scene ends at the very number the next one starts at. A title card is not in it: `compose()` moves the picture and the captions by the same amount. It raises `ValueError` for a wrong number of lengths, and for one that is not above 0.
