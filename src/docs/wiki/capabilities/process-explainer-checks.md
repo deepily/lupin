@@ -3,7 +3,7 @@ capability: process-explainer-checks
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins: [
   cosa.agents.process_explainer.checks.ChecksFailed@84a0e7ad7d, cosa.agents.process_explainer.checks.read_checked_files@7df3a8bdb3, cosa.agents.process_explainer.checks.read_checks@eef299bf80, cosa.agents.process_explainer.checks.find_false_quotes@102ec42780, cosa.agents.process_explainer.checks.is_accepted@1eb15f7096, cosa.agents.process_explainer.checks.may_be_narrated@fbba8b305a,
-  cosa.agents.process_explainer.checks.hash_stills@1bd8330007, cosa.agents.process_explainer.checks.accept_line@4543828f41, cosa.agents.process_explainer.checks.check_explainer@a497081833, cosa.agents.process_explainer.judge.CouldNotCheck@eeec2ca99c, cosa.agents.process_explainer.judge.JudgeConfig@bda3976166,
+  cosa.agents.process_explainer.checks.hash_stills@1bd8330007, cosa.agents.process_explainer.checks.accept_line@4543828f41, cosa.agents.process_explainer.checks.check_explainer@9f20ce17c5, cosa.agents.process_explainer.judge.CouldNotCheck@eeec2ca99c, cosa.agents.process_explainer.judge.JudgeConfig@bda3976166,
   cosa.agents.process_explainer.judge.pin_agy@b7b29424f1, cosa.agents.process_explainer.judge.build_prompt@ab857e69c4, cosa.agents.process_explainer.judge.parse_judgements@19b7fd3b6d, cosa.agents.process_explainer.judge.ask_judge@30ca540590,
 ]
 ---

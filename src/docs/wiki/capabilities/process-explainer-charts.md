@@ -2,7 +2,7 @@
 capability: process-explainer-charts
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.process_explainer.draw.draw@f100ba82fb
+  - cosa.agents.process_explainer.draw.draw@35b7899257
   - cosa.agents.process_explainer.layout.find_frame@6775965470
   - cosa.agents.process_explainer.layout.meets@4e4ecd2f09
   - cosa.agents.process_explainer.layout.surround@b966178190
