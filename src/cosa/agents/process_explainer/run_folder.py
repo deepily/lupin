@@ -18,10 +18,12 @@ from cosa.agents.demo_narration import video_folder as folders
 from cosa.agents.process_explainer import notes
 from cosa.agents.process_explainer.architecture_check import pin_architecture
 from cosa.agents.process_explainer.code_check import read_code_sources
-from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_be_narrated
-from cosa.agents.process_explainer.scenes import load_scenes
+from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_be_narrated, settle_saved
+from cosa.agents.process_explainer.typed import read_typed
+from cosa.agents.process_explainer.scenes import MAX_KEY_POINT_LENGTH, load_scenes
 from cosa.agents.process_explainer.video import PREVIEW_NAME
 from cosa.agents.process_explainer.voices import narrator_of
+from cosa.agents.shared.config_loader import required_non_negative_float
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from cosa.config.configuration_manager import MissingConfigKeyError
 from cosa.utils.file_hash import file_sha256
@@ -95,6 +97,8 @@ def find_run_folder( run_id, repos, project_root=None ):
         raise RunNotFound() from error
     return directory, run, scenes
 
+PAUSE_KEY = "process explainer default pause seconds"
+
 NARRATOR_NOT_RECORDED = "The narrator of this preview was not recorded, so narrating uses the voice set now."
 
 
@@ -145,18 +149,22 @@ def update_run( directory, **changes ):
     return run
 
 
-def save_words( directory, data, job_id ):
+def save_words( directory, data, job_id, queued=True ):
     """
     Save edited words as the run's scene copy, and mark the run as waiting for its new job.
 
     Requires:
         - directory is what find_run_folder returned, and the caller holds its claim in job_id's name
-        - data is the scene file's data with the new words, as edits.apply_edits returned it
+        - data is the scene file's data with the new words, as edits.apply_edits or apply_submission returned it
+        - queued is False when no new preview job follows
 
     Ensures:
         - the scene copy holds data as JSON, replaced whole
-        - run.json says job_id, stage queued, no reason to stop, no lost claim, and no times, title time or length,
-          of the preview or the narrated video, because the old times belong to the old words; every other field, the source's hash included, stays
+        - run.json says no times, title time or length of the preview or the narrated video, because the old times belong
+          to the old words; every other field, the source's hash included, stays
+        - when queued, it also says job_id, stage queued, no reason to stop and no lost claim
+        - when the scenes' names or their order change, the stills and Mermaid texts are removed, because they are
+          numbered by scene
         - run.json says edited True once any save has changed the words, and keeps saying so until the words are copied back
         - returns what run.json holds now
 
@@ -164,10 +172,16 @@ def save_words( directory, data, job_id ):
         - OSError when a file cannot be written; ValueError as update_run raises it
     """
     copy    = Path( directory ) / SCENES_NAME
-    changed = load_json_dict( copy, default=None ) != data
+    held    = load_json_dict( copy, default=None )
+    changed = held != data
+    if held is not None: settle_saved( copy, held, directory )
+    if held is not None and [ scene[ "name" ] for scene in held[ "scenes" ] ] != [ scene[ "name" ] for scene in data[ "scenes" ] ]:
+        for pattern in ( "scene-*.svg", "scene-*.mmd" ):
+            for stale in Path( directory ).glob( pattern ): stale.unlink()
     edited  = bool( load_json_dict( Path( directory ) / RUN_NAME, default={ } ).get( "edited" ) ) or changed
     write_json_atomic( copy, data, indent=2, trailing_newline=True )
-    return update_run( directory, job_id=job_id, stage=QUEUED, stopped_because=None, claim_lost=None, times=None, title_seconds=None, seconds=None, narrated_times=None, narrated_title_seconds=None, edited=edited )
+    job = { "job_id": job_id, "stage": QUEUED, "stopped_because": None, "claim_lost": None } if queued else {}
+    return update_run( directory, **job, times=None, title_seconds=None, seconds=None, narrated_times=None, narrated_title_seconds=None, edited=edited )
 
 
 def words_not_copied_back( directory, run ):
@@ -300,8 +314,10 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         - scenes_sha256 is the hash of the scene copy, which Redraw sends back so words saved since are not overwritten
         - stage is run.json's, except interrupted for a running stage whose claim is no longer live
         - checks is None when there is no current check; otherwise its result, cause, detail and quotes
-        - each scene gives name, motion, quote, still (an address or None) and lines; each line gives number, text, on,
-          result, fault, reason, acceptance, accepted, rests_on, start, end, narrated_start and narrated_end.
+        - default_pause is the INI pause of a scene that says none, and key_point_limit the longest key point
+        - each scene gives name, motion, quote, pause (None when left out), key_point ("" when none), key_point_page,
+          still (an address or None) and lines; each line gives number, text, on,
+          result, fault, reason, acceptance, accepted, rests_on, written_by, start, end, narrated_start and narrated_end.
           accepted is what is_accepted says of it.
           A line's result and its reasons are None with no current check, and its times are None before the preview is
           drawn or after Redraw saved new words. Times count from the video's start. start and end belong to the
@@ -318,6 +334,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
     voiced    = run.get( "narrated_times" )
     lead      = run.get( "narrated_title_seconds" ) or 0
     busy      = folders.is_narrating( directory )
+    proven    = read_typed( project_root )
     stage     = INTERRUPTED if run.get( "stage" ) in RUNNING and not busy else run.get( "stage" )
     shown     = []
     for index, scene in enumerate( scenes[ "scenes" ] ):
@@ -326,18 +343,20 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
             verdict = judged.get( ( scene[ "name" ], number ), {} )
             span    = times[ index ][ "lines" ][ number - 1 ] if times else None
             heard   = voiced[ index ][ "lines" ][ number - 1 ] if voiced else None
-            lines.append( { "number": number, "text": line[ "text" ], "on": line.get( "on", [] ),
+            lines.append( { "number": number, "text": line[ "text" ], "on": line.get( "on", [] ), "written_by": line.get( "written_by" ) if ( line[ "text" ], line.get( "written_by" ) ) in proven else None,
                             **{ key: verdict.get( key ) for key in ( "result", "fault", "reason", "acceptance", "rests_on" ) },
                             "accepted": is_accepted( verdict ) if verdict else False,
                             "start": span[ "start" ] + offset if span else None, "end": span[ "end" ] + offset if span else None,
                             "narrated_start": heard[ "start" ] + lead if heard else None, "narrated_end": heard[ "end" ] + lead if heard else None } )
         still = f"scene-{index + 1}.svg"
-        shown.append( { "name": scene[ "name" ], "motion": scene[ "motion" ], "quote": scene[ "quote" ],
+        shown.append( { "name": scene[ "name" ], "motion": scene[ "motion" ], "quote": scene[ "quote" ], "pause": scene.get( "pause" ),
+                        "key_point": scene.get( "key_point", "" ), "key_point_page": scene.get( "key_point_page", False ),
                         "still": docs_file_address( directory, still, project_root ) if ( directory / still ).is_file() else None, "lines": lines } )
     refusal = narration_refusal( directory, run, repos )
     held    = notes.read_notes( directory )
     return {
         "notes"           : { "sent_at": held[ "sent_at" ], "texts": held[ "notes" ], "answered_by": held[ "answered_by" ],
+                              "add_to_document": held.get( "add_to_document", [] ),
                               "claude_working": notes.is_unanswered( held ) and notes.claude_is_working( directory ) } if held is not None else None,
         "run_id"          : run[ "run_id" ],
         "folder"          : folders.relative_name( directory, project_root ),
@@ -357,6 +376,8 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         "narrated_video"  : docs_file_address( directory, folders.NARRATED_NAME, project_root ) if ( directory / folders.NARRATED_NAME ).is_file() else None,
         "target_seconds"  : scenes[ "target_seconds" ],
         "seconds"         : run.get( "seconds" ),
+        "default_pause"   : required_non_negative_float( PAUSE_KEY ),
+        "key_point_limit" : MAX_KEY_POINT_LENGTH,
         "video"           : docs_file_address( directory, PREVIEW_NAME, project_root ) if ( directory / PREVIEW_NAME ).is_file() else None,
         "claim_lost"      : run.get( "claim_lost" ),
         "scenes_sha256"   : file_sha256( directory / SCENES_NAME ),

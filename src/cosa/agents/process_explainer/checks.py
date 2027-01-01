@@ -17,7 +17,7 @@ import os
 import re
 import time
 
-from cosa.agents.process_explainer import judge, scenes
+from cosa.agents.process_explainer import judge, scenes, typed
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from cosa.utils.canonical_json import canonical_json
 from cosa.utils.file_hash import file_sha256
@@ -45,10 +45,11 @@ _CHECKS_FIELDS = ( { "result": _RESULT, "cause": _NOTE, "detail": _NOTE, "quotes
 _JUDGED_FIELDS = ( { "scene_file": scenes._TEXT, "explainer": scenes._TEXT, "stills": _NOTE, "model": scenes._TEXT, "agy_version": _NOTE, "prompt_version": scenes._TEXT }, {} )
 _QUOTE_FIELDS  = ( { "scene": scenes._TEXT, "quote": scenes._TEXT, "fault": scenes._TEXT, "nearest": _STRING }, {} )
 _LINE_FIELDS   = ( { "scene": scenes._TEXT, "line": scenes._WHOLE, "text": scenes._TEXT, "result": _RESULT, "fault": _NOTE, "reason": _NOTE,
-                     "acceptance": _GIVEN, "rests_on": scenes._TEXT }, {} )
+                     "acceptance": _GIVEN, "rests_on": scenes._TEXT }, { "typed_by": scenes._TEXT } )
 _GIVEN_FIELDS  = ( { "by": scenes._TEXT, "at": scenes._TEXT, "rests_on": scenes._TEXT, "fault": _NOTE }, {} )
 
 # What makes a saved line one of the scene file's own lines, what a person was shown, and what an acceptance is bound to.
+_UNJUDGED = ( "pause", "key_point", "key_point_page", "key_point_by" )   # scene settings no check rules on yet
 _WHICH = operator.itemgetter( "scene", "line", "text", "rests_on" )
 _SHOWN = operator.itemgetter( "rests_on", "fault", "reason" )
 _BOUND = operator.itemgetter( "rests_on", "fault" )
@@ -64,6 +65,40 @@ class ChecksFailed( Exception ):
     checks = None
 
 
+def _judged_scene( scene ):
+    """Give a scene without the settings no check rules on."""
+    return { name: value for name, value in scene.items() if name not in _UNJUDGED }
+
+
+def hash_content( data ):
+    """
+    Hash what a check rules on in a scene file's data.
+
+    Requires:
+        - data is a scene file's data
+
+    Ensures:
+        - returns a sha256 that does not change with a scene's pause, key point or full-page choice, or with how the file is laid out
+    """
+    content = canonical_json( { **data, "scenes": [ _judged_scene( scene ) for scene in data[ "scenes" ] ] } )
+    return hashlib.sha256( content.encode( "utf-8", "surrogatepass" ) ).hexdigest()
+
+
+def carry_to_content( saved, file_hash, content_hash ):
+    """
+    Move a saved result that names the scene file by its bytes to the hash of its content.
+
+    Requires:
+        - saved is a checks.json content or None; file_hash and content_hash are of the same scene file
+
+    Ensures:
+        - returns True when saved named file_hash and now names content_hash, and False when nothing was changed
+    """
+    if saved is None or saved[ "judged" ][ "scene_file" ] != file_hash: return False
+    saved[ "judged" ][ "scene_file" ] = content_hash
+    return True
+
+
 def read_checked_files( scene_path, repos ):
     """
     Read a scene file and its explainer once, with the hash of each and the lines to check.
@@ -74,20 +109,16 @@ def read_checked_files( scene_path, repos ):
 
     Ensures:
         - returns ( data, explainer, hashes, lines ): the scene file's data, the explainer's text, { scene_file, explainer }
-          as sha256, and one entry per narration line as checks.json holds it, not checked yet
+          as sha256 (scene_file as hash_content gives it), and one entry per narration line as checks.json holds it, not checked yet
         - a line's rests_on is a hash over its words, its scene with the quote, the chart, the misreadings and the explainer.
           It also covers how many identical lines of the scene came before it, so no two lines share one
         - the explainer is reached only through find_explainer, and its text and its hash come from the same bytes
-        - the scene file is hashed before it is read, so a file changed in between never matches its saved result
+        - a scene's pause, key point and full-page choice reach neither hash, so changing them keeps the saved verdicts and acceptances
 
     Raises:
         - ScriptError when either file cannot be read, or as load_scenes raises it
         - ScriptError when the explainer's repo has no list of served folders, because every file in it could then be sent
     """
-    try:
-        scene_hash = file_sha256( scene_path )
-    except OSError as error:
-        raise ScriptError( f"cannot read the scene file {scene_path}: {error}" ) from error
     data = scenes.load_scenes( scene_path, repos )
     repo = data[ "explainer" ].partition( "/" )[ 0 ]
     if repos[ repo ].manifest is None and not repos[ repo ].allowed_prefixes:
@@ -98,12 +129,12 @@ def read_checked_files( scene_path, repos ):
         text = raw.decode( "utf-8" )
     except ( OSError, UnicodeDecodeError ) as error:
         raise ScriptError( f"cannot read the explainer '{data[ 'explainer' ]}': {error}" ) from error
-    hashes = { "scene_file": scene_hash, "explainer": hashlib.sha256( raw ).hexdigest() }
+    hashes = { "scene_file": hash_content( data ), "explainer": hashlib.sha256( raw ).hexdigest() }
     ground = { "explainer": hashes[ "explainer" ], **{ name: data[ name ] for name in ( "misreadings", "grid", "elements", "arrows" ) } }
     lines  = []
     for scene in data[ "scenes" ]:
         for number, line in enumerate( scene[ "lines" ], start=1 ):
-            rests_on = canonical_json( { **ground, "scene": { **scene, "lines": [ line ] }, "occurrence": scene[ "lines" ][ :number ].count( line ) } )
+            rests_on = canonical_json( { **ground, "scene": { **_judged_scene( scene ), "lines": [ line ] }, "occurrence": scene[ "lines" ][ :number ].count( line ) } )
             lines.append( { "scene": scene[ "name" ], "line": number, "text": line[ "text" ], "result": COULD_NOT_CHECK, "fault": None, "reason": None,
                             "acceptance": None, "rests_on": hashlib.sha256( rests_on.encode( "utf-8", "surrogatepass" ) ).hexdigest() } )
     return data, text, hashes, lines
@@ -171,8 +202,25 @@ def read_checks( scene_path, repos, folder ):
     """
     _, _, hashes, lines = read_checked_files( scene_path, repos )
     checks = _read_saved( folder )
+    if checks is not None: carry_to_content( checks, file_sha256( scene_path ), hashes[ "scene_file" ] )
     if checks is None or not hashes.items() <= checks[ "judged" ].items(): return None
     return checks if checks[ "quotes" ] or [ *map( _WHICH, checks[ "lines" ] ) ] == [ *map( _WHICH, lines ) ] else None
+
+
+def settle_saved( scene_path, data, folder ):
+    """
+    Before a scene file is rewritten, move its checks.json from the old bytes to the content.
+
+    Requires:
+        - scene_path is the scene file as it stands, and data is what it holds
+
+    Ensures:
+        - a saved result that named the file by its bytes now names its content, so a change of pause alone keeps it
+        - writes nothing when there is no such result
+    """
+    saved = _read_saved( folder )
+    if saved is not None and carry_to_content( saved, file_sha256( scene_path ), hash_content( data ) ):
+        write_json_atomic( os.path.join( folder, CHECKS_NAME ), saved, indent=2, trailing_newline=True )
 
 
 def find_false_quotes( data, explainer ):
@@ -338,11 +386,17 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
     data, explainer, hashes, lines = read_checked_files( scene_path, repos )
     if stills is not None and len( stills ) != len( data[ "scenes" ] ):
         raise ScriptError( f"there are {len( stills )} stills for {len( data[ 'scenes' ] )} scenes: the judge needs one for each" )
-    seen = hash_stills( stills )
+    seen       = hash_stills( stills )
+    file_hash  = file_sha256( scene_path )
+    typed_here = typed.read_typed()
+    written    = [ line.get( "written_by" ) for scene in data[ "scenes" ] for line in scene[ "lines" ] ]
+    for line, person in zip( lines, written, strict=True ):
+        if ( line[ "text" ], person ) in typed_here: line[ "typed_by" ] = person
     if config is None: config = judge.JudgeConfig()
     path   = os.path.join( folder, CHECKS_NAME )
     judged = { **hashes, "stills": seen, "model": config.model, "agy_version": None, "prompt_version": judge.PROMPT_VERSION }
     saved  = _read_saved( folder )
+    carry_to_content( saved, file_hash, hashes[ "scene_file" ] )
     checks = { "result": COULD_NOT_CHECK, "cause": None, "detail": None, "quotes": [], "lines": lines, "judged": judged, "agy_path": None, "kept_calls": [] }
 
     def keep( cause, detail, call ):
@@ -398,6 +452,7 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
         except judge.CouldNotCheck as error:
             checks[ "cause" ], checks[ "detail" ] = error.args
     latest = _read_saved( folder )   # a person may have accepted a line while the judge worked
+    carry_to_content( latest, file_hash, hashes[ "scene_file" ] )
     stands = still_stands( latest )
     if stands and checks is saved:
         checks = latest

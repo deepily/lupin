@@ -5,9 +5,13 @@ The viewer shows one box per narration line. Redraw sends each scene's boxes in 
 shown. A box keeps its line's `on` list. A box holding two sentences becomes two lines with that same list, and an
 emptied box removes its line. Each sentence is checked by the scene file's own rule for a line, so a refusal can be
 shown beside the box it is about.
+
+Submit sends more: the scenes in a new order, the ones dropped, and each scene's pause and key point. Words a person
+typed there are marked with that person's name.
 """
 
 import copy
+import re
 
 from cosa.agents.process_explainer import scenes as scene_rules
 from lupin_mcp.demo_video.compose import split_sentences
@@ -15,6 +19,7 @@ from lupin_mcp.demo_video.demo_script import ScriptError
 
 EMPTY_SCENE  = ( "A scene needs at least one sentence, so this box cannot be left empty. To remove the whole scene, ask "
                  "Claude to change the scene file." )
+EMPTY_SUBMIT = "A scene needs at least one sentence, so this box cannot be left empty. To remove the whole scene, drop it from its tab."
 NOT_AS_SHOWN = "The words changed since this page was loaded, so nothing was saved. Reload the page and edit again."
 
 
@@ -23,7 +28,7 @@ class EditsRefused( ValueError ):
     Raised when one or more edited boxes cannot be saved.
 
     Its refusals attribute lists { scene, box, message } entries. Scene is the scene's name and box is the box's number,
-    counted from 1. Both are None for a refusal about the whole file. Message is a plain sentence saying what is wrong.
+    counted from 1. Box is None for a refusal about a whole scene, and both for one about the whole file. Message is a plain sentence saying what is wrong.
     """
 
     def __init__( self, refusals ):
@@ -50,31 +55,171 @@ def apply_edits( data, edits, repos ):
     Raises:
         - ValueError( NOT_AS_SHOWN ) when edits does not name the scenes in their order, with one box for each line
         - EditsRefused naming each box whose sentence breaks a line rule, each box emptied in a scene left with no
-          line, and, with box None, each other fault check_scenes finds in the result
+          line, and, with box None, each other fault check_scenes finds in the result, with its scene when it has one
     """
     if [ ( edit[ "name" ], len( edit[ "boxes" ] ) ) for edit in edits ] != [ ( scene[ "name" ], len( scene[ "lines" ] ) ) for scene in data[ "scenes" ] ]:
         raise ValueError( NOT_AS_SHOWN )
     result   = copy.deepcopy( data )
     refusals = []
     for scene, edit in zip( result[ "scenes" ], edits ):
-        lines = []
-        for number, ( line, box ) in enumerate( zip( scene[ "lines" ], edit[ "boxes" ] ), start=1 ):
-            if " ".join( box.split() ) == " ".join( line[ "text" ].split() ):
+        _put_boxes( scene, edit[ "boxes" ], None, EMPTY_SCENE, refusals )
+    return _check_result( result, refusals, repos )
+
+
+def apply_submission( data, shown, dropped, person, repos ):
+    """
+    Put one submit of the viewer into a copy of a scene file's data.
+
+    Requires:
+        - data is a scene file's data, as load_scenes returned it; repos is as check_scenes takes it
+        - shown is a list of { name, boxes, pause, key_point, key_point_page } in the new order; pause is a number or None,
+          and key_point is "" for none
+        - dropped lists the names of the scenes to remove
+        - person names the signed-in user who typed the words
+
+    Ensures:
+        - returns a new data, and data is left as it was
+        - the scenes are the ones shown, in that order
+        - boxes become lines as apply_edits makes them, and each sentence that differs from its box's line gains written_by
+        - a pause of None and a key_point of "" are left out; a changed key point gains key_point_by
+        - key_point_page is written only when it differs from what the scene said
+        - a build or a morph that no longer fits the scene before it is switched to the other
+        - the result passes check_scenes
+
+    Raises:
+        - ValueError( NOT_AS_SHOWN ) when shown and dropped together do not name every scene once, or a scene has not one
+          box for each line
+        - EditsRefused as apply_edits raises it; a fault of one scene names that scene, with box None
+    """
+    held  = { scene[ "name" ]: scene for scene in data[ "scenes" ] }
+    names = [ edit[ "name" ] for edit in shown ]
+    if sorted( names + list( dropped ) ) != sorted( held ) or any( len( edit[ "boxes" ] ) != len( held[ edit[ "name" ] ][ "lines" ] ) for edit in shown ):
+        raise ValueError( NOT_AS_SHOWN )
+    result             = copy.deepcopy( data )
+    result[ "scenes" ] = [ copy.deepcopy( held[ name ] ) for name in names ]
+    refusals           = []
+    for scene, edit in zip( result[ "scenes" ], shown ):
+        _put_boxes( scene, edit[ "boxes" ], person, EMPTY_SUBMIT, refusals )
+        _put_settings( scene, edit, person )
+    _fit_motions( result[ "scenes" ] )
+    return _check_result( result, refusals, repos )
+
+
+def list_typed( before, after, person ):
+    """
+    List what a submit typed: each sentence and key point newly under the person's name.
+
+    Requires:
+        - before is the scene file's data, and after is what apply_submission returned for it
+
+    Ensures:
+        - returns ( text, person ) pairs in file order
+        - a text that already stood under that name in before is left out, so a name written into the file by hand is not listed
+    """
+    def under_name( data ):
+        for scene in data[ "scenes" ]:
+            if scene.get( "key_point_by" ) == person: yield scene[ "key_point" ]
+            yield from ( line[ "text" ] for line in scene[ "lines" ] if line.get( "written_by" ) == person )
+
+    held = set( under_name( before ) )
+    return [ ( text, person ) for text in under_name( after ) if text not in held ]
+
+
+def _put_boxes( scene, boxes, person, empty, refusals ):
+    """
+    Replace a scene's lines with the sentences of its boxes.
+
+    Requires:
+        - boxes has one string for each line of the scene
+        - person is who typed them, or None to mark nobody
+        - empty is the message for a box emptied in a scene left with no line
+
+    Ensures:
+        - the scene's lines are replaced, and each broken rule is added to refusals as { scene, box, message }
+        - a sentence that is its box's line, with its spacing made single, keeps that line exactly as it was
+    """
+    lines = []
+    for number, ( line, box ) in enumerate( zip( scene[ "lines" ], boxes ), start=1 ):
+        before = " ".join( line[ "text" ].split() )
+        if " ".join( box.split() ) == before:
+            lines.append( line )
+            continue
+        sentences = split_sentences( box )
+        for count, sentence in enumerate( sentences, start=1 ):
+            if " ".join( sentence.split() ) == before:
                 lines.append( line )
                 continue
-            sentences = split_sentences( box )
-            for count, sentence in enumerate( sentences, start=1 ):
-                problems = []
-                where    = "This sentence" if len( sentences ) == 1 else f"Sentence {count} in this box"
-                scene_rules._check_line( { **line, "text": sentence }, where, scene[ "shows" ], problems )
-                refusals += [ { "scene": scene[ "name" ], "box": number, "message": f"{problem}." } for problem in problems ]
-                lines.append( { **line, "text": sentence } )
-        if not lines:
-            refusals += [ { "scene": scene[ "name" ], "box": number, "message": EMPTY_SCENE } for number, box in enumerate( edit[ "boxes" ], start=1 ) if not box.strip() ]
-        scene[ "lines" ] = lines
+            changed  = { **line, "text": sentence } if person is None else { **line, "text": sentence, "written_by": person }
+            problems = []
+            where    = "This sentence" if len( sentences ) == 1 else f"Sentence {count} in this box"
+            scene_rules._check_line( changed, where, scene[ "shows" ], problems )
+            refusals += [ { "scene": scene[ "name" ], "box": number, "message": f"{problem}." } for problem in problems ]
+            lines.append( changed )
+    if not lines:
+        refusals += [ { "scene": scene[ "name" ], "box": number, "message": empty } for number, box in enumerate( boxes, start=1 ) if not box.strip() ]
+    scene[ "lines" ] = lines
+
+
+def _put_settings( scene, edit, person ):
+    """
+    Put a scene tab's pause and key point into the scene.
+
+    Requires:
+        - edit is one entry of apply_submission's shown, and person is who sent it
+
+    Ensures:
+        - a setting the tab leaves as it was keeps its mark, and one left out is removed
+    """
+    if edit[ "pause" ] is None:
+        scene.pop( "pause", None )
+    elif edit[ "pause" ] != scene.get( "pause" ):
+        scene[ "pause" ] = edit[ "pause" ]
+    key_point = edit[ "key_point" ].strip()
+    if not key_point:
+        scene.pop( "key_point", None )
+        scene.pop( "key_point_by", None )
+    elif key_point != scene.get( "key_point", "" ).strip():
+        scene[ "key_point" ]    = key_point
+        scene[ "key_point_by" ] = person
+    if edit[ "key_point_page" ] != scene.get( "key_point_page", False ): scene[ "key_point_page" ] = edit[ "key_point_page" ]
+
+
+def _fit_motions( scenes ):
+    """
+    Switch each build and morph to the one that fits the scene before it.
+
+    Requires:
+        - scenes is a scene file's list of scenes, in the order they will play
+
+    Ensures:
+        - a build or a morph in the state of the scene before it is a build, and in the other state a morph
+        - a first scene that was a morph is a build
+        - a trace and a still are left as they are
+    """
+    before = None
+    for scene in scenes:
+        if scene[ "motion" ] in ( "build", "morph" ): scene[ "motion" ] = "build" if before in ( None, scene[ "state" ] ) else "morph"
+        before = scene[ "state" ]
+
+
+def _check_result( result, refusals, repos ):
+    """
+    Give back an edited file when its boxes and the whole of it pass.
+
+    Requires:
+        - refusals holds what _put_boxes found
+
+    Ensures:
+        - returns result
+
+    Raises:
+        - EditsRefused with refusals, or else with each fault check_scenes finds; a fault that starts with a scene's
+          name carries that name
+    """
     if refusals: raise EditsRefused( refusals )
     try:
         scene_rules.check_scenes( result, repos )
     except ScriptError as error:
-        raise EditsRefused( [ { "scene": None, "box": None, "message": problem } for problem in str( error ).splitlines() ] ) from error
+        found = [ ( re.match( r"scene '([\w -]+)'", problem ), problem ) for problem in str( error ).splitlines() ]
+        raise EditsRefused( [ { "scene": named[ 1 ] if named else None, "box": None, "message": problem } for named, problem in found ] ) from error
     return result

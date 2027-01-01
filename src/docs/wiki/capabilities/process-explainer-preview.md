@@ -6,7 +6,7 @@ pins: [
   cosa.agents.process_explainer.job.ProcessExplainerJob@7658a79af5, cosa.agents.process_explainer.job.ClaimLost@f8dd80a6ab, cosa.agents.process_explainer.job.page_link@50d4ced0e8,
   cosa.agents.process_explainer.run_folder.RunNotFound@a01e863982, cosa.agents.process_explainer.run_folder.served_repos@4f64b5088b, cosa.agents.process_explainer.run_folder.find_run_folder@c7771945b5,
   cosa.agents.process_explainer.run_folder.start_run@d625cf5a18, cosa.agents.process_explainer.run_folder.update_run@fd64af27eb, cosa.agents.process_explainer.run_folder.record_claim_lost@3de509694f, cosa.agents.process_explainer.run_folder.narration_refusal@abe454d246,
-  cosa.agents.process_explainer.run_folder.docs_file_address@26e3ecfa04, cosa.agents.process_explainer.run_folder.describe_run@aba2d4f71c, cosa.rest.routers.explainers.explainer_run@314a5e9f57,
+  cosa.agents.process_explainer.run_folder.docs_file_address@26e3ecfa04, cosa.agents.process_explainer.run_folder.describe_run@2b07a71418, cosa.rest.routers.explainers.explainer_run@314a5e9f57,
   cosa.rest.routers.explainers.explainer_preview@db17cc9727,
 ]
 ---

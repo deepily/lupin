@@ -27,6 +27,8 @@ STATUSES           = ( "built, switched off", "planned" )
 NO_DETAIL_KINDS    = ( "group", "person" )   # a group frames others, and a person has a figure beside the label
 MOTIONS         = ( "build", "trace", "morph", "still" )
 MAX_LINE_LENGTH = 140   # what fits in the space every chart leaves clear for the caption
+_MAX_PAUSE_SECONDS   = 10   # the longest silence a scene may ask for after its last sentence
+MAX_KEY_POINT_LENGTH = 60
 
 # Control characters but tabs and line breaks, halves of an emoji, and the two codes that are no character.
 # An SVG cannot hold most of them, and half an emoji cannot be written as UTF-8.
@@ -40,6 +42,9 @@ _TEXTS       = ( lambda value: isinstance( value, list ) and all( _TEXT[ 0 ]( it
 _SHOWN       = ( lambda value: _TEXTS[ 0 ]( value ) and bool( value ), "must be a list of text with at least one entry" )
 _WHOLE       = ( lambda value: type( value ) is int and value >= 1, "must be a whole number, 1 or more" )
 _SECONDS     = ( lambda value: type( value ) in ( int, float ) and 0 < value < math.inf, "must be a number above 0" )
+_PAUSE       = ( lambda value: type( value ) in ( int, float ) and 0 <= value <= _MAX_PAUSE_SECONDS, f"must be a number from 0 to {_MAX_PAUSE_SECONDS}" )
+_KEY_POINT   = ( lambda value: _TEXT[ 0 ]( value ) and len( value ) <= MAX_KEY_POINT_LENGTH and value.splitlines() == [ value ],
+                 f"must be one line of text, not blank, of at most {MAX_KEY_POINT_LENGTH} characters" )
 _YES_NO      = ( lambda value: isinstance( value, bool ), "must be true or false" )
 _OBJECT      = ( lambda value: isinstance( value, dict ), "must be an object" )
 _LIST        = ( lambda value: isinstance( value, list ), "must be a list" )
@@ -68,8 +73,9 @@ _PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KI
 _ARROW_FIELDS = ( { "name": _TEXT, "from": _TEXT, "to": _TEXT }, { "label": _TEXT, "two_way": _YES_NO, "status": _STATUS, "source": _OBJECT } )
 _SOURCE_FIELDS = ( {}, { "code": _CODE, "setting": _SETTING, "quote": _TEXT } )
 _SCENE_FIELDS = ( { "name": _NAME, "motion": _MOTION, "state": _TEXT, "shows": _SHOWN, "quote": _TEXT, "lines": _FILLED_LIST },
-                  { "route": _TEXTS, "scale_note": _YES_NO, "view": _SHOWN, "dot": _YES_NO, "dim": _YES_NO } )
-_LINE_FIELDS  = ( { "text": _TEXT }, { "on": _TEXTS } )
+                  { "route": _TEXTS, "scale_note": _YES_NO, "view": _SHOWN, "dot": _YES_NO, "dim": _YES_NO,
+                    "pause": _PAUSE, "key_point": _KEY_POINT, "key_point_page": _YES_NO, "key_point_by": _TEXT } )
+_LINE_FIELDS  = ( { "text": _TEXT }, { "on": _TEXTS, "written_by": _TEXT } )
 
 
 def load_scenes( path, repos ):

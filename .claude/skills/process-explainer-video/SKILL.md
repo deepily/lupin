@@ -16,7 +16,8 @@ Nothing is spoken until Rick clicks Narrate in the preview viewer. A preview buy
 ## Rules for every path
 
 - **Write in the main checkout.** The explainer and its scene file belong to a repo. Write them in that repo's main checkout, never in a worktree. The server cannot see a worktree, and `request_job` refuses a file in one.
-- **Never change the explainer.** Read it. If a sentence in it is wrong or unclear, tell Rick and stop there.
+- **Never write `written_by` or `key_point_by`.** They mark words Rick typed in the viewer, and only the server writes them. When you change such a sentence or key point, remove its mark.
+- **Never change the explainer.** Read it. If a sentence in it is wrong or unclear, tell Rick and stop there. The one exception is a sentence Rick asked to add from the viewer, once Rick has approved your wording.
 - **Every quote is exact.** Each scene's `quote` must be in the explainer, character for character. The check refuses a wrapped line or a curly quote mark.
 - **Every line must be in the explainer.** A line may reword or shorten it, or point at the chart. It may not add a fact, a number, a name, a cause or an order the explainer does not give.
 - **Agree the misreadings first.** Ask what a viewer could wrongly take away, and list each as a sentence in `misreadings`. The judge refuses a line that invites one.
@@ -79,5 +80,7 @@ Rick edits sentences in the preview viewer and sends one note per scene about it
 3. **Change the chart each note is about.** Edit the scene file beside the explainer. Change only what the note asks for, and keep the words as Rick left them. Quotes stay exact, and a changed word stays inside the explainer's facts.
 4. **Check and show.** Run the check as above and show a new still for every scene a note named. Change them until Rick says yes.
 5. **Commit and submit.** Commit the scene file alone. Submit with `options={ "answers": "<run id>" }`. The old run's viewer then links to the new preview, and offers Narrate on it.
+
+**Add to the document.** The waiting command also prints each sentence Rick wants in the explainer, as `add to the document, <scene>: <sentence>`. Draft one plain line for the explainer and ask Rick to approve it on a card. Add only the approved line, and commit the explainer alone.
 
 A note that is unclear gets one question back to Rick, in the session. Some notes ask for what the scene file cannot say, such as how thick an arrow is. Answer with the nearest thing it can say, such as a label. Say so in the commit message. The viewer locks its note boxes after Send notes, so Rick cannot fix a wrong note there. Rick can also send a note with no edited words, or edit words with no note. Do the steps that apply and skip the others.

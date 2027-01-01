@@ -8,10 +8,10 @@ pins:
   - cosa.agents.process_explainer.notes.NotesRefused@c63b415dc9
   - cosa.agents.process_explainer.notes.claude_is_working@b2461144c8
   - cosa.agents.process_explainer.notes.is_unanswered@4347ce13d3
-  - cosa.agents.process_explainer.notes.main@f38c1ca0b6
+  - cosa.agents.process_explainer.notes.main@a2d1e794cf
   - cosa.agents.process_explainer.notes.mark_answered@6301274a71
-  - cosa.agents.process_explainer.notes.read_notes@24555d9e0f
-  - cosa.agents.process_explainer.notes.save_notes@1fc863e3aa
+  - cosa.agents.process_explainer.notes.read_notes@72519171a8
+  - cosa.agents.process_explainer.notes.save_notes@105e453e59
   - cosa.agents.process_explainer.notes.touch_waiting@d6469c85c4
   - cosa.agents.process_explainer.notes.wait_for_notes@00263d94dd
 ---
@@ -25,7 +25,7 @@ What runs after a preview: narrating it, or sending notes about its charts. Both
 - `copy_back_note` names the copy-back command on the finished card when edited words are not copied back.
 
 ## Chart notes (`notes.py`)
-- `save_notes` writes `notes.json`, one trimmed text per scene. It raises `NotesRefused` for an unknown scene, all-empty notes or notes already answered.
+- `save_notes` writes `notes.json`, one trimmed text per scene, and any sentences to add to the document (`add_to_document`). It raises `NotesRefused` for an unknown scene, all-empty notes with nothing to add, or notes already answered.
 - `read_notes` returns the notes or `None`. `is_unanswered` says whether no new run has answered them.
 - `mark_answered` writes the answering run's id, under the folder's lock.
 - `wait_for_notes` polls for notes, calling `touch_waiting` before each look. `main` is that waiting command: it exits 0 with notes, 1 with none, 2 without a folder.

@@ -12,6 +12,12 @@ first timeline action whose target contains that text, searching after the previ
 Silence fills the gap when the voice is early. When the voice is late, the frame just before the
 action is held, so the action happens later.
 
+In a narration with at least one such mark, a click, tap or key press waits for the sentence being spoken, marked or not.
+The frame just before it is held until the sentence ends. One within a frame of a sentence's start, time 0 included,
+is not held and happens as the sentence begins.
+A narration with no such mark is not paused this way, and a `[at title]` or `[at closing]` mark does not count.
+A page load is never held: it shows what the sentence describes, so holding it leaves the old page under those words.
+
 A cards file (see cards.py) adds a title card before the recording, a closing card after it and a chapter
 caption at each chapter's action. Their lengths are passed in, and a length of 0 leaves a card out.
 A paragraph starting `[at title]` is voiced over the title card. One starting `[at closing]` is voiced over the closing card.
@@ -39,6 +45,7 @@ from cosa.agents.podcast_generator.state import ScriptSegment, strip_prosody_mar
 from cosa.agents.podcast_generator.tts_client import PodcastTTSClient
 from cosa.utils.command_runner import run_command
 from lupin_mcp.demo_video import cards as card_kit
+from lupin_mcp.demo_video.timeline import CLICK_METHODS
 
 OUTPUT_DIRS     = ( "io/write-ups", "io/demo-videos" )
 DEFAULT_SPEAKER = "Maria"
@@ -49,6 +56,9 @@ PARAGRAPH_RE    = re.compile( r"\n\s*\n" )
 ANCHOR_RE       = re.compile( r"\s*\[at ([^\]\n]*)\](?=\s|$)" )   # the one spelling a mark may take, at the start of its paragraph
 MARK_LIKE_RE    = re.compile( r"\[at", re.IGNORECASE )              # anything left that looks like a mark, which would be voiced
 SAMPLE_RATE     = 24000
+# The actions held until a sentence ends. Page loads (goto, reload, go_back) are left out: a load shows
+# what the sentence describes, and holding it keeps the old page on screen under those words.
+CHANGE_METHODS  = CLICK_METHODS + ( "press", )
 
 
 class ComposeError( Exception ):
@@ -139,13 +149,14 @@ def find_anchor_times( anchors, actions ):
     return times
 
 
-def place_sentences( durations, times ):
+def place_sentences( durations, times, changes=() ):
     """
     Decide when each sentence starts, and where the picture must be held for that.
 
     Requires:
         - durations and times have the same length; times holds the source times of find_anchor_times
         - times that are not None never go backwards
+        - changes holds the source times of the clicks, taps and key presses, ascending
 
     Ensures:
         - returns ( starts, holds ): each sentence's start in the finished video, and ( frame, count )
@@ -155,9 +166,11 @@ def place_sentences( durations, times ):
         - when the voice before it runs past the action, the frame just before the action is held
           until the voice is done, so the action moves later
         - no held frame is earlier than the previous timed sentence's action, so that sentence stays on its action
+        - a sentence still voiced at the first change more than a frame after its start holds the frame before that
+          change until it ends; a change at or after the next timed sentence's action is left to that sentence
     """
     starts, holds, held, cursor, floor = [], [], 0.0, 0.0, 0
-    for duration, time in zip( durations, times, strict=True ):
+    for number, ( duration, time ) in enumerate( zip( durations, times, strict=True ) ):
         start = cursor
         if time is not None:
             start = time + held
@@ -169,6 +182,12 @@ def place_sentences( durations, times ):
             floor = round( start * FRAME_RATE )
         starts.append( start )
         cursor = start + duration
+        limit  = next( ( later for later in times[ number + 1: ] if later is not None ), math.inf )
+        change = next( ( at for at in changes if at < limit and at + held > start + 1 / FRAME_RATE ), None )
+        if change is not None and cursor > change + held:
+            count = math.ceil( ( cursor - change - held ) * FRAME_RATE )
+            holds.append( ( max( round( ( change + held ) * FRAME_RATE ) - 1, floor ), count ) )
+            held += count / FRAME_RATE
     return starts, holds
 
 
@@ -307,7 +326,8 @@ def read_actions( timeline_path ):
         - timeline_path is the timeline.json written beside the recording, or None
 
     Ensures:
-        - returns the list of actions, each with a text target, a finite start time of at least 0 and its step's name, or ""
+        - returns the list of actions, each with a text target, a finite start time of at least 0, its step's name, or "",
+          and its action name, such as "Locator.click", or ""
 
     Raises:
         - ComposeError when there is no timeline, or its actions cannot be read
@@ -316,7 +336,8 @@ def read_actions( timeline_path ):
         raise ComposeError( "The narration has [at ...] marks or the cards file has chapters, but the recording has no timeline.json" )
     try:
         data    = json.loads( Path( timeline_path ).read_text( encoding="utf-8" ) )
-        actions = [ { "target": str( entry[ "target" ] ), "t": float( entry[ "t" ] ), "step": str( entry.get( "step", "" ) ) } for entry in data[ "actions" ] ]
+        actions = [ { "target": str( entry[ "target" ] ), "t": float( entry[ "t" ] ), "step": str( entry.get( "step", "" ) ),
+                     "action": str( entry.get( "action", "" ) ) } for entry in data[ "actions" ] ]
     except ( OSError, ValueError, KeyError, TypeError ) as error:
         raise ComposeError( f"Timeline unreadable: {timeline_path}: {error!r}" ) from error
     if not all( math.isfinite( entry[ "t" ] ) and entry[ "t" ] >= 0 for entry in actions ):
@@ -528,6 +549,7 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
         - tts_client defaults to PodcastTTSClient, which calls a paid service
         - with a timeline the cut is at most the video's length, so the result never outlasts both the voice and the held video
         - an `[at ...]` paragraph is voiced and captioned from its action on, as the module docstring says
+        - with such a mark, a click, tap or key press waits for the sentence being spoken; one after the cut does not count
         - the marks are never voiced or shown
         - no speech is requested until the paths, the text, the timeline, the cards and the video length have been checked
         - a title card exists only when the cards file has a title and title_seconds is above 0, a closing card likewise;
@@ -567,7 +589,7 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
     trim = None if timeline_path is None else read_trim_seconds( timeline_path )
     if trim is not None: trim = min( trim, read_video_seconds( video ) )
     size = read_video_size( video ) if any( shown.values() ) else None
-    times, chapter_times = marks, []
+    times, chapter_times, changes = marks, [], []
     if any( mark is not None for mark in marks ) or chapters:
         actions       = read_actions( timeline_path )
         times         = find_anchor_times( marks, actions )
@@ -575,6 +597,8 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
         end           = read_video_seconds( video ) if trim is None else trim
         if any( time is not None and time >= end for time in times + chapter_times ):
             raise ComposeError( f"An [at ...] action happens after the picture ends at {end:.3f} s" )
+        if any( mark is not None for mark in marks ):
+            changes = [ action[ "t" ] for action in actions if action[ "action" ].split( "." )[ -1 ] in CHANGE_METHODS and action[ "t" ] < end ]
 
     client  = tts_client if tts_client is not None else PodcastTTSClient()
     results = asyncio.run( voice_sentences( sentences, speaker, client ) )
@@ -583,7 +607,7 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
     voiced    = { name: [ length for length, group in zip( durations, groups, strict=True ) if group == name ] for name in ( "title", "main", "closing" ) }
     opening   = card_kit.card_length( title_seconds, sum( voiced[ "title" ] ) ) if shown[ "title" ] else 0.0
     ending    = card_kit.card_length( closing_seconds, sum( voiced[ "closing" ] ) ) if shown[ "closing" ] else 0.0
-    inner, holds = place_sentences( voiced[ "main" ], times )
+    inner, holds = place_sentences( voiced[ "main" ], times, changes )
     held      = sum( count for _, count in holds ) / FRAME_RATE
     picture   = max( inner[ -1 ] + voiced[ "main" ][ -1 ] if inner else 0.0, trim + held if trim else 0.0 )
     if picture <= 0: picture = read_video_seconds( video )

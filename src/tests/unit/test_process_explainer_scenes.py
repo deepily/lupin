@@ -156,7 +156,7 @@ def test_the_wiki_pages_own_example_loads( tmp_path ):
 
 def test_only_what_a_later_phase_imports_is_public():
     borrowed = { **vars( compose ), "VOICE_TYPE_BY_SPEAKER": None }
-    assert { name for name in vars( scenes ) if name.isupper() and not name.startswith( "_" ) and name not in borrowed } == { "KINDS", "PROCESS_KINDS", "ARCHITECTURE_KINDS", "NO_DETAIL_KINDS", "STATUSES", "MOTIONS", "MAX_LINE_LENGTH" }
+    assert { name for name in vars( scenes ) if name.isupper() and not name.startswith( "_" ) and name not in borrowed } == { "KINDS", "PROCESS_KINDS", "ARCHITECTURE_KINDS", "NO_DETAIL_KINDS", "STATUSES", "MOTIONS", "MAX_LINE_LENGTH", "MAX_KEY_POINT_LENGTH" }
 
 
 def test_the_wiki_page_names_every_field_kind_and_motion():
@@ -169,6 +169,11 @@ def test_the_wiki_page_names_every_field_kind_and_motion():
 
 OPTIONAL = [
     ( ( "pins", ), {} ),
+    ( ( "scenes", 0, "pause" ), 2.5 ),
+    ( ( "scenes", 0, "key_point" ), "One thing to keep" ),
+    ( ( "scenes", 0, "key_point_page" ), True ),
+    ( ( "scenes", 0, "key_point_by" ), "someone" ),
+    ( ( "scenes", 0, "lines", 0, "written_by" ), "someone" ),
     ( ( "speaker", ), "Maria" ),
     ( ( "title_card", ), { "heading": "A heading", "lines": [ "One", "Two" ] } ),
     ( ( "title_card", ), { "heading": "A heading" } ),
@@ -881,3 +886,45 @@ def test_read_sources_lists_elements_then_arrows_and_skips_those_with_none():
     }
     assert scenes.read_sources( data ) == [ ( "element 'a' in state 'now'", { "code": "r:x" } ), ( "arrow 2 in state 'now'", { "quote": "q" } ) ]
     assert scenes.read_sources( {} ) == []
+
+
+# ---- the pause, the key point, and who wrote the words
+
+@pytest.mark.parametrize( "name, value", [
+    ( "pause", 0 ), ( "pause", 2.5 ), ( "pause", 10 ), ( "key_point", "x" * 60 ), ( "key_point_page", True ), ( "key_point_by", "someone" ),
+] )
+def test_a_scene_takes_each_new_setting( repos, name, value ):
+    data = small()
+    put( data, ( "scenes", 0, name ), value )
+    assert scenes.check_scenes( data, repos ) is data
+
+
+def test_a_line_takes_the_name_of_who_wrote_it( repos ):
+    data = small()
+    put( data, ( "scenes", 0, "lines", 0, "written_by" ), "someone" )
+    assert scenes.check_scenes( data, repos ) is data
+
+
+@pytest.mark.parametrize( "name, value, wanted", [
+    ( "pause", -0.1, "must be a number from 0 to 10" ),
+    ( "pause", 10.1, "must be a number from 0 to 10" ),
+    ( "pause", float( "nan" ), "must be a number from 0 to 10" ),
+    ( "pause", True, "must be a number from 0 to 10" ),
+    ( "pause", "1", "must be a number from 0 to 10" ),
+    ( "key_point", "x" * 61, "must be one line of text, not blank, of at most 60 characters" ),
+    ( "key_point", "  ", "must be one line of text, not blank, of at most 60 characters" ),
+    ( "key_point", "one\ntwo", "must be one line of text, not blank, of at most 60 characters" ),
+    ( "key_point", 7, "must be one line of text, not blank, of at most 60 characters" ),
+    ( "key_point_page", "yes", "must be true or false" ),
+    ( "key_point_by", "", "must be text, and not blank" ),
+] )
+def test_a_new_setting_of_the_wrong_sort_is_refused( repos, name, value, wanted ):
+    data = small()
+    put( data, ( "scenes", 0, name ), value )
+    assert problems_of( data, repos ) == [ f"scene 'first': '{name}' {wanted}" ]
+
+
+def test_a_blank_writer_of_a_line_is_refused( repos ):
+    data = small()
+    put( data, ( "scenes", 0, "lines", 0, "written_by" ), " " )
+    assert problems_of( data, repos ) == [ "scene 'first', line 1: 'written_by' must be text, and not blank" ]
