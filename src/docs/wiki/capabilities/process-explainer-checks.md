@@ -2,8 +2,8 @@
 capability: process-explainer-checks
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins: [
-  cosa.agents.process_explainer.checks.ChecksFailed@84a0e7ad7d, cosa.agents.process_explainer.checks.read_checked_files@9b42010c4e, cosa.agents.process_explainer.checks.read_checks@1e73d5df0c, cosa.agents.process_explainer.checks.find_false_quotes@102ec42780, cosa.agents.process_explainer.checks.is_accepted@1eb15f7096, cosa.agents.process_explainer.checks.may_be_narrated@e0941f582c,
-  cosa.agents.process_explainer.checks.hash_stills@1bd8330007, cosa.agents.process_explainer.checks.accept_line@4543828f41, cosa.agents.process_explainer.checks.check_explainer@357ea4e00a, cosa.agents.process_explainer.judge.CouldNotCheck@eeec2ca99c, cosa.agents.process_explainer.judge.JudgeConfig@bda3976166,
+  cosa.agents.process_explainer.checks.ChecksFailed@84a0e7ad7d, cosa.agents.process_explainer.checks.read_checked_files@04d86e0d96, cosa.agents.process_explainer.checks.read_checks@eef299bf80, cosa.agents.process_explainer.checks.find_false_quotes@102ec42780, cosa.agents.process_explainer.checks.is_accepted@1eb15f7096, cosa.agents.process_explainer.checks.may_be_narrated@e0941f582c,
+  cosa.agents.process_explainer.checks.hash_stills@1bd8330007, cosa.agents.process_explainer.checks.accept_line@4543828f41, cosa.agents.process_explainer.checks.check_explainer@a632e676f5, cosa.agents.process_explainer.judge.CouldNotCheck@eeec2ca99c, cosa.agents.process_explainer.judge.JudgeConfig@bda3976166,
   cosa.agents.process_explainer.judge.pin_agy@b7b29424f1, cosa.agents.process_explainer.judge.build_prompt@df72bc09c8, cosa.agents.process_explainer.judge.parse_judgements@19b7fd3b6d, cosa.agents.process_explainer.judge.ask_judge@30ca540590,
 ]
 ---
@@ -21,12 +21,12 @@ Two checks a process explainer passes before any voice is bought. Each scene's q
 |---|---|
 | `result`, `cause`, `detail` | `pass`, `refused` or `could not check`. The last two are for `could not check` only |
 | `quotes` | the false or short quotes. When there is one, the judge is not asked and `lines` is empty |
-| `lines` | one per sentence: `scene`, `line`, `text`, `result`, `fault` (`adds` or `misleads`), `reason`, `acceptance` (`by`, `at`, `rests_on`, `fault`) and `rests_on`, a hash of everything its acceptance rests on |
-| `judged` | the hashes of the scene file and the explainer, `stills` (null without stills, otherwise a hash of every still in order), the model, agy's version and the prompt's version |
+| `lines` | one per sentence: `scene`, `line`, `text`, `result`, `fault` (`adds` or `misleads`), `reason`, `acceptance` (`by`, `at`, `rests_on`, `fault`) and `rests_on`, a hash of everything its acceptance rests on. `typed_by` is there only when the server's typed record holds the same text and person |
+| `judged` | the hashes of the scene file's content and the explainer, `stills` (null without stills, otherwise a hash of every still in order), the model, agy's version and the prompt's version |
 | `agy_path`, `kept_calls` | the agy file that was run; the names of the kept raw outputs |
 
 - A saved result is used again, with no call, only while all of `judged` is the same. An unchecked one is used again only when every line was accepted. A run that could not check leaves such a result as it is, and still stops.
-- An acceptance counts while its `rests_on` and fault are the line's own; a new wording of the reason keeps it. A run that could not check carries it, and a later judgement with another fault drops it. A false quote clears every acceptance.
+- An acceptance counts while its `rests_on` and fault are the line's own; a new wording of the reason keeps it. A run that could not check carries it, and a later judgement with another fault drops it. A false quote clears every acceptance. A scene's `pause`, `key_point` and `key_point_page` reach no hash (`hash_content`), so changing them keeps verdicts and acceptances.
 - `judge.pin_agy()` picks `/usr/local/bin/agy` when it exists, as in the server's image, and otherwise the agy on `PATH`. It takes the fingerprint before it asks for the version, so a program that updates itself then is never run. `judge.JudgeConfig` reads the model, the time limit and the retry wait from `lupin-app.ini`.
 - `judge.build_prompt` writes the prompt, `judge.ask_judge` makes the call and `judge.parse_judgements` reads the answer. A failure is `CouldNotCheck( cause, detail )`, and the module names the thirteen causes. Only `unavailable` is tried again, once. A check can take 675 seconds, under the 15 minutes after which a narration job's claim counts as dead. A caller that holds the claim renews it right after the check.
 - **Stills.** `check_explainer( ..., stills=[ paths ] )` takes one PNG, JPEG or WebP per scene, in order, from `record.write_stills( scenes, times, folder, lead )`. The judge then runs as the agent that can only read files. It reads each scene's picture beside the chart's text. `judge.STILLS_NOTE` names the faults a picture can show, such as a cut-off label. Reading a still is not a denied action. A result saved without the stills, or with other ones, is not used again. `checks.hash_stills` hashes them in order. A still that changes or goes during the check is `changed file`.

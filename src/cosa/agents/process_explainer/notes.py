@@ -36,40 +36,47 @@ def read_notes( directory ):
         - returns None when notes.json is absent, unreadable, or not a JSON object
         - otherwise returns { sent_at, notes: { scene name: text }, answered_by } with each key present: sent_at and
           answered_by None when missing, notes {} when missing or not an object, a note that is not text read as ""
+        - a file with a list of sentences to add to the document gives it as add_to_document, and any other gives no such key
         - so a file of {} counts as notes sent, the same for the view and for narration_refusal
     """
     held = load_json_dict( Path( directory ) / NOTES_NAME, default=None )
     if held is None: return None
     texts = held.get( "notes" )
-    return { "sent_at": held.get( "sent_at" ), "answered_by": held.get( "answered_by" ),
-             "notes": { str( name ): text if isinstance( text, str ) else "" for name, text in texts.items() } if isinstance( texts, dict ) else { } }
+    found = { "sent_at": held.get( "sent_at" ), "answered_by": held.get( "answered_by" ),
+              "notes": { str( name ): text if isinstance( text, str ) else "" for name, text in texts.items() } if isinstance( texts, dict ) else { } }
+    additions = held.get( "add_to_document" )
+    if isinstance( additions, list ) and additions: found[ "add_to_document" ] = additions
+    return found
 
 
-def save_notes( directory, scene_names, texts ):
+def save_notes( directory, scene_names, texts, additions=() ):
     """
     Save the notes of one run, replacing any earlier unanswered ones.
 
     Requires:
         - directory is what find_run_folder returned; scene_names are the run's scene names in order
         - texts maps a scene name to the note the person wrote
+        - additions lists { scene, text }: each sentence the person wants added to the document
 
     Ensures:
         - notes.json holds one text per scene, trimmed, with "" for a scene with no note, answered_by None and sent_at in UTC
+        - with additions, notes.json holds them as add_to_document
         - returns what notes.json holds now
 
     Raises:
-        - NotesRefused for a note about a scene the run does not have, for notes that are all empty, and for notes whose
+        - NotesRefused for a note about a scene the run does not have, for notes that are all empty with nothing to add, and for notes whose
           earlier version a new run has already answered
         - OSError when a file cannot be written
     """
     unknown = [ name for name in texts if name not in scene_names ]
     if unknown: raise NotesRefused( f"The run has no scene called {unknown[ 0 ]}, so the notes were not saved." )
     kept = { name: texts.get( name, "" ).strip() for name in scene_names }
-    if not any( kept.values() ): raise NotesRefused( "There is nothing to send: every note is empty." )
+    if not any( kept.values() ) and not additions: raise NotesRefused( "There is nothing to send: every note is empty." )
     with folders._folder_lock( directory ):
         earlier  = read_notes( directory )
         answered = earlier is not None and bool( earlier.get( "answered_by" ) )
         saved    = { "sent_at": datetime.datetime.now( datetime.timezone.utc ).isoformat( timespec="seconds" ), "notes": kept, "answered_by": None }
+        if additions: saved[ "add_to_document" ] = list( additions )
         if not answered: write_json_atomic( Path( directory ) / NOTES_NAME, saved, indent=2, trailing_newline=True )
     if answered: raise NotesRefused( "A new preview run has already answered the notes on this run, so they cannot be changed." )
     return saved
@@ -155,6 +162,8 @@ def main( argv=None ):
         return 1
     for name, text in held[ "notes" ].items():
         if text: print( f"{name}: {text}" )
+    for entry in held.get( "add_to_document", [] ):
+        print( f"add to the document, {entry[ 'scene' ]}: {entry[ 'text' ]}" )
     return 0
 
 

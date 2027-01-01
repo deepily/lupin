@@ -227,7 +227,7 @@ def test_a_clean_answer_passes_and_saves_what_was_judged( site ):
         { "scene": "a-tap", "line": 2, "text": "The server keeps the reminder.", "result": "pass", "fault": None, "reason": "reason 2" },
         { "scene": "a-restart", "line": 1, "text": "A restart loses nothing.", "result": "pass", "fault": None, "reason": "reason 3" } ]
     sha = lambda path: subprocess.run( [ "sha256sum", str( path ) ], capture_output=True, text=True, check=True ).stdout.split()[ 0 ]
-    assert result[ "judged" ] == { "scene_file": sha( site.scene ), "explainer": sha( site.page ), "stills": None, "model": "a-model",
+    assert result[ "judged" ] == { "scene_file": checks.hash_content( scene_data() ), "explainer": sha( site.page ), "stills": None, "model": "a-model",
                                    "agy_version": "1.6.0", "prompt_version": judge.PROMPT_VERSION }
     assert ( len( agy.prompts ), site.waits, site.kept() ) == ( 1, [], [] )
 
