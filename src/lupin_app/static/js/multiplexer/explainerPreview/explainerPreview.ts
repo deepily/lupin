@@ -7,7 +7,8 @@
  * is lit, and a box's play button plays from its sentence, by the times of the video that is playing. Each sentence has a switch for
  * who says it, when the server names more than one speaker. A sentence can be added under another, moved up or down in its scene,
  * and removed. A removed one leaves an Undo in its place until Submit. Each scene has its pause, its key point and where the key
- * point shows. Scenes can be moved and dropped, and a dropped one brought back. A pause box the browser cannot read holds Submit back, because it would read as empty. Submit sends every scene's sentences, speakers and note at once. With no
+ * point shows. A doubt about a person's own sentence can ask for it to be added to the document. Above Narrate, one list
+ * holds what is still open, with one button that keeps every doubted word. Play my changes draws one scene from what is unsent. Scenes can be moved and dropped, and a dropped one brought back. A pause box the browser cannot read holds Submit back, because it would read as empty. Submit sends every scene's sentences, speakers and note at once. With no
  * note the server queues a new preview run; with one, it saves the words and the notes for Claude. While a run is working, the page asks for the run's state every three seconds. A refusal is shown
  * beside the box or the sentence it is about. The judge may refuse a sentence or key point, or fail to check it. A button beside it
  * then records the signed-in admin's own acceptance of exactly what the page shows. On words a person typed, a refusal is only advice and a check that did not run stops nothing: the
@@ -27,8 +28,9 @@ import { ApiError } from "../api/ApiClient";
 import type { ApiClient } from "../api/ApiClient";
 import { ownLookup } from "../shared/ownLookup";
 import { createSceneTabs } from "./sceneTabs";
-import { createTypedWords } from "./typedWords";
+import { createTypedWords, TYPED_VERSION } from "./typedWords";
 import type { FieldKind, Offer, Placed } from "./typedWords";
+import { createInstantPlayer, type Drawing } from "./instantPlayer";
 import type { StorageService } from "../shared/StorageService";
 import { formatShortStamp, readAppTimezone } from "../../shared/row-stamp.js";
 
@@ -38,6 +40,8 @@ const CONFIG_URL = "/api/config/client";
 export const VIEW_URL   = "/api/explainers/preview";
 /** The Submit door: saves every scene, then queues a preview or keeps the notes for Claude. */
 export const SUBMIT_URL = "/api/explainers/submit";
+/** Draws one scene from what is unsent. */
+export const FRAMES_URL = "/api/explainers/frames";
 /** The Accept door: records a person's acceptance of one judged line. */
 export const ACCEPT_URL = "/api/explainers/accept";
 /** The Narrate door: queues the narration job, which buys speech. */
@@ -51,6 +55,7 @@ export const POLL_MS    = 3000;
 
 /** The ids of the page's fixed elements. */
 export const IDS = {
+  doubts  : "explainer-doubts",
   title   : "explainer-title",
   stage   : "explainer-stage",
   message : "explainer-message",
@@ -60,6 +65,7 @@ export const IDS = {
   playing : "explainer-playing",
   switch  : "explainer-switch",
   scenes  : "explainer-scenes",
+  opening : "explainer-opening",
   tabs    : "explainer-tabs",
   notePlace : "explainer-note-place",
   leftOver  : "explainer-left-over",
@@ -132,8 +138,17 @@ export interface NotesView {
   claude_working : boolean;
 }
 
+/** The title card of a scene file: heading, lines under it and topic sentence. */
+export interface TitleCard {
+  heading : string;
+  lines   : string[];
+  topic   : string | null;
+}
+
 /** What GET /api/explainers/preview answers, in the parts this page reads. */
 export interface RunView {
+  /** True while the checker is still working; absent from a server that never says so. */
+  checks_pending? : boolean;
   notes           : NotesView | null;
   run_id          : string;
   answers         : string | null;
@@ -153,6 +168,10 @@ export interface RunView {
   claim_lost      : { job_id: string; at: string; because: string } | null;
   scenes_sha256   : string;
   speakers?       : string[];
+  /** The file's title card, or null with none. */
+  title_card?     : TitleCard | null;
+  /** The two fixed greetings, which open a video that has a topic sentence. */
+  greetings?      : Array<{ speaker: string; text: string }>;
   default_pause   : number;
   key_point_limit : number;
   scenes          : SceneView[];
@@ -431,13 +450,22 @@ export async function loadTimeFormatter( api: ApiClient ): Promise<( iso: string
 type Field = HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement;
 
 /** What an offer calls each kind of field that is not a sentence. */
-const OFFER_NAMES: Record<string, string> = { note: "note", pause: "pause", point: "key point", page: "key point's place" };
+const OFFER_NAMES: Record<string, string> = { note: "note", pause: "pause", point: "key point", page: "key point's place",
+                                              heading: "title", lines: "lines under the title", topic: "topic sentence" };
 
 /** The places a key point can show, by the value of its list. */
 const PLACE_NAMES: Record<string, string> = { chart: "Over the chart", page: "Full page" };
 
 /** The kinds of field that hold a scene's settings. */
 const SETTING_KINDS: FieldKind[] = [ "pause", "point", "page" ];
+
+/** The opening tab's fields: the kind, the label over it and whether it holds several rows. */
+const OPENING_FIELDS: Array<[ FieldKind, string, boolean ]> = [
+  [ "heading", "Title", false ],
+  [ "lines", "Lines under the title, one per row", true ],
+  [ "topic", "Topic sentence, spoken by Mr. Radio", true ],
+];
+const OPENING_KINDS: FieldKind[] = OPENING_FIELDS.map( ( [ kind ] ) => kind );
 
 /**
  * Wire the viewer page to its elements and the server, and load the run named in `?id=`.
@@ -462,6 +490,10 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const submitEl = $( IDS.submit ) as HTMLButtonElement;
   const tabs     = createSceneTabs( doc, $( IDS.tabs ), ( name, onto ) => { moveScene( name, namesOf().indexOf( onto ) ); } );
   const typed    = createTypedWords( deps.store );
+  const player   = createInstantPlayer( doc, video, win );
+  let wanted = new Set<string>();       // the doubted sentences ticked for the document
+  let drawnFor: string | null = null;   // the hash of the words the player's scene was drawn over
+  let asked                   = 0;      // only the last drawing asked for is shown
   let current: RunView | null = null;
   let timer: number | undefined = undefined;
   let videoKey                = "";
@@ -479,24 +511,31 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const noteBoxes = (): Field[] => areas( "explainer-note" );
   const voices    = (): Field[] => areas( "explainer-speaker" );
   const settings  = (): Field[] => SETTING_KINDS.flatMap( ( kind ) => areas( `explainer-${kind}` ) );
-  const words     = (): Field[] => [ ...boxes(), ...voices(), ...settings() ];
-  const isDirty   = ( found = words ): boolean => found().some( ( box ) => box.value !== box.dataset.saved ) || ( found === words && doc.querySelector( "[data-rearranged]" ) !== null );
+  const openings  = (): Field[] => OPENING_KINDS.flatMap( ( kind ) => areas( `explainer-${kind}` ) );
+  const words     = (): Field[] => [ ...openings(), ...boxes(), ...voices(), ...settings() ];
+  const isDirty   = ( found = words ): boolean => found().some( ( box ) => box.value !== box.dataset.saved ) || ( found === words && doc.querySelector( "[data-rearranged], [data-testid='explainer-add-doc']:checked" ) !== null );
   const locked    = (): boolean => posting || current === null || current.busy;
   // Sent notes freeze the run: the server answers 409 to any later Submit.
   const frozen    = (): boolean => locked() || current!.notes !== null;
   const enable    = (): void => {
     submitEl.disabled = frozen();
-    for ( const box of boxes() ) ( box as HTMLTextAreaElement ).readOnly = frozen();
+    for ( const box of [ ...boxes(), ...openings() ] ) ( box as HTMLTextAreaElement ).readOnly = frozen();
     for ( const voice of voices() ) ( voice as HTMLSelectElement ).disabled = frozen();
     for ( const setting of settings() ) ( setting as HTMLInputElement ).disabled = frozen();
     doc.querySelectorAll<HTMLButtonElement>( "[data-move]" ).forEach( ( button ) => { button.disabled = frozen() || button.dataset.edge === "true"; } );
     doc.querySelectorAll<HTMLButtonElement>( "[data-testid='explainer-narrate-start'], [data-testid='explainer-narrate-yes']" ).forEach( ( button ) => { button.disabled = locked() || isDirty(); } );
     // A note can be typed while a job works; it waits in the box.
     for ( const box of noteBoxes() ) ( box as HTMLTextAreaElement ).readOnly = posting || current === null || current.notes !== null;
-    doc.querySelectorAll<HTMLButtonElement>( "[data-testid='explainer-accept']" ).forEach( ( button ) => { button.disabled = locked() || isDirty(); } );
+    doc.querySelectorAll<HTMLButtonElement>( "[data-testid='explainer-accept'], [data-testid='explainer-doubt-accept'], [data-testid='explainer-keep-all']" )
+      .forEach( ( button ) => { button.disabled = locked() || isDirty(); } );
+    doc.querySelectorAll<HTMLInputElement>( "[data-testid='explainer-add-doc']" ).forEach( ( tick ) => { tick.disabled = frozen(); } );
     markTabs();
   };
   const markTabs = (): void => {
+    // The opening's offers share the scene name "" with a lost order of scenes, so they are told apart by kind.
+    const opening = openings();
+    const unsentOpening = opening.some( ( box ) => box.value !== box.dataset.saved ) || typed.offers().some( ( one ) => OPENING_KINDS.includes( one.kind ) );
+    tabs.mark( "", { unsent: unsentOpening, refused: false } );
     doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-scene']" ).forEach( ( panel ) => {
       const fields  = [ ...words(), ...noteBoxes() ].filter( ( box ) => box.dataset.scene === panel.dataset.scene );
       const offered = typed.offers().some( ( one ) => one.scene === panel.dataset.scene );
@@ -525,11 +564,108 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     return made;
   }
 
+  const acceptance = ( scene: SceneView, one: Judged ): Promise<unknown> =>
+    api.post( `${ACCEPT_URL}${query}`, { scene: scene.name, line: one.number, rests_on: one.rests_on, fault: one.fault, reason: one.reason } );
+
+  // A refusal of words a person typed only advises them.
+  const isDoubt = ( one: Judged ): boolean => Boolean( one.written_by ) && canAccept( one );
+
+  // The tick that asks for a doubted sentence to be added to the document.
+  function addTick( key: string ): HTMLElement {
+    const label     = element( "label", "explainer-add-label", "" );
+    const tick      = element( "input", "explainer-add-doc", "" );
+    tick.type       = "checkbox";
+    tick.checked    = wanted.has( key );
+    tick.addEventListener( "change", () => {
+      if ( tick.checked ) wanted.add( key );
+      else wanted.delete( key );
+      keepWanted();
+      enable();
+    } );
+    label.append( tick, " Add to the document" );
+    return label;
+  }
+
+  const wantedKey  = (): string => `explainer_add:${( current as RunView ).run_id}`;
+  const keepWanted = (): void => {
+    if ( wanted.size === 0 ) deps.store.remove( wantedKey() );
+    else deps.store.setJSON( wantedKey(), [ ...wanted ], TYPED_VERSION );
+  };
+
+  // What is still open before the video is narrated: doubts about typed words, and stops on Claude's.
+  function showDoubts( view: RunView ): void {
+    const place = $( IDS.doubts );
+    place.replaceChildren();
+    const list                                  = element( "ul", "explainer-doubt-list", "" );
+    list.className                              = "explainer-doubt-list";
+    const doubts: Array<[ SceneView, Judged ]> = [];
+    view.scenes.forEach( ( scene, index ) => {
+      const pieces: Array<[ Judged, string ]> = scene.lines.map( ( line ) => [ line, line.text ] );
+      if ( scene.key_point_check ) pieces.push( [ scene.key_point_check, `Key point: ${scene.key_point}` ] );
+      for ( const [ one, words ] of pieces ) {
+        if ( !canAccept( one ) ) continue;
+        const item = element( "li", "explainer-doubt", "" );
+        item.className = "explainer-doubt";
+        const go   = element( "button", "explainer-doubt-go", `Scene ${index + 1}: ${words}` );
+        go.type      = "button";
+        go.className = "explainer-doubt-go";
+        go.addEventListener( "click", () => { tabs.select( scene.name ); } );
+        // One row: the sentence, why it is open, and its button when it stops the run.
+        const why     = element( "span", "explainer-doubt-why", `${isDoubt( one ) ? "Doubt" : "Stops the run"}: ${one.reason ?? "not checked"}` );
+        why.className = "explainer-doubt-why";
+        why.title     = verdictText( one, deps.formatTime );
+        item.append( go, why );
+        if ( isDoubt( one ) ) doubts.push( [ scene, one ] );
+        else {
+          const press   = element( "button", "explainer-doubt-accept", "Accept" );
+          press.type      = "button";
+          press.className = "btn btn-secondary";
+          const refusal = element( "p", "explainer-doubt-refusal", "" );
+          refusal.className = "error-message shown-by-hidden";
+          refusal.hidden    = true;
+          press.addEventListener( "click", () => { void accept( scene, one, refusal ); } );
+          item.append( press, refusal );
+        }
+        list.append( item );
+      }
+    } );
+    if ( view.checks_pending ) place.append( element( "p", "explainer-checks-pending", "The checks are still running, so more may be listed here." ) );
+    if ( list.childElementCount > 0 ) place.append( element( "p", "explainer-doubt-heading", "Open before you narrate:" ), list );
+    if ( doubts.length > 0 ) {
+      const all     = element( "button", "explainer-keep-all", "Keep all my words" );
+      all.type      = "button";
+      all.className = "btn btn-secondary";
+      all.addEventListener( "click", () => { void keepAll( doubts ); } );
+      place.append( all );
+    }
+    place.hidden = place.childElementCount === 0;
+  }
+
+  // One acceptance per doubt, in order; the first refused one ends the run of them and is said.
+  async function keepAll( doubts: Array<[ SceneView, Judged ]> ): Promise<void> {
+    if ( locked() || isDirty() ) return;
+    say( "" );
+    posting = true;
+    enable();
+    let failed = "";
+    for ( const [ scene, one ] of doubts ) {
+      try {
+        await acceptance( scene, one );
+      } catch ( error ) {
+        failed = refusalOf( error ).message;
+        break;
+      }
+    }
+    posting = false;
+    await load();
+    if ( failed ) say( failed );
+  }
+
   async function accept( scene: SceneView, line: Judged, refusalEl: HTMLElement ): Promise<void> {
     posting = true;
     enable();
     try {
-      await api.post( `${ACCEPT_URL}${query}`, { scene: scene.name, line: line.number, rests_on: line.rests_on, fault: line.fault, reason: line.reason } );
+      await acceptance( scene, line );
       posting = false;
       await load();
     } catch ( error ) {
@@ -564,7 +700,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     const place     = element( "div", "explainer-typed", "" );
     place.className = "explainer-typed";
     const sentence  = offer.number.startsWith( "new" ) ? `a sentence you added to the scene ${offer.scene}` : `sentence ${offer.number} of the scene ${offer.scene}`;
-    const where     = offer.kind === "box" ? sentence : `the ${OFFER_NAMES[ offer.kind ]} of the scene ${offer.scene}`;
+    const where     = offer.kind === "box" ? sentence : `the ${OFFER_NAMES[ offer.kind ]} of ${OPENING_KINDS.includes( offer.kind ) ? "the opening" : `the scene ${offer.scene}`}`;
     const lead      = offer.kind === "speaker" ? `You had chosen a speaker for a sentence of the scene ${offer.scene} ("${decodeURIComponent( offer.number.split( "|" )[ 0 ] as string )}")`
                     : field === null ? `You had typed this for ${where}, which is no longer there` : "You had typed this before the words changed";
     const drop      = element( "button", "explainer-typed-drop", "Discard" );
@@ -662,6 +798,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     }
     row.append( ...judged( scene, line ) );
     if ( canAccept( line ) ) row.dataset.refused = "true";
+    if ( isDoubt( line ) ) row.append( addTick( `${scene.name}|${line.number}|${line.text}` ) );
     row.append( ...rowButtons( scene, row, speakers ) );
     return row;
   }
@@ -771,7 +908,9 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       // The last scene kept cannot be dropped.
       ( panel.querySelector( "[data-move='explainer-scene-drop']" ) as HTMLElement ).dataset.edge  = String( kept.length === 1 );
     } );
-    tabs.render( all.map( ( panel ) => ( { name: panel.dataset.scene as string, panel, note: noteOf( panel.dataset.scene as string ) } ) ) );
+    const opening = $( IDS.opening ).firstElementChild as HTMLElement;   // it is its own note: it has none
+    tabs.render( [ { name: "", panel: opening, note: opening },
+                   ...all.map( ( panel ) => ( { name: panel.dataset.scene as string, panel, note: noteOf( panel.dataset.scene as string ) } ) ) ] );
   }
 
   // Puts the scenes in the order given and marks the dropped ones, panels and notes alike.
@@ -828,6 +967,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       element( "h2", "explainer-scene-name", "" ),
       button( "explainer-scene-left", "←", "Move this scene earlier", () => { moveScene( name, namesOf().indexOf( name ) - 1 ); } ),
       button( "explainer-scene-right", "→", "Move this scene later", () => { moveScene( name, namesOf().indexOf( name ) + 1 ); } ),
+      button( "explainer-instant-play", "Play my changes", "Play this scene with your unsent changes, without sound", () => { void playChanges( name ); } ),
       button( "explainer-scene-drop", "Drop scene", "Drop this scene", () => { changeScenes( namesOf(), [ ...droppedOf(), name ] ); } ),
     );
     ( head.firstElementChild as HTMLElement ).className = "explainer-scene-name";
@@ -836,6 +976,40 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     gone.append( element( "span", "explainer-scene-gone-words", "Scene dropped." ),
                  button( "explainer-scene-undo", "Undo", "Put this scene back", () => { changeScenes( namesOf(), droppedOf().filter( ( one ) => one !== name ) ); } ) );
     return [ head, gone ];
+  }
+
+  // The opening tab: the title card's words, the two fixed greetings and the topic sentence.
+  function openingPanel( view: RunView ): HTMLElement {
+    const panel     = element( "section", "explainer-opening", "" );
+    panel.className = "explainer-scene explainer-opening";
+    const card      = view.title_card;
+    const saved     = [ card?.heading ?? "", ( card?.lines ?? [] ).join( "\n" ), card?.topic ?? "" ];
+    panel.append( element( "h2", "explainer-opening-name", "Opening" ) );
+    OPENING_FIELDS.forEach( ( [ kind, name, rows ], index ) => {
+      const field          = doc.createElement( rows ? "textarea" : "input" );
+      field.dataset.testid = `explainer-${kind}`;
+      field.id             = `explainer-${kind}`;
+      field.value          = saved[ index ]!;
+      field.dataset.saved  = field.value;
+      field.dataset.scene  = "";   // the opening belongs to no scene
+      field.dataset.number = "";
+      field.addEventListener( "input", () => { typed.remember( kind, field ); enable(); } );
+      const label          = doc.createElement( "label" );
+      label.htmlFor        = field.id;
+      label.textContent    = name;
+      if ( kind === "topic" ) {
+        for ( const one of view.greetings ?? [] ) {
+          const said     = element( "p", "explainer-greeting", `${one.speaker}: ${one.text}` );
+          said.className = "explainer-greeting";
+          panel.append( said );
+        }
+      }
+      panel.append( label, field );
+    } );
+    const hint     = element( "p", "explainer-opening-hint", "With an empty topic sentence there is no spoken introduction: neither greeting is said." );
+    hint.className = "explainer-opening-hint";
+    panel.append( hint );
+    return panel;
   }
 
   // A scene's pause, key point and where the key point shows, in one row.
@@ -888,6 +1062,9 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       ? `No preview has been drawn for these words yet. The target is ${view.target_seconds} seconds.`
       : `The preview runs ${Math.round( view.seconds )} seconds; the target is ${view.target_seconds}.`;
     typed.open( view.run_id, view.answers );
+    wanted = new Set( deps.store.getJSON<string[]>( wantedKey(), TYPED_VERSION ) ?? [] );
+    if ( view.scenes_sha256 !== drawnFor ) { asked++; player.close(); }
+    $( IDS.opening ).replaceChildren( openingPanel( view ) );
     const list = $( IDS.scenes );
     list.replaceChildren();
     const noteList = $( IDS.notePlace );
@@ -948,6 +1125,9 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       placeScenes( arranged.order, arranged.dropped );
     }
     showScenes();
+    for ( const kind of OPENING_KINDS ) {
+      for ( const field of areas( `explainer-${kind}` ) ) typed.restore( kind, field );
+    }
     for ( const box of boxes() ) typed.restore( "box", box );
     typed.sweep( "box", boxes() );
     for ( const voice of voices() ) typed.restore( "speaker", voice );
@@ -965,6 +1145,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     showEdges();
     showOffers();
     showNotes( view );
+    showDoubts( view );
     showNarrate( view );
     light();
     enable();
@@ -1055,7 +1236,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     const view = current;
     keepFocus( () => { render( view ); } );
     await showVideo( current );
-    if ( current.busy || ( current.notes !== null && current.notes.answered_by === null ) ) timer = win.setTimeout( () => { void load(); }, POLL_MS );
+    if ( current.busy || current.checks_pending || ( current.notes !== null && current.notes.answered_by === null ) ) timer = win.setTimeout( () => { void load(); }, POLL_MS );
   }
 
   async function narrate(): Promise<void> {
@@ -1081,19 +1262,20 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
 
   // What a Submit saved is no longer unsent.
   function forgetSent(): void {
-    for ( const kind of [ "box", "speaker", ...SETTING_KINDS ] as FieldKind[] ) typed.forget( kind );
+    for ( const kind of [ "box", "speaker", ...SETTING_KINDS, ...OPENING_KINDS ] as FieldKind[] ) typed.forget( kind );
     typed.clearOrder();
+    wanted.clear();
+    keepWanted();
   }
 
-  async function submit(): Promise<void> {
-    if ( frozen() ) return;
-    const sent = current as RunView;   // frozen() is true while there is no view
+  // What Submit and Play my changes send, or null with the reason said when a pause cannot be read.
+  function pageState( sent: RunView ) {
     say( "" );
     const unread = areas( "explainer-pause" ).find( ( one ) => one.validity?.badInput && one.closest( "[data-dropped]" ) === null );
     if ( unread ) {
       tabs.select( unread.dataset.scene as string );
       say( `The pause of the scene ${unread.dataset.scene} is not a number. Type a number from 0 to 10, or empty the box for the default.` );
-      return;
+      return null;
     }
     doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-box-refusal']" ).forEach( ( el ) => { el.hidden = true; } );
     const of     = ( found: Field[], name: string ): string[] => found.filter( ( one ) => one.dataset.scene === name && one.closest( "[data-removed]" ) === null ).map( ( one ) => one.value );
@@ -1118,37 +1300,83 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
         note           : of( noteBoxes(), scene.name )[ 0 ] as string,
       };
     } );
+    // The server counts the boxes it is sent, from 1.
+    const add_to_document = scenes.flatMap( ( { name } ) => going.get( name )!.rows.flatMap( ( row, index ) =>
+      row.querySelector( "[data-testid='explainer-add-doc']:checked" ) === null ? [] : [ { scene: name, box: index + 1 } ] ) );
+    // The title card goes only when the opening tab was changed; without it the server keeps the file's.
+    const opened = openings();
+    const title_card = opened.some( ( field ) => field.value !== field.dataset.saved )
+      ? { heading: opened[ 0 ]!.value, lines: opened[ 1 ]!.value.split( "\n" ).filter( ( one ) => one.trim() !== "" ), topic: opened[ 2 ]!.value }
+      : null;
+    if ( title_card !== null && title_card.heading.trim() === "" ) {
+      tabs.select( "" );
+      say( "The opening needs a title. Type one on the Opening tab." );
+      return null;
+    }
+    return { going, body: { scenes_sha256: sent.scenes_sha256, scenes, dropped, add_to_document, ...( title_card === null ? {} : { title_card } ) } };
+  }
+
+  type Going = NonNullable<ReturnType<typeof pageState>>[ "going" ];
+
+  // Puts each refusal beside its sentence, shows the first one's tab and says the rest; returns what was said.
+  function showRefusals( going: Going, refusal: Refusal ): string {
+    const whole = [ refusal.message ];
+    for ( const one of refusal.refusals ) {
+      // The server counts the boxes it was sent, from 1.
+      const el = going.get( one.scene as string )?.rows[ ( one.box as number ) - 1 ]?.querySelector<HTMLElement>( "[data-testid='explainer-box-refusal']" );
+      if ( !el ) {
+        whole.push( one.message );
+        continue;
+      }
+      el.textContent = one.message;
+      el.hidden      = false;
+    }
+    // The first box the server names may be on a tab that is not showing.
+    const named = refusal.refusals.find( ( one ) => one.scene !== null );
+    if ( named ) tabs.select( named.scene as string );
+    markTabs();
+    say( whole.join( " " ) );
+    return whole.join( " " );
+  }
+
+  async function playChanges( name: string ): Promise<void> {
+    const sent  = current as RunView;   // the button is off while there is no view
+    const state = pageState( sent );
+    if ( state === null ) return;
+    const ask = ++asked;
+    let drawing: Drawing;
+    try {
+      drawing = await api.post<Drawing>( `${FRAMES_URL}${query}`, { ...state.body, scene: name } );
+    } catch ( error ) {
+      if ( ask === asked ) showRefusals( state.going, refusalOf( error ) );
+      return;
+    }
+    if ( ask !== asked ) return;
+    drawnFor = sent.scenes_sha256;
+    player.show( drawing );
+  }
+
+  async function submit(): Promise<void> {
+    if ( frozen() ) return;
+    const state = pageState( current as RunView );   // frozen() is true while there is no view
+    if ( state === null ) return;
+    const { going } = state;
     let status: string;
     posting = true;
     enable();
     try {
-      const reply = await api.post<{ status: string }>( `${SUBMIT_URL}${query}`, { scenes_sha256: sent.scenes_sha256, scenes, dropped, add_to_document: [] } );
+      const reply = await api.post<{ status: string }>( `${SUBMIT_URL}${query}`, state.body );
       status = reply.status;
     } catch ( error ) {
       posting = false;
       enable();
       const refusal = refusalOf( error );
-      const whole = [ refusal.message ];
-      for ( const one of refusal.refusals ) {
-        // The server counts the boxes it was sent, from 1.
-        const el = going.get( one.scene as string )?.rows[ ( one.box as number ) - 1 ]?.querySelector<HTMLElement>( "[data-testid='explainer-box-refusal']" );
-        if ( !el ) {
-          whole.push( one.message );
-          continue;
-        }
-        el.textContent = one.message;
-        el.hidden      = false;
-      }
-      // The first box the server names may be on a tab that is not showing.
-      const named = refusal.refusals.find( ( one ) => one.scene !== null );
-      if ( named ) tabs.select( named.scene as string );
-      markTabs();
-      say( whole.join( " " ) );
+      const whole = showRefusals( going, refusal );
       if ( SAVED_ANYWAY.includes( refusal.code ?? "" ) ) {
         // The words were written before the refusal, so the run's hash moved: read it again, then keep the reason shown.
         forgetSent();
         await load();
-        say( whole.join( " " ) );
+        say( whole );
       }
       return;
     }

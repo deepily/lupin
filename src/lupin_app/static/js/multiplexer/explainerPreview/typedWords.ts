@@ -15,8 +15,8 @@ export const TYPED_VERSION = 1;
 /** The key a run's unsent words are kept under. */
 export const typedKey = ( runId: string ): string => `explainer_typed:${runId}`;
 
-/** The two kinds of field the viewer keeps. */
-export type FieldKind = "box" | "note" | "speaker" | "order" | "pause" | "point" | "page";
+/** The kinds of field the viewer keeps. The opening's fields have the scene "". */
+export type FieldKind = "box" | "note" | "speaker" | "order" | "pause" | "point" | "page" | "heading" | "lines" | "topic";
 
 /** One field's unsent words: what it held when typed over, and what was typed. */
 export interface Typed {
@@ -85,7 +85,7 @@ export interface TypedWords {
   sceneOrder  : ( base: string[] ) => SceneOrder | null;
 }
 
-/** A field's name among a run's fields: a box by scene and number, a note by scene. */
+/** A field's name among a run's fields, made of its kind, its scene and its number. */
 const nameOf = ( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement ): string => `${kind}/${field.dataset.scene}/${field.dataset.number}`;
 
 /** An offer's field, named as nameOf names it. */
@@ -95,7 +95,7 @@ const nameOfOffer = ( offer: Offer ): string => `${offer.kind}/${offer.scene}/${
  * Keep one page's unsent words in the given store.
  *
  * Requires:
- *   - each field has dataset.scene, dataset.saved and dataset.number, which is "" for a note
+ *   - each field has dataset.scene, dataset.saved and dataset.number, which is "" for a note, a setting or an opening field
  *
  * Ensures:
  *   - open reads the run's words once; a run with none that answers another takes that run's, and the old ones are removed

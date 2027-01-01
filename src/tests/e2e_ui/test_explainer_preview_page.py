@@ -167,6 +167,8 @@ def test_explainer_preview_shows_one_scene_at_a_time_beside_the_video( page, ser
     expect( _line_row( page, "a-restart/1" ) ).to_be_visible()
     expect( _line_row( page, "a-tap/1" ) ).to_be_hidden()
     second.press( "ArrowRight" )
+    expect( page.get_by_test_id( "explainer-tab-opening" ) ).to_be_focused()   # it is the first tab, so the last one wraps to it
+    page.get_by_test_id( "explainer-tab-opening" ).press( "ArrowRight" )
     expect( first ).to_be_focused()
     expect( first ).to_have_attribute( "aria-selected", "true" )
     expect( page.get_by_test_id( "explainer-video" ) ).to_be_in_viewport()
@@ -316,6 +318,110 @@ def test_explainer_preview_moves_a_tab_by_dragging_and_drops_a_scene( page, serv
     page.wait_for_timeout( 500 )
     assert [ one[ "name" ] for one in server.submits[ 0 ][ "scenes" ] ] == [ "a-restart" ]
     assert server.submits[ 0 ][ "dropped" ] == [ "a-tap" ]
+
+
+def test_explainer_preview_sends_the_opening_tabs_title_and_topic( page, server ):
+    server.answers = [ ( 200, { "job_id": "px-1", "status": "waiting", "queue_position": 1 } ) ]
+    server.views   = [ _view( title_card={ "heading": "Snooze", "lines": [], "topic": None }, greetings=[ { "speaker": "Maria", "text": "Welcome." } ] ) ]
+    page.reload( wait_until="networkidle", timeout=TIMEOUT_MS )
+    opening = page.get_by_test_id( "explainer-tab-opening" )
+    expect( page.locator( "[data-testid='explainer-tabs'] > *" ).first ).to_have_attribute( "data-testid", "explainer-tab-opening" )
+    expect( page.get_by_test_id( "explainer-opening" ) ).to_be_hidden()   # the first scene is still the one shown
+    opening.click()
+    expect( page.get_by_test_id( "explainer-greeting" ) ).to_have_text( "Maria: Welcome." )
+    page.get_by_test_id( "explainer-topic" ).fill( "Why two taps." )
+    expect( opening ).to_have_attribute( "data-unsent", "true" )
+    page.get_by_test_id( "explainer-submit" ).click()
+    page.wait_for_timeout( 500 )
+    assert server.submits[ 0 ][ "title_card" ] == { "heading": "Snooze", "lines": [], "topic": "Why two taps." }
+
+
+def test_explainer_preview_moves_a_scene_with_the_arrows( page, server ):
+    server.answers = [ ( 200, { "job_id": "px-1", "status": "waiting", "queue_position": 1 } ) ]
+    _tab( page, "a-restart" ).click()
+    page.get_by_role( "button", name="Move this scene earlier" ).click()
+    expect( page.get_by_test_id( "explainer-tab" ).first ).to_have_attribute( "data-scene", "a-restart" )
+    page.get_by_role( "button", name="Move this scene later" ).click()
+    expect( page.get_by_test_id( "explainer-tab" ).first ).to_have_attribute( "data-scene", "a-tap" )
+    page.get_by_role( "button", name="Move this scene earlier" ).click()
+    page.get_by_test_id( "explainer-submit" ).click()
+    expect( page.get_by_test_id( "explainer-message" ) ).to_contain_text( "The checks and the preview run again" )
+    assert [ one[ "name" ] for one in server.submits[ 0 ][ "scenes" ] ] == [ "a-restart", "a-tap" ]
+
+
+def test_explainer_preview_brings_a_dropped_scene_back_with_undo( page, server ):
+    server.answers = [ ( 200, { "job_id": "px-1", "status": "waiting", "queue_position": 1 } ) ]
+    _box( page, "a-tap/1" ).fill( "The phone asks." )
+    gone = page.locator( "[data-testid='explainer-scene'][data-scene='a-tap'] [data-testid='explainer-scene-gone']" )
+    page.get_by_role( "button", name="Drop this scene" ).click()
+    expect( gone ).to_be_visible()
+    page.get_by_role( "button", name="Put this scene back" ).click()
+    expect( gone ).to_be_hidden()
+    expect( _box( page, "a-tap/1" ) ).to_have_value( "The phone asks." )
+    page.get_by_test_id( "explainer-submit" ).click()
+    expect( page.get_by_test_id( "explainer-message" ) ).to_contain_text( "The checks and the preview run again" )
+    assert server.submits[ 0 ][ "dropped" ] == []
+    assert [ one[ "name" ] for one in server.submits[ 0 ][ "scenes" ] ] == [ "a-tap", "a-restart" ]
+
+
+def test_explainer_preview_plays_a_scene_from_the_unsent_changes( page, server ):
+    asked   = []
+    drawing = { "fps": 25, "end": 60, "font": "<style></style>", "captions": [ { "start": 0, "end": 60, "text": "Hello.", "speaker": "Maria" } ],
+                "frames": [ { "at": 0, "svg": '<svg viewBox="0 0 16 9"><rect width="16" height="9"/></svg>' } ] }
+    page.route( re.compile( r".*/api/explainers/frames\?.*" ), lambda route: ( asked.append( route.request.post_data_json ), route.fulfill( status=200, content_type="application/json", body=json.dumps( drawing ) ) ) )
+    _box( page, "a-restart/1" ).fill( "Nothing is lost." )
+    page.get_by_role( "button", name="Play this scene with your unsent changes, without sound" ).click()
+    expect( page.get_by_test_id( "explainer-instant-caption" ) ).to_have_text( "Maria: Hello." )
+    expect( page.get_by_test_id( "explainer-instant-stage" ).locator( "svg" ) ).to_be_visible()
+    expect( page.get_by_test_id( "explainer-video" ) ).to_be_hidden()
+    assert asked[ 0 ][ "scene" ] == "a-restart"
+    assert asked[ 0 ][ "scenes" ][ 1 ][ "boxes" ] == [ "Nothing is lost." ]
+    page.get_by_test_id( "explainer-instant-close" ).click()
+    expect( page.get_by_test_id( "explainer-video" ) ).to_be_visible()
+    expect( _box( page, "a-restart/1" ) ).to_have_value( "Nothing is lost." )
+    assert server.submits == []
+
+
+def test_explainer_preview_lists_open_doubts_and_ticks_one_for_the_document( page, server ):
+    view = _view()
+    view[ "scenes" ][ 0 ][ "lines" ][ 0 ].update( written_by="rick@example.com", result="refused", fault="adds", reason="Not there.", acceptance=None, accepted=False )
+    server.views   = [ view ]
+    server.answers = [ ( 200, { "job_id": None, "status": "notes_sent", "queue_position": None } ) ]
+    page.reload( wait_until="networkidle" )
+    expect( page.get_by_test_id( "explainer-doubts" ) ).to_contain_text( "Scene 1:" )
+    expect( page.get_by_test_id( "explainer-doubt-go" ).first ).to_have_css( "text-decoration-line", "underline" )
+    _tab( page, "a-tap" ).click()
+    page.get_by_label( "Add to the document" ).check()
+    page.get_by_test_id( "explainer-submit" ).click()
+    page.wait_for_timeout( 500 )
+    assert server.submits[ 0 ][ "add_to_document" ] == [ { "scene": "a-tap", "box": 1 } ]
+
+
+def test_explainer_preview_keep_all_accepts_each_doubt_and_leaves_a_stop( page, server ):
+    typed = { "written_by": "rick@example.com", "result": "refused", "fault": "adds", "reason": "Not there." }
+    view  = _view()
+    view[ "scenes" ][ 0 ][ "lines" ][ 0 ].update( typed )
+    view[ "scenes" ][ 1 ][ "lines" ][ 0 ].update( typed )
+    accepted = []
+
+    def accept( route ):
+        # The view drops each doubt as its acceptance arrives, as the server's does.
+        body = route.request.post_data_json
+        accepted.append( ( body[ "scene" ], body[ "line" ] ) )
+        next( one for one in view[ "scenes" ] if one[ "name" ] == body[ "scene" ] )[ "lines" ][ 0 ][ "accepted" ] = True
+        server.views = [ view ]
+        route.fulfill( status=200, content_type="application/json", body="{}" )
+
+    page.route( re.compile( r".*/api/explainers/accept\?.*" ), accept )
+    server.views = [ view ]
+    page.reload( wait_until="networkidle" )
+    rows = page.locator( "[data-testid='explainer-doubt']" )
+    expect( rows ).to_have_count( 3 )                       # two doubts and the line Claude wrote, which stops the run
+    page.get_by_test_id( "explainer-keep-all" ).click()
+    expect( rows ).to_have_count( 1 )
+    expect( rows ).to_contain_text( "Stops the run" )
+    expect( page.get_by_test_id( "explainer-keep-all" ) ).to_have_count( 0 )
+    assert accepted == [ ( "a-tap", 1 ), ( "a-restart", 1 ) ]
 
 
 def test_explainer_preview_shows_each_refusal_beside_its_box( page, server ):
