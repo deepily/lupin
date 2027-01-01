@@ -511,7 +511,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     const place     = element( "div", "explainer-typed", "" );
     place.className = "explainer-typed";
     const where     = offer.kind === "note" ? `the note of the scene ${offer.scene}` : `sentence ${offer.number} of the scene ${offer.scene}`;
-    const lead      = offer.kind === "speaker" ? `You had chosen a speaker for a sentence of the scene ${offer.scene} ("${decodeURIComponent( offer.number )}")`
+    const lead      = offer.kind === "speaker" ? `You had chosen a speaker for a sentence of the scene ${offer.scene} ("${decodeURIComponent( offer.number.split( "|" )[ 0 ] as string )}")`
                     : field === null ? `You had typed this for ${where}, which is no longer there` : "You had typed this before the words changed";
     const drop      = element( "button", "explainer-typed-drop", "Discard" );
     drop.addEventListener( "click", () => { typed.discard( offer ); showOffers(); } );
@@ -553,7 +553,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     if ( again?.tagName === "TEXTAREA" ) ( again as HTMLTextAreaElement ).setSelectionRange( from, to );
   }
 
-  // Who says one sentence. The choice is keyed on the sentence's words, so it never moves to another sentence.
+  // Who says one sentence. The choice is keyed on the sentence's words and on which copy of those words it is, so it follows its
+  // sentence when others are added before it and never moves to another one.
   function speakerSwitch( scene: SceneView, line: LineView, speakers: string[] ): HTMLSelectElement {
     const voice = element( "select", "explainer-speaker", "" );
     for ( const name of new Set( [ ...speakers, line.speaker as string ] ) ) {
@@ -564,7 +565,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     voice.value          = line.speaker as string;
     voice.dataset.saved  = voice.value;
     voice.dataset.scene  = scene.name;
-    voice.dataset.number = encodeURIComponent( line.text );
+    const copy           = scene.lines.filter( ( one ) => one.text === line.text && one.number < line.number ).length;
+    voice.dataset.number = `${encodeURIComponent( line.text )}|${copy}`;   // the words are encoded, so "|" is only this separator
     voice.setAttribute( "aria-label", `Who says sentence ${line.number} of the scene ${scene.name}` );
     voice.addEventListener( "change", () => { typed.remember( "speaker", voice ); enable(); } );
     return voice;

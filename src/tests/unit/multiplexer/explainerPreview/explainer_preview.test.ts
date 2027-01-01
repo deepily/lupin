@@ -1379,3 +1379,10 @@ test( "the switch is off while a job works, and a look leaves the focus on it wi
   await page.load();
   assert.ok( document.activeElement === voice( 0 ), "the switch has the focus again" );
 } );
+
+test( "two sentences with the same words keep their own speaker choices", async () => {
+  await reload( spoken( { text: "Why?" }, { text: "Why?" } ) );
+  choose( 1, "Maria" );
+  await reload( spoken( { text: "Why?" }, { text: "Why?" } ) );
+  assert.deepEqual( [ voice( 0 ).value, voice( 1 ).value ], [ "Mr. Radio", "Maria" ] );
+} );
