@@ -2,7 +2,7 @@
 capability: process-explainer-charts
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.process_explainer.draw.draw@69758c9931
+  - cosa.agents.process_explainer.draw.draw@f100ba82fb
   - cosa.agents.process_explainer.layout.find_frame@6775965470
   - cosa.agents.process_explainer.layout.meets@4e4ecd2f09
   - cosa.agents.process_explainer.layout.surround@b966178190
@@ -34,7 +34,7 @@ pins:
 - Refused: a label too wide or too high for its box, and a letter the font lacks. Also a box over a group's label, and an arrow's label with no clear place. A label breaks only at spaces. Leave an empty cell between two boxes when their arrow has a label.
 - Take a one-line label in an element one row high. It fits in a grid of up to 6 rows for a `cell`, 9 for a `group` and 7 for the other kinds.
 - `lay_out` (`layout.py`) scales the grid to the space above the captions. It leads each arrow between the boxes and never through one, except through a group. Two arrows run together only when they share an end.
-- A `two_way` arrow has a head at each end. A scene's `view`, `dot` and `dim` frame, mark and fade parts ([[process-explainer]]).
+- A `two_way` arrow has a head at each end. A scene's `view`, `dot` and `dim` frame, mark and fade parts ([[process-explainer]]). A scene's `key_point` fades in when its last line ends, over the dimmed chart, or on its own page with `key_point_page`.
 - Each element is a group with `data-element`, each arrow one with `data-arrow`.
 
 Colours, sizes, gaps and seconds are in `src/conf/process-explainer-style.json`; changing it changes the look with no code edited. The font is Inter SemiBold, `src/conf/fonts/`, with its licence beside it. Each SVG carries only the letters its file uses. `measure_text` (`style.py`) gives the width Chromium draws, because kerning and ligatures are off.
