@@ -17,16 +17,6 @@ RADIO_KEY    = "process explainer intro mr radio line"
 PAUSE_KEY    = "process explainer intro pause seconds"   # after the topic sentence, before the first scene
 
 
-def _say_greetings( maria, radio ):
-    """
-    Put the two fixed greetings in speaking order, each with its speaker.
-
-    Ensures:
-        - returns Maria's { speaker, text }, then Mr. Radio's
-    """
-    return [ { "speaker": "Maria", "text": maria }, { "speaker": "Mr. Radio", "text": radio } ]
-
-
 def read_greetings( config_mgr=None ):
     """
     Give the two fixed greetings, for a page that shows them with or without a topic sentence.
@@ -37,7 +27,7 @@ def read_greetings( config_mgr=None ):
     Raises:
         - MissingConfigKeyError or ValueError for a setting that is absent or blank
     """
-    return _say_greetings( required_text( MARIA_KEY, config_mgr ), required_text( RADIO_KEY, config_mgr ) )
+    return [ { "speaker": speaker, "text": required_text( key, config_mgr ) } for speaker, key in ( ( "Maria", MARIA_KEY ), ( "Mr. Radio", RADIO_KEY ) ) ]
 
 
 def read_opening( scenes, config_mgr=None ):
@@ -62,8 +52,8 @@ def read_opening( scenes, config_mgr=None ):
     """
     card = scenes.get( "title_card" ) or {}
     if "topic" not in card: return None
-    title, subtitle, hosts, maria, radio = ( required_text( key, config_mgr ) for key in ( TITLE_KEY, SUBTITLE_KEY, HOSTS_KEY, MARIA_KEY, RADIO_KEY ) )
-    greetings = _say_greetings( maria, radio )
+    title, subtitle, hosts = ( required_text( key, config_mgr ) for key in ( TITLE_KEY, SUBTITLE_KEY, HOSTS_KEY ) )
+    greetings = read_greetings( config_mgr )
     parts     = [ *greetings, { "speaker": "Mr. Radio", "text": card[ "topic" ] } ]
     lines, silences, starts = [], [], []
     for part, after in zip( parts, ( required_non_negative_float( BREATH_KEY, config_mgr ), 0.0, required_non_negative_float( PAUSE_KEY, config_mgr ) ) ):

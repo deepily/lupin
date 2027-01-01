@@ -167,6 +167,8 @@ def test_explainer_preview_shows_one_scene_at_a_time_beside_the_video( page, ser
     expect( _line_row( page, "a-restart/1" ) ).to_be_visible()
     expect( _line_row( page, "a-tap/1" ) ).to_be_hidden()
     second.press( "ArrowRight" )
+    expect( page.get_by_test_id( "explainer-tab-opening" ) ).to_be_focused()   # it is the first tab, so the last one wraps to it
+    page.get_by_test_id( "explainer-tab-opening" ).press( "ArrowRight" )
     expect( first ).to_be_focused()
     expect( first ).to_have_attribute( "aria-selected", "true" )
     expect( page.get_by_test_id( "explainer-video" ) ).to_be_in_viewport()
@@ -316,6 +318,22 @@ def test_explainer_preview_moves_a_tab_by_dragging_and_drops_a_scene( page, serv
     page.wait_for_timeout( 500 )
     assert [ one[ "name" ] for one in server.submits[ 0 ][ "scenes" ] ] == [ "a-restart" ]
     assert server.submits[ 0 ][ "dropped" ] == [ "a-tap" ]
+
+
+def test_explainer_preview_sends_the_opening_tabs_title_and_topic( page, server ):
+    server.answers = [ ( 200, { "job_id": "px-1", "status": "waiting", "queue_position": 1 } ) ]
+    server.views   = [ _view( title_card={ "heading": "Snooze", "lines": [], "topic": None }, greetings=[ { "speaker": "Maria", "text": "Welcome." } ] ) ]
+    page.reload( wait_until="networkidle", timeout=TIMEOUT_MS )
+    opening = page.get_by_test_id( "explainer-tab-opening" )
+    expect( page.locator( "[data-testid='explainer-tabs'] > *" ).first ).to_have_attribute( "data-testid", "explainer-tab-opening" )
+    expect( page.get_by_test_id( "explainer-opening" ) ).to_be_hidden()   # the first scene is still the one shown
+    opening.click()
+    expect( page.get_by_test_id( "explainer-greeting" ) ).to_have_text( "Maria: Welcome." )
+    page.get_by_test_id( "explainer-topic" ).fill( "Why two taps." )
+    expect( opening ).to_have_attribute( "data-unsent", "true" )
+    page.get_by_test_id( "explainer-submit" ).click()
+    page.wait_for_timeout( 500 )
+    assert server.submits[ 0 ][ "title_card" ] == { "heading": "Snooze", "lines": [], "topic": "Why two taps." }
 
 
 def test_explainer_preview_plays_a_scene_from_the_unsent_changes( page, server ):

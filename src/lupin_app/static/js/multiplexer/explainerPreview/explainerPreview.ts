@@ -63,6 +63,7 @@ export const IDS = {
   playing : "explainer-playing",
   switch  : "explainer-switch",
   scenes  : "explainer-scenes",
+  opening : "explainer-opening",
   tabs    : "explainer-tabs",
   notePlace : "explainer-note-place",
   leftOver  : "explainer-left-over",
@@ -135,6 +136,13 @@ export interface NotesView {
   claude_working : boolean;
 }
 
+/** The opening tab's fields: kind, label, and whether it holds several rows. */
+export interface TitleCard {
+  heading : string;
+  lines   : string[];
+  topic   : string | null;
+}
+
 /** What GET /api/explainers/preview answers, in the parts this page reads. */
 export interface RunView {
   notes           : NotesView | null;
@@ -156,6 +164,10 @@ export interface RunView {
   claim_lost      : { job_id: string; at: string; because: string } | null;
   scenes_sha256   : string;
   speakers?       : string[];
+  /** The file's title card, or null with none. */
+  title_card?     : TitleCard | null;
+  /** The two fixed greetings, which open a video that has a topic sentence. */
+  greetings?      : Array<{ speaker: string; text: string }>;
   default_pause   : number;
   key_point_limit : number;
   scenes          : SceneView[];
@@ -434,13 +446,22 @@ export async function loadTimeFormatter( api: ApiClient ): Promise<( iso: string
 type Field = HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement;
 
 /** What an offer calls each kind of field that is not a sentence. */
-const OFFER_NAMES: Record<string, string> = { note: "note", pause: "pause", point: "key point", page: "key point's place" };
+const OFFER_NAMES: Record<string, string> = { note: "note", pause: "pause", point: "key point", page: "key point's place",
+                                              heading: "title", lines: "lines under the title", topic: "topic sentence" };
 
 /** The places a key point can show, by the value of its list. */
 const PLACE_NAMES: Record<string, string> = { chart: "Over the chart", page: "Full page" };
 
 /** The kinds of field that hold a scene's settings. */
 const SETTING_KINDS: FieldKind[] = [ "pause", "point", "page" ];
+
+/** The opening tab's fields: the kind, the label over it and whether it holds several rows. */
+const OPENING_FIELDS: Array<[ FieldKind, string, boolean ]> = [
+  [ "heading", "Title", false ],
+  [ "lines", "Lines under the title, one per row", true ],
+  [ "topic", "Topic sentence, spoken by Mr. Radio", true ],
+];
+const OPENING_KINDS: FieldKind[] = OPENING_FIELDS.map( ( [ kind ] ) => kind );
 
 /**
  * Wire the viewer page to its elements and the server, and load the run named in `?id=`.
@@ -485,14 +506,15 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const noteBoxes = (): Field[] => areas( "explainer-note" );
   const voices    = (): Field[] => areas( "explainer-speaker" );
   const settings  = (): Field[] => SETTING_KINDS.flatMap( ( kind ) => areas( `explainer-${kind}` ) );
-  const words     = (): Field[] => [ ...boxes(), ...voices(), ...settings() ];
+  const openings  = (): Field[] => OPENING_KINDS.flatMap( ( kind ) => areas( `explainer-${kind}` ) );
+  const words     = (): Field[] => [ ...openings(), ...boxes(), ...voices(), ...settings() ];
   const isDirty   = ( found = words ): boolean => found().some( ( box ) => box.value !== box.dataset.saved ) || ( found === words && doc.querySelector( "[data-rearranged]" ) !== null );
   const locked    = (): boolean => posting || current === null || current.busy;
   // Sent notes freeze the run: the server answers 409 to any later Submit.
   const frozen    = (): boolean => locked() || current!.notes !== null;
   const enable    = (): void => {
     submitEl.disabled = frozen();
-    for ( const box of boxes() ) ( box as HTMLTextAreaElement ).readOnly = frozen();
+    for ( const box of [ ...boxes(), ...openings() ] ) ( box as HTMLTextAreaElement ).readOnly = frozen();
     for ( const voice of voices() ) ( voice as HTMLSelectElement ).disabled = frozen();
     for ( const setting of settings() ) ( setting as HTMLInputElement ).disabled = frozen();
     doc.querySelectorAll<HTMLButtonElement>( "[data-move]" ).forEach( ( button ) => { button.disabled = frozen() || button.dataset.edge === "true"; } );
@@ -503,6 +525,10 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     markTabs();
   };
   const markTabs = (): void => {
+    // The opening's offers share the scene name "" with a lost order of scenes, so they are told apart by kind.
+    const opening = openings();
+    const unsentOpening = opening.some( ( box ) => box.value !== box.dataset.saved ) || typed.offers().some( ( one ) => OPENING_KINDS.includes( one.kind ) );
+    tabs.mark( "", { unsent: unsentOpening, refused: false } );
     doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-scene']" ).forEach( ( panel ) => {
       const fields  = [ ...words(), ...noteBoxes() ].filter( ( box ) => box.dataset.scene === panel.dataset.scene );
       const offered = typed.offers().some( ( one ) => one.scene === panel.dataset.scene );
@@ -570,7 +596,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     const place     = element( "div", "explainer-typed", "" );
     place.className = "explainer-typed";
     const sentence  = offer.number.startsWith( "new" ) ? `a sentence you added to the scene ${offer.scene}` : `sentence ${offer.number} of the scene ${offer.scene}`;
-    const where     = offer.kind === "box" ? sentence : `the ${OFFER_NAMES[ offer.kind ]} of the scene ${offer.scene}`;
+    const where     = offer.kind === "box" ? sentence : `the ${OFFER_NAMES[ offer.kind ]} of ${OPENING_KINDS.includes( offer.kind ) ? "the opening" : `the scene ${offer.scene}`}`;
     const lead      = offer.kind === "speaker" ? `You had chosen a speaker for a sentence of the scene ${offer.scene} ("${decodeURIComponent( offer.number.split( "|" )[ 0 ] as string )}")`
                     : field === null ? `You had typed this for ${where}, which is no longer there` : "You had typed this before the words changed";
     const drop      = element( "button", "explainer-typed-drop", "Discard" );
@@ -777,7 +803,9 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       // The last scene kept cannot be dropped.
       ( panel.querySelector( "[data-move='explainer-scene-drop']" ) as HTMLElement ).dataset.edge  = String( kept.length === 1 );
     } );
-    tabs.render( all.map( ( panel ) => ( { name: panel.dataset.scene as string, panel, note: noteOf( panel.dataset.scene as string ) } ) ) );
+    const opening = $( IDS.opening ).firstElementChild as HTMLElement;   // it is its own note: it has none
+    tabs.render( [ { name: "", panel: opening, note: opening },
+                   ...all.map( ( panel ) => ( { name: panel.dataset.scene as string, panel, note: noteOf( panel.dataset.scene as string ) } ) ) ] );
   }
 
   // Puts the scenes in the order given and marks the dropped ones, panels and notes alike.
@@ -845,6 +873,40 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     return [ head, gone ];
   }
 
+  // The opening tab: the title card's words, the two fixed greetings and the topic sentence.
+  function openingPanel( view: RunView ): HTMLElement {
+    const panel     = element( "section", "explainer-opening", "" );
+    panel.className = "explainer-scene explainer-opening";
+    const card      = view.title_card;
+    const saved     = [ card?.heading ?? "", ( card?.lines ?? [] ).join( "\n" ), card?.topic ?? "" ];
+    panel.append( element( "h2", "explainer-opening-name", "Opening" ) );
+    OPENING_FIELDS.forEach( ( [ kind, name, rows ], index ) => {
+      const field          = doc.createElement( rows ? "textarea" : "input" );
+      field.dataset.testid = `explainer-${kind}`;
+      field.id             = `explainer-${kind}`;
+      field.value          = saved[ index ]!;
+      field.dataset.saved  = field.value;
+      field.dataset.scene  = "";   // the opening belongs to no scene
+      field.dataset.number = "";
+      field.addEventListener( "input", () => { typed.remember( kind, field ); enable(); } );
+      const label          = doc.createElement( "label" );
+      label.htmlFor        = field.id;
+      label.textContent    = name;
+      if ( kind === "topic" ) {
+        for ( const one of view.greetings ?? [] ) {
+          const said     = element( "p", "explainer-greeting", `${one.speaker}: ${one.text}` );
+          said.className = "explainer-greeting";
+          panel.append( said );
+        }
+      }
+      panel.append( label, field );
+    } );
+    const hint     = element( "p", "explainer-opening-hint", "With an empty topic sentence there is no spoken introduction: neither greeting is said." );
+    hint.className = "explainer-opening-hint";
+    panel.append( hint );
+    return panel;
+  }
+
   // A scene's pause, key point and where the key point shows, in one row.
   function settingsRow( view: RunView, scene: SceneView ): HTMLElement {
     const row     = element( "div", "explainer-settings", "" );
@@ -896,6 +958,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       : `The preview runs ${Math.round( view.seconds )} seconds; the target is ${view.target_seconds}.`;
     typed.open( view.run_id, view.answers );
     if ( view.scenes_sha256 !== drawnFor ) { asked++; player.close(); }
+    $( IDS.opening ).replaceChildren( openingPanel( view ) );
     const list = $( IDS.scenes );
     list.replaceChildren();
     const noteList = $( IDS.notePlace );
@@ -956,6 +1019,9 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       placeScenes( arranged.order, arranged.dropped );
     }
     showScenes();
+    for ( const kind of OPENING_KINDS ) {
+      for ( const field of areas( `explainer-${kind}` ) ) typed.restore( kind, field );
+    }
     for ( const box of boxes() ) typed.restore( "box", box );
     typed.sweep( "box", boxes() );
     for ( const voice of voices() ) typed.restore( "speaker", voice );
@@ -1089,7 +1155,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
 
   // What a Submit saved is no longer unsent.
   function forgetSent(): void {
-    for ( const kind of [ "box", "speaker", ...SETTING_KINDS ] as FieldKind[] ) typed.forget( kind );
+    for ( const kind of [ "box", "speaker", ...SETTING_KINDS, ...OPENING_KINDS ] as FieldKind[] ) typed.forget( kind );
     typed.clearOrder();
   }
 
@@ -1125,7 +1191,17 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
         note           : of( noteBoxes(), scene.name )[ 0 ] as string,
       };
     } );
-    return { going, body: { scenes_sha256: sent.scenes_sha256, scenes, dropped, add_to_document: [] } };
+    // The title card goes only when the opening tab was changed; without it the server keeps the file's.
+    const opened = openings();
+    const title_card = opened.some( ( field ) => field.value !== field.dataset.saved )
+      ? { heading: opened[ 0 ]!.value, lines: opened[ 1 ]!.value.split( "\n" ).filter( ( one ) => one.trim() !== "" ), topic: opened[ 2 ]!.value }
+      : null;
+    if ( title_card !== null && title_card.heading.trim() === "" ) {
+      tabs.select( "" );
+      say( "The opening needs a title. Type one on the Opening tab." );
+      return null;
+    }
+    return { going, body: { scenes_sha256: sent.scenes_sha256, scenes, dropped, add_to_document: [], ...( title_card === null ? {} : { title_card } ) } };
   }
 
   type Going = NonNullable<ReturnType<typeof pageState>>[ "going" ];

@@ -141,7 +141,7 @@ function buildPage(): void {
     <h1 id="${IDS.title}"></h1><p id="${IDS.stage}"></p>
     <p id="${IDS.message}" hidden></p><p id="${IDS.checks}" hidden></p>
     <p id="${IDS.playing}" hidden></p><video id="${IDS.video}" hidden></video><button id="${IDS.switch}" hidden></button><p id="${IDS.length}"></p>
-    <div id="${IDS.leftOver}"></div><div id="${IDS.tabs}" role="tablist"></div><div id="${IDS.scenes}"></div><div id="${IDS.notePlace}"></div>
+    <div id="${IDS.leftOver}"></div><div id="${IDS.tabs}" role="tablist"></div><div id="${IDS.opening}"></div><div id="${IDS.scenes}"></div><div id="${IDS.notePlace}"></div>
     <div id="${IDS.narrate}" hidden></div>
     <button id="${IDS.submit}" disabled>Submit</button><p id="${IDS.notesState}" hidden></p>`;
 }
@@ -995,13 +995,15 @@ test( "there is one tab per scene, the first scene shows, and a click shows anot
 test( "the arrow keys, Home and End move between tabs and wrap at both ends", async () => {
   open( fakeApi( runView() ).api, fakeWindow().win );
   await flush();
+  const strip = (): HTMLButtonElement[] => Array.from( $( IDS.tabs ).children ) as HTMLButtonElement[];
   const went: string[] = [];
-  for ( const key of [ "ArrowRight", "ArrowRight", "ArrowLeft", "Home", "End" ] ) {
-    assert.equal( press( tabs().find( ( tab ) => tab.tabIndex === 0 )!, key ), true );
-    went.push( chosen()[ 0 ]! );
-    assert.equal( ( document.activeElement as HTMLElement ).dataset.scene, chosen()[ 0 ] );
+  for ( const key of [ "ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "Home", "End" ] ) {
+    assert.equal( press( strip().find( ( tab ) => tab.tabIndex === 0 )!, key ), true );
+    const held = document.activeElement as HTMLElement;
+    assert.equal( held.getAttribute( "aria-selected" ), "true" );
+    went.push( held.dataset.scene! );   // the opening's tab names no scene
   }
-  assert.deepEqual( went, [ "a-restart", "a-tap", "a-restart", "a-tap", "a-restart" ] );
+  assert.deepEqual( went, [ "a-restart", "", "a-tap", "", "", "a-restart" ] );
   assert.equal( press( tabs()[ 1 ]!, "Enter" ), false, "any other key is left alone" );
   assert.deepEqual( chosen(), [ "a-restart" ] );
 } );
@@ -1822,4 +1824,93 @@ test( "only the last drawing asked for is shown, and a run that takes no words d
   open( fakeApi( three( { busy: true } ) ).api, fakeWindow().win );
   await flush();
   assert.equal( ( all( "explainer-instant-play" )[ 0 ] as HTMLButtonElement ).disabled, true );
+} );
+
+// ---- the opening tab
+
+const GREETINGS = [ { speaker: "Maria", text: "Welcome." }, { speaker: "Mr. Radio", text: "Hello." } ];
+const carded    = ( over: Partial<RunView> = {} ): RunView => three( { title_card: { heading: "Snooze", lines: [ "Two taps", "One wait" ], topic: "Why two taps." }, greetings: GREETINGS, ...over } );
+const openingTab = (): HTMLButtonElement => all( "explainer-tab-opening" )[ 0 ] as HTMLButtonElement;
+const field      = ( kind: string ): HTMLTextAreaElement => all( `explainer-${kind}` )[ 0 ] as HTMLTextAreaElement;
+const opening    = (): string[] => [ field( "heading" ).value, field( "lines" ).value, field( "topic" ).value ];
+const titleSent  = ( net: ReturnType<typeof fakeApi> ): unknown => ( net.calls.find( ( one ) => one.method === "POST" )!.body as { title_card?: unknown } ).title_card;
+
+test( "the opening tab comes before tab 1, shows the card and the greetings, and the first scene is still the one chosen", async () => {
+  open( fakeApi( carded() ).api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.tabs ).firstElementChild, openingTab() );
+  assert.deepEqual( [ openingTab().textContent, openingTab().draggable === true, openingTab().getAttribute( "aria-selected" ), tabs()[ 0 ]!.textContent, chosen() ],
+                    [ "Opening", false, "false", "1", [ "a" ] ] );
+  assert.deepEqual( opening(), [ "Snooze", "Two taps\nOne wait", "Why two taps." ] );
+  assert.deepEqual( all( "explainer-greeting" ).map( ( one ) => one.textContent ), [ "Maria: Welcome.", "Mr. Radio: Hello." ] );
+  assert.match( all( "explainer-opening-hint" )[ 0 ]!.textContent!, /no spoken introduction/ );
+  openingTab().click();
+  assert.deepEqual( [ openingTab().getAttribute( "aria-selected" ), all( "explainer-opening" )[ 0 ]!.hidden, showing() ], [ "true", false, [] ] );
+  assert.equal( openingTab().getAttribute( "aria-label" ), "Opening" );
+  press( openingTab(), "ArrowRight" );
+  assert.deepEqual( chosen(), [ "a" ] );
+  // A scene's tab dragged onto the opening's goes nowhere.
+  drag( "dragstart", 1 );
+  openingTab().dispatchEvent( new Event( "drop", { bubbles: true, cancelable: true } ) );
+  assert.deepEqual( panelsShown(), [ "a", "b", "c" ] );
+} );
+
+test( "Submit sends the opening only when it was changed, one line under the title per row", async () => {
+  const net = fakeApi( carded(), { job_id: "j", status: "waiting" }, carded() );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  await page.submit();
+  assert.equal( titleSent( net ), undefined );
+
+  const changedNet = await reload( carded(), { job_id: "j", status: "waiting" }, carded() );
+  type( field( "lines" ), "Three taps\n\nNo wait" );
+  type( field( "topic" ), "" );
+  assert.deepEqual( [ changedNet.page.isDirty(), openingTab().dataset.unsent, openingTab().getAttribute( "aria-label" ) ], [ true, "true", "Opening, unsent changes" ] );
+  await changedNet.page.submit();
+  assert.deepEqual( titleSent( changedNet.net ), { heading: "Snooze", lines: [ "Three taps", "No wait" ], topic: "" } );
+  assert.equal( backend.length, 0 );
+} );
+
+test( "a file with no title card needs a title before anything typed on the opening is sent", async () => {
+  const { page, net } = await reload( carded( { title_card: null } ) );
+  assert.deepEqual( opening(), [ "", "", "" ] );
+  type( field( "topic" ), "Why two taps." );
+  await page.submit();
+  assert.match( $( IDS.message ).textContent!, /opening needs a title/ );
+  assert.deepEqual( [ net.calls.filter( ( one ) => one.method === "POST" ).length, openingTab().getAttribute( "aria-selected" ) ], [ 0, "true" ] );
+} );
+
+test( "unsent opening words stay through a refusal and a reload, and become an offer when a new preview changed them", async () => {
+  const refused = answer( 422, SUBMIT_URL, { code: "words_refused", message: "Not saved.", refusals: [ { scene: null, box: null, message: "The title is too long." } ] } );
+  const { page } = await reload( carded(), refused );
+  type( field( "heading" ), "My title" );
+  type( field( "topic" ), "My topic." );
+  await page.submit();
+  assert.deepEqual( [ field( "heading" ).value, field( "topic" ).value ], [ "My title", "My topic." ] );
+  await reload( carded() );
+  assert.deepEqual( [ field( "heading" ).value, field( "topic" ).value, openingTab().dataset.unsent ], [ "My title", "My topic.", "true" ] );
+
+  await reload( carded( { title_card: { heading: "Claude's title", lines: [], topic: null } } ) );
+  assert.deepEqual( opening(), [ "Claude's title", "", "" ] );
+  assert.deepEqual( offered(), [ "You had typed this before the words changed: My title", "You had typed this before the words changed: My topic." ] );
+  assert.equal( openingTab().dataset.unsent, "true" );
+  ( all( "explainer-typed-back" )[ 0 ] as HTMLButtonElement ).click();
+  assert.equal( field( "heading" ).value, "My title" );
+} );
+
+test( "a run that takes no more words holds the opening's fields read-only", async () => {
+  await reload( carded( { busy: true } ) );
+  assert.deepEqual( [ "heading", "lines", "topic" ].map( ( kind ) => field( kind ).readOnly ), [ true, true, true ] );
+} );
+
+test( "the tabs choose the opening only when there is no scene", () => {
+  const strip = document.createElement( "div" );
+  document.body.append( strip );
+  const tabSet = createSceneTabs( document, strip, () => {} );
+  const panel  = document.createElement( "section" );
+  document.body.append( panel );
+  tabSet.render( [ { name: "", panel, note: panel } ] );
+  assert.equal( strip.firstElementChild!.getAttribute( "aria-selected" ), "true" );
+  tabSet.render( [] );
+  assert.equal( strip.childElementCount, 0 );
 } );
