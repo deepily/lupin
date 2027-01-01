@@ -6,7 +6,7 @@ pins:
   - lupin_mcp.reuse_harness.seat_wrapper.open_to_seat@6cbf769465
   - lupin_mcp.reuse_harness.seat_wrapper.readable@f137404c23
   - lupin_mcp.reuse_harness.seat_client.SeatClient.locked@10e3b4f453
-  - lupin_mcp.reuse_harness.session.FleetSessions.find_route_reads@40ba5b8084
+  - lupin_mcp.reuse_harness.session.FleetSessions.find_route_reads@492a11d054
 ---
 # Reuse run harness: what the builder's account cannot read
 A run's seats must not read the web client, its tests, pictures or git history, or an earlier build's tree. Their reuse server still runs from the harness's checkout.

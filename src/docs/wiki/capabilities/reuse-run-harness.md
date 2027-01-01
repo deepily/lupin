@@ -2,7 +2,7 @@
 capability: reuse-run-harness
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - lupin_mcp.reuse_harness.arms.build_session_config@55da588c04
+  - lupin_mcp.reuse_harness.arms.build_session_config@7733c6ac34
   - lupin_mcp.reuse_harness.arms.verify_arm@3dca83d31d
   - lupin_mcp.reuse_harness.errors.HarnessError@4673bfbe26
   - lupin_mcp.reuse_harness.run.run_one@3bae23b8a0
@@ -13,7 +13,7 @@ pins:
   - lupin_mcp.reuse_harness.run.check_worktree@6ca7553cbb
   - lupin_mcp.reuse_harness.run.check_own_database@988862b4b4
   - lupin_mcp.reuse_harness.arms.check_arm@57b414b4de
-  - lupin_mcp.reuse_harness.arms.deny_rules_of@977bfff9ec
+  - lupin_mcp.reuse_harness.arms.deny_rules_of@64469427ea
   - lupin_mcp.reuse_harness.arms.start_of@fcda92f85d
 ---
 # Reuse run harness
@@ -24,7 +24,7 @@ pins:
 - Its own server container and throwaway database. `db_name` and `container_name` derive both names from the run id, so two runs never share one. `check_own_database` fails other names with `DB_NOT_OWN` and a database holding rows with `DB_NOT_FRESH`. The server and database are stopped on every exit, including a failure.
 ## The arm switch
 - There are five arms: `everything`, `nothing`, `planning`, `team` and `crew`. `everything` has the plan review, the build team and the reuse tools; `nothing` has none. `planning` has the review and the tools, `team` the team and the tools. `crew` has the review and the team without the tools: the tree of `nothing`, and the brief of `everything` with no tool named. Its run label is kept in the harness, not in the frozen scoring settings, and the duplicate counter refuses a client that holds it. `check_arm` refuses any other name.
-- `deny_rules_of` denies `Agent`, `Task` and `Workflow` in every arm, and the two ask tools the answer sheet cannot serve, `ask_open_ended_batch` and `AskUserQuestion`. The arm without tools is also denied the four surfaces (`check_exists`, `fetch_similar`, `read_capability`, the `reuse-reviewer` skill), `record_search`, `replay`, spawning and the review and team skills.
+- `deny_rules_of` denies `Agent`, `Task` and `Workflow` in every arm, and the two ask tools the answer sheet cannot serve, `ask_open_ended_batch` and `AskUserQuestion`. An arm without tools is also denied the four surfaces (`check_exists`, `fetch_similar`, `read_capability`, the `reuse-reviewer` skill), `record_search` and `replay`. `nothing`, which has no crew, is also denied spawning and the review and team skills.
 - `start_of` says what the arm's tree leaves out. `build_session_config` puts both together; `may_spawn` is false only for `nothing`. Only `everything` and `nothing` have a scoring label, so it refuses the other two with `BAD_ARM`.
 - `verify_arm` calls each surface through the session port before any work. In an arm with the tools all four must work, so a listed tool that fails its call is `SURFACE_MISSING`. The arm without them must reach none (`SURFACE_REACHABLE`). It asks the session, and does not read the configuration back.
 ## Stop and logs

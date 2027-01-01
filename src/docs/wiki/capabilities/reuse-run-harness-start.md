@@ -7,7 +7,7 @@ pins:
   - lupin_mcp.reuse_harness.driver.make_key@28fd368a5d
   - lupin_mcp.reuse_harness.driver.build_ports@d2df0d2e91
   - lupin_mcp.reuse_harness.driver.execute@3390406653
-  - lupin_mcp.reuse_harness.driver.dry_run@bb7cf6b21b
+  - lupin_mcp.reuse_harness.driver.dry_run@a3fec77fc6
   - lupin_mcp.reuse_harness.driver.parse@ea16b32c55
   - lupin_mcp.reuse_harness.driver.main@d60423823c
   - lupin_mcp.reuse_harness.log.RunLog@bed612fd92
