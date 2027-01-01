@@ -43,7 +43,7 @@ const SETTINGS = { pause: null, key_point: "", key_point_page: false };
 function runView( over: Partial<RunView> = {} ): RunView {
   return {
     run_id: RUN, answers: null, title: "How a snooze works", stage: "ready", stopped_because: null, busy: false,
-    checks: { result: "refused", cause: null, detail: null, quotes: [] }, target_seconds: 20, seconds: 12.4,
+    checks: { result: "refused", cause: null, detail: null, quotes: [] }, default_pause: 1, key_point_limit: 60, target_seconds: 20, seconds: 12.4,
     video: "/api/docs/file?path=preview.mp4", notes: null, may_narrate: true, why_not: null, narrator_note: null, narrated: false, narrated_video: null, claim_lost: null, scenes_sha256: SHA,
     scenes: [
       { name: "a-tap", quote: "The phone asks the server to wait.", ...SETTINGS, lines: [
@@ -1501,4 +1501,60 @@ test( "lost removals and moves are said once, and Discard settles them", async (
     tap( "explainer-typed-drop", 0 );
     assert.deepEqual( [ offered(), backend.length ], [ [], 0 ] );
   }
+} );
+
+// ---- a scene's pause and key point
+
+const setting = ( kind: string, index = 0 ): HTMLInputElement => all( `explainer-${kind}` )[ index ] as HTMLInputElement;
+const set     = ( kind: string, value: string ): void => {
+  setting( kind ).value = value;
+  setting( kind ).dispatchEvent( new Event( "input" ) );
+};
+const settled = ( over: Record<string, unknown> = {} ): RunView => runView( { scenes: [ { name: "s", quote: "q", ...SETTINGS, ...over, lines: [ line() ] } ] } );
+const settingsOf = ( call: Call ): unknown[] => {
+  const scene = ( call.body as { scenes: Array<{ pause: unknown; key_point: unknown; key_point_page: unknown }> } ).scenes[ 0 ]!;
+  return [ scene.pause, scene.key_point, scene.key_point_page ];
+};
+
+test( "a scene shows its pause, key point and place, with the default pause said in the empty box, and Submit sends changes", async () => {
+  const net = fakeApi( settled(), { job_id: "j", status: "waiting" }, settled( { pause: 0, key_point: "Wait.", key_point_page: true } ), { job_id: "k", status: "waiting" }, settled() );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  assert.deepEqual( [ setting( "pause" ).value, setting( "pause" ).placeholder, setting( "point" ).maxLength, setting( "page" ).value ], [ "", "1", 60, "chart" ] );
+  set( "pause", "0" );
+  set( "point", "Wait." );
+  set( "page", "page" );
+  assert.deepEqual( [ page.isDirty(), tabs()[ 0 ]!.dataset.unsent, kept() ], [ true, "true", [ "page/s/", "pause/s/", "point/s/" ] ] );
+  await page.submit();
+  assert.deepEqual( settingsOf( net.calls[ 1 ]! ), [ 0, "Wait.", true ] );
+  assert.deepEqual( [ setting( "pause" ).value, setting( "point" ).value, setting( "page" ).value, backend.length ], [ "0", "Wait.", "page", 0 ] );
+  await page.submit();
+  assert.deepEqual( settingsOf( net.calls[ 3 ]! ), [ 0, "Wait.", true ] );
+} );
+
+test( "unsent settings come back after a reload, and one whose scene's setting changed is offered", async () => {
+  await reload( settled() );
+  set( "pause", "3" );
+  set( "point", "Mine." );
+  await reload( settled() );
+  assert.deepEqual( [ setting( "pause" ).value, setting( "point" ).value ], [ "3", "Mine." ] );
+  await reload( settled( { pause: 5 } ) );
+  assert.deepEqual( [ setting( "pause" ).value, offered() ], [ "5", [ "You had typed this before the words changed: 3" ] ] );
+  await reload( runView() );
+  assert.match( offered().join( " " ), /the key point of the scene s, which is no longer there: Mine\./ );
+} );
+
+test( "the settings are off while a job works, and a look leaves the focus and caret in the key point", async () => {
+  await reload( { ...settled(), busy: true, stage: "checking" } );
+  assert.deepEqual( [ setting( "pause" ).disabled, setting( "point" ).disabled, setting( "page" ).disabled ], [ true, true, true ] );
+  const { page } = await reload( settled(), settled(), settled() );
+  set( "point", "Half typed" );
+  setting( "point" ).focus();
+  setting( "point" ).setSelectionRange( 2, 4 );
+  await page.load();
+  assert.ok( document.activeElement === setting( "point" ) );
+  assert.deepEqual( [ setting( "point" ).selectionStart, setting( "point" ).selectionEnd ], [ 2, 4 ] );
+  setting( "pause" ).focus();
+  await page.load();
+  assert.ok( document.activeElement === setting( "pause" ) );
 } );
