@@ -8,7 +8,7 @@ It then arms a stop timer, starts the build, watches its tokens, checks its end 
 It goes on only after a clean end. After anything else it stops and leaves everything as it is.
 A clean end that did not pass everything is a result. Two of those in a row stop the list.
 It changes nothing in the harness or in what a builder sees.
-The start command is on the wiki page reuse-build-runner.
+The start command is on the wiki page reuse-run-harness-build-runner.
 
 The list is a JSON object. Its key end_after is a time with its offset, and nothing starts at or after it.
 The key frozen_sha is the commit the builds start from. The key harness_sha is the commit the experiment clone must be at.
@@ -30,6 +30,7 @@ import subprocess
 import sys
 import time
 
+from cosa.utils import host_run_files
 from cosa.utils.polling import poll_until
 from lupin_mcp.reuse_harness import seat_wrapper
 from lupin_mcp.reuse_harness import unit_start
@@ -199,11 +200,11 @@ class Runner:
         Raises:
             - Stop with the first thing that is wrong
         """
-        path = os.path.join( self.status_dir, f"{run_id}.end.json" )
         try:
-            with open( path, encoding="utf-8" ) as f: end = json.load( f )
-        except ( OSError, ValueError ) as error:
-            raise Stop( f"no end record of {run_id}: {error}" ) from error
+            end = host_run_files.read_end( self.status_dir, run_id )
+        except host_run_files.HostRunFileError as error:
+            raise Stop( f"the end record of {run_id} is not usable: {error}" ) from error
+        if end is None: raise Stop( f"no end record of {run_id}" )
         got = ( end.get( "service_result" ), end.get( "exit_status" ), end.get( "cleanup" ), end.get( "problems" ) )
         if got != ( "success", "0", "not_needed", [] ): raise Stop( f"{run_id} did not end cleanly: {json.dumps( end )}" )
         held = unit_start.held_runs( self.hold_dir )
@@ -343,7 +344,7 @@ def main( argv, runner=Runner ):
     Ensures:
         - returns the code of Runner.work, or 2 for a list that is not usable
     """
-    parser = argparse.ArgumentParser( prog="reuse_build_runner.py", description="Work through a list of reuse experiment builds on the test VM." )
+    parser = argparse.ArgumentParser( prog="build_runner.py", description="Work through a list of reuse experiment builds on the test VM." )
     parser.add_argument( "list" )
     args = parser.parse_args( argv )
     try:

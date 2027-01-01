@@ -9,7 +9,7 @@ import types
 import pytest
 
 import cosa.utils.util as cu
-from scripts.lib import reuse_build_runner as rbr
+from lupin_mcp.reuse_harness import build_runner as rbr
 
 FROZEN  = "a" * 40
 HARNESS = "b" * 40
@@ -94,7 +94,7 @@ class Vm:
 
 def write_list( tmp_path, **changes ):
     """Write a list of one build of each arm, with changes, and return its path."""
-    data = { "end_after" : "2027-01-03T21:00:00-05:00", "frozen_sha" : FROZEN, "harness_sha" : HARNESS, "model_id" : "claude-opus-5-5",
+    data = { "end_after" : "2027-01-03T21:00:00-05:00", "frozen_sha" : FROZEN, "harness_sha" : HARNESS, "model_id" : "a-model-id",
              "builds" : [ { "run_id" : "p1-nothing", "arm" : "nothing", "hours" : 5 }, { "run_id" : "p1-tools", "arm" : "everything", "hours" : 0.5 } ] }
     data.update( changes )
     path = tmp_path / "experiment" / "runner" / "list.json"
@@ -197,7 +197,7 @@ def test_a_crew_build_starts_the_seat_manager_and_no_lookup_service( vm, tmp_pat
 def test_the_run_is_started_with_the_words_harness_run_uses( vm, tmp_path ):
     runner_of( vm, tmp_path ).work()
     words = next( words for words in vm.calls if "--unit=reuse-run-p1-nothing" in words )
-    for flag, value in ( ( "--arm", "nothing" ), ( "--frozen-sha", FROZEN ), ( "--model-id", "claude-opus-5-5" ), ( "--sheet-freeze", "F1" ), ( "--workflow-stamp", rbr.STAMP ),
+    for flag, value in ( ( "--arm", "nothing" ), ( "--frozen-sha", FROZEN ), ( "--model-id", "a-model-id" ), ( "--sheet-freeze", "F1" ), ( "--workflow-stamp", rbr.STAMP ),
                          ( "--start-reds", os.path.join( vm.root, "runs", f"start-reds-{FROZEN}.json" ) ), ( "--hold-dir", os.path.join( vm.root, "HOLD.d" ) ) ):
         assert words[ words.index( flag ) + 1 ] == value
     assert "--pilot" in words and "--require-metadata-blocked" in words
@@ -259,6 +259,7 @@ def test_a_trial_answer_of_the_wrong_kind_stops_the_runner( vm, tmp_path, arm, c
 
 @pytest.mark.parametrize( "set_up, why", [
     ( lambda vm: setattr( vm, "end", None ),                                               "no end record" ),
+    ( lambda vm: setattr( vm, "end", [ 1 ] ),                                              "is not usable" ),
     ( lambda vm: setattr( vm, "end", { **vm.end, "service_result" : "exit-code" } ),       "did not end cleanly" ),
     ( lambda vm: setattr( vm, "end", { **vm.end, "cleanup" : "done" } ),                   "did not end cleanly" ),
     ( lambda vm: setattr( vm, "running_polls", 10**9 ),                                    "still running past its stop timer" ),

@@ -1,22 +1,22 @@
 ---
-capability: reuse-build-runner
+capability: reuse-run-harness-build-runner
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - scripts.lib.reuse_build_runner.Runner@b5621be0e4
-  - scripts.lib.reuse_build_runner.load_list@edee0ccfbf
-  - scripts.lib.reuse_build_runner.main@459c917c52
-  - scripts.lib.reuse_build_runner.Stop@e72407e738
+  - lupin_mcp.reuse_harness.build_runner.Runner@38601ddca3
+  - lupin_mcp.reuse_harness.build_runner.load_list@edee0ccfbf
+  - lupin_mcp.reuse_harness.build_runner.main@4e96ac38f3
+  - lupin_mcp.reuse_harness.build_runner.Stop@e72407e738
 ---
 # Reuse build runner: a list of builds on the test VM
 
-`reuse_build_runner.py` works through a written list of builds on the VM, one at a time. It needs neither the development computer nor a Google login. It starts runs the same way [[reuse-run-harness-start]] does.
+`build_runner.py` works through a written list of builds on the VM, one at a time. It needs neither the development computer nor a Google login. It starts runs the same way [[reuse-run-harness-start]] does.
 
 ## Using it
 - Copy the file and the list to `$E/runner`. `Runner` refuses a list the seat lockout would not hide. Start it there:
 ```bash
 E=/mnt/lupin-data/reuse-experiment
 systemd-run --user --unit=reuse-runner --property=WorkingDirectory=$PWD --setenv=PYTHONPATH=$E/lupin/src \
-    $E/lupin/.venv/bin/python -u $PWD/reuse_build_runner.py $PWD/list.json
+    $E/lupin/.venv/bin/python -u $PWD/build_runner.py $PWD/list.json
 ```
 - The list is JSON: `end_after`, `frozen_sha`, `harness_sha`, `model_id`, and `builds` with `run_id`, `arm` and `hours`. `load_list` refuses anything else.
 - The login must linger, or `Runner` refuses: its units would stop with the connection.
