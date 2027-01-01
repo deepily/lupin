@@ -26,6 +26,8 @@ pins:
 
 `times_for( scenes, durations )` (`timing.py`) takes one length per line, over all scenes, and returns the `times` of [[process-explainer-charts]]. The first line starts at 0, or after the spoken opening. Between two lines there is only the pause `silences_of` gives: after a scene, and where the speaker changes. The last scene ends when its pause has passed. A scene ends at the very number the next one starts at. A title card is not in it: `compose()` moves the picture and the captions by the same amount. It raises `ValueError` for a wrong number of lengths, and for one that is not above 0.
 
+`show_scene( scenes, name )` (`player.py`) gives one scene's drawings and captions, timed as a preview, for the page's player (`POST /api/explainers/frames`).
+
 Measured once on 17 December 2026 in the server image, with 2 processors and 3 GB. An 87-second chart took 65 seconds to draw and 24 to join.
 
 ## Don't
