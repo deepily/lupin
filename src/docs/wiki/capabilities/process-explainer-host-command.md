@@ -25,7 +25,7 @@ pins:
 
 ## Rules
 - `host_repos()` gives the served repos with the server's project folder moved to the host's. A repo not on this host is left out.
-- `preview_seconds` adds the title card, every line at its speaker's rate, the scenes' pauses and the breaths between voices, and the closing card.
+- `preview_seconds` adds the title card or the spoken opening, every line at its speaker's rate, the scene pauses, the breaths and the closing card.
 - `pin_approved` writes pins into a run's scene copy and marks the run edited. It keeps the copy's file times, so a narrated video stays current.
 - `words_not_copied_back` is true when a run was edited and the present copy was not copied back.
 

@@ -73,6 +73,16 @@ class SubmittedScene( BaseModel ):
     note           : str             = Field( ..., max_length=2000 )
 
 
+class SubmittedTitleCard( BaseModel ):
+    """The opening tab as the page holds it: the title card and its topic sentence."""
+
+    model_config = ConfigDict( extra="forbid" )
+
+    heading : str         = Field( ..., max_length=200 )
+    lines   : List[ str ] = Field( ..., max_length=20 )
+    topic   : str         = Field( ..., max_length=2000 )
+
+
 class Addition( BaseModel ):
     """One sentence to add to the document: its scene and its box, counted from 1."""
 
@@ -95,6 +105,7 @@ class SubmitIn( BaseModel ):
     scenes          : List[ SubmittedScene ] = Field( ..., min_length=1, max_length=200 )
     dropped         : List[ str ]            = Field( default_factory=list, max_length=200 )
     add_to_document : List[ Addition ]       = Field( default_factory=list, max_length=200 )
+    title_card      : Optional[ SubmittedTitleCard ] = Field( None )
 
 
 class AcceptIn( BaseModel ):
@@ -328,7 +339,8 @@ def submit_explainer(
     if chart_notes.read_notes( directory ) is not None:
         raise _refuse( 409, "notes_sent", "Notes were already sent for this run, so nothing was saved. Wait for the new preview they bring." )
     try:
-        edited    = editing.apply_submission( scenes, [ scene.model_dump() for scene in body.scenes ], body.dropped, user[ "email" ], repos, narrator_of( scenes ) )
+        edited    = editing.apply_submission( scenes, [ scene.model_dump() for scene in body.scenes ], body.dropped, user[ "email" ], repos, narrator_of( scenes ),
+                                             body.title_card.model_dump() if body.title_card else None )
         additions = _read_additions( body )
     except editing.EditsRefused as refused:
         message = "Some changes could not be saved. The reason is beside each one; nothing was changed."

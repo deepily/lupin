@@ -49,11 +49,13 @@ def edit_words( site ):
 # ---- the word budget
 
 PAIR_RATE = 1 / ( 0.25 / 182.9 + 0.75 / 203.9 )   # Maria asks a quarter of the words, Mr. Radio answers the rest
+# The spoken opening: Maria's 10 words, Mr. Radio's 4 and a topic sentence counted as 10, a breath and a second.
+CARDS     = 10 * 60 / 182.9 + ( 4 + 10 ) * 60 / 203.9 + 0.3 + 1.0 + 4.0
 
 def test_ninety_seconds_with_two_four_second_cards_at_185_words_a_minute_holds_252_words():
     assert hc.word_budget( 90, 8, 185 ) == 252
-    assert hc.read_budget( "90 seconds" ) == { "target_seconds": 90, "card_seconds": 8.0, "pause_seconds": 0.0, "words_per_minute": pytest.approx( PAIR_RATE ), "words": 270 }
-    assert hc.read_budget( "90 seconds", "maria" ) == { "target_seconds": 90, "card_seconds": 8.0, "pause_seconds": 0.0, "words_per_minute": 182.9, "words": 249 }
+    assert hc.read_budget( "90 seconds" ) == { "target_seconds": 90, "card_seconds": pytest.approx( CARDS, abs=0.01 ), "pause_seconds": 0.0, "words_per_minute": pytest.approx( PAIR_RATE ), "words": 255 }
+    assert hc.read_budget( "90 seconds", "maria" ) == { "target_seconds": 90, "card_seconds": pytest.approx( CARDS, abs=0.01 ), "pause_seconds": 0.0, "words_per_minute": 182.9, "words": 235 }
 
 
 def test_a_default_narrator_that_is_no_podcast_voice_stops_the_check_and_the_budget( site, tmp_path, monkeypatch, capsys ):
@@ -66,7 +68,7 @@ def test_a_default_narrator_that_is_no_podcast_voice_stops_the_check_and_the_bud
 
 def test_the_budget_command_takes_a_narrator_in_any_case( capsys ):
     assert hc.main( [ "budget", "90 seconds", "--speaker", "Maria" ], repos={} ) == hc.OK
-    assert "249 words" in capsys.readouterr().out
+    assert "235 words" in capsys.readouterr().out
 
 
 def test_the_budget_rounds_down_and_cards_that_fill_the_video_leave_no_words():
@@ -95,7 +97,8 @@ def a_script_of( words, lines=3 ):
 def test_the_preview_of_a_script_of_the_budget_comes_to_within_five_percent_of_ninety_seconds():
     data    = a_script_of( hc.read_budget( "90 seconds" )[ "words" ] )
     lines   = data[ "scenes" ][ 0 ][ "lines" ]
-    assert sum( len( line[ "text" ].split() ) for line in lines ) == 270
+    assert sum( len( line[ "text" ].split() ) for line in lines ) == 255
+    data[ "title_card" ] = { "heading": "A title", "topic": " ".join( [ "word" ] * 10 ) }
     for line in lines[ ::4 ]: line[ "speaker" ] = "Maria"
     seconds = hc.preview_seconds( data )
     assert abs( seconds - 90 ) / 90 < 0.05
@@ -104,7 +107,7 @@ def test_the_preview_of_a_script_of_the_budget_comes_to_within_five_percent_of_n
                for index, line in enumerate( lines ) ]
     breaths = sum( voices.silences_of( data, [ line.get( "speaker", "Mr. Radio" ) for line in lines ] ) )
     assert breaths > 0
-    assert sum( spoken ) + breaths + 8 == pytest.approx( seconds, abs=0.001 )
+    assert sum( spoken ) + breaths + CARDS == pytest.approx( seconds, abs=0.01 )
 
 
 # ---- the stills and the checks
@@ -292,7 +295,7 @@ def test_an_id_that_names_no_run_is_refused( site ):
 
 def test_the_budget_command_prints_the_words_and_what_they_assume( capsys ):
     assert hc.main( [ "budget", "90 seconds" ], repos={} ) == hc.OK
-    assert capsys.readouterr().out == "270 words: 90 s, less 8 s of cards and 0 s of pauses, at 198.211 words a minute\n"
+    assert capsys.readouterr().out == "255 words: 90 s, less 12.7 s of cards and 0 s of pauses, at 198.211 words a minute\n"
 
 
 def test_a_length_the_command_cannot_read_is_an_unreadable_request( capsys ):
@@ -442,6 +445,6 @@ def test_a_wrong_pair_setting_stops_the_budget( monkeypatch, name, value, said )
 
 def test_the_budget_takes_off_the_pause_after_each_scene( capsys ):
     found = hc.read_budget( "90 seconds", "mr. radio", scenes=10 )
-    assert ( found[ "pause_seconds" ], found[ "words" ] ) == ( 10.0, int( 72 * 203.9 / 60 ) )
+    assert ( found[ "pause_seconds" ], found[ "words" ] ) == ( 10.0, int( ( 80 - CARDS ) * 203.9 / 60 ) )
     assert hc.main( [ "budget", "90 seconds", "--scenes", "10" ], repos={} ) == hc.OK
-    assert "less 8 s of cards and 10 s of pauses" in capsys.readouterr().out
+    assert "less 12.7 s of cards and 10 s of pauses" in capsys.readouterr().out

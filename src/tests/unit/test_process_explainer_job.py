@@ -381,7 +381,7 @@ def test_a_finished_job_reads_through_the_real_done_listing( site, cards ):
 @pytest.fixture
 def quick_recorder( monkeypatch, tmp_path ):
     """Join for real in tmp_path, with a recorder that paints one colour for the whole time."""
-    def record( scenes, times, output_path, on_progress, should_stop ):
+    def record( scenes, times, output_path, on_progress, should_stop, opening=None ):
         on_progress( 1, len( times ), 1, 1 )
         if should_stop(): return None
         subprocess.run( [ "ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=red:size=64x36:rate={compose.FRAME_RATE}:duration={times[ -1 ][ 'end' ]}",

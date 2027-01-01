@@ -17,7 +17,7 @@ A scene file, `<name>.scenes.json`, says what a narrated flow chart video shows 
 | `title`, `explainer`, `target_seconds` | the video's title; the explainer as `<repo>/<path>`; the length aimed for |
 | `speaker` | optional, a name in `VOICE_TYPE_BY_SPEAKER` of [[podcast-audio-and-host-config]], in any case; the configured default narrator, Mr. Radio, when left out ([[process-explainer-voices]]) |
 | `grid` | `columns` and `rows`, the chart's size in cells. Optional `canvas`: `width` and `height` of a drawing larger than the frame, and `captions`, false for a still |
-| `title_card`, `closing_card`, `pins` | optional. A card is silent: a `heading` and optional `lines` ([[demo-video-cards]]). `pins` gives each `code` name its pin |
+| `title_card`, `closing_card`, `pins` | optional. A card is a `heading` and optional `lines` ([[demo-video-cards]]). A `topic` sentence on `title_card` gives a spoken opening (`opening.py`). `pins` gives each `code` name its pin |
 | `misreadings`, `states` | a list of what the video must not imply; the names of one or two arrangements of the chart |
 | `elements` | by name, then by each state it appears in: `column` and `row` from 1, `label`, `kind`. Optional: `width` and `height` in cells, 1 when left out, `splits_from`, another element whose place it starts from, `detail`, short lines under the label (not on a `group` or `person`), `status`, which needs a `source` that holds a `setting`, and `source` |
 | `arrows` | by state, a list, which may be empty: `name`, `from`, `to`, optional `label`, `two_way` (true draws a head at each end, and a trace follows it either way), `status` (needing a `setting` in its `source`) and `source`. The two ends differ |

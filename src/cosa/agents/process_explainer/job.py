@@ -27,6 +27,7 @@ from cosa.agents.process_explainer import notes
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.agents.process_explainer.draw import draw
 from cosa.agents.process_explainer.mermaid import write_mermaid
+from cosa.agents.process_explainer.opening import read_opening
 from cosa.agents.process_explainer.record import write_stills
 from cosa.agents.process_explainer.scenes import load_scenes
 from cosa.agents.process_explainer.timing import times_for
@@ -402,7 +403,7 @@ class ProcessExplainerJob( AgenticJobBase ):
                 self._set_stage( runs.CANCELLED, "cancelled during the drawing" )
                 return f"The explainer preview was cancelled during the drawing. Run {run_id} keeps the checks; no preview was made."
             self._write_charts( scenes, made[ "times" ] )
-            title_seconds = required_non_negative_float( TITLE_KEY ) if scenes.get( "title_card" ) else 0.0
+            title_seconds = required_non_negative_float( TITLE_KEY ) if scenes.get( "title_card" ) and not read_opening( scenes ) else 0.0   # an opening is in the times
             closing       = required_non_negative_float( CLOSING_KEY ) if scenes.get( "closing_card" ) else 0.0
             seconds       = round( title_seconds + made[ "times" ][ -1 ][ "end" ] + closing, 2 )
             self._set_stage( runs.READY, times=made[ "times" ], title_seconds=title_seconds, seconds=seconds, narrator=narrator )

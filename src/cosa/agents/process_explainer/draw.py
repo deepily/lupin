@@ -26,7 +26,7 @@ CLOUD_SIZE   = ( 100, 60 )                                              # the cl
 CLOUD        = "M24,58 C8,58 1,47 5,35 C7,25 16,21 25,23 C27,11 40,3 52,8 C60,2 76,3 81,15 C93,13 99,26 96,37 C99,49 93,58 80,57 Z"
 
 
-def draw( scenes, times, t ):
+def draw( scenes, times, t, opening=None ):
     """
     Draw the chart at one moment.
 
@@ -35,10 +35,12 @@ def draw( scenes, times, t ):
         - times has one entry per scene, in order: its `start` and `end` in seconds, and `lines`, the `start` and
           `end` of each of its lines of narration
         - t is a moment in seconds; before the first scene the chart is as it starts, and after the last as it ends
+        - opening is None, or the screens before the first scene in order, each { end, heading, lines }
 
     Ensures:
         - returns an SVG of 1920 by 1080 pixels that holds its own font, with the bottom 216 clear for the captions
         - the moment one scene ends and the next starts belongs to the next one
+        - before an opening screen's end the picture is that screen and no chart
         - from the end of a scene's last line, its key point fades in: over the dimmed chart, or on a page of its own
         - a still and a trace show their own elements throughout; a build and a morph start from what was on show
         - an element lights up while a line that names it is spoken, and a trace lights its route one by one
@@ -48,6 +50,8 @@ def draw( scenes, times, t ):
         - ScriptError as lay_out raises it, for a fault in any scene, whatever the moment
     """
     style   = cu.get_file_as_json( cu.get_project_root() + STYLE_FILE )
+    for screen in opening or []:
+        if t < screen[ "end" ]: return _draw_screen( scenes, screen, style )
     laid    = _lay_out_once( json.dumps( scenes ), json.dumps( style ) )
     number  = max( ( number for number, time in enumerate( times ) if time[ "start" ] <= t ), default=0 )
     scene   = scenes[ "scenes" ][ number ]
@@ -410,12 +414,13 @@ def _aim_camera( scene, laid, frame, style ):
     return ( min( max( left, whole[ 0 ] ), whole[ 0 ] + whole[ 2 ] - width ), min( max( top, whole[ 1 ] ), whole[ 1 ] + whole[ 3 ] - height ), width, height )
 
 
-def _open_svg( scenes, style, view ):
+def _open_svg( scenes, style, view, extra=() ):
     """
     Write the start of the SVG: its size, its font and its background.
 
     Requires:
         - view is the part of the drawing the picture shows now, as ( left, top, width, height )
+        - extra holds further texts the picture draws
 
     Ensures:
         - the font holds every character the scene file can draw, so every moment of one video carries the same one
@@ -428,7 +433,7 @@ def _open_svg( scenes, style, view ):
     font   = style[ "font" ]
     points  = [ scene[ "key_point" ] for scene in scenes[ "scenes" ] if "key_point" in scene ]
     for point in points: measure_text( point, style[ "key_point" ][ "size" ], font[ "file" ] )   # a letter the font lacks stops the first frame
-    labels += points
+    labels += [ *points, *extra ]
     corner = f' x="{_number( view[ 0 ] )}" y="{_number( view[ 1 ] )}"' if view[ :2 ] != ( 0, 0 ) else ""
     data   = embed_font( "".join( sorted( set( "".join( labels ) + NOTE ) ) ), font[ "file" ] )
     return [
@@ -437,6 +442,52 @@ def _open_svg( scenes, style, view ):
         f"<style>@font-face{{font-family:'{font[ 'family' ]}';src:url({data}) format('truetype')}}</style>",
         f'<rect{corner} width="{_number( view[ 2 ] )}" height="{_number( view[ 3 ] )}" fill="{style[ "background" ]}"/>',
     ]
+
+
+def _fit_text( text, size, width, style ):
+    """
+    Wrap a text in as few lines as fit a width, at a smaller size when one word is wider.
+
+    Requires:
+        - text holds at least one word
+
+    Ensures:
+        - returns ( size, lines )
+
+    Raises:
+        - ScriptError for a letter the charts' font does not have
+    """
+    font  = style[ "font" ][ "file" ]
+    lines = wrap_label( text, size, width, font )
+    if lines is None:
+        size  = size * 0.99 * width / max( measure_text( word, size, font ) for word in text.split() )
+        lines = wrap_label( text, size, width, font )
+    return size, lines
+
+
+def _draw_screen( scenes, screen, style ):
+    """
+    Draw an opening screen: a heading and its lines, centred above the captions' space.
+
+    Requires:
+        - screen has a heading and lines of text
+
+    Ensures:
+        - returns a whole SVG of the frame
+
+    Raises:
+        - ScriptError for a letter the charts' font does not have
+    """
+    look   = style[ "opening" ]
+    blocks = [ _fit_text( screen[ "heading" ], look[ "heading_size" ], look[ "width" ], style ) ]
+    blocks += [ _fit_text( line, look[ "line_size" ], look[ "width" ], style ) for line in screen[ "lines" ] ]
+    tall   = [ len( lines ) * size * style[ "font" ][ "line_height" ] for size, lines in blocks ]
+    top    = ( HEIGHT - CAPTION_HEIGHT - sum( tall ) - look[ "gap" ] * ( len( blocks ) - 1 ) ) / 2
+    parts  = []
+    for ( size, lines ), height in zip( blocks, tall ):
+        parts.append( _write( lines, ( WIDTH / 2, top + height / 2 ), { "size": size, "text": look[ "text" ] }, style ) )
+        top += height + look[ "gap" ]
+    return "\n".join( [ *_open_svg( scenes, style, ( 0, 0, WIDTH, HEIGHT ), [ screen[ "heading" ], *screen[ "lines" ] ] ), *parts, "</svg>" ] )
 
 
 def _draw_key_point( scene, time, view, t, style ):
@@ -454,12 +505,8 @@ def _draw_key_point( scene, time, view, t, style ):
     """
     end = time[ "lines" ][ -1 ][ "end" ]
     if "key_point" not in scene or t <= end: return []
-    look, font = style[ "key_point" ], style[ "font" ][ "file" ]
-    size       = look[ "size" ]
-    lines      = wrap_label( scene[ "key_point" ], size, look[ "width" ], font )
-    if lines is None:
-        size  = size * 0.99 * look[ "width" ] / max( measure_text( word, size, font ) for word in scene[ "key_point" ].split() )
-        lines = wrap_label( scene[ "key_point" ], size, look[ "width" ], font )
+    look        = style[ "key_point" ]
+    size, lines = _fit_text( scene[ "key_point" ], look[ "size" ], look[ "width" ], style )
     cover = 1 if scene.get( "key_point_page", False ) else look[ "dim" ]
     return [ f'<g data-key-point="" opacity="{_number( _progress( t, end, style[ "seconds" ][ "fade" ] ) )}" transform="translate({_number( view[ 0 ] )} {_number( view[ 1 ] )}) scale({_number( view[ 2 ] / WIDTH )})">'
              f'<rect width="{WIDTH}" height="{HEIGHT}" fill="{style[ "background" ]}" opacity="{_number( cover )}"/>'
