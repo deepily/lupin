@@ -8,6 +8,7 @@ the same person.
 import json
 
 from cosa.agents.demo_narration import video_folder as folders
+from cosa.utils.jsonl_file import append_jsonl
 
 RECORD_NAME = "typed-sentences.jsonl"
 
@@ -26,11 +27,8 @@ def record_typed( entries, project_root=None ):
     Raises:
         - OSError when the record cannot be written
     """
-    if not entries: return
-    root = folders.demo_root( project_root )
-    root.mkdir( parents=True, exist_ok=True )
-    with open( root / RECORD_NAME, "a", encoding="utf-8" ) as f:
-        f.write( "".join( json.dumps( { "text": text, "by": person } ) + "\n" for text, person in entries ) )
+    record = folders.demo_root( project_root ) / RECORD_NAME
+    for text, person in entries: append_jsonl( str( record ), { "text": text, "by": person } )
 
 
 def read_typed( project_root=None ):
