@@ -16,6 +16,7 @@ Nothing is spoken until Rick clicks Narrate in the preview viewer. A preview buy
 ## Rules for every path
 
 - **Write in the main checkout.** The explainer and its scene file belong to a repo. Write them in that repo's main checkout, never in a worktree. The server cannot see a worktree, and `request_job` refuses a file in one.
+- **Never write `written_by` or `key_point_by`.** They mark words Rick typed in the viewer, and only the server writes them. When you change such a sentence or key point, remove its mark.
 - **Never change the explainer.** Read it. If a sentence in it is wrong or unclear, tell Rick and stop there.
 - **Every quote is exact.** Each scene's `quote` must be in the explainer, character for character. The check refuses a wrapped line or a curly quote mark.
 - **Every line must be in the explainer.** A line may reword or shorten it, or point at the chart. It may not add a fact, a number, a name, a cause or an order the explainer does not give.
