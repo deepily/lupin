@@ -21,7 +21,7 @@ import cosa.utils.util as cu
 from cosa.agents.demo_narration import gallery
 from cosa.agents.podcast_generator.tts_client import TTSSegmentResult
 from cosa.agents.process_explainer import record as mod
-from cosa.agents.process_explainer.draw import draw
+from cosa.agents.process_explainer.draw import draw, split_font
 from cosa.agents.process_explainer.layout import CAPTION_HEIGHT, HEIGHT, WIDTH
 from cosa.agents.process_explainer.scenes import MAX_LINE_LENGTH
 from cosa.agents.process_explainer.style import STYLE_FILE
@@ -643,14 +643,32 @@ def test_nothing_changed_draws_nothing( tmp_path ):
     assert kept( tmp_path ) == { "frames": 60, "drawn": 0 } and prints_of( tmp_path / mod.DRAWN_NAME ) == before
 
 
+def faced( text, font="x" ): return f"<svg>\n<style>@font-face{{{font}}}</style>\n{text}</svg>"
+
+
 def test_a_piece_is_named_by_the_tools_the_drawings_and_their_number():
-    names = [ mod._name_piece( "tools", [ "a", "b" ] ), mod._name_piece( "other", [ "a", "b" ] ), mod._name_piece( "tools", [ "a", "c" ] ), mod._name_piece( "tools", [ "a", "b", "b" ] ) ]
-    assert len( set( names ) ) == 4 and names[ 0 ] == mod._name_piece( "tools", [ "a", "b" ] )
+    a, b, c = faced( "a" ), faced( "b" ), faced( "c" )
+    names   = [ mod._name_piece( "tools", [ a, b ] ), mod._name_piece( "other", [ a, b ] ), mod._name_piece( "tools", [ a, c ] ), mod._name_piece( "tools", [ a, b, b ] ) ]
+    assert len( set( names ) ) == 4 and names[ 0 ] == mod._name_piece( "tools", [ faced( "a", "y" ), faced( "b", "y" ) ] )
+
+
+def test_a_new_letter_in_one_scene_leaves_the_other_pieces_and_draws_the_same_frames( tmp_path ):
+    changed = { **CHART, "scenes": [ *CHART[ "scenes" ][ :2 ], { **CHART[ "scenes" ][ 2 ], "key_point": "Quiz: 98% Éxact & Zyg?" } ] }
+    times   = [ *TIMES[ :2 ], { **TIMES[ 2 ], "end": TIMES[ 2 ][ "end" ] + 1.0 } ]
+    fonts   = [ split_font( draw( data, times, 0.0 ) )[ 0 ] for data in ( CHART, changed ) ]
+    assert fonts[ 0 ] != fonts[ 1 ]   # the font in the first scene's drawings did change
+    kept( tmp_path / "part", times=times )
+    before = set( names_of( tmp_path / "part" ) )
+    part   = kept( tmp_path / "part", changed, times )
+    full   = kept( tmp_path / "full", changed, times )
+    assert len( before & set( names_of( tmp_path / "part" ) ) ) == 2 and 0 < part[ "drawn" ] < full[ "drawn" ]
+    assert prints_of( tmp_path / "part" / mod.DRAWN_NAME ) == prints_of( tmp_path / "full" / mod.DRAWN_NAME )
 
 
 def test_the_tools_name_the_browser_ffmpeg_and_its_settings( monkeypatch ):
     told = json.loads( mod._read_tools( FakePage() ) )
-    assert told[ 0 ] == "1" and told[ 1 ].startswith( "ffmpeg version" ) and told[ 2 ] == mod.ENCODE and told[ 3: ] == [ mod.SHOW_SVG, WIDTH, HEIGHT ]
+    assert told[ 0 ] == "1" and told[ 1 ].startswith( "ffmpeg version" ) and told[ 2 ] == mod.ENCODE and told[ 3:6 ] == [ mod.SHOW_SVG, WIDTH, HEIGHT ]
+    assert len( told[ 6 ] ) == 64 and told[ 7 ] == mod.FONT_CUTTER
     monkeypatch.setenv( "PATH", "/nowhere" )
     with pytest.raises( compose.ComposeError, match="^ffmpeg did not start: " ): mod._read_tools( FakePage() )
 

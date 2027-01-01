@@ -20,11 +20,14 @@ import time
 from pathlib import Path
 
 import psutil
+from fontTools import version as FONT_CUTTER
 from playwright.sync_api import sync_playwright
 
+import cosa.utils.util as cu
 from cosa.agents.demo_narration.video_folder import NARRATED_NAME
-from cosa.agents.process_explainer.draw import draw
+from cosa.agents.process_explainer.draw import draw, split_font
 from cosa.agents.process_explainer.layout import HEIGHT, WIDTH
+from cosa.agents.process_explainer.style import STYLE_FILE
 from cosa.utils.command_runner import RUN_TIMEOUT
 from lupin_mcp.demo_video.compose import FRAME_RATE, ComposeError
 
@@ -255,7 +258,7 @@ def _read_tools( page ):
 
     Ensures:
         - returns one string holding the browser's version, what ffmpeg says of itself, its settings, how a drawing
-          is shown and the frame's size
+          is shown, the frame's size, a hash of the charts' font file and the version of what cuts it down
 
     Raises:
         - ComposeError when ffmpeg does not answer
@@ -264,7 +267,9 @@ def _read_tools( page ):
         ffmpeg = subprocess.run( [ "ffmpeg", "-version" ], capture_output=True, text=True, timeout=FRAME_SECONDS, check=True ).stdout
     except ( OSError, subprocess.SubprocessError ) as error:
         raise ComposeError( f"ffmpeg did not start: {error}" ) from error
-    return json.dumps( [ page.context.browser.version, ffmpeg, ENCODE, SHOW_SVG, WIDTH, HEIGHT ] )
+    font = cu.get_file_as_json( cu.get_project_root() + STYLE_FILE )[ "font" ][ "file" ]
+    face = hashlib.sha256( Path( cu.get_project_root() + font ).read_bytes() ).hexdigest()
+    return json.dumps( [ page.context.browser.version, ffmpeg, ENCODE, SHOW_SVG, WIDTH, HEIGHT, face, FONT_CUTTER ] )
 
 
 def _name_piece( tools, drawings ):
@@ -276,9 +281,11 @@ def _name_piece( tools, drawings ):
 
     Ensures:
         - returns 64 hex digits; any other tool, setting, drawing or number of frames gives another name
+        - the font inside a drawing is left out: it holds the characters of the whole file, so one new letter anywhere
+          would rename every piece, and the tools already name the font file it is cut from
     """
     name = hashlib.sha256( tools.encode() )
-    for svg in drawings: name.update( b"\0" + hashlib.sha256( svg.encode() ).digest() )
+    for svg in drawings: name.update( b"\0" + hashlib.sha256( split_font( svg )[ 1 ].encode() ).digest() )
     return name.hexdigest()
 
 
