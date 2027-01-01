@@ -2,7 +2,7 @@
 capability: reuse-build-runner
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - scripts.lib.reuse_build_runner.Runner@2b967c5bd8
+  - scripts.lib.reuse_build_runner.Runner@aaddddd806
   - scripts.lib.reuse_build_runner.load_list@edee0ccfbf
   - scripts.lib.reuse_build_runner.main@459c917c52
   - scripts.lib.reuse_build_runner.Stop@e72407e738

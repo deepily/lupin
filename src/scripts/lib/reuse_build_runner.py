@@ -28,6 +28,7 @@ import subprocess
 import sys
 import time
 
+from cosa.utils.polling import poll_until
 from lupin_mcp.reuse_harness import unit_start
 
 # The places harness-run of lupin-vm.sh names; a test holds these equal to the shell's.
@@ -165,14 +166,19 @@ class Runner:
         Raises:
             - Stop when systemd cannot be asked several times in a row, or the unit outlives limit_seconds
         """
-        unknown, began = 0, self.now()
-        while True:
+        unknown = 0
+
+        def over():
+            """Answer True once the unit has ended, counting the answers that say nothing."""
+            nonlocal unknown
             state = self.command( [ "systemctl", "--user", "is-active", f"{unit_start.RUN_PREFIX}{run_id}" ], check=False )
-            if state in unit_start.OVER: return
+            if state in unit_start.OVER: return True
             unknown = 0 if state in RUNNING else unknown + 1
             if unknown >= UNKNOWN_LIMIT: raise Stop( f"the state of {run_id} could not be read: {state!r}" )
-            if ( self.now() - began ).total_seconds() > limit_seconds: raise Stop( f"{run_id} is still running past its stop timer" )
-            self.sleep( POLL_SECONDS )
+            return False
+
+        if poll_until( over, limit_seconds, POLL_SECONDS, sleep=self.sleep, clock=lambda: self.now().timestamp() ) is None:
+            raise Stop( f"{run_id} is still running past its stop timer" )
 
     def ended_well( self, run_id ):
         """
