@@ -333,6 +333,20 @@ def test_explainer_preview_plays_a_scene_from_the_unsent_changes( page, server )
     expect( page.get_by_test_id( "explainer-video" ) ).to_be_visible()
 
 
+def test_explainer_preview_lists_open_doubts_and_ticks_one_for_the_document( page, server ):
+    view = _view()
+    view[ "scenes" ][ 0 ][ "lines" ][ 0 ].update( written_by="rick@example.com", result="refused", fault="adds", reason="Not there.", acceptance=None, accepted=False )
+    server.views   = [ view ]
+    server.answers = [ ( 200, { "job_id": None, "status": "notes_sent", "queue_position": None } ) ]
+    page.reload( wait_until="networkidle" )
+    expect( page.get_by_test_id( "explainer-doubts" ) ).to_contain_text( "Scene 1:" )
+    _tab( page, "a-tap" ).click()
+    page.get_by_label( "Add to the document" ).check()
+    page.get_by_test_id( "explainer-submit" ).click()
+    page.wait_for_timeout( 500 )
+    assert server.submits[ 0 ][ "add_to_document" ] == [ { "scene": "a-tap", "box": 1 } ]
+
+
 def test_explainer_preview_shows_each_refusal_beside_its_box( page, server ):
     too_long = "This sentence is 150 characters long, and the most is 140."
     server.answers = [ ( 422, { "detail": { "code": "words_refused", "message": "Some words could not be saved. The reason is beside each box; nothing was changed.",
