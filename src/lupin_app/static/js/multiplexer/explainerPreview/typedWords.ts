@@ -16,7 +16,7 @@ export const TYPED_VERSION = 1;
 export const typedKey = ( runId: string ): string => `explainer_typed:${runId}`;
 
 /** The two kinds of field the viewer keeps. */
-export type FieldKind = "box" | "note";
+export type FieldKind = "box" | "note" | "speaker";
 
 /** One field's unsent words: what it held when typed over, and what was typed. */
 export interface Typed {
@@ -41,17 +41,17 @@ interface Held {
 /** The handle {@link createTypedWords} returns. */
 export interface TypedWords {
   open    : ( runId: string, answers: string | null ) => void;
-  remember: ( kind: FieldKind, field: HTMLTextAreaElement ) => void;
-  restore : ( kind: FieldKind, field: HTMLTextAreaElement ) => void;
-  sweep   : ( kind: FieldKind, fields: HTMLTextAreaElement[] ) => void;
+  remember: ( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement ) => void;
+  restore : ( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement ) => void;
+  sweep   : ( kind: FieldKind, fields: Array<HTMLTextAreaElement | HTMLSelectElement> ) => void;
   offers  : () => Offer[];
-  accept  : ( offer: Offer, field: HTMLTextAreaElement ) => void;
+  accept  : ( offer: Offer, field: HTMLTextAreaElement | HTMLSelectElement ) => void;
   discard : ( offer: Offer ) => void;
   forget  : ( kind: FieldKind ) => void;
 }
 
 /** A field's name among a run's fields: a box by scene and number, a note by scene. */
-const nameOf = ( kind: FieldKind, field: HTMLTextAreaElement ): string => `${kind}/${field.dataset.scene}/${field.dataset.number}`;
+const nameOf = ( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement ): string => `${kind}/${field.dataset.scene}/${field.dataset.number}`;
 
 /** An offer's field, named as nameOf names it. */
 const nameOfOffer = ( offer: Offer ): string => `${offer.kind}/${offer.scene}/${offer.number}`;
@@ -99,14 +99,14 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
     }
   }
 
-  function remember( kind: FieldKind, field: HTMLTextAreaElement ): void {
+  function remember( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement ): void {
     const name = nameOf( kind, field );
     if ( field.value === field.dataset.saved ) delete held.live[ name ];
     else held.live[ name ] = { saved: field.dataset.saved as string, typed: field.value };
     write();
   }
 
-  function restore( kind: FieldKind, field: HTMLTextAreaElement ): void {
+  function restore( kind: FieldKind, field: HTMLTextAreaElement | HTMLSelectElement ): void {
     const name = nameOf( kind, field );
     const kept = held.live[ name ];
     if ( kept === undefined ) return;
@@ -119,7 +119,7 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
     write();
   }
 
-  function sweep( kind: FieldKind, fields: HTMLTextAreaElement[] ): void {
+  function sweep( kind: FieldKind, fields: Array<HTMLTextAreaElement | HTMLSelectElement> ): void {
     const there = new Set( fields.map( ( field ) => nameOf( kind, field ) ) );
     for ( const [ name, kept ] of Object.entries( held.live ) ) {
       if ( !name.startsWith( `${kind}/` ) || there.has( name ) ) continue;
@@ -136,7 +136,7 @@ export function createTypedWords( store: Pick<StorageService, "getJSON" | "setJS
     write();
   }
 
-  function accept( offer: Offer, field: HTMLTextAreaElement ): void {
+  function accept( offer: Offer, field: HTMLTextAreaElement | HTMLSelectElement ): void {
     if ( field.value !== field.dataset.saved ) offerUp( nameOf( offer.kind, field ), field.value );
     field.value = offer.typed;
     remember( offer.kind, field );
