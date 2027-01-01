@@ -64,7 +64,7 @@ SETTINGS = { "pause": None, "key_point": "", "key_point_page": False }   # a sce
 
 
 def _line( number, text, start, **over ):
-    return { "number": number, "text": text, "speaker": "Mr. Radio", "on": [], "result": "pass", "fault": None, "reason": "ok", "acceptance": None, "accepted": False,
+    return { "number": number, "text": text, "speaker": "Mr. Radio", "written_by": None, "on": [], "result": "pass", "fault": None, "reason": "ok", "acceptance": None, "accepted": False,
              "rests_on": f"r{number}", "start": start, "end": start + 2, "narrated_start": None, "narrated_end": None, **over }
 
 
@@ -286,6 +286,23 @@ def test_explainer_preview_holds_submit_back_for_a_half_typed_pause( page, serve
     expect( page.get_by_test_id( "explainer-message" ) ).to_contain_text( "The pause of the scene a-tap is not a number" )
     expect( pause ).to_be_visible()           # its tab is chosen again
     assert server.submits == []
+
+
+def test_explainer_preview_offers_keep_mine_for_a_doubt_about_a_typed_key_point( page, server ):
+    check = { "number": 3, "written_by": "rick@example.com", "result": "refused", "fault": "adds", "reason": "The page does not say it.",
+              "acceptance": None, "accepted": False, "rests_on": "k1" }
+    view = _view()
+    view[ "scenes" ][ 0 ].update( key_point="Ask, then wait.", key_point_check=check )
+    server.views = [ view ]
+    page.reload( wait_until="networkidle" )
+    _tab( page, "a-tap" ).click()
+    keep = page.get_by_test_id( "explainer-key-check" ).get_by_test_id( "explainer-accept" )
+    expect( keep ).to_have_text( "Keep mine" )
+    expect( page.get_by_test_id( "explainer-key-check" ) ).to_contain_text( "The checker doubts your words" )
+    keep.click()
+    expect( page.get_by_test_id( "explainer-title" ) ).to_be_visible()
+    page.wait_for_timeout( 500 )
+    assert server.accepts == [ { "scene": "a-tap", "line": 3, "rests_on": "k1", "fault": "adds", "reason": "The page does not say it." } ]
 
 
 def test_explainer_preview_shows_each_refusal_beside_its_box( page, server ):

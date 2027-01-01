@@ -33,7 +33,7 @@ test( "the page calls the explainer doors, written out", () => {
 } );
 
 function line( over: Partial<LineView> = {} ): LineView {
-  return { number: 1, text: "The phone asks the server to wait.", on: [], result: "pass", fault: null, reason: "ok", acceptance: null, accepted: false,
+  return { number: 1, text: "The phone asks the server to wait.", on: [], result: "pass", fault: null, reason: "ok", acceptance: null, accepted: false, written_by: null,
            rests_on: "r1", start: 4, end: 6, narrated_start: null, narrated_end: null, ...over };
 }
 
@@ -1593,4 +1593,49 @@ test( "saved settings are forgotten, so a later change by someone else brings no
   set( "page", "page" );
   await page.submit();
   assert.deepEqual( [ backend.length, offered(), setting( "pause" ).value, setting( "point" ).value ], [ 0, [], "9", "Theirs." ] );
+} );
+
+// ---- the judge only advises on words a person typed, and it checks key points too
+
+const checked = ( over: Partial<LineView> = {} ) => {
+  const { number, written_by, result, fault, reason, acceptance, rests_on, accepted } = line( { number: 2, result: "refused", fault: "adds", reason: "Not there.", rests_on: "k1", ...over } );
+  return { number, written_by, result, fault, reason, acceptance, rests_on, accepted };
+};
+const keyed = ( over: Partial<LineView> = {} ): RunView => settled( { key_point: "Wait.", key_point_check: checked( over ) } );
+const keyButtons = (): HTMLButtonElement[] => Array.from( document.querySelectorAll<HTMLButtonElement>( "[data-testid='explainer-key-check'] [data-testid='explainer-accept']" ) );
+
+test( "a doubt about words a person typed offers Keep mine, and Claude's keep Accept this sentence", async () => {
+  const at = ( iso: string ): string => iso;
+  assert.equal( verdictText( line( { result: "refused", fault: "adds", reason: "Not there.", written_by: "r@x" } ), at ),
+                "The checker doubts your words: it says something the explainer does not say. Not there." );
+  assert.equal( verdictText( line( { result: "could not check", reason: null, written_by: "r@x" } ), at ), "The checker could not check your words." );
+  open( fakeApi( runView( { scenes: [ { name: "s", quote: "q", ...SETTINGS, lines: [
+    line( { result: "refused", fault: "adds", written_by: "r@x" } ), line( { number: 2, result: "refused", fault: "adds" } ) ] } ] } ) ).api, fakeWindow().win );
+  await flush();
+  assert.deepEqual( all( "explainer-accept" ).map( ( one ) => one.textContent ), [ "Keep mine", "Accept this sentence" ] );
+  assert.deepEqual( all( "explainer-verdict" ).map( ( one ) => one.dataset.result ), [ "doubt", "refused" ] );
+} );
+
+test( "a doubted key point says so under the key point, marks the tab, and Keep mine records it through the Accept door", async () => {
+  const net = fakeApi( keyed( { written_by: "r@x" } ), {}, keyed( { written_by: "r@x", accepted: true, acceptance: { by: "r@x", at: "T", rests_on: "k1", fault: "adds" } } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( tabs()[ 0 ]!.dataset.refused, "true" );
+  assert.equal( keyButtons()[ 0 ]!.textContent, "Keep mine" );
+  keyButtons()[ 0 ]!.click();
+  await flush();
+  assert.deepEqual( net.calls[ 1 ], { method: "POST", path: `${ACCEPT_URL}?id=${RUN}`, body: { scene: "s", line: 2, rests_on: "k1", fault: "adds", reason: "Not there." } } );
+  assert.deepEqual( [ keyButtons().length, tabs()[ 0 ]!.dataset.refused ], [ 0, "false" ] );
+  assert.match( all( "explainer-key-check" )[ 0 ]!.textContent ?? "", /Accepted by r@x/ );
+} );
+
+test( "a key point of Claude's that passed shows a tick and no button, and unsent words turn Keep mine off", async () => {
+  open( fakeApi( keyed( { result: "pass", fault: null } ) ).api, fakeWindow().win );
+  await flush();
+  assert.deepEqual( [ keyButtons().length, all( "explainer-verdict" )[ 1 ]!.dataset.result ], [ 0, "pass" ] );
+  buildPage();
+  open( fakeApi( keyed( { written_by: "r@x" } ) ).api, fakeWindow().win );
+  await flush();
+  set( "point", "Changed." );
+  assert.equal( keyButtons()[ 0 ]!.disabled, true );
 } );

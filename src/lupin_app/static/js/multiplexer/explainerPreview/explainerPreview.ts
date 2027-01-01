@@ -9,8 +9,9 @@
  * and removed. A removed one leaves an Undo in its place until Submit. Each scene has its pause, its key point and where the key
  * point shows. A pause box the browser cannot read holds Submit back, because it would read as empty. Submit sends every scene's sentences, speakers and note at once. With no
  * note the server queues a new preview run; with one, it saves the words and the notes for Claude. While a run is working, the page asks for the run's state every three seconds. A refusal is shown
- * beside the box or the sentence it is about. Beside a sentence the judge refused or could not check, Accept records
- * the signed-in admin's own acceptance of exactly what the page shows.
+ * beside the box or the sentence it is about. The judge may refuse a sentence or key point, or fail to check it. A button beside it
+ * then records the signed-in admin's own acceptance of exactly what the page shows. On words a person typed, the judge only advises: the
+ * button reads Keep mine.
  *
  * What is typed and not sent is kept in this browser, and comes back after a refusal, a new preview or a reload.
  *
@@ -92,11 +93,16 @@ export interface LineView {
   acceptance : Acceptance | null;
   accepted   : boolean;
   rests_on   : string | null;
+  /** Who typed these words in the viewer, or null for Claude's. */
+  written_by : string | null;
   start      : number | null;
   end        : number | null;
   narrated_start : number | null;
   narrated_end   : number | null;
 }
+
+/** What the page shows of one judged thing: a sentence or a key point. */
+export type Judged = Pick<LineView, "number" | "written_by" | "result" | "fault" | "reason" | "acceptance" | "rests_on" | "accepted">;
 
 /** One scene of the view. */
 export interface SceneView {
@@ -105,6 +111,8 @@ export interface SceneView {
   pause          : number | null;
   key_point      : string;
   key_point_page : boolean;
+  /** The key point's own check, or null with no key point. */
+  key_point_check? : Judged | null;
   lines : LineView[];
 }
 
@@ -244,17 +252,20 @@ export function notesText( view: RunView ): string {
  *
  * Ensures:
  *   - an acceptance that counts names its person and time
+ *   - on words a person typed, a refusal or a failed check is said as a doubt
  *   - a refusal names the fault in words and gives the judge's reason
  *   - "could not check" says so, with any reason
  *   - a pass says so, and a line with no current check gets ""
  */
-export function verdictText( line: LineView, formatTime: ( iso: string ) => string ): string {
+export function verdictText( line: Judged, formatTime: ( iso: string ) => string ): string {
   if ( line.accepted && line.acceptance ) return `Accepted by ${line.acceptance.by} at ${formatTime( line.acceptance.at )}.`;
   if ( line.result === "refused" ) {
     const fault = line.fault ?? "";
-    return `The judge refused this sentence: ${ownLookup( FAULT_WORDS, fault, fault )}. ${line.reason ?? ""}`.trim();
+    const opens = line.written_by ? "The checker doubts your words" : "The judge refused this sentence";
+    return `${opens}: ${ownLookup( FAULT_WORDS, fault, fault )}. ${line.reason ?? ""}`.trim();
   }
-  if ( line.result === "could not check" ) return `The judge could not check this sentence.${line.reason ? ` ${line.reason}` : ""}`;
+  const unchecked = line.written_by ? "The checker could not check your words." : "The judge could not check this sentence.";
+  if ( line.result === "could not check" ) return `${unchecked}${line.reason ? ` ${line.reason}` : ""}`;
   return line.result === "pass" ? "Passed the checks." : "";
 }
 
@@ -263,7 +274,7 @@ export function verdictText( line: LineView, formatTime: ( iso: string ) => stri
  *
  * It is offered when the judge refused the line or could not check it, and no acceptance counts for it.
  */
-export function canAccept( line: LineView ): boolean {
+export function canAccept( line: Judged ): boolean {
   return ( line.result === "refused" || line.result === "could not check" ) && !line.accepted;
 }
 
@@ -485,7 +496,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       const fields  = [ ...words(), ...noteBoxes() ].filter( ( box ) => box.dataset.scene === panel.dataset.scene );
       const offered = typed.offers().some( ( one ) => one.scene === panel.dataset.scene );
       const unsent  = offered || panel.dataset.rearranged === "true" || fields.some( ( box ) => box.value !== box.dataset.saved );
-      const refused = panel.querySelector( "[data-refused], [data-testid='explainer-box-refusal']:not([hidden])" ) !== null;
+      const doubted = doc.querySelector( `[data-testid='explainer-key-check'][data-scene='${panel.dataset.scene}'] [data-testid='explainer-accept']` ) !== null;
+      const refused = doubted || panel.querySelector( "[data-refused], [data-testid='explainer-box-refusal']:not([hidden])" ) !== null;
       tabs.mark( panel.dataset.scene as string, { unsent, refused } );
     } );
   };
@@ -507,7 +519,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     return made;
   }
 
-  async function accept( scene: SceneView, line: LineView, refusalEl: HTMLElement ): Promise<void> {
+  async function accept( scene: SceneView, line: Judged, refusalEl: HTMLElement ): Promise<void> {
     posting = true;
     enable();
     try {
@@ -520,6 +532,25 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       refusalEl.hidden      = false;
       enable();
     }
+  }
+
+  // The check of one sentence or key point: what it says, its button when one is offered, and a place for a refused press.
+  function judged( scene: SceneView, one: Judged ): HTMLElement[] {
+    const verdict          = element( "p", "explainer-verdict", verdictText( one, deps.formatTime ) );
+    verdict.className      = "explainer-verdict";
+    verdict.dataset.result = one.accepted ? "accepted" : canAccept( one ) && one.written_by ? "doubt" : one.result ?? "none";
+    verdict.title          = verdict.textContent as string;
+    const refusal          = element( "p", "explainer-box-refusal", "" );
+    refusal.className      = "error-message shown-by-hidden explainer-box-refusal";
+    refusal.setAttribute( "role", "alert" );
+    refusal.hidden         = true;
+    if ( !canAccept( one ) ) return [ verdict, refusal ];
+    const button     = element( "button", "explainer-accept", one.written_by ? "Keep mine" : "Accept this sentence" );
+    button.type      = "button";
+    button.className = "btn btn-secondary";
+    button.title     = "Record that you accept these words as they are, under your own name";
+    button.addEventListener( "click", () => { void accept( scene, one, refusal ); } );
+    return [ verdict, button, refusal ];
   }
 
   // One offer, with "Put it back" when its field is there.
@@ -615,14 +646,6 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       video.currentTime = spanOf( line, playing ).start as number;
       Promise.resolve( video.play() ).catch( () => { /* the person can press play on the video */ } );
     } );
-    const verdict     = element( "p", "explainer-verdict", verdictText( line, deps.formatTime ) );
-    verdict.className      = "explainer-verdict";
-    verdict.dataset.result = line.accepted ? "accepted" : line.result ?? "none";
-    verdict.title          = verdict.textContent as string;
-    const refusal     = element( "p", "explainer-box-refusal", "" );
-    refusal.className = "error-message shown-by-hidden explainer-box-refusal";
-    refusal.setAttribute( "role", "alert" );
-    refusal.hidden = true;
     row.append( play, box );
     if ( speakers.length > 1 ) {
       const copy  = scene.lines.filter( ( one ) => one.text === line.text && one.number < line.number ).length;
@@ -631,16 +654,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       voice.addEventListener( "change", () => { typed.remember( "speaker", voice ); enable(); } );
       row.append( voice );
     }
-    row.append( verdict );
-    if ( canAccept( line ) ) {
-      const button     = element( "button", "explainer-accept", "Accept this sentence" );
-      button.type      = "button";
-      button.className = "btn btn-secondary";
-      button.title     = "Record that you accept this sentence as it is, under your own name";
-      button.addEventListener( "click", () => { void accept( scene, line, refusal ); } );
-      row.append( button );
-    }
-    row.append( refusal );
+    row.append( ...judged( scene, line ) );
     if ( canAccept( line ) ) row.dataset.refused = "true";
     row.append( ...rowButtons( scene, row, speakers ) );
     return row;
@@ -827,7 +841,15 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       note.placeholder    = "Notes on this scene";
       note.setAttribute( "aria-label", `Notes on the scene ${scene.name}` );
       note.addEventListener( "input", () => { typed.remember( "note", note ); enable(); } );
-      place.append( settingsRow( view, scene ), note );
+      place.append( settingsRow( view, scene ) );
+      if ( scene.key_point_check ) {
+        const check         = element( "div", "explainer-key-check", "" );
+        check.className     = "explainer-key-check";
+        check.dataset.scene = scene.name;
+        check.append( ...judged( scene, scene.key_point_check ) );
+        place.append( check );
+      }
+      place.append( note );
       noteList.append( place );
       list.append( section );
     } );

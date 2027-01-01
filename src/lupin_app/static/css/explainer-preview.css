@@ -207,6 +207,22 @@
     font-size: 0.9rem;
 }
 
+/* A doubt about a person's own words is advice, not a refusal. */
+.explainer-verdict[data-result="doubt"] {
+    color: #8a6100;
+}
+
+.explainer-key-check {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+}
+
+.explainer-key-check .explainer-verdict {
+    flex: 1 1 0;
+}
+
 /* A pass is a tick. Its words stay in the text and the title, for a screen reader and a resting mouse. */
 .explainer-verdict[data-result="pass"] {
     flex-basis: 1.25rem;
