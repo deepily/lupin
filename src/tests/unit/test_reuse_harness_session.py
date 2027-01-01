@@ -485,7 +485,7 @@ def test_the_brief_names_a_plan_file_the_tree_holds():
 def test_the_lockfile_sentence_is_in_every_arms_brief_exactly_once_and_word_for_word():
     sentence = "Commit package-lock.json with your package.json: the client is installed from it alone, and without it the client does not build. "
     assert session.LOCKFILE_LINE == sentence
-    assert len( session.BRIEFS ) == 4
+    assert len( session.BRIEFS ) == 5
     for brief in session.BRIEFS.values(): assert brief.count( sentence ) == 1
     assert session.BRIEF.count( sentence ) == 1 and session.BRIEF_CORE.count( sentence ) == 1
 

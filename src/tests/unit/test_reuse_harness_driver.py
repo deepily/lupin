@@ -710,3 +710,15 @@ def test_a_dry_run_of_an_arm_with_a_crew_also_says_whether_a_crew_member_could_l
     answers = driver.dry_run( spec, ports )
     assert bool( calls ) is asked and answers.get( "crew_lookup" ) == ( told if asked else None )
     assert ( "crew_lookup" in answers ) is ( asked and told is not None )
+
+
+@pytest.mark.parametrize( "told", [ "yes", "no: its lookup answered although the arm denies it" ] )
+def test_a_dry_run_of_the_crew_arm_reports_its_crew_member_apart_from_a_lookup( repo, tmp_path, monkeypatch, told ):
+    monkeypatch.setattr( arms, "verify_arm", lambda *args : { surface : False for surface in arms.SURFACES } )
+    stub = StubSession()
+    stub.probe_crew = lambda config : told
+    ports = wire( repo, make_spec( repo ), stub, tmp_path )[ 0 ]
+    spec  = make_spec( repo )
+    spec[ "arm" ] = arms.ARM_CREW
+    answers = driver.dry_run( spec, ports )
+    assert answers[ "crew" ] == told and "crew_lookup" not in answers
