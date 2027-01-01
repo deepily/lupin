@@ -979,9 +979,23 @@ def test_move_to_free_time_refuses_a_row_without_one_daily_time( schedule ):
     with pytest.raises( ob.OnboardRefused, match="one cron entry" ): ob.move_to_free_time( { "job": "v", "schedule": schedule }, set() )
 
 
-def test_move_to_free_time_refuses_when_no_time_before_the_host_sleeps_is_free():
-    with pytest.raises( ob.OnboardRefused, match="before 23:00 is taken" ):
-        ob.move_to_free_time( { "job": "v", "schedule": [ { "cron": "47 22 * * *" } ] }, { ( 22, 47 ), ( 22, 57 ) } )
+EVERY_WAKING_MINUTE = { ( hour, minute ) for hour in range( 10, 23 ) for minute in range( 60 ) }
+
+
+@pytest.mark.parametrize( "cron, busy, moved", [
+    ( "47 22 * * *", { ( 22, 47 ), ( 22, 57 ) },                                   "0 10 * * *" ),      # the steps run out
+    ( "17 23 * * *", set(),                                                        "0 10 * * *" ),      # a template past the waking hours
+    ( "15 11 * * *", { ( h, m ) for h, m in EVERY_WAKING_MINUTE if m % 5 == 0 },   "1 10 * * *" ),      # every stepped time is taken
+] )
+def test_move_to_free_time_tries_every_waking_minute_once_the_steps_run_out( cron, busy, moved ):
+    row = { "job": "v", "schedule": [ { "cron": cron } ] }
+    ob.move_to_free_time( row, busy )
+    assert row[ "schedule" ] == [ { "cron": moved } ]
+
+
+def test_move_to_free_time_refuses_when_no_waking_minute_is_free():
+    with pytest.raises( ob.OnboardRefused, match="every minute from 10:00 to 23:00 is taken" ):
+        ob.move_to_free_time( { "job": "v", "schedule": [ { "cron": "47 22 * * *" } ] }, EVERY_WAKING_MINUTE )
 
 
 def test_the_vector_refresh_starts_at_a_time_no_other_row_fires_at( world ):
@@ -1009,7 +1023,8 @@ def test_an_hourly_row_at_the_next_candidate_is_stepped_over( world ):
 def test_onboarding_is_refused_and_writes_nothing_when_no_start_time_is_free( world ):
     lupin, _ = world
     _add_row( lupin, "* 10-22 * * *" )                                        # every minute: left out
-    for minute in range( 7, 60, 10 ): _add_row( lupin, f"{minute} 10-22 * * *" )
+    _add_row( lupin, "0-58 10-22 * * *" )
+    _add_row( lupin, "59 10-22 * * *" )
     before = _snapshot( lupin )
     rc, out = _onboard( lupin )
     assert rc == ob.EXIT_REFUSED and "is taken in" in out and _snapshot( lupin ) == before
@@ -1055,4 +1070,47 @@ def test_the_dry_run_and_the_host_dry_run_show_the_start_time_and_the_title( wor
     assert _onboard( lupin )[ 0 ] == ob.EXIT_OK
     rc, out = _host( lupin, demo, "--dry-run" )
     assert rc == ob.EXIT_OK, out
-    assert _lines( out, "start time: " ) == planned and _lines( out, "self-closing title: " ) == [ "[DEMO] reuse vector set is stale" ]
+    assert _lines( out, "start time: " ) == planned and _lines( out, "self-closing title: " ) == [ "[DEMO] reuse vector set is stale (listed)" ]
+
+
+def _set_title_line( lupin, change ):
+    """Rewrite the title list's line in the scratch INI as `change` says."""
+    ini   = lupin / ob.INI_REL
+    lines = ini.read_text().split( "\n" )
+    at    = ini_io.locate_key( str( ini ), ob.TITLES_KEY ).index
+    lines[ at:at + 1 ] = change( lines[ at ] )
+    ini.write_text( "\n".join( lines ) )
+
+
+@pytest.mark.parametrize( "change", [
+    lambda line: [ line, "    [Z] reuse vector set is stale" ],
+    lambda line: [ line, "", "# a comment", "\t, [Z] reuse vector set is stale" ],
+] )
+def test_a_title_list_on_two_lines_refuses_before_any_write( world, change ):
+    lupin, _ = world
+    _set_title_line( lupin, change )
+    before = _snapshot( lupin )
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_REFUSED and "continues on a second line" in out and _snapshot( lupin ) == before
+
+
+def test_a_title_key_defined_twice_refuses_before_any_write( world ):
+    lupin, _ = world
+    _set_title_line( lupin, lambda line: [ line, line ] )
+    before = _snapshot( lupin )
+    rc, out = _onboard( lupin )
+    assert rc == ob.EXIT_REFUSED and "is defined 2 times" in out and _snapshot( lupin ) == before
+
+
+@pytest.mark.parametrize( "change, said", [
+    ( lambda line: [ f"{ob.TITLES_KEY} =" ],                   "(NOT listed in" ),
+    ( lambda line: [ "" ],                                     "(NOT listed in" ),
+    ( lambda line: [ f"{ob.TITLES_KEY} =", "    [Z] stale" ],  "(not checked: " ),
+] )
+def test_the_host_dry_run_says_when_the_title_is_not_listed( world, change, said ):
+    lupin, demo = world
+    assert _onboard( lupin )[ 0 ] == ob.EXIT_OK
+    _set_title_line( lupin, change )
+    rc, out = _host( lupin, demo, "--dry-run" )
+    assert rc == ob.EXIT_OK, out
+    assert _lines( out, "self-closing title: " )[ 0 ].startswith( f"[DEMO] reuse vector set is stale {said}" )

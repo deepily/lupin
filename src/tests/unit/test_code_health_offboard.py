@@ -247,3 +247,31 @@ def test_offboard_keeps_a_title_another_repo_shares( world ):   # noqa: F811
     assert rc == ob.EXIT_OK and "self-closing title unchanged" in out
     assert _off( lupin )[ 0 ] == ob.EXIT_OK
     assert _titles( lupin ) == before
+
+
+def test_offboard_refuses_a_title_list_on_two_lines_and_writes_nothing( onboarded ):
+    lupin, demo, _ = onboarded
+    ini = lupin / ob.INI_REL
+    key = f"\n{ob.TITLES_KEY} ="
+    ini.write_text( ini.read_text().replace( key, f"{key}\n   " ) )
+    before = _snapshot( lupin )
+    rc, out = _off( lupin )
+    assert rc == ob.EXIT_REFUSED and "continues on a second line" in out and _snapshot( lupin ) == before
+    assert _hooks( demo ) == [ "pre-commit", "pre-push" ]
+
+
+def test_offboard_removes_a_title_when_nothing_else_of_the_repo_is_left( world ):   # noqa: F811
+    lupin, _ = world
+    before = _titles( lupin )
+    ini_io.write_text_to_disk( str( lupin / ob.INI_REL ), ob.TITLES_KEY, ", ".join( before + [ "[DEMO] reuse vector set is stale" ] ) )
+    rc, out = _off( lupin )
+    assert rc == ob.EXIT_OK, out
+    assert _titles( lupin ) == before
+
+
+def test_offboard_of_a_tree_without_the_title_key_still_removes_the_rest( onboarded ):
+    lupin, _, _ = onboarded
+    ini_io.remove_keys_from_disk( str( lupin / ob.INI_REL ), [ ob.TITLES_KEY ] )
+    rc, out = _off( lupin )
+    assert rc == ob.EXIT_OK, out
+    assert ini_io.read_value_from_disk( str( lupin / ob.INI_REL ), "cron job vector-refresh-demo enabled" ) is None

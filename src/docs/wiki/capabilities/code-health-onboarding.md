@@ -4,8 +4,8 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.code_health_onboard.OnboardRefused@f2f22eb5a6
   - lupin_mcp.code_health_onboard.main@b8547cd500
-  - lupin_mcp.code_health_onboard.plan@4687c8f3d9
-  - lupin_mcp.code_health_onboard.plan_host@594237182b
+  - lupin_mcp.code_health_onboard.plan@1876d7c789
+  - lupin_mcp.code_health_onboard.plan_host@7b926fa1ab
   - lupin_mcp.code_health_onboard.check_name@d24dda5d6d
   - lupin_mcp.code_health_onboard.check_values@a04663b5bb
   - lupin_mcp.code_health_onboard.planned_values@8de6e74a22

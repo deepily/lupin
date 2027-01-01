@@ -5,8 +5,9 @@ Take a repository off the code-health services: the undo of lupin_mcp.code_healt
 
 --part settings runs where Lupin is committed. It removes the repo's keys and job switches from both INI files, its
 registry rows, and its mounts and search root in docker-compose.yml.
-Its stale-set ticket title leaves the self-closing list unless another registered repo has the same title. The doc-viewer entry (`external repos`, `path`,
-`allowed prefixes`) goes only when the splainer says the onboarding wrote it.
+Its stale-set ticket title leaves the self-closing list unless another registered repo has the same title.
+The doc-viewer entry (`external repos`, `path`, `allowed prefixes`) goes only when the splainer says the
+onboarding wrote it.
 --part host runs where the checkout lives. It removes the two git hook links and nothing else.
 --part all, the default, does both. A half-onboarded repo is cleaned the same way.
 
@@ -98,6 +99,7 @@ def plan_settings( root, name ):
 
     Raises:
         - ob.OnboardRefused when there is nothing of this repo to remove
+        - ob.OnboardRefused when the self-closing list continues on a second line, or its key is defined twice
         - ValueError or OSError when a file cannot be read
     """
     ini, splainer, compose = ( os.path.join( root, rel ) for rel in ( ob.INI_REL, ob.SPLAINER_REL, ob.COMPOSE_REL ) )
@@ -112,7 +114,9 @@ def plan_settings( root, name ):
     read  = lambda key: ini_io.read_value_from_disk( ini, key ) or ""
     title = ob.stale_set_title( name, read )                                                      # read before the keys go
     shared = any( ob.stale_set_title( other, read ) == title for other in { chs.DEFAULT_REPO, *chs.registry_repo_names( raw ) } - { name } )
-    titles = split_csv( read( ob.TITLES_KEY ) )
+    titles, continued = ob.read_title_list( ini )
+    if continued: raise ob.OnboardRefused( f"{ob.INI_REL}: {ob.TITLES_KEY!r} continues on a second line; put the whole list on one line, then run this again" )
+    titles = titles or []
     registry_text = None
     if rows:
         raw[ "jobs" ] = [ job for job in raw[ "jobs" ] if chs.repo_of( job ) != name ]

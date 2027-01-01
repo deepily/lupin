@@ -3,7 +3,7 @@ capability: code-health-offboarding
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - lupin_mcp.code_health_offboard.main@6cf5905577
-  - lupin_mcp.code_health_offboard.plan_settings@8d8406b271
+  - lupin_mcp.code_health_offboard.plan_settings@5df74242c9
   - lupin_mcp.code_health_offboard.apply_settings@f21fb108e0
   - lupin_mcp.code_health_offboard.compose_remove@ba028eeb56
   - lupin_mcp.code_health_offboard.host_checkout_of@0ffc244aef

@@ -278,22 +278,24 @@ def move_to_free_time( row, busy ):
 
     Ensures:
         - the entry's minute and hour become the first time not in busy, trying the row's own and then every START_STEP minutes
+        - when every such time is taken, each minute of WAKING_HOURS is tried in order
         - a tried time is inside WAKING_HOURS; one before them moves up to their first minute
         - the entry's day fields and the row's other entries are unchanged
 
     Raises:
-        - OnboardRefused naming the row when it has no such entry, or no tried time is free
+        - OnboardRefused naming the row when it has no such entry, or no minute of WAKING_HOURS is free
     """
     crons = [ entry for entry in row[ "schedule" ] if "cron" in entry ]
     spec  = job_cron.parse_cron( crons[ 0 ][ "cron" ] ) if len( crons ) == 1 else None
     if spec is None or len( spec[ "minutes" ] ) != 1 or len( spec[ "hours" ] ) != 1: raise OnboardRefused( f"{row[ 'job' ]} needs one cron entry with one minute and one hour to be given a free start time" )
     first, last = ( hour * 60 for hour in WAKING_HOURS )
-    for start in range( max( spec[ "hours" ][ 0 ] * 60 + spec[ "minutes" ][ 0 ], first ), last, START_STEP ):
+    stepped = range( max( spec[ "hours" ][ 0 ] * 60 + spec[ "minutes" ][ 0 ], first ), last, START_STEP )
+    for start in ( *stepped, *range( first, last ) ):
         hour, minute = divmod( start, 60 )
         if ( hour, minute ) not in busy:
             crons[ 0 ][ "cron" ] = " ".join( [ str( minute ), str( hour ), *crons[ 0 ][ "cron" ].split()[ 2: ] ] )
             return
-    raise OnboardRefused( f"{row[ 'job' ]}: every start time tried before {WAKING_HOURS[ 1 ]}:00 is taken in {job_registry.REGISTRY_FILE}; free one there, then run this again" )
+    raise OnboardRefused( f"{row[ 'job' ]}: every minute from {WAKING_HOURS[ 0 ]}:00 to {WAKING_HOURS[ 1 ]}:00 is taken in {job_registry.REGISTRY_FILE}; free one there, then run this again" )
 
 
 def stale_set_title( name, read ):
@@ -308,6 +310,33 @@ def stale_set_title( name, read ):
     """
     config = types.SimpleNamespace( get=lambda key, default="", silent=True: read( key ) )
     return vector_status.stale_title( chs.filed_title_prefix( config, name ) )
+
+
+def read_title_list( ini ):
+    """
+    Read the self-closing title list, and say whether it runs past its first line.
+
+    The writer replaces one line, so a list that continues would be merged into its neighbour.
+
+    Requires:
+        - ini names a readable INI file
+
+    Ensures:
+        - returns ( titles, continued ): the titles on the key's line, or None when the file lacks the key
+        - continued is True when the next line that is not blank and not a comment starts with a space or tab
+
+    Raises:
+        - OnboardRefused when the key is defined more than once and no definition is the one read
+    """
+    try:
+        at = ini_io.locate_key( ini, TITLES_KEY ).index
+    except ini_io.KeyNotFound:
+        return None, False
+    except ini_io.KeyDefinedTwice as e:
+        raise OnboardRefused( str( e ) ) from e
+    with open( ini, encoding="utf-8" ) as handle: lines = handle.read().split( "\n" )
+    after = next( ( line for line in lines[ at + 1: ] if line.strip() and not line.strip().startswith( ( "#", ";" ) ) ), "" )
+    return split_csv( ini_io.read_value_from_disk( ini, TITLES_KEY ) ), after.startswith( ( " ", "\t" ) )
 
 
 def compose_edit( text, name ):
@@ -531,6 +560,7 @@ def build_dry_run_report( p ):
         - part "host" says first that its keys and switches are already committed and that it writes none of them
         - the other parts say which of their writes are not listed
         - the last lines say whether the hooks are installed, then build_index_report's counts
+        - for part "host" the title line says whether the committed INI lists the title
 
     Raises:
         - nothing
@@ -609,12 +639,17 @@ def plan_host( root, args, run ):
     data_root = fleet_data_root( checkout )
     if not data_root.parent.is_dir(): raise OnboardRefused( f"{data_root.parent} does not exist, so the data root {data_root} would land on the wrong disk; set DEEPILY_DATA_DIR to the data folder of this host" )
     chain    = os.path.join( root, CHAIN_DIR_REL )
+    title    = stale_set_title( name, read )
+    titles, continued = read_title_list( ini )
+    if title in ( titles or [] ): listed = "listed"
+    elif continued:               listed = f"not checked: {TITLES_KEY!r} continues on a second line"
+    else:                         listed = f"NOT listed in {TITLES_KEY!r}; add it in the committed INI"
     librarian_on = any( read( row[ "enabled_key" ] ) == "true" for row in rows if row[ "job" ].startswith( LIBRARIAN_JOB ) )
     keys     = [ chs.repo_key( name, word ) for word in ( chs.CHECKOUT_PATH_WORD, PREFIXES_WORD, *chs.PER_REPO_KINDS ) ]
     return types.SimpleNamespace(
         values={ key: read( key ) for key in keys }, kept_keys=set(), switches=[ ( row[ "enabled_key" ], read( row[ "enabled_key" ] ) ) for row in rows ], rows=rows, read=read,
         name=name, part="host", wants_hooks=args.wants_hooks, checkout=checkout, root=root, ini=ini, folders=[], data_root=str( data_root ),
-        title=stale_set_title( name, read ), compose_text=None, notes=checkout_notes( name, checkout, read, librarian_on ),
+        title=f"{title} ({listed})", compose_text=None, notes=checkout_notes( name, checkout, read, librarian_on ),
         jev_limit=int( read( chs.repo_key( name, chs.JEV_LIMIT_KIND ) ) ), ledger=str( rl.ledger_path( checkout ) ),
         hooks=[ "bash", os.path.join( root, HOOKS_REL ), "--target", checkout, "--chain-dir", chain ],
     )
@@ -701,10 +736,11 @@ def plan( root, args, run ):
     ini_pairs  = keep( ini )
     title      = stale_set_title( name, planned )
     if "," in title: raise OnboardRefused( f"{chs.repo_key( name, chs.TITLE_KIND )} holds a comma, so its stale-set title cannot be listed in {TITLES_KEY!r}" )
-    titles     = ini_io.read_value_from_disk( ini, TITLES_KEY )
+    titles, continued = read_title_list( ini )
     if titles is None: raise OnboardRefused( f"{INI_REL} has no key {TITLES_KEY!r}, so the stale-set title of {name} cannot be listed" )
-    titles_text = None if title in split_csv( titles ) else ", ".join( split_csv( titles ) + [ title ] )
-    ini_keys   = [ anchors[ "ini" ], anchors[ "ini_switch" ] ] + ( [ REPOS_KEY ] if repos_text is not None else [ ] ) + [ TITLES_KEY ] + [ key for key, _ in ini_pairs + switches ]
+    if continued: raise OnboardRefused( f"{INI_REL}: {TITLES_KEY!r} continues on a second line; put the whole list on one line, then run this again" )
+    titles_text = None if title in titles else ", ".join( titles + [ title ] )
+    ini_keys   = [ anchors[ "ini" ], anchors[ "ini_switch" ] ] + ( [ REPOS_KEY ] if repos_text is not None else [ ] ) + [ key for key, _ in ini_pairs + switches ]
     splainer_keys = [ anchors[ "splainer" ], anchors[ "splainer_switch" ] ] + [ key for key, _ in splainer_pairs + switches ]
     for path, key in [ ( ini, key ) for key in ini_keys ] + [ ( splainer, key ) for key in splainer_keys ]:
         try:
