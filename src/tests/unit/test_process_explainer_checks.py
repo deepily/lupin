@@ -1236,6 +1236,25 @@ def test_a_prompt_without_stills_is_the_one_there_was_before_and_one_with_them_e
     assert shown.startswith( judge.SYSTEM_PROMPT + "\n\n" + judge.STILLS_NOTE + "\n\n<document_" )
 
 
+def test_a_conversation_says_who_speaks_each_line_and_that_a_name_called_out_is_no_claim():
+    data = scene_data()
+    data[ "speaker" ] = "Mr. Radio"
+    data[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "speaker" ] = "Maria"
+    prompt = judge.build_prompt( data, PAGE )
+    assert prompt.startswith( judge.SYSTEM_PROMPT + "\n\n" + judge.SPEAKERS_NOTE + "\n\n<document_" )
+    assert '1. [scene "a-tap", said by "Maria"' in prompt and 'said by "Mr. Radio"' in prompt
+    shown = judge.build_prompt( data, PAGE, stills=True )
+    assert shown.startswith( judge.SYSTEM_PROMPT + "\n\n" + judge.STILLS_NOTE + "\n\n" + judge.SPEAKERS_NOTE + "\n\n<document_" )
+
+
+def test_a_script_of_one_voice_names_no_speaker_also_when_every_line_says_its_voice():
+    data = scene_data()
+    for scene in data[ "scenes" ]:
+        for line in scene[ "lines" ]: line[ "speaker" ] = "Maria"
+    prompt = judge.build_prompt( data, PAGE )
+    assert judge.SPEAKERS_NOTE not in prompt and "said by" not in prompt
+
+
 def test_reading_a_still_is_not_a_denied_action_and_a_refused_action_beside_the_stills_is_one( site ):
     stills = two_stills( site )
     assert site.check( Looker( json.dumps( rulings( "ok", "ok", "ok" ) ) ), stills=stills )[ "result" ] == "pass"

@@ -18,6 +18,7 @@ import sys
 import time
 
 from cosa.agents.process_explainer.scenes import list_said
+from cosa.agents.process_explainer.voices import speakers_of
 from cosa.agents.shared.config_loader import model_field, required_non_negative_float, required_positive_int
 from cosa.orchestration.agy import closed_call
 from cosa.orchestration.agy import runtime as agy_runtime
@@ -82,6 +83,12 @@ seems to end at another box than the one it names, words too small to read, or a
 When a line's scene shows such a fault and a viewer would take a wrong meaning from it, the line's verdict is
 "misleads", and its reason names the picture and what is wrong in it. A picture that shows no such fault changes no verdict."""
 
+# Added to the prompt when the lines are spoken by more than one voice. A host naming the other is not a claim.
+SPEAKERS_NOTE = """This narration is a conversation, and each spoken line says who says it. A speaker who calls another speaker
+by name is talking to them, and that states nothing about the document. The name and the address are never an addition,
+although the document names no speaker: judge the rest of the line as if they were not there. Anything the line says
+about that person, such as what they did, decided or think, is a claim and is judged like any other."""
+
 MOTION_WORDS = {
     "build" : "The boxes marked new appear on the chart of the scene before.",
     "trace" : "The chart stands still while the boxes of the route light up one at a time.",
@@ -118,8 +125,9 @@ def pin_agy( agy_bin=None, runner=None ):
     Ensures:
         - returns ( version, fingerprint ); the fingerprint's path is the file to run, and the one asked for its version
         - this machine's own agy is IMAGE_AGY when that file exists, and otherwise the one on the search path
-        - the fingerprint is taken first, because asking for the version can start agy's updater. run_agy compares it before
-          and after its call, so a program that replaced itself after it gave its version is refused there
+        - the fingerprint is taken first. The version is asked for under agy_env, which switches agy's updater off;
+          run_agy still compares the fingerprint before and after its call, so a program that a start made by hand
+          replaced meanwhile is refused there
 
     Raises:
         - CouldNotCheck with UNREAD_AGY_VERSION when the version's output has not been read, and with AGY_FAILED when agy
@@ -146,7 +154,9 @@ def build_prompt( data, explainer, stills=False ):
         - stills is True when a picture of every scene goes with the prompt
 
     Ensures:
-        - with stills the system prompt ends with STILLS_NOTE; without them the prompt is as it was before stills existed
+        - with stills the system prompt carries STILLS_NOTE
+        - when the lines have more than one speaker, each spoken line says who says it and the system prompt ends with
+          SPEAKERS_NOTE; a scene file of one voice names nobody
         - the narration lines are numbered from 1 across all scenes, in the order they are spoken; a scene's key point
           follows its lines with its own number, marked as shown on screen
         - each scene's chart is given as text: the boxes on show with their places, the arrows between them, the route and the motion
@@ -156,6 +166,10 @@ def build_prompt( data, explainer, stills=False ):
     def quoted( text ): return json.dumps( " ".join( text.split() ), ensure_ascii=False )
 
     lines, charts, before, number = [], [], [], 0
+    named    = any( "speaker" in line for scene in data[ "scenes" ] for line in scene[ "lines" ] )
+    speakers = speakers_of( data ) if named else []
+    talk     = len( set( speakers ) ) > 1
+    spoken   = iter( speakers )
     for scene in data[ "scenes" ]:
         state, shows = scene[ "state" ], list( dict.fromkeys( scene[ "shows" ] ) )
         chart        = [ f"Scene {quoted( scene[ 'name' ] )}, arrangement {quoted( state )}. {MOTION_WORDS[ scene[ 'motion' ] ]}" ]
@@ -177,6 +191,7 @@ def build_prompt( data, explainer, stills=False ):
             number += 1
             lit     = f"; lights up {', '.join( map( quoted, line[ 'on' ] ) )}" if line.get( "on" ) else ""
             if "key_point" in line: lit = "; not spoken, shown on screen in the pause after the scene"
+            elif talk: lit = f", said by {quoted( next( spoken ) )}{lit}"
             lines.append( f"{number}. [scene {quoted( scene[ 'name' ] )}{lit}] {quoted( line[ 'text' ] )}" )
         before = shows
     grid   = data[ "grid" ]
@@ -187,7 +202,8 @@ def build_prompt( data, explainer, stills=False ):
         "lines"       : "\n".join( lines )
     }
     suffix = model_transport.new_suffix( *blocks.values() )
-    system = SYSTEM_PROMPT + ( model_transport.AGY_PROMPT_JOIN + STILLS_NOTE if stills else "" )
+    notes  = [ SYSTEM_PROMPT ] + ( [ STILLS_NOTE ] if stills else [] ) + ( [ SPEAKERS_NOTE ] if talk else [] )
+    system = model_transport.AGY_PROMPT_JOIN.join( notes )
     return model_transport.AGY_PROMPT_JOIN.join( [ system ] + [ model_transport.wrap( label, suffix, body ) for label, body in blocks.items() ] )
 
 
