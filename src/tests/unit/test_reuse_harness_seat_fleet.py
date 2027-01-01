@@ -14,7 +14,9 @@ from types import SimpleNamespace
 import pytest
 
 from lupin_mcp import run_profile
+from lupin_mcp.reuse_harness import errors as err
 from lupin_mcp.reuse_harness import seat_fleet as fleet
+from lupin_mcp.reuse_harness import seat_fleet_client
 from lupin_mcp.reuse_harness import session
 
 SESSION = "0af9981b-a884-4f7f-8a14-7d40a4146aa3"
@@ -277,6 +279,35 @@ def test_the_process_table_not_the_record_says_who_is_alive_and_how_many_claude_
     assert fleet.claude_processes( 2001, tmp_path ) == 1
 
 
+def test_a_seats_search_tool_is_left_out_and_an_extra_seat_calling_itself_ugrep_still_fails( tmp_path ):
+    def proc( pid, ppid, argv0, comm="claude" ):
+        folder = tmp_path / str( pid )
+        folder.mkdir()
+        ( folder / "status" ).write_text( f"State:\tS (sleeping)\nPPid:\t{ppid}\nUid:\t2001\t2001\t2001\t2001\n" )
+        ( folder / "comm" ).write_text( comm + "\n" )
+        ( folder / "cmdline" ).write_bytes( argv0.encode() + b"\0-v\0x\0" )
+
+    proc( 5, 1, "/usr/local/lib/reuse-seat/bin/claude" )
+    proc( 20, 5, "/bin/bash", comm="bash" )
+    for pid, argv0 in ( ( 10, "ugrep" ), ( 11, "bfs" ), ( 12, "rg" ) ): proc( pid, 20, argv0 )
+    count = lambda : fleet.claude_processes( 2001, tmp_path, seat_pids={ 5 } )
+    assert count() == 1
+    proc( 30, 20, "claude" )                                       # under a seat, but not a search tool
+    assert count() == 2
+    proc( 40, 1, "ugrep" )                                         # a search tool's name, but under no recorded seat
+    assert count() == 3
+    assert not fleet.runs_under( 5, { 5 }, tmp_path ) and not fleet.runs_under( 99, { 5 }, tmp_path )
+    proc( 50, 51, "ugrep" )
+    proc( 51, 50, "ugrep" )                                        # a loop in the table ends
+    assert not fleet.runs_under( 50, { 5 }, tmp_path )
+
+    ticks = iter( ( 0.0, seat_fleet_client.SURPLUS_SECONDS ) )
+    seat  = type( "Seat", (), { "seats" : lambda self, run_id : ( [ { "session_id" : SESSION } ], count() ) } )()
+    port  = seat_fleet_client.SeatFleet( seat, "run-1", "k", "p", clock=lambda : next( ticks ) )
+    port.seats()
+    with pytest.raises( err.HarnessError, match="reports 1 seats" ): port.seats()
+
+
 def test_a_seat_is_found_only_among_the_runs_live_seats():
     index = [ bridge( "cc-1.json", tmux_session="t", spawned_by="run-1" ) ]
     assert fleet.seat_of( "run-1", SESSION, bridges=lambda : index, alive=lambda pid : True )[ "tmux_session" ] == "t"
@@ -287,11 +318,13 @@ def test_a_seat_is_found_only_among_the_runs_live_seats():
 # ---- seats, wake, dismiss ----
 
 def test_seats_prints_the_records_and_the_process_count( monkeypatch ):
-    monkeypatch.setattr( fleet, "claude_processes", lambda : 3 )
+    asked = []
+    monkeypatch.setattr( fleet, "claude_processes", lambda seat_pids : asked.append( seat_pids ) or 3 )
     sink = io.BytesIO()
     fleet.list_seats( "run-1", io.BytesIO(), sink, bridges=lambda : [ bridge( "cc-1.json", tmux_session="t", spawned_by="run-1" ) ], alive=lambda pid : True )
     answer = json.loads( sink.getvalue() )
     assert answer[ "claude_processes" ] == 3 and answer[ "seats" ][ 0 ][ "session_id" ] == SESSION
+    assert asked == [ { 1 } ]
 
 
 def test_wake_types_the_fixed_prompt_for_this_runs_server_with_the_result_as_plain_text_after_it():

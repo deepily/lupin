@@ -128,6 +128,29 @@ def read_profile( run_id, root=PROFILE_ROOT ):
     return profile
 
 
+# A seat's grep, find and rg run the claude program under these names, so each shows as a claude process while it searches.
+SEARCH_TOOLS = ( b"ugrep", b"bfs", b"rg" )
+
+
+def runs_under( pid, pids, proc="/proc" ):
+    """
+    Say whether one of pids is a parent of the process at any height.
+
+    Ensures:
+        - the process table is what is read, and the process itself does not count
+    """
+    seen = set()
+    while pid not in seen:
+        seen.add( pid )
+        try:
+            lines = dict( line.split( ":", 1 ) for line in ( Path( proc ) / str( pid ) / "status" ).read_text().splitlines() if ":" in line )
+            pid   = int( lines[ "PPid" ] )
+        except ( OSError, KeyError, ValueError ):
+            return False
+        if pid in pids: return True
+    return False
+
+
 def clean_text( value ):
     """Return a record's text as printable ASCII, cut to the limit; the seat's claim."""
     return TEXT_CHARS.sub( "?", str( value ) )[ :TEXT_LIMIT ]
@@ -143,14 +166,24 @@ def process_alive( pid, uid=None, proc="/proc" ):
     return str( uid ) in lines[ "Uid" ].split()[ :1 ] and lines[ "State" ].split()[ 0 ] != "Z"
 
 
-def claude_processes( uid=None, proc="/proc" ):
-    """Count the living processes of the uid named claude, which a session record may leave out."""
+def claude_processes( uid=None, proc="/proc", seat_pids=() ):
+    """
+    Count the living processes of the uid named claude, which a session record may leave out.
+
+    Requires:
+        - seat_pids holds the process ids of the recorded seats
+
+    Ensures:
+        - one process is left out of the count only if both hold: it was started under a name of SEARCH_TOOLS, which runs
+          claude as its built-in search tool, and it runs under a recorded seat's process
+    """
     uid   = os.getuid() if uid is None else uid
     total = 0
     for entry in Path( proc ).iterdir():
         if not entry.name.isdigit() or not process_alive( entry.name, uid, proc ): continue
         try:
-            total += ( entry / "comm" ).read_text().strip() == "claude"
+            if ( entry / "comm" ).read_text().strip() != "claude": continue
+            total += not ( runs_under( int( entry.name ), seat_pids, proc ) and ( entry / "cmdline" ).read_bytes().split( b"\0" )[ 0 ] in SEARCH_TOOLS )
         except OSError:
             continue
     return total
@@ -173,7 +206,7 @@ def seat_records( run_id, bridges=session_bridge.build_live_bridge_index, alive=
         ids = [ one for one in ids if isinstance( one, str ) and SESSION_PATTERN.fullmatch( one ) ][ :SEAT_IDS ]
         tmux = data.get( "tmux_session" )
         if not ids or not isinstance( tmux, str ) or not TMUX_PATTERN.fullmatch( tmux ): continue
-        records.append( { "session_id" : ids[ 0 ], "all_ids" : ids, "tmux_session" : tmux, "spawned_by" : clean_text( data.get( "spawned_by", "" ) ),
+        records.append( { "pid" : int( match.group( 1 ) ), "session_id" : ids[ 0 ], "all_ids" : ids, "tmux_session" : tmux, "spawned_by" : clean_text( data.get( "spawned_by", "" ) ),
                           "role" : clean_text( data.get( "role", "" ) ), "persona" : clean_text( ( data.get( "voice_persona" ) or {} ).get( "name", "" ) ),
                           "transcript_path" : data.get( "transcript_path" ) } )
     seats = []
@@ -326,7 +359,9 @@ def start( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_se
 
 def list_seats( run_id, source, sink, **kwargs ):
     """Print the run's live seats as JSON, with the count of claude processes the account runs."""
-    sink.write( json.dumps( { "seats" : seat_records( run_id, **kwargs ), "claude_processes" : claude_processes() } ).encode( "utf-8" ) )
+    seats = seat_records( run_id, **kwargs )
+    count = claude_processes( seat_pids={ seat[ "pid" ] for seat in seats } )
+    sink.write( json.dumps( { "seats" : seats, "claude_processes" : count } ).encode( "utf-8" ) )
 
 
 def wake( run_id, session_id, port, source, sink, inject=hook_common.inject_qualifier_via_tmux, **kwargs ):
