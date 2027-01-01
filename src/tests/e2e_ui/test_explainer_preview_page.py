@@ -243,6 +243,25 @@ def test_explainer_preview_submit_sends_every_scene_and_follows_the_new_run( pag
     expect( page.get_by_test_id( "explainer-stage" ) ).to_have_text( "The preview is ready.", timeout=TIMEOUT_MS )   # the next look, 3 s later
 
 
+def test_explainer_preview_adds_moves_and_removes_a_sentence_and_sends_the_order( page, server ):
+    server.answers = [ ( 200, { "job_id": "px-1", "status": "waiting", "queue_position": 1 } ) ]
+    _tab( page, "a-tap" ).click()
+    _line_row( page, "a-tap/1" ).get_by_test_id( "explainer-add" ).click()
+    added = page.locator( "[data-testid='explainer-scene'][data-scene='a-tap'] [data-testid='explainer-line'][data-source='']" )
+    added.get_by_test_id( "explainer-box" ).fill( "Why does it wait?" )
+    added.get_by_test_id( "explainer-speaker" ).select_option( "Maria" )
+    added.get_by_test_id( "explainer-up" ).click()
+    _line_row( page, "a-tap/2" ).get_by_test_id( "explainer-remove" ).click()
+    expect( _line_row( page, "a-tap/2" ).get_by_test_id( "explainer-box" ) ).to_be_hidden()
+    expect( _line_row( page, "a-tap/2" ).get_by_test_id( "explainer-undo" ) ).to_be_visible()
+    page.get_by_test_id( "explainer-submit" ).click()
+    expect( page.get_by_test_id( "explainer-message" ) ).to_contain_text( "The checks and the preview run again" )
+    sent = server.submits[ 0 ][ "scenes" ][ 0 ]
+    assert ( sent[ "boxes" ], sent[ "speakers" ], sent[ "sources" ] ) == (
+        [ "Why does it wait?", "The phone asks the server to wait." ], [ "Maria", "Mr. Radio" ], [ None, 1 ] )
+    assert "sources" not in server.submits[ 0 ][ "scenes" ][ 1 ]
+
+
 def test_explainer_preview_shows_each_refusal_beside_its_box( page, server ):
     too_long = "This sentence is 150 characters long, and the most is 140."
     server.answers = [ ( 422, { "detail": { "code": "words_refused", "message": "Some words could not be saved. The reason is beside each box; nothing was changed.",
