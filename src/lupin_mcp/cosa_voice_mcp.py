@@ -3394,13 +3394,36 @@ def _commons_storage_root() -> str:
     in lupin-app.ini). CommonsStore appends `io/commons` internally, so
     we strip a leading `/io/commons` segment when the user has left the default
     in place; otherwise we pass through.
+
+    A seat of a run gets the run's own folder, because LUPIN_ROOT there is a clone it may only read.
     """
+    seat = run_profile.seat_of_environment()
+    if seat is not None: return run_profile.seat_commons_root( seat, os.path.expanduser( "~" ) )
     raw = _COMMONS_CONFIG[ "commons_storage_path" ]
     # Default `/io/commons` → CommonsStore's hardcoded subpath already covers this;
     # pass the project root through. Custom values pass through directly.
     if raw == "/io/commons":
         return _commons_project_root()
     return _commons_project_root() + raw
+
+
+def _refuse_dm_in_a_run( verb: str ) -> Optional[ dict ]:
+    """
+    Refuse a message tool in a seat of a run, and name the way that does work.
+
+    The run's server runs in a container that sees only the run's tree. It cannot find another seat,
+    and the server on this machine does not know the run's key.
+
+    Ensures:
+        - returns None outside a seat of a run, so the tool goes on as before
+        - otherwise returns an error result, and nothing is sent anywhere
+    """
+    if run_profile.seat_of_environment() is None: return None
+    return {
+        "status" : "error",
+        "reason" : "no_dm_in_a_run",
+        "detail" : f"{verb} does not work in a run. Call ListAgents for the other seats' names, then send with SendMessage.",
+    }
 
 
 def _commons_enabled() -> bool:
@@ -3819,6 +3842,9 @@ def _dm_send_fn(
     Example:
         dm_send(recipient="tiberius", body="yes — commit f4e0370", reply_to="<message_id>", thread_id="<thread_id>")
     """
+    refusal = _refuse_dm_in_a_run( "dm_send" )
+    if refusal is not None: return refusal
+
     refusal = _refuse_borrowed_identity( "dm_send" )
     if refusal is not None: return refusal
 
@@ -4095,6 +4121,9 @@ def dm_respond(
         Transport/auth failure: {"status":"error","reason":...,"detail":...}.
         The two id fields are the ones `dm_send` returns: `recipient_session` is the FULL session id (feed it back as `recipient_session_id`), `recipient_session_hash8` the persisted 8-character form that `dm_list` reports. They are deliberately not equal (`dm_list`'s `session_id` filter accepts either).
     """
+    refusal = _refuse_dm_in_a_run( "dm_respond" )
+    if refusal is not None: return refusal
+
     refusal = _refuse_borrowed_identity( "dm_respond" )
     if refusal is not None: return refusal
 
@@ -4135,6 +4164,9 @@ def dm_get( message_id: str ) -> dict:
         Bad id: {"status":"error","reason":"bad_request","detail":...}.
         Transport/auth failure: {"status":"error","reason":...,"detail":...}.
     """
+    refusal = _refuse_dm_in_a_run( "dm_get" )
+    if refusal is not None: return refusal
+
     return _dm_get_impl(
         message_id   = message_id,
         api_base_url = os.environ.get( "LUPIN_API_URL", "http://localhost:7999" ),
@@ -4194,6 +4226,9 @@ def dm_list(
         Bad `since`: {"status":"error","reason":"bad_request","detail":...}.
         Transport/auth failure: {"status":"error","reason":...,"detail":...}.
     """
+    refusal = _refuse_dm_in_a_run( "dm_list" )
+    if refusal is not None: return refusal
+
     refusal = _refuse_borrowed_identity( "dm_list" )
     if refusal is not None: return refusal
 
