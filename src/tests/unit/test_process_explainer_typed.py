@@ -8,7 +8,7 @@ import json
 import pytest
 
 from cosa.agents.demo_narration import video_folder as folders
-from cosa.agents.process_explainer import checks, edits, run_folder as runs, scenes, typed
+from cosa.agents.process_explainer import checks, edits, host_command, run_folder as runs, scenes, typed
 from cosa.utils.file_hash import file_sha256
 from tests.unit.test_process_explainer_checks import Done, Site, StandIn, rulings, said, scene_data, site  # noqa: F401 -- site is a fixture
 from tests.unit.test_process_explainer_run_folder import ADMIN
@@ -99,7 +99,7 @@ def test_a_name_written_into_the_file_by_hand_gets_the_strict_check( site ):
 def test_a_recorded_sentence_carries_the_name_the_record_holds( site ):
     typed.record_typed( [ ( "The phone asks the server to wait.", PERSON ) ] )
     site.write( claimed() )
-    assert site.fails( refusing() ).checks[ "lines" ][ 0 ][ "typed_by" ] == PERSON
+    assert site.check( refusing() )[ "lines" ][ 0 ][ "typed_by" ] == PERSON
     assert checks.read_checks( site.scene, site.repos, site.folder )[ "lines" ][ 0 ][ "typed_by" ] == PERSON
 
 
@@ -161,3 +161,59 @@ def test_new_key_point_words_need_a_new_check_and_keep_what_the_lines_rest_on( s
     one = next( line[ "rests_on" ] for line in lines if line[ "text" ] == "Nothing is lost" )
     site.write( keyed( "Something is lost" ) )
     assert one != next( line[ "rests_on" ] for line in checks.read_checked_files( site.scene, site.repos )[ 3 ] if line[ "text" ] == "Something is lost" )
+
+
+# ---- a doubt about a typed sentence is advice ----
+
+def typed_and_doubted( site, record=True, **over ):
+    data = scene_data()
+    data[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "written_by" ] = PERSON
+    data[ "scenes" ][ 0 ].update( over )
+    site.write( data )
+    if record: typed.record_typed( [ ( data[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "text" ], PERSON ) ] )
+    return data
+
+
+def test_a_doubt_about_a_typed_sentence_is_saved_and_stops_nothing( site, capsys ):
+    typed_and_doubted( site )
+    found = site.check( refusing() )
+    line  = found[ "lines" ][ 0 ]
+    assert ( found[ "result" ], line[ "result" ], line[ "fault" ], line[ "typed_by" ], line[ "acceptance" ] ) == ( checks.REFUSED, checks.REFUSED, "adds", PERSON, None )
+    assert checks.is_advice( line ) and checks.may_be_narrated( checks.read_checks( site.scene, site.repos, site.folder ) )
+    assert site.check( unread )[ "lines" ][ 0 ][ "fault" ] == "adds"
+    host_command._print_checks( found )
+    assert "line 1: advice (adds" in capsys.readouterr().out
+    accepted = checks.accept_line( site.scene, site.repos, site.folder, "a-tap", 1, rests_on=line[ "rests_on" ], fault=line[ "fault" ], reason=line[ "reason" ], person=PERSON )
+    assert not checks.is_advice( accepted[ "lines" ][ 0 ] ) and checks.may_be_narrated( accepted )
+
+
+def test_the_same_sentence_with_a_name_the_record_does_not_hold_is_refused( site ):
+    typed_and_doubted( site, record=False )
+    with pytest.raises( checks.ChecksFailed, match="line 1, adds" ):
+        site.check( refusing() )
+
+
+def test_a_doubt_about_claudes_sentence_still_stops_and_names_only_that_one( site ):
+    typed_and_doubted( site )
+    with pytest.raises( checks.ChecksFailed ) as stopped:
+        site.check( StandIn( said( json.dumps( rulings( "adds", "adds", "ok" ) ) ) ) )
+    assert "line 2, adds" in str( stopped.value ) and "line 1, adds" not in str( stopped.value )
+
+
+def test_a_false_quote_still_stops_a_typed_scene( site ):
+    typed_and_doubted( site, quote="no such words are here" )
+    with pytest.raises( checks.ChecksFailed, match="quotes" ):
+        site.check( StandIn() )
+
+
+def test_a_typed_key_point_the_judge_doubts_is_advice_too( site ):
+    site.write( keyed( key_point_by=PERSON ) )
+    typed.record_typed( [ ( "Nothing is lost", PERSON ) ] )
+    found = site.check( StandIn( said( json.dumps( rulings( "ok", "ok", "adds", "ok" ) ) ) ) )
+    assert [ checks.is_advice( line ) for line in found[ "lines" ] ].count( True ) == 1
+
+
+def test_a_typed_sentence_that_could_not_be_checked_still_stops( site ):
+    typed_and_doubted( site )
+    with pytest.raises( checks.ChecksFailed, match="could not check" ):
+        site.check( StandIn( said( "not a ruling" ) ) )

@@ -297,6 +297,21 @@ def _without_architecture( checks ):
     return { name: part for name, part in checks.items() if name != "architecture" }
 
 
+def is_advice( line ):
+    """
+    Say whether a doubt about a line is only advice to its typist, so that it stops nothing.
+
+    Requires:
+        - line is one entry of the lines of a checks.json
+
+    Ensures:
+        - returns True when the judge refused the line, the server's record holds its words as typed by a person, and
+          nobody has accepted it yet
+        - a line that could not be checked is no doubt, and neither is a line whose writer the record does not hold
+    """
+    return line[ "result" ] == REFUSED and "typed_by" in line and not is_accepted( line )
+
+
 def may_be_narrated( checks ):
     """
     Say whether a checked explainer may be voiced.
@@ -306,13 +321,13 @@ def may_be_narrated( checks ):
           also one that check_explainer returned, because the files may have changed since
 
     Ensures:
-        - returns True when there is a check with no false quote, with lines, and each one passed or has an
-          acceptance that is_accepted counts
+        - returns True when there is a check with no false quote, with lines, and each one passed, has an acceptance
+          that is_accepted counts, or is advice as is_advice says
         - a checks.json that records an architecture check also needs its result to be a pass
     """
     if checks is None: return False
     lines = checks[ "lines" ]
-    return ( not checks[ "quotes" ] and bool( lines ) and all( line[ "result" ] == PASS or is_accepted( line ) for line in lines )
+    return ( not checks[ "quotes" ] and bool( lines ) and all( line[ "result" ] == PASS or is_accepted( line ) or is_advice( line ) for line in lines )
              and checks.get( "architecture", { "result": PASS } )[ "result" ] == PASS )
 
 
@@ -385,8 +400,8 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
           the folder's claim renews it right after the check
 
     Raises:
-        - ChecksFailed when a quote is false, or a line was refused or not checked and nobody accepted it; checks.json is
-          written first, except where a saved result stays
+        - ChecksFailed when a quote is false, or a line was refused or not checked, is not advice and nobody accepted it;
+          checks.json is written first, except where a saved result stays
         - ScriptError as read_checked_files raises it; nothing is written and nothing is sent then
         - whatever on_step raises, unchanged; checks.json is not written then
     """
@@ -482,7 +497,7 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
     faults  = [ f"could not check: {checks[ 'cause' ]}. {checks[ 'detail' ]}" ] if checks[ "result" ] == COULD_NOT_CHECK else []
     faults += [ f"scene '{fault[ 'scene' ]}' quotes \"{fault[ 'quote' ]}\", which {fault[ 'fault' ]}. The nearest text is: {fault[ 'nearest' ]}" for fault in checks[ "quotes" ] ]
     faults += [ f"scene '{line[ 'scene' ]}', line {line[ 'line' ]}, {line[ 'fault' ]}: \"{line[ 'text' ]}\" {line[ 'reason' ]}" for line in checks[ "lines" ]
-                if line[ "result" ] == REFUSED and not is_accepted( line ) ]
+                if line[ "result" ] == REFUSED and not is_accepted( line ) and not is_advice( line ) ]
     failure        = ChecksFailed( "\n".join( faults ) )
     failure.checks = checks
     raise failure

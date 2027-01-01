@@ -205,7 +205,7 @@ def _print_checks( found ):
     print( f"checks: {found[ 'result' ]}" )
     for quote in found[ "quotes" ]: print( f"  quote of scene '{quote[ 'scene' ]}': {quote[ 'fault' ]}" )
     for line in found[ "lines" ]:
-        shown = "accepted" if checks.is_accepted( line ) else line[ "result" ]
+        shown = "accepted" if checks.is_accepted( line ) else "advice" if checks.is_advice( line ) else line[ "result" ]
         print( f"  scene '{line[ 'scene' ]}' line {line[ 'line' ]}: {shown}" + ( f" ({line[ 'fault' ]}: {line[ 'reason' ]})" if line[ "fault" ] else "" ) )
 
 
