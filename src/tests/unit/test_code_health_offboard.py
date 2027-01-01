@@ -224,3 +224,54 @@ def test_rows_that_name_two_checkouts_are_refused_unless_one_is_given( onboarded
     rc, out = _off( lupin )
     assert rc == ob.EXIT_REFUSED and "give 2 checkouts" in out, out
     assert _off( lupin, "--checkout", str( demo ) )[ 0 ] == ob.EXIT_OK
+
+
+def _titles( lupin ):
+    return ini_io.read_value_from_disk( str( lupin / ob.INI_REL ), ob.TITLES_KEY ).split( ", " )
+
+
+def test_offboard_removes_the_stale_set_title_and_says_so_in_its_dry_run( onboarded ):
+    lupin, _, _ = onboarded
+    assert "[DEMO] reuse vector set is stale" in _titles( lupin )
+    rc, out = _off( lupin, "--dry-run" )
+    assert rc == ob.EXIT_OK and "self-closing title removed" in out and "[DEMO] reuse vector set is stale" in _titles( lupin )
+    assert _off( lupin )[ 0 ] == ob.EXIT_OK
+    assert "[DEMO] reuse vector set is stale" not in _titles( lupin )
+
+
+def test_offboard_keeps_a_title_another_repo_shares( world ):   # noqa: F811
+    lupin, _ = world
+    assert _onboard( lupin, list( ARGS ) + [ "--set", "filed title prefix=[LUPIN-MOBILE]" ] )[ 0 ] == ob.EXIT_OK
+    before = _titles( lupin )
+    rc, out = _off( lupin, "--dry-run" )
+    assert rc == ob.EXIT_OK and "self-closing title unchanged" in out
+    assert _off( lupin )[ 0 ] == ob.EXIT_OK
+    assert _titles( lupin ) == before
+
+
+def test_offboard_refuses_a_title_list_on_two_lines_and_writes_nothing( onboarded ):
+    lupin, demo, _ = onboarded
+    ini = lupin / ob.INI_REL
+    key = f"\n{ob.TITLES_KEY} ="
+    ini.write_text( ini.read_text().replace( key, f"{key}\n   " ) )
+    before = _snapshot( lupin )
+    rc, out = _off( lupin )
+    assert rc == ob.EXIT_REFUSED and "continues on a second line" in out and _snapshot( lupin ) == before
+    assert _hooks( demo ) == [ "pre-commit", "pre-push" ]
+
+
+def test_offboard_removes_a_title_when_nothing_else_of_the_repo_is_left( world ):   # noqa: F811
+    lupin, _ = world
+    before = _titles( lupin )
+    ini_io.write_text_to_disk( str( lupin / ob.INI_REL ), ob.TITLES_KEY, ", ".join( before + [ "[DEMO] reuse vector set is stale" ] ) )
+    rc, out = _off( lupin )
+    assert rc == ob.EXIT_OK, out
+    assert _titles( lupin ) == before
+
+
+def test_offboard_of_a_tree_without_the_title_key_still_removes_the_rest( onboarded ):
+    lupin, _, _ = onboarded
+    ini_io.remove_keys_from_disk( str( lupin / ob.INI_REL ), [ ob.TITLES_KEY ] )
+    rc, out = _off( lupin )
+    assert rc == ob.EXIT_OK, out
+    assert ini_io.read_value_from_disk( str( lupin / ob.INI_REL ), "cron job vector-refresh-demo enabled" ) is None
