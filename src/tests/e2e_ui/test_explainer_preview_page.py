@@ -305,6 +305,19 @@ def test_explainer_preview_offers_keep_mine_for_a_doubt_about_a_typed_key_point(
     assert server.accepts == [ { "scene": "a-tap", "line": 3, "rests_on": "k1", "fault": "adds", "reason": "The page does not say it." } ]
 
 
+def test_explainer_preview_moves_a_tab_by_dragging_and_drops_a_scene( page, server ):
+    server.answers = [ ( 200, { "job_id": "px-1", "status": "waiting", "queue_position": 1 } ) ]
+    _tab( page, "a-restart" ).drag_to( _tab( page, "a-tap" ) )
+    expect( page.get_by_test_id( "explainer-tab" ).first ).to_have_attribute( "data-scene", "a-restart" )
+    _tab( page, "a-tap" ).click()
+    page.get_by_role( "button", name="Drop this scene" ).click()
+    expect( page.locator( "[data-testid='explainer-scene'][data-dropped] [data-testid='explainer-scene-gone']" ) ).to_be_visible()
+    page.get_by_test_id( "explainer-submit" ).click()
+    page.wait_for_timeout( 500 )
+    assert [ one[ "name" ] for one in server.submits[ 0 ][ "scenes" ] ] == [ "a-restart" ]
+    assert server.submits[ 0 ][ "dropped" ] == [ "a-tap" ]
+
+
 def test_explainer_preview_shows_each_refusal_beside_its_box( page, server ):
     too_long = "This sentence is 150 characters long, and the most is 140."
     server.answers = [ ( 422, { "detail": { "code": "words_refused", "message": "Some words could not be saved. The reason is beside each box; nothing was changed.",

@@ -7,7 +7,7 @@
  * is lit, and a box's play button plays from its sentence, by the times of the video that is playing. Each sentence has a switch for
  * who says it, when the server names more than one speaker. A sentence can be added under another, moved up or down in its scene,
  * and removed. A removed one leaves an Undo in its place until Submit. Each scene has its pause, its key point and where the key
- * point shows. A pause box the browser cannot read holds Submit back, because it would read as empty. Submit sends every scene's sentences, speakers and note at once. With no
+ * point shows. Scenes can be moved and dropped, and a dropped one brought back. A pause box the browser cannot read holds Submit back, because it would read as empty. Submit sends every scene's sentences, speakers and note at once. With no
  * note the server queues a new preview run; with one, it saves the words and the notes for Claude. While a run is working, the page asks for the run's state every three seconds. A refusal is shown
  * beside the box or the sentence it is about. The judge may refuse a sentence or key point, or fail to check it. A button beside it
  * then records the signed-in admin's own acceptance of exactly what the page shows. On words a person typed, a refusal is only advice and a check that did not run stops nothing: the
@@ -460,7 +460,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   let wantsPreview            = false;
   let playing: Playing        = "preview";
   const submitEl = $( IDS.submit ) as HTMLButtonElement;
-  const tabs     = createSceneTabs( doc, $( IDS.tabs ) );
+  const tabs     = createSceneTabs( doc, $( IDS.tabs ), ( name, onto ) => { moveScene( name, namesOf().indexOf( onto ) ); } );
   const typed    = createTypedWords( deps.store );
   let current: RunView | null = null;
   let timer: number | undefined = undefined;
@@ -500,10 +500,11 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-scene']" ).forEach( ( panel ) => {
       const fields  = [ ...words(), ...noteBoxes() ].filter( ( box ) => box.dataset.scene === panel.dataset.scene );
       const offered = typed.offers().some( ( one ) => one.scene === panel.dataset.scene );
-      const unsent  = offered || panel.dataset.rearranged === "true" || fields.some( ( box ) => box.value !== box.dataset.saved );
+      const dropped = panel.dataset.dropped === "true";
+      const unsent  = dropped || offered || panel.dataset.rearranged === "true" || fields.some( ( box ) => box.value !== box.dataset.saved );
       const doubted = doc.querySelector( `[data-testid='explainer-key-check'][data-scene='${panel.dataset.scene}'] [data-testid='explainer-accept']` ) !== null;
       const refused = doubted || panel.querySelector( "[data-refused], [data-testid='explainer-box-refusal']:not([hidden])" ) !== null;
-      tabs.mark( panel.dataset.scene as string, { unsent, refused } );
+      tabs.mark( panel.dataset.scene as string, { unsent, refused, dropped } );
     } );
   };
 
@@ -571,7 +572,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     // A setting is named with its value, since "" and a list's code say nothing.
     const chosen    = offer.kind === "page" ? PLACE_NAMES[ offer.typed ] as string : offer.typed || ( offer.kind === "pause" ? "the default" : "none" );
     const setting   = SETTING_KINDS.includes( offer.kind ) ? `You had set the ${OFFER_NAMES[ offer.kind ]} of the scene ${offer.scene}${field === null ? ", which is no longer there," : ""} to: ${chosen}` : "";
-    const lost      = `Your moves and removals in the scene ${offer.scene} were not kept, because its sentences changed.`;
+    const lost      = offer.scene === "" ? "Your moves and drops of scenes no longer fit, because the scenes changed." : `Your moves and removals in the scene ${offer.scene} were not kept, because its sentences changed.`;
     place.append( element( "p", "explainer-typed-words", offer.kind === "order" ? lost : setting || `${lead}: ${offer.typed}` ) );
     if ( field !== null ) {
       const back = element( "button", "explainer-typed-back", "Put it back" );
@@ -756,6 +757,87 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   }
 
 
+  const panels = (): HTMLElement[] => Array.from( $( IDS.scenes ).children as HTMLCollectionOf<HTMLElement> );
+  const noteOf = ( name: string ): HTMLElement => Array.from( $( IDS.notePlace ).children as HTMLCollectionOf<HTMLElement> ).find( ( one ) => one.dataset.scene === name ) as HTMLElement;
+
+  // Numbers the headings, draws the tabs in the panels' order and says which move buttons have nowhere to go.
+  function showScenes(): void {
+    const all  = panels();
+    const kept = all.filter( ( one ) => one.dataset.dropped !== "true" );
+    all.forEach( ( panel, index ) => {
+      ( panel.querySelector( "h2" ) as HTMLElement ).textContent = `Scene ${index + 1}: ${panel.dataset.scene}`;
+      ( panel.querySelector( "[data-move='explainer-scene-left']" ) as HTMLElement ).dataset.edge  = String( index === 0 );
+      ( panel.querySelector( "[data-move='explainer-scene-right']" ) as HTMLElement ).dataset.edge = String( index === all.length - 1 );
+      // The last scene kept cannot be dropped.
+      ( panel.querySelector( "[data-move='explainer-scene-drop']" ) as HTMLElement ).dataset.edge  = String( kept.length === 1 );
+    } );
+    tabs.render( all.map( ( panel ) => ( { name: panel.dataset.scene as string, panel, note: noteOf( panel.dataset.scene as string ) } ) ) );
+  }
+
+  // Puts the scenes in the order given and marks the dropped ones, panels and notes alike.
+  function placeScenes( order: string[], dropped: string[] ): void {
+    for ( const name of order ) {
+      const panel = panels().find( ( one ) => one.dataset.scene === name ) as HTMLElement;
+      const note  = noteOf( name );
+      for ( const one of [ panel, note ] ) {
+        if ( dropped.includes( name ) ) one.dataset.dropped = "true";
+        else delete one.dataset.dropped;
+      }
+      $( IDS.scenes ).append( panel );
+      $( IDS.notePlace ).append( note );
+    }
+  }
+
+  // One change of the scenes by the person: done, kept for a reload, and drawn.
+  function changeScenes( order: string[], dropped: string[] ): void {
+    const base = current!.scenes.map( ( scene ) => scene.name );
+    const same = dropped.length === 0 && JSON.stringify( order ) === JSON.stringify( base );
+    placeScenes( order, dropped );
+    if ( same ) delete $( IDS.scenes ).dataset.rearranged;
+    else $( IDS.scenes ).dataset.rearranged = "true";
+    typed.orderScenes( same ? null : { base, order, dropped } );
+    showScenes();
+    enable();
+  }
+
+  const namesOf   = (): string[] => panels().map( ( one ) => one.dataset.scene as string );
+  const droppedOf = (): string[] => panels().filter( ( one ) => one.dataset.dropped === "true" ).map( ( one ) => one.dataset.scene as string );
+
+  function moveScene( name: string, to: number ): void {
+    if ( frozen() ) return;
+    const order = namesOf().filter( ( one ) => one !== name );
+    order.splice( to, 0, name );
+    changeScenes( order, droppedOf() );
+  }
+
+  // The heading's move and drop buttons, and the Undo that stands in for a dropped scene.
+  function sceneButtons( name: string ): HTMLElement[] {
+    const button = ( testid: string, face: string, label: string, act: () => void ): HTMLButtonElement => {
+      const made     = element( "button", testid, face );
+      made.type      = "button";
+      made.className = "btn btn-secondary";
+      made.title     = label;
+      made.setAttribute( "aria-label", label );
+      made.dataset.move = testid;
+      made.addEventListener( "click", act );
+      return made;
+    };
+    const head     = element( "div", "explainer-scene-head", "" );
+    head.className = "explainer-scene-head";
+    head.append(
+      element( "h2", "explainer-scene-name", "" ),
+      button( "explainer-scene-left", "←", "Move this scene earlier", () => { moveScene( name, namesOf().indexOf( name ) - 1 ); } ),
+      button( "explainer-scene-right", "→", "Move this scene later", () => { moveScene( name, namesOf().indexOf( name ) + 1 ); } ),
+      button( "explainer-scene-drop", "Drop scene", "Drop this scene", () => { changeScenes( namesOf(), [ ...droppedOf(), name ] ); } ),
+    );
+    ( head.firstElementChild as HTMLElement ).className = "explainer-scene-name";
+    const gone     = element( "div", "explainer-scene-gone", "" );
+    gone.className = "explainer-scene-gone";
+    gone.append( element( "span", "explainer-scene-gone-words", "Scene dropped." ),
+                 button( "explainer-scene-undo", "Undo", "Put this scene back", () => { changeScenes( namesOf(), droppedOf().filter( ( one ) => one !== name ) ); } ) );
+    return [ head, gone ];
+  }
+
   // A scene's pause, key point and where the key point shows, in one row.
   function settingsRow( view: RunView, scene: SceneView ): HTMLElement {
     const row     = element( "div", "explainer-settings", "" );
@@ -810,11 +892,12 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     list.replaceChildren();
     const noteList = $( IDS.notePlace );
     noteList.replaceChildren();
-    view.scenes.forEach( ( scene, index ) => {
+    delete list.dataset.rearranged;
+    view.scenes.forEach( ( scene ) => {
       const section     = element( "section", "explainer-scene", "" );
       section.className = "explainer-scene";
       section.dataset.scene = scene.name;
-      section.append( element( "h2", "explainer-scene-name", `Scene ${index + 1}: ${scene.name}` ) );
+      section.append( ...sceneButtons( scene.name ) );
       for ( const quote of checks?.quotes ?? [] ) {
         if ( quote.scene !== scene.name ) continue;
         const fault     = element( "p", "explainer-quote-fault", `The scene's quote "${quote.quote}" ${quote.fault}. The nearest text in the explainer is: ${quote.nearest} `
@@ -837,6 +920,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       }
       const place         = element( "div", "explainer-notes", "" );
       place.className     = "explainer-notes";
+      place.dataset.scene = scene.name;
       const note          = element( "textarea", "explainer-note", "" );
       note.value          = ownLookup<string>( view.notes?.texts ?? {}, scene.name, "" );
       note.dataset.saved  = note.value;
@@ -858,7 +942,12 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       noteList.append( place );
       list.append( section );
     } );
-    tabs.render( Array.from( list.children as HTMLCollectionOf<HTMLElement> ).map( ( panel, index ) => ( { name: panel.dataset.scene as string, panel, note: noteList.children[ index ] as HTMLElement } ) ) );
+    const arranged = typed.sceneOrder( view.scenes.map( ( scene ) => scene.name ) );
+    if ( arranged !== null ) {
+      list.dataset.rearranged = "true";
+      placeScenes( arranged.order, arranged.dropped );
+    }
+    showScenes();
     for ( const box of boxes() ) typed.restore( "box", box );
     typed.sweep( "box", boxes() );
     for ( const voice of voices() ) typed.restore( "speaker", voice );
@@ -1000,7 +1089,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     if ( frozen() ) return;
     const sent = current as RunView;   // frozen() is true while there is no view
     say( "" );
-    const unread = areas( "explainer-pause" ).find( ( one ) => one.validity?.badInput );
+    const unread = areas( "explainer-pause" ).find( ( one ) => one.validity?.badInput && one.closest( "[data-dropped]" ) === null );
     if ( unread ) {
       tabs.select( unread.dataset.scene as string );
       say( `The pause of the scene ${unread.dataset.scene} is not a number. Type a number from 0 to 10, or empty the box for the default.` );
@@ -1011,7 +1100,10 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     // The rows that go, in the order shown, by scene.
     const going  = new Map( Array.from( doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-scene']" ) )
                             .map( ( panel ) => [ panel.dataset.scene as string, { panel, rows: rowsOf( panel ).filter( ( row ) => row.dataset.removed !== "true" ) } ] ) );
-    const scenes = sent.scenes.map( ( scene ) => {
+    const dropped = droppedOf();
+    // The scenes go in the order shown.
+    const scenes = namesOf().filter( ( name ) => !dropped.includes( name ) ).map( ( name ) => {
+      const scene = sent.scenes.find( ( one ) => one.name === name ) as SceneView;
       const { panel, rows } = going.get( scene.name )!;
       const set = ( kind: string ): string => of( areas( `explainer-${kind}` ), scene.name )[ 0 ] as string;
       return {
@@ -1030,7 +1122,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     posting = true;
     enable();
     try {
-      const reply = await api.post<{ status: string }>( `${SUBMIT_URL}${query}`, { scenes_sha256: sent.scenes_sha256, scenes, dropped: [], add_to_document: [] } );
+      const reply = await api.post<{ status: string }>( `${SUBMIT_URL}${query}`, { scenes_sha256: sent.scenes_sha256, scenes, dropped, add_to_document: [] } );
       status = reply.status;
     } catch ( error ) {
       posting = false;
@@ -1062,8 +1154,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     }
     posting = false;
     forgetSent();
-    // A note goes only with notes_sent, and then every note went.
-    if ( status === "notes_sent" ) typed.forget( "note" );
+    // Notes go only with notes_sent, and a dropped scene's note does not go: it is kept as an offer.
+    if ( status === "notes_sent" ) typed.forget( "note", droppedOf() );
     await load();
     say( status === "notes_sent" ? "Your words and notes are saved."
                                  : "Your words are saved. The checks and the preview run again; this page follows them." );

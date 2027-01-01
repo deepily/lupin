@@ -223,6 +223,41 @@
     flex: 1 1 0;
 }
 
+.explainer-scene-head {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.explainer-scene-head button {
+    padding: 0.1rem 0.6rem;
+    font-size: 0.85rem;
+}
+
+.explainer-scene-head .explainer-scene-name {
+    flex: 1 1 0;
+}
+
+.explainer-scene-gone {
+    display: none;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.explainer-scene[data-dropped] > .explainer-scene-gone {
+    display: flex;
+}
+
+.explainer-scene[data-dropped] > :not(.explainer-scene-head, .explainer-scene-gone),
+.explainer-notes[data-dropped] > * {
+    display: none;
+}
+
+.explainer-tab[data-dropped="true"] {
+    text-decoration: line-through;
+    opacity: 0.6;
+}
+
 /* A pass is a tick. Its words stay in the text and the title, for a screen reader and a resting mouse. */
 .explainer-verdict[data-result="pass"] {
     flex-basis: 1.25rem;
