@@ -11,6 +11,7 @@ takes on a new label or kind. What is new arrives last, each element when its li
 import functools
 import itertools
 import json
+import re
 import math
 from xml.sax.saxutils import escape, quoteattr
 
@@ -442,6 +443,20 @@ def _open_svg( scenes, style, view, extra=() ):
         f"<style>@font-face{{font-family:'{font[ 'family' ]}';src:url({data}) format('truetype')}}</style>",
         f'<rect{corner} width="{_number( view[ 2 ] )}" height="{_number( view[ 3 ] )}" fill="{style[ "background" ]}"/>',
     ]
+
+
+def split_font( svg ):
+    """
+    Take the embedded font out of a drawing, so that many drawings can share one copy.
+
+    Requires:
+        - svg is what draw returned
+
+    Ensures:
+        - returns ( font, bare ): the whole style element that holds the font, and the drawing without it
+    """
+    font = re.search( r"<style>@font-face.*?</style>", svg )[ 0 ]
+    return font, svg.replace( font + "\n", "", 1 )
 
 
 def _fit_text( text, size, width, style ):
