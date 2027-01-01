@@ -36,6 +36,7 @@ export interface SceneTabs {
  *
  * Ensures:
  *   - render draws one tab per panel and keeps the chosen scene when it is still there, else chooses the first
+ *   - render gives the focus back to the tab of the scene whose tab had it, when that scene is still there
  *   - select shows that scene's panel and note box and hides the others; an unknown name changes nothing
  *   - follow marks the playing scene's tab, and chooses it when the playing scene is a new one and no text box of a
  *     scene has the focus
@@ -82,6 +83,7 @@ export function createSceneTabs( doc: Document, strip: HTMLElement ): SceneTabs 
   }
 
   function render( next: ScenePanel[] ): void {
+    const had = strip.contains( doc.activeElement ) ? ( doc.activeElement as HTMLElement ).dataset.scene as string : null;
     panels = next;
     tabs   = panels.map( ( one, index ) => {
       const tab          = doc.createElement( "button" );
@@ -106,6 +108,7 @@ export function createSceneTabs( doc: Document, strip: HTMLElement ): SceneTabs 
     panels.forEach( ( one ) => { mark( one.name, { unsent: false, refused: false } ); } );
     markPlaying();
     show();
+    tabs[ indexOf( had ) ]?.focus();
   }
 
   function follow( name: string | null ): void {

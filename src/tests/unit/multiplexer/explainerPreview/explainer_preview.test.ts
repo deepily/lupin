@@ -1074,6 +1074,25 @@ test( "a refused Redraw shows the tab of the first box it names, and marks it", 
   assert.equal( tabs()[ 1 ]!.dataset.refused, "true" );
 } );
 
+test( "a look at a working run leaves the focus on the tab that had it", async () => {
+  const working = runView( { stage: "checking", busy: true } );
+  const { page } = open( fakeApi( working, working, runView( { scenes: [ runView().scenes[ 0 ]! ] } ) ).api, fakeWindow().win );
+  await flush();
+  tabs()[ 1 ]!.click();
+  tabs()[ 1 ]!.focus();
+  await page.load();
+  assert.ok( document.activeElement === tabs()[ 1 ], "the second tab has the focus again" );
+  await page.load();
+  assert.equal( tabs().includes( document.activeElement as HTMLButtonElement ), false, "its scene is gone" );
+} );
+
+test( "a refusal beside a sentence and a quote fault carry the class that lets them show", async () => {
+  const quotes = [ { scene: "a-tap", quote: "q", fault: "is not in the explainer", nearest: "x" } ];
+  open( fakeApi( runView( { checks: { result: "refused", cause: null, detail: null, quotes } } ) ).api, fakeWindow().win );
+  await flush();
+  for ( const testid of [ "explainer-box-refusal", "explainer-quote-fault" ] ) assert.equal( all( testid )[ 0 ]!.classList.contains( "shown-by-hidden" ), true, testid );
+} );
+
 test( "the tabs ignore a scene they do not have", async () => {
   const strip = document.createElement( "div" );
   document.body.append( strip );

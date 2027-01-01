@@ -249,8 +249,12 @@ def test_explainer_preview_shows_each_refusal_beside_its_box( page, server ):
     _box( page, "a-restart/1" ).fill( "" )
     page.get_by_test_id( "explainer-redraw" ).click()
     expect( _line_row( page, "a-tap/1" ).get_by_test_id( "explainer-box-refusal" ) ).to_have_text( too_long )
+    expect( _line_row( page, "a-tap/1" ).get_by_test_id( "explainer-box-refusal" ) ).to_be_visible()
     expect( _line_row( page, "a-restart/1" ).get_by_test_id( "explainer-box-refusal" ) ).to_have_text( "A scene needs at least one sentence." )
     expect( _line_row( page, "a-tap/2" ).get_by_test_id( "explainer-box-refusal" ) ).to_be_hidden()
+    _tab( page, "a-restart" ).click()
+    expect( _line_row( page, "a-restart/1" ).get_by_test_id( "explainer-box-refusal" ) ).to_be_visible()
+    _tab( page, "a-tap" ).click()
     expect( _box( page, "a-tap/1" ) ).to_have_value( "x" * 150 )      # the edit stays in its box
 
 
