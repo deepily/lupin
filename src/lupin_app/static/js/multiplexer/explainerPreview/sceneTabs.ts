@@ -2,8 +2,8 @@
 /**
  * The explainer viewer's tabs: one per scene, left to right, above the chosen scene's words.
  *
- * Every scene's words and note box stay in the page and the ones not chosen are hidden, so a Redraw still reads every box. The tab
- * of the scene now playing is marked. The choice follows the video to a new scene, except while a box has the focus.
+ * Every scene's words and note box stay in the page and the ones not chosen are hidden, so Submit still reads every box. The tab
+ * of the scene now playing is marked. The choice follows the video to a new scene, except while a box or a switch has the focus.
  * The arrow keys, Home and End move between tabs.
  */
 
@@ -38,7 +38,7 @@ export interface SceneTabs {
  *   - render draws one tab per panel and keeps the chosen scene when it is still there, else chooses the first
  *   - render gives the focus back to the tab of the scene whose tab had it, when that scene is still there
  *   - select shows that scene's panel and note box and hides the others; an unknown name changes nothing
- *   - follow marks the playing scene's tab, and chooses it when the playing scene is a new one and no text box of a
+ *   - follow marks the playing scene's tab, and chooses it when the playing scene is a new one and no text box or switch of a
  *     scene has the focus
  *   - mark sets a tab's marks and says them in its accessible name
  */
@@ -115,7 +115,7 @@ export function createSceneTabs( doc: Document, strip: HTMLElement ): SceneTabs 
     const moved = name !== null && name !== playing;
     playing = name;
     markPlaying();
-    const typing = doc.activeElement?.tagName === "TEXTAREA" && panels.some( ( one ) => one.panel.contains( doc.activeElement ) || one.note.contains( doc.activeElement ) );
+    const typing = /^(TEXTAREA|SELECT)$/.test( doc.activeElement?.tagName as string ) && panels.some( ( one ) => one.panel.contains( doc.activeElement ) || one.note.contains( doc.activeElement ) );
     if ( moved && !typing ) select( name );
   }
 

@@ -1296,3 +1296,19 @@ def test_stills_with_no_pictures_hash_to_none_and_the_order_counts( site ):
     stills = two_stills( site )
     assert checks.hash_stills( None ) is None
     assert checks.hash_stills( stills ) != checks.hash_stills( stills[ ::-1 ] )
+
+
+def test_a_switched_speaker_keeps_the_verdicts_and_the_acceptances( site ):
+    site.fails( refuse_line_two() )
+    given = accept( site )
+    site.write( edited( lambda data: data[ "scenes" ][ 0 ][ "lines" ][ 1 ].update( speaker="Maria" ) ) )
+    agy = StandIn()
+    assert site.check( agy ) == given
+    assert agy.prompts == []
+
+
+def test_two_identical_sentences_in_two_voices_still_rest_on_different_things( site ):
+    def twice( data ): data[ "scenes" ][ 0 ][ "lines" ][ 1 ] = { **data[ "scenes" ][ 0 ][ "lines" ][ 0 ], "speaker": "Maria" }
+    site.write( edited( twice ) )
+    lines = checks.read_checked_files( site.scene, site.repos )[ 3 ]
+    assert lines[ 0 ][ "rests_on" ] != lines[ 1 ][ "rests_on" ]

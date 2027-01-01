@@ -14,6 +14,7 @@ import copy
 import re
 
 from cosa.agents.process_explainer import scenes as scene_rules
+from cosa.agents.process_explainer.voices import voice_name
 from lupin_mcp.demo_video.compose import split_sentences
 from lupin_mcp.demo_video.demo_script import ScriptError
 
@@ -66,7 +67,7 @@ def apply_edits( data, edits, repos ):
     return _check_result( result, refusals, repos )
 
 
-def apply_submission( data, shown, dropped, person, repos ):
+def apply_submission( data, shown, dropped, person, repos, narrator ):
     """
     Put one submit of the viewer into a copy of a scene file's data.
 
@@ -74,6 +75,7 @@ def apply_submission( data, shown, dropped, person, repos ):
         - data is a scene file's data, as load_scenes returned it; repos is as check_scenes takes it
         - shown is a list of { name, boxes, pause, key_point, key_point_page } in the new order; pause is a number or None,
           and key_point is "" for none
+        - an entry may hold speakers, one name per box, or None; narrator speaks a line that names nobody
         - dropped lists the names of the scenes to remove
         - person names the signed-in user who typed the words
 
@@ -82,23 +84,29 @@ def apply_submission( data, shown, dropped, person, repos ):
         - the scenes are the ones shown, in that order
         - boxes become lines as apply_edits makes them, and each sentence that differs from its box's line gains written_by
         - a pause of None and a key_point of "" are left out; a changed key point gains key_point_by
+        - a line gains a speaker only when its box's name is not who speaks it now, and a split box keeps it; that marks nobody
         - key_point_page is written only when it differs from what the scene said
         - a build or a morph that no longer fits the scene before it is switched to the other
         - the result passes check_scenes
 
     Raises:
         - ValueError( NOT_AS_SHOWN ) when shown and dropped together do not name every scene once, or a scene has not one
-          box for each line
+          box, and one speaker where speakers are sent, for each line
         - EditsRefused as apply_edits raises it; a fault of one scene names that scene, with box None
     """
     held  = { scene[ "name" ]: scene for scene in data[ "scenes" ] }
     names = [ edit[ "name" ] for edit in shown ]
-    if sorted( names + list( dropped ) ) != sorted( held ) or any( len( edit[ "boxes" ] ) != len( held[ edit[ "name" ] ][ "lines" ] ) for edit in shown ):
+    def fits( edit ):
+        count = len( held[ edit[ "name" ] ][ "lines" ] )
+        return len( edit[ "boxes" ] ) == count and ( edit.get( "speakers" ) is None or len( edit[ "speakers" ] ) == count )
+
+    if sorted( names + list( dropped ) ) != sorted( held ) or not all( map( fits, shown ) ):
         raise ValueError( NOT_AS_SHOWN )
     result             = copy.deepcopy( data )
     result[ "scenes" ] = [ copy.deepcopy( held[ name ] ) for name in names ]
     refusals           = []
     for scene, edit in zip( result[ "scenes" ], shown ):
+        _put_speakers( scene, edit.get( "speakers" ), narrator )
         _put_boxes( scene, edit[ "boxes" ], person, EMPTY_SUBMIT, refusals )
         _put_settings( scene, edit, person )
     _fit_motions( result[ "scenes" ] )
@@ -158,6 +166,20 @@ def _put_boxes( scene, boxes, person, empty, refusals ):
     if not lines:
         refusals += [ { "scene": scene[ "name" ], "box": number, "message": empty } for number, box in enumerate( boxes, start=1 ) if not box.strip() ]
     scene[ "lines" ] = lines
+
+
+def _put_speakers( scene, speakers, narrator ):
+    """
+    Put the speaker switches of a scene tab into its lines, before the words go in.
+
+    Requires:
+        - speakers is None, or one name per line of the scene; narrator speaks a line that names nobody
+
+    Ensures:
+        - a line gains the name only when it is not the voice that speaks it now
+    """
+    for line, chosen in zip( scene[ "lines" ], speakers or [] ):
+        if chosen != voice_name( line.get( "speaker", narrator ) ): line[ "speaker" ] = chosen
 
 
 def _put_settings( scene, edit, person ):

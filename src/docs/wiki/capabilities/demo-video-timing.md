@@ -13,7 +13,7 @@ pins:
   - lupin_mcp.demo_video.compose.chain_starts@aac0d0c0a9
   - lupin_mcp.demo_video.compose.find_anchor_times@c8104b1480
   - lupin_mcp.demo_video.compose.pad_speech@5d7af8a90f
-  - lupin_mcp.demo_video.compose.place_sentences@8e5922128d
+  - lupin_mcp.demo_video.compose.place_sentences@a41b461a25
   - lupin_mcp.demo_video.compose.read_actions@505d6f7e6e
   - lupin_mcp.demo_video.compose.read_trim_seconds@dd8ee0d837
   - lupin_mcp.demo_video.compose.read_video_seconds@59b3819a42

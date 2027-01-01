@@ -6,12 +6,12 @@ pins:
   - lupin_mcp.demo_video.compose.build_ffmpeg_command@e7a57c1dca
   - lupin_mcp.demo_video.compose.build_srt@acc68d23a0
   - lupin_mcp.demo_video.compose.caption_text@de83ba6e50
-  - lupin_mcp.demo_video.compose.compose@35f99a8f2f
+  - lupin_mcp.demo_video.compose.compose@f206b6b99d
   - lupin_mcp.demo_video.compose.format_timestamp@ca77bf000a
   - lupin_mcp.demo_video.compose.main@799e618597
   - lupin_mcp.demo_video.compose.resolve_output_path@db147d90a1
   - lupin_mcp.demo_video.compose.split_sentences@317829d498
-  - lupin_mcp.demo_video.compose.voice_sentences@fecbb66ef3
+  - lupin_mcp.demo_video.compose.voice_sentences@b0191592d7
 ---
 # Narrated demo video
 

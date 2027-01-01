@@ -20,9 +20,9 @@ from cosa.agents.process_explainer.architecture_check import pin_architecture
 from cosa.agents.process_explainer.code_check import read_code_sources
 from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_be_narrated, settle_saved
 from cosa.agents.process_explainer.typed import read_typed
-from cosa.agents.process_explainer.scenes import MAX_KEY_POINT_LENGTH, load_scenes
+from cosa.agents.process_explainer.scenes import LINE_SPEAKERS, MAX_KEY_POINT_LENGTH, load_scenes
 from cosa.agents.process_explainer.video import PREVIEW_NAME
-from cosa.agents.process_explainer.voices import narrator_of
+from cosa.agents.process_explainer.voices import narrator_of, speakers_of
 from cosa.agents.shared.config_loader import required_non_negative_float
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from cosa.config.configuration_manager import MissingConfigKeyError
@@ -306,7 +306,7 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
 
     Ensures:
         - returns { notes, run_id, folder, title, explainer, source, dry_run, answers, stage, stopped_because, busy, checks,
-          may_narrate, why_not, narrator_note, narrated, narrated_video, claim_lost, target_seconds, seconds, video, scenes_sha256, scenes }
+          may_narrate, why_not, narrator_note, narrated, narrated_video, claim_lost, target_seconds, seconds, video, scenes_sha256, scenes, speakers }
         - notes is None until notes were sent; then { sent_at, texts (a text per scene name), answered_by (the run id of
           the new preview that answers them, or None), claude_working (unanswered, and the waiting command looked within
           a minute) }
@@ -317,7 +317,8 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         - default_pause is the INI pause of a scene that says none, and key_point_limit the longest key point
         - each scene gives name, motion, quote, pause (None when left out), key_point ("" when none), key_point_page,
           still (an address or None) and lines; each line gives number, text, on,
-          result, fault, reason, acceptance, accepted, rests_on, written_by, start, end, narrated_start and narrated_end.
+          result, fault, reason, acceptance, accepted, rests_on, written_by, speaker, start, end, narrated_start and narrated_end.
+        - speakers are the names a line may be given; a line's speaker is who speakers_of says, never None
           accepted is what is_accepted says of it.
           A line's result and its reasons are None with no current check, and its times are None before the preview is
           drawn or after Redraw saved new words. Times count from the video's start. start and end belong to the
@@ -337,13 +338,14 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
     proven    = read_typed( project_root )
     stage     = INTERRUPTED if run.get( "stage" ) in RUNNING and not busy else run.get( "stage" )
     shown     = []
+    speaking  = iter( speakers_of( scenes ) )
     for index, scene in enumerate( scenes[ "scenes" ] ):
         lines = []
         for number, line in enumerate( scene[ "lines" ], start=1 ):
             verdict = judged.get( ( scene[ "name" ], number ), {} )
             span    = times[ index ][ "lines" ][ number - 1 ] if times else None
             heard   = voiced[ index ][ "lines" ][ number - 1 ] if voiced else None
-            lines.append( { "number": number, "text": line[ "text" ], "on": line.get( "on", [] ), "written_by": line.get( "written_by" ) if ( line[ "text" ], line.get( "written_by" ) ) in proven else None,
+            lines.append( { "number": number, "text": line[ "text" ], "on": line.get( "on", [] ), "speaker": next( speaking ), "written_by": line.get( "written_by" ) if ( line[ "text" ], line.get( "written_by" ) ) in proven else None,
                             **{ key: verdict.get( key ) for key in ( "result", "fault", "reason", "acceptance", "rests_on" ) },
                             "accepted": is_accepted( verdict ) if verdict else False,
                             "start": span[ "start" ] + offset if span else None, "end": span[ "end" ] + offset if span else None,
@@ -382,4 +384,5 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         "claim_lost"      : run.get( "claim_lost" ),
         "scenes_sha256"   : file_sha256( directory / SCENES_NAME ),
         "scenes"          : shown,
+        "speakers"        : list( LINE_SPEAKERS ),
     }

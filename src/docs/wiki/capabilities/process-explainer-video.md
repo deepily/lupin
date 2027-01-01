@@ -2,8 +2,8 @@
 capability: process-explainer-video
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - cosa.agents.process_explainer.timing.times_for@1c4bdff937
-  - cosa.agents.process_explainer.video.make_video@bcdda32594
+  - cosa.agents.process_explainer.timing.times_for@23a7624463
+  - cosa.agents.process_explainer.video.make_video@106c9bd22f
   - cosa.agents.process_explainer.video.list_sentences@3834ee6a0c
 ---
 # Process explainer: the video
@@ -18,13 +18,13 @@ pins:
 5. Join everything in the working folder with `compose()` ([[demo-video]]). Then move the files in: `narration.txt` and `cards.json` only when their bytes changed, and the video last.
 
 - `output_path` is `preview.mp4` (`PREVIEW_NAME`) or `narrated.mp4` in a run folder under `io/demo-videos`. The folder also gains `drawn.mp4`, the silent chart. It never gets `video.webm` or `timeline.json`.
-- It returns `times`, `title_seconds`, `unconfirmed`, `frames` and `drawn`. The speaker is `narrator_of( scenes )`. `unconfirmed` holds the numbers, from 1, of the sentences whose speech may be cut off. `SavedVoice.unconfirmed` counts them from 0.
+- It returns `times`, `title_seconds`, `unconfirmed`, `frames` and `drawn`. Each line's voice is what `speakers_of( scenes )` says, with the pauses of `silences_of`. `unconfirmed` holds the numbers, from 1, of the sentences whose speech may be cut off. `SavedVoice.unconfirmed` counts them from 0.
 - `should_stop` is asked before each sentence, each frame, and once the joining ends. `compose()` takes no stop, so a stop asked while it joins waits for it. After a yes it returns `None`, and the folder is as it was.
 - A failed sentence, drawing or joining raises `ComposeError`, which names the sentence, the time or the cause. So does a run folder that takes no files, or a missing tool. The folder is then as it was too.
 - A redraw with the same words and cards leaves `narration.txt` and `cards.json` untouched, so a narrated folder stays narrated (`is_narrated`).
 - The cards last as long as `demo video title card seconds` and `demo video closing card seconds` say.
 
-`times_for( scenes, durations )` (`timing.py`) takes one length per line, over all scenes, and returns the `times` of [[process-explainer-charts]]. The first line starts at 0 and nothing is between two lines. A scene ends at the very number the next one starts at. A title card is not in it: `compose()` moves the picture and the captions by the same amount. It raises `ValueError` for a wrong number of lengths, and for one that is not above 0.
+`times_for( scenes, durations )` (`timing.py`) takes one length per line, over all scenes, and returns the `times` of [[process-explainer-charts]]. The first line starts at 0. Between two lines there is only the pause `silences_of` gives where the speaker changes. A scene ends at the very number the next one starts at. A title card is not in it: `compose()` moves the picture and the captions by the same amount. It raises `ValueError` for a wrong number of lengths, and for one that is not above 0.
 
 Measured once on 17 December 2026 in the server image, with 2 processors and 3 GB. An 87-second chart took 65 seconds to draw and 24 to join.
 

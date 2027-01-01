@@ -65,9 +65,14 @@ class ChecksFailed( Exception ):
     checks = None
 
 
+def _judged_line( line ):
+    """Give a line without its speaker, which changes the voice and none of the words."""
+    return { name: value for name, value in line.items() if name != "speaker" }
+
+
 def _judged_scene( scene ):
-    """Give a scene without the settings no check rules on."""
-    return { name: value for name, value in scene.items() if name not in _UNJUDGED }
+    """Give a scene without the settings no check rules on, its lines as _judged_line gives them."""
+    return { **{ name: value for name, value in scene.items() if name not in _UNJUDGED }, "lines": [ _judged_line( line ) for line in scene[ "lines" ] ] }
 
 
 def hash_content( data ):
@@ -78,7 +83,8 @@ def hash_content( data ):
         - data is a scene file's data
 
     Ensures:
-        - returns a sha256 that does not change with a scene's pause, key point or full-page choice, or with how the file is laid out
+        - returns a sha256 that does not change with a scene's pause, key point or full-page choice, with a line's speaker,
+          or with how the file is laid out
     """
     content = canonical_json( { **data, "scenes": [ _judged_scene( scene ) for scene in data[ "scenes" ] ] } )
     return hashlib.sha256( content.encode( "utf-8", "surrogatepass" ) ).hexdigest()
@@ -113,7 +119,8 @@ def read_checked_files( scene_path, repos ):
         - a line's rests_on is a hash over its words, its scene with the quote, the chart, the misreadings and the explainer.
           It also covers how many identical lines of the scene came before it, so no two lines share one
         - the explainer is reached only through find_explainer, and its text and its hash come from the same bytes
-        - a scene's pause, key point and full-page choice reach neither hash, so changing them keeps the saved verdicts and acceptances
+        - a scene's pause, key point and full-page choice and a line's speaker reach neither hash, so changing them keeps
+          the saved verdicts and acceptances
 
     Raises:
         - ScriptError when either file cannot be read, or as load_scenes raises it
@@ -134,7 +141,9 @@ def read_checked_files( scene_path, repos ):
     lines  = []
     for scene in data[ "scenes" ]:
         for number, line in enumerate( scene[ "lines" ], start=1 ):
-            rests_on = canonical_json( { **ground, "scene": { **_judged_scene( scene ), "lines": [ line ] }, "occurrence": scene[ "lines" ][ :number ].count( line ) } )
+            judged   = _judged_scene( scene )
+            own      = judged[ "lines" ][ number - 1 ]
+            rests_on = canonical_json( { **ground, "scene": { **judged, "lines": [ own ] }, "occurrence": judged[ "lines" ][ :number ].count( own ) } )
             lines.append( { "scene": scene[ "name" ], "line": number, "text": line[ "text" ], "result": COULD_NOT_CHECK, "fault": None, "reason": None,
                             "acceptance": None, "rests_on": hashlib.sha256( rests_on.encode( "utf-8", "surrogatepass" ) ).hexdigest() } )
     return data, text, hashes, lines

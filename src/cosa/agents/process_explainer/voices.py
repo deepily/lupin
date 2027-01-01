@@ -16,11 +16,15 @@ from cosa.agents.demo_builder.explore import spoken_seconds
 from cosa.agents.podcast_generator.state import VOICE_TYPE_BY_SPEAKER, strip_prosody_markers
 from cosa.agents.podcast_generator.tts_client import TTSSegmentResult
 from cosa.agents.process_explainer import CLIPS_DIR
+from cosa.agents.process_explainer.scenes import LINE_SPEAKERS
 from cosa.agents.shared.config_loader import required_non_negative_float, required_text
 from lupin_mcp.demo_video.compose import SAMPLE_RATE
 
 SPEAKER_KEY = "process explainer default speaker"
 RATE_KEY    = "process explainer words per minute"   # each voice's rate is at rate_key( voice type )
+BREATH_KEY  = "process explainer speaker change pause seconds"
+ASKER_KEY       = "process explainer default asking speaker"
+ASKER_SHARE_KEY = "process explainer asking speaker share"
 
 
 def rate_key( voice_type ):
@@ -49,6 +53,58 @@ def narrator_of( scenes, config_mgr=None ):
     if name.lower() not in VOICE_TYPE_BY_SPEAKER:
         raise ValueError( f"'{SPEAKER_KEY}' is '{name}', which is no podcast voice. Use one of {', '.join( VOICE_TYPE_BY_SPEAKER )}" )
     return name
+
+
+def voice_name( speaker ):
+    """
+    Spell a speaker's name one way, so that two spellings of one voice read as one speaker.
+
+    Requires:
+        - speaker is a name
+
+    Ensures:
+        - returns the entry of LINE_SPEAKERS that differs from it only in case and full stops, or the name unchanged
+    """
+    plain = speaker.lower().replace( ".", "" )
+    return next( ( known for known in LINE_SPEAKERS if known.lower().replace( ".", "" ) == plain ), speaker )
+
+
+def speakers_of( scenes, config_mgr=None ):
+    """
+    Say who speaks each line of a scene file.
+
+    Requires:
+        - scenes is a scene file's data, as load_scenes returns it
+
+    Ensures:
+        - returns one name per line, over all scenes in order, as voice_name spells it
+        - a line's own speaker wins; a line that names none has the one narrator_of names
+
+    Raises:
+        - as narrator_of raises it
+    """
+    narrator = narrator_of( scenes, config_mgr )
+    return [ voice_name( line.get( "speaker", narrator ) ) for scene in scenes[ "scenes" ] for line in scene[ "lines" ] ]
+
+
+def silences_of( speakers, config_mgr=None ):
+    """
+    Give the silence after each sentence: a short breath where the speaker changes.
+
+    Requires:
+        - speakers is what speakers_of returned
+
+    Ensures:
+        - returns one number of seconds per speaker: the INI value at BREATH_KEY where the next speaker is another, else 0.0
+        - the last is 0.0, and the key is not read when the speaker never changes
+
+    Raises:
+        - MissingConfigKeyError when the speaker changes and the key is absent or blank
+        - ValueError when the key's value is not a number of 0 or more
+    """
+    changes = [ one != other for one, other in zip( speakers, speakers[ 1: ] ) ]
+    breath  = required_non_negative_float( BREATH_KEY, config_mgr ) if any( changes ) else 0.0
+    return [ breath if change else 0.0 for change in changes ] + [ 0.0 ] * bool( speakers )
 
 
 def words_per_minute_of( speaker, config_mgr=None ):

@@ -26,8 +26,9 @@ from cosa.agents.demo_narration.job import CLOSING_KEY, TITLE_KEY
 from cosa.agents.podcast_generator.state import VOICE_TYPE_BY_SPEAKER, strip_prosody_markers
 from cosa.agents.process_explainer import checks, run_folder
 from cosa.agents.process_explainer.job import check_with_stills
-from cosa.agents.process_explainer.voices import narrator_of, words_per_minute_of
-from cosa.agents.shared.config_loader import required_non_negative_float
+from cosa.agents.process_explainer.scenes import LINE_SPEAKERS
+from cosa.agents.process_explainer.voices import ASKER_KEY, ASKER_SHARE_KEY, narrator_of, silences_of, speakers_of, voice_name, words_per_minute_of
+from cosa.agents.shared.config_loader import required_non_negative_float, required_text
 from cosa.config.configuration_manager import ConfigurationManager
 from cosa.rest.routers._scope_registry import build_scope_registry
 from cosa.utils.atomic_json import write_bytes_atomic
@@ -102,26 +103,49 @@ def word_budget( target_seconds, card_seconds, words_per_minute ):
     return max( int( ( target_seconds - card_seconds ) * words_per_minute / 60 ), 0 )
 
 
+def _pair_rate( config_mgr=None ):
+    """
+    Give the words a minute of a video the default pair speaks.
+
+    Requires:
+        - the INI holds the asking speaker, their share of the words and the default narrator, who answers
+
+    Ensures:
+        - returns the rate at which the asker's share and the narrator's rest take the time both take together
+
+    Raises:
+        - MissingConfigKeyError or ValueError as narrator_of and words_per_minute_of raise them
+        - ValueError when the asking speaker is no line speaker, or the share is not from 0 to 1
+    """
+    asker = required_text( ASKER_KEY, config_mgr )
+    if voice_name( asker ) not in LINE_SPEAKERS: raise ValueError( f"'{ASKER_KEY}' is '{asker}'. Use one of {', '.join( LINE_SPEAKERS )}" )
+    share = required_non_negative_float( ASKER_SHARE_KEY, config_mgr )
+    if share > 1: raise ValueError( f"'{ASKER_SHARE_KEY}' must be from 0 to 1, got {share:g}" )
+    asks    = words_per_minute_of( asker, config_mgr )
+    answers = words_per_minute_of( narrator_of( {}, config_mgr ), config_mgr )
+    return 1 / ( share / asks + ( 1 - share ) / answers )
+
+
 def read_budget( length, speaker=None, config_mgr=None ):
     """
     Work out the word budget for a length written as a person writes it.
 
     Requires:
         - length is text such as "90 seconds" or "1.5 min"
-        - speaker is who will narrate, a podcast voice in lower case, or None for the default narrator
+        - speaker is the one voice who will narrate, in lower case, or None for the default pair of voices
 
     Ensures:
-        - returns { target_seconds, card_seconds, words_per_minute, words }, with the speaker's rate and the cards read now
+        - returns { target_seconds, card_seconds, words_per_minute, words }, with the cards read now and the rate of
+          the named speaker, or of the pair as _pair_rate blends it
 
     Raises:
         - ValueError when length_seconds cannot read the length, so the caller says the length it understood and asks
-        - MissingConfigKeyError or ValueError as narrator_of and words_per_minute_of raise them
+        - MissingConfigKeyError or ValueError as narrator_of and words_per_minute_of raise them, and for a bad pair setting
     """
     target = length_seconds( length )
     if target is None: raise ValueError( f"cannot read a length from '{length}'. Say it as, for example, '90 seconds' or '1.5 min'" )
     cards  = sum( required_non_negative_float( key, config_mgr ) for key in ( TITLE_KEY, CLOSING_KEY ) )
-    named  = {} if speaker is None else { "speaker": speaker }
-    rate   = words_per_minute_of( narrator_of( named, config_mgr ), config_mgr )
+    rate   = _pair_rate( config_mgr ) if speaker is None else words_per_minute_of( speaker, config_mgr )
     return { "target_seconds": target, "card_seconds": cards, "words_per_minute": rate, "words": word_budget( target, cards, rate ) }
 
 
@@ -133,10 +157,13 @@ def preview_seconds( data, config_mgr=None ):
         - data is a scene file's data, as load_scenes returns it
 
     Ensures:
-        - returns the title card, every line at its narrator's speaking rate, and the closing card, added up, in seconds
+        - returns the title card, every line at its own speaker's rate, the breaths between speakers, and the closing card,
+          added up, in seconds
     """
-    rate = words_per_minute_of( narrator_of( data, config_mgr ), config_mgr )
-    said = sum( spoken_seconds( strip_prosody_markers( line[ "text" ] ), rate ) for scene in data[ "scenes" ] for line in scene[ "lines" ] )
+    speakers = speakers_of( data, config_mgr )
+    texts    = [ line[ "text" ] for scene in data[ "scenes" ] for line in scene[ "lines" ] ]
+    said     = sum( spoken_seconds( strip_prosody_markers( text ), words_per_minute_of( speaker, config_mgr ) ) for text, speaker in zip( texts, speakers ) )
+    said    += sum( silences_of( speakers, config_mgr ) )
     return said + sum( required_non_negative_float( key, config_mgr ) for key in ( TITLE_KEY, CLOSING_KEY ) )
 
 
@@ -272,7 +299,7 @@ def main( argv=None, repos=None ):
     check.add_argument( "--out", help="where the stills and checks.json go; default is a folder under io/process-explainer" )
     budget = sub.add_parser( "budget", help="how many words a video of this length can hold" )
     budget.add_argument( "length", help="for example '90 seconds' or '1.5 min'" )
-    budget.add_argument( "--speaker", choices=sorted( VOICE_TYPE_BY_SPEAKER ), type=str.lower, help="who will narrate; left out, the default narrator" )
+    budget.add_argument( "--speaker", choices=sorted( VOICE_TYPE_BY_SPEAKER ), type=str.lower, help="the one voice that narrates; left out, the default pair" )
     back   = sub.add_parser( "copy-back", help="copy a run's edited scene file beside the explainer" )
     back.add_argument( "run_id" )
     pins   = sub.add_parser( "pin", help="write the pins of a run narrated before the Narrate click wrote them" )

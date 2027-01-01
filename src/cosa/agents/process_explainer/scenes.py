@@ -26,6 +26,7 @@ KINDS              = PROCESS_KINDS + ARCHITECTURE_KINDS
 STATUSES           = ( "built, switched off", "planned" )
 NO_DETAIL_KINDS    = ( "group", "person" )   # a group frames others, and a person has a figure beside the label
 MOTIONS         = ( "build", "trace", "morph", "still" )
+LINE_SPEAKERS   = ( "Maria", "Mr. Radio" )   # the two voices a line may name; a line that names none has the narrator
 MAX_LINE_LENGTH = 140   # what fits in the space every chart leaves clear for the caption
 _MAX_PAUSE_SECONDS   = 10   # the longest silence a scene may ask for after its last sentence
 MAX_KEY_POINT_LENGTH = 60
@@ -62,6 +63,8 @@ _MOTION      = ( lambda value: value in MOTIONS, f"must be one of {', '.join( MO
 _SPEAKER     = ( lambda value: isinstance( value, str ) and value.lower() in VOICE_TYPE_BY_SPEAKER,
                  f"must be a podcast voice, one of {', '.join( VOICE_TYPE_BY_SPEAKER )}" )
 
+_LINE_SPEAKER = ( lambda value: value in LINE_SPEAKERS, "must be " + " or ".join( f'"{speaker}"' for speaker in LINE_SPEAKERS ) )
+
 # The fields of each object: those it must have, then those it may have.
 _FILE_FIELDS  = ( { "title": _TEXT, "explainer": _TEXT, "target_seconds": _SECONDS, "grid": _OBJECT, "misreadings": _TEXTS, "states": _TEXTS,
                     "elements": _OBJECT, "arrows": _OBJECT, "scenes": _FILLED_LIST },
@@ -75,7 +78,7 @@ _SOURCE_FIELDS = ( {}, { "code": _CODE, "setting": _SETTING, "quote": _TEXT } )
 _SCENE_FIELDS = ( { "name": _NAME, "motion": _MOTION, "state": _TEXT, "shows": _SHOWN, "quote": _TEXT, "lines": _FILLED_LIST },
                   { "route": _TEXTS, "scale_note": _YES_NO, "view": _SHOWN, "dot": _YES_NO, "dim": _YES_NO,
                     "pause": _PAUSE, "key_point": _KEY_POINT, "key_point_page": _YES_NO, "key_point_by": _TEXT } )
-_LINE_FIELDS  = ( { "text": _TEXT }, { "on": _TEXTS, "written_by": _TEXT } )
+_LINE_FIELDS  = ( { "text": _TEXT }, { "on": _TEXTS, "written_by": _TEXT, "speaker": _LINE_SPEAKER } )
 
 
 def load_scenes( path, repos ):
