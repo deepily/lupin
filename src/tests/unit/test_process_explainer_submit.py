@@ -9,7 +9,7 @@ import json
 import pytest
 
 from cosa.agents.demo_narration import video_folder as folders
-from cosa.agents.process_explainer import edits, typed
+from cosa.agents.process_explainer import checks, edits, typed
 from cosa.agents.process_explainer import notes
 from cosa.agents.process_explainer import run_folder as runs
 from cosa.rest import user_service
@@ -317,3 +317,54 @@ def test_a_switched_speaker_alone_is_saved_and_queues_a_new_preview( door ):
     assert answer.json()[ "job_id" ] == "px-queued"
     assert speakers_in( copy_of( door ) ) == [ [ "Maria", None ], [ None ] ]
     assert typed.read_typed() == set()
+
+
+# ---- sentences added, removed and moved
+
+def words( data ): return [ line[ "text" ] for line in data[ "scenes" ][ 0 ][ "lines" ] ]
+
+
+def test_a_moved_sentence_keeps_its_line_and_a_new_one_is_the_persons_with_nothing_lit( site ):
+    sent = tab( boxes=[ LINES[ 1 ], "Why wait?", LINES[ 0 ] ], sources=[ 2, None, 1 ], speakers=[ "Mr. Radio", "Maria", "Mr. Radio" ] )
+    held = applied( scene_data(), [ sent, tab( "a-restart" ) ], repos=site.repos )[ "scenes" ][ 0 ][ "lines" ]
+    assert held == [ { "text": LINES[ 1 ] }, { "text": "Why wait?", "written_by": PERSON, "speaker": "Maria" }, { "text": LINES[ 0 ], "on": [ "phone", "server" ] } ]
+
+
+def test_a_line_no_source_names_goes_as_does_an_emptied_one_and_an_emptied_new_box_adds_nothing( site ):
+    left = applied( scene_data(), [ tab( boxes=[ LINES[ 1 ], " " ], sources=[ 2, None ] ), tab( "a-restart" ) ], repos=site.repos )
+    assert words( left ) == [ LINES[ 1 ] ]
+    emptied = applied( scene_data(), [ tab( boxes=[ "", LINES[ 1 ] ], sources=[ 1, 2 ] ), tab( "a-restart" ) ], repos=site.repos )
+    assert words( emptied ) == [ LINES[ 1 ] ]
+
+
+def test_the_checks_of_a_sentence_follow_it_when_it_moves( site ):
+    before = checks.read_checked_files( site.scene, site.repos )[ 3 ]
+    held   = applied( json.loads( site.scene.read_text() ), [ tab( boxes=[ LINES[ 1 ], LINES[ 0 ] ], sources=[ 2, 1 ] ), tab( "a-restart" ) ], repos=site.repos )
+    site.scene.write_text( json.dumps( held ) )
+    after  = checks.read_checked_files( site.scene, site.repos )[ 3 ]
+    assert [ line[ "rests_on" ] for line in after[ :2 ] ] == [ before[ 1 ][ "rests_on" ], before[ 0 ][ "rests_on" ] ]
+
+
+@pytest.mark.parametrize( "over", [
+    { "sources": [ 1 ] },
+    { "sources": [ 1, 1 ] },
+    { "sources": [ 1, 3 ] },
+    { "sources": [ 0, 1 ] },
+    { "sources": [ 1, None ], "speakers": [ "Maria" ] },
+], ids=[ "one short", "a line twice", "past the end", "below one", "speakers short" ] )
+def test_sources_that_do_not_fit_are_refused_as_changed( site, over ):
+    with pytest.raises( ValueError, match=f"^{edits.NOT_AS_SHOWN}$" ):
+        applied( scene_data(), [ tab( **over ), tab( "a-restart" ) ], repos=site.repos )
+
+
+@pytest.mark.parametrize( "boxes, sources, named", [ ( [], [], [ None ] ), ( [ "" ], [ None ], [ 1 ] ) ], ids=[ "no box", "one empty new box" ] )
+def test_a_scene_left_with_no_sentence_is_refused( site, boxes, sources, named ):
+    with pytest.raises( edits.EditsRefused ) as refused:
+        applied( scene_data(), [ tab( boxes=boxes, sources=sources ), tab( "a-restart" ) ], repos=site.repos )
+    assert [ ( entry[ "scene" ], entry[ "box" ], entry[ "message" ] ) for entry in refused.value.refusals ] == [ ( "a-tap", number, edits.EMPTY_SUBMIT ) for number in named ]
+
+
+def test_submit_takes_an_added_sentence_and_queues_a_preview( door ):
+    answer = submit( door, [ tab( boxes=[ *LINES, "It rings." ], sources=[ 1, 2, None ] ), tab( "a-restart" ) ] )
+    assert answer.json()[ "job_id" ] == "px-queued"
+    assert words( copy_of( door ) ) == [ *LINES, "It rings." ] and typed.read_typed() == { ( "It rings.", PERSON ) }

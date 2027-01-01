@@ -3,7 +3,7 @@ Words edited in the preview viewer, turned back into a scene file's lines.
 
 The viewer shows one box per narration line. Redraw sends each scene's boxes in order, one for every line the page was
 shown. A box keeps its line's `on` list. A box holding two sentences becomes two lines with that same list, and an
-emptied box removes its line. Each sentence is checked by the scene file's own rule for a line, so a refusal can be
+emptied box removes its line. Submit may also add, remove and move boxes, and then says which line each came from. Each sentence is checked by the scene file's own rule for a line, so a refusal can be
 shown beside the box it is about.
 
 Submit sends more: the scenes in a new order, the ones dropped, and each scene's pause and key point. Words a person
@@ -63,7 +63,7 @@ def apply_edits( data, edits, repos ):
     result   = copy.deepcopy( data )
     refusals = []
     for scene, edit in zip( result[ "scenes" ], edits ):
-        _put_boxes( scene, edit[ "boxes" ], None, EMPTY_SCENE, refusals )
+        _put_boxes( scene, list( zip( scene[ "lines" ], edit[ "boxes" ] ) ), None, EMPTY_SCENE, refusals )
     return _check_result( result, refusals, repos )
 
 
@@ -76,12 +76,16 @@ def apply_submission( data, shown, dropped, person, repos, narrator ):
         - shown is a list of { name, boxes, pause, key_point, key_point_page } in the new order; pause is a number or None,
           and key_point is "" for none
         - an entry may hold speakers, one name per box, or None; narrator speaks a line that names nobody
+        - an entry may hold sources, one per box, or None: the number of the line shown that the box came from, counted
+          from 1, or None for a new sentence. With sources the boxes may be added, left out and reordered
         - dropped lists the names of the scenes to remove
         - person names the signed-in user who typed the words
 
     Ensures:
         - returns a new data, and data is left as it was
-        - the scenes are the ones shown, in that order
+        - the scenes are the ones shown, in that order, and each scene's lines are in the order of its boxes
+        - a line no source names is removed; a box keeps its source's `on` list, and a new box has none
+        - an emptied box removes its source's line, and an emptied new box adds nothing
         - boxes become lines as apply_edits makes them, and each sentence that differs from its box's line gains written_by
         - a pause of None and a key_point of "" are left out; a changed key point gains key_point_by
         - a line gains a speaker only when its box's name is not who speaks it now, and a split box keeps it; that marks nobody
@@ -90,15 +94,19 @@ def apply_submission( data, shown, dropped, person, repos, narrator ):
         - the result passes check_scenes
 
     Raises:
-        - ValueError( NOT_AS_SHOWN ) when shown and dropped together do not name every scene once, or a scene has not one
-          box, and one speaker where speakers are sent, for each line
+        - ValueError( NOT_AS_SHOWN ) when shown and dropped together do not name every scene once; when a scene without
+          sources has not one box for each line; when sources or speakers are not one for each box; or when a source
+          is used twice or names no line
         - EditsRefused as apply_edits raises it; a fault of one scene names that scene, with box None
     """
     held  = { scene[ "name" ]: scene for scene in data[ "scenes" ] }
     names = [ edit[ "name" ] for edit in shown ]
     def fits( edit ):
-        count = len( held[ edit[ "name" ] ][ "lines" ] )
-        return len( edit[ "boxes" ] ) == count and ( edit.get( "speakers" ) is None or len( edit[ "speakers" ] ) == count )
+        count, boxes = len( held[ edit[ "name" ] ][ "lines" ] ), len( edit[ "boxes" ] )
+        if edit.get( "speakers" ) is not None and len( edit[ "speakers" ] ) != boxes: return False
+        if edit.get( "sources" ) is None: return boxes == count
+        used = [ source for source in edit[ "sources" ] if source is not None ]
+        return len( edit[ "sources" ] ) == boxes and len( set( used ) ) == len( used ) and all( 1 <= source <= count for source in used )
 
     if sorted( names + list( dropped ) ) != sorted( held ) or not all( map( fits, shown ) ):
         raise ValueError( NOT_AS_SHOWN )
@@ -106,8 +114,9 @@ def apply_submission( data, shown, dropped, person, repos, narrator ):
     result[ "scenes" ] = [ copy.deepcopy( held[ name ] ) for name in names ]
     refusals           = []
     for scene, edit in zip( result[ "scenes" ], shown ):
-        _put_speakers( scene, edit.get( "speakers" ), narrator )
-        _put_boxes( scene, edit[ "boxes" ], person, EMPTY_SUBMIT, refusals )
+        lines = _lines_of_boxes( scene[ "lines" ], edit.get( "sources" ) )
+        _put_speakers( lines, edit.get( "speakers" ), narrator )
+        _put_boxes( scene, list( zip( lines, edit[ "boxes" ] ) ), person, EMPTY_SUBMIT, refusals )
         _put_settings( scene, edit, person )
     _fit_motions( result[ "scenes" ] )
     return _check_result( result, refusals, repos )
@@ -133,22 +142,39 @@ def list_typed( before, after, person ):
     return [ ( text, person ) for text in under_name( after ) if text not in held ]
 
 
+def _lines_of_boxes( lines, sources ):
+    """
+    Give the line each box of a scene tab came from.
+
+    Requires:
+        - lines is the scene's list of lines
+        - sources is None, or one line number from 1 or None per box, none used twice
+
+    Ensures:
+        - returns the lines themselves when sources is None
+        - otherwise one dict per box, in box order: its source line, or an empty dict for a new sentence
+    """
+    if sources is None: return lines
+    return [ {} if source is None else lines[ source - 1 ] for source in sources ]
+
+
 def _put_boxes( scene, boxes, person, empty, refusals ):
     """
     Replace a scene's lines with the sentences of its boxes.
 
     Requires:
-        - boxes has one string for each line of the scene
+        - boxes is a list of ( line, text ): the line the box came from, an empty dict for a new one, and the box's words
         - person is who typed them, or None to mark nobody
-        - empty is the message for a box emptied in a scene left with no line
+        - empty is the message for a scene left with no line
 
     Ensures:
         - the scene's lines are replaced, and each broken rule is added to refusals as { scene, box, message }
         - a sentence that is its box's line, with its spacing made single, keeps that line exactly as it was
+        - a scene left with no line gets the empty message beside each emptied box, or once with box None when it has no box
     """
     lines = []
-    for number, ( line, box ) in enumerate( zip( scene[ "lines" ], boxes ), start=1 ):
-        before = " ".join( line[ "text" ].split() )
+    for number, ( line, box ) in enumerate( boxes, start=1 ):
+        before = " ".join( line[ "text" ].split() ) if "text" in line else None
         if " ".join( box.split() ) == before:
             lines.append( line )
             continue
@@ -164,21 +190,23 @@ def _put_boxes( scene, boxes, person, empty, refusals ):
             refusals += [ { "scene": scene[ "name" ], "box": number, "message": f"{problem}." } for problem in problems ]
             lines.append( changed )
     if not lines:
-        refusals += [ { "scene": scene[ "name" ], "box": number, "message": empty } for number, box in enumerate( boxes, start=1 ) if not box.strip() ]
+        refusals += [ { "scene": scene[ "name" ], "box": number, "message": empty } for number, ( _, box ) in enumerate( boxes, start=1 ) if not box.strip() ]
+        if not boxes: refusals.append( { "scene": scene[ "name" ], "box": None, "message": empty } )
     scene[ "lines" ] = lines
 
 
-def _put_speakers( scene, speakers, narrator ):
+def _put_speakers( lines, speakers, narrator ):
     """
     Put the speaker switches of a scene tab into its lines, before the words go in.
 
     Requires:
-        - speakers is None, or one name per line of the scene; narrator speaks a line that names nobody
+        - lines is what _lines_of_boxes returned
+        - speakers is None, or one name per line; narrator speaks a line that names nobody
 
     Ensures:
         - a line gains the name only when it is not the voice that speaks it now
     """
-    for line, chosen in zip( scene[ "lines" ], speakers or [] ):
+    for line, chosen in zip( lines, speakers or [] ):
         if chosen != voice_name( line.get( "speaker", narrator ) ): line[ "speaker" ] = chosen
 
 
