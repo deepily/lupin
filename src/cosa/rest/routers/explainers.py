@@ -496,7 +496,7 @@ def relisten_explainer(
     if result.get( "status" ) != "waiting" or not result.get( "job_id" ):
         print( f"[explainers] relisten {run[ 'run_id' ]} not queued: {result.get( 'status' )!r} {result.get( 'error' )}" )
         runs.update_run( directory, stage=runs.FAILED, stopped_because="the new narration could not be queued" )
-        raise _refuse( 502, "queue_failed", "The pauses were saved, but the narration could not be queued. Press Re-listen again." )
+        raise _refuse( 502, "queue_failed", "The pauses were saved, but the narration could not be queued. Press Hear the new pause again." )
     return { "job_id": result[ "job_id" ], "status": result[ "status" ], "queue_position": result.get( "queue_position" ) }
 
 
