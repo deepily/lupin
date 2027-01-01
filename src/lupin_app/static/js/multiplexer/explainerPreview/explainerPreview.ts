@@ -10,7 +10,7 @@
  * point shows. A pause box the browser cannot read holds Submit back, because it would read as empty. Submit sends every scene's sentences, speakers and note at once. With no
  * note the server queues a new preview run; with one, it saves the words and the notes for Claude. While a run is working, the page asks for the run's state every three seconds. A refusal is shown
  * beside the box or the sentence it is about. The judge may refuse a sentence or key point, or fail to check it. A button beside it
- * then records the signed-in admin's own acceptance of exactly what the page shows. On words a person typed, the judge only advises: the
+ * then records the signed-in admin's own acceptance of exactly what the page shows. On words a person typed, a refusal is only advice and a check that did not run stops nothing: the
  * button reads Keep mine.
  *
  * What is typed and not sent is kept in this browser, and comes back after a refusal, a new preview or a reload.
@@ -247,6 +247,9 @@ export function notesText( view: RunView ): string {
   return `Your notes are saved. Start the skill again with this run's id, ${view.run_id}.`;
 }
 
+/** Words a person typed whose check did not run: nothing is asked of them. */
+const unrun = ( line: Judged ): boolean => line.result === "could not check" && line.written_by !== null && !line.accepted;
+
 /**
  * What the page says beside one sentence about its check.
  *
@@ -264,7 +267,7 @@ export function verdictText( line: Judged, formatTime: ( iso: string ) => string
     const opens = line.written_by ? "The checker doubts your words" : "The judge refused this sentence";
     return `${opens}: ${ownLookup( FAULT_WORDS, fault, fault )}. ${line.reason ?? ""}`.trim();
   }
-  const unchecked = line.written_by ? "The checker could not check your words." : "The judge could not check this sentence.";
+  const unchecked = line.written_by ? "Not checked." : "The judge could not check this sentence.";
   if ( line.result === "could not check" ) return `${unchecked}${line.reason ? ` ${line.reason}` : ""}`;
   return line.result === "pass" ? "Passed the checks." : "";
 }
@@ -273,8 +276,10 @@ export function verdictText( line: Judged, formatTime: ( iso: string ) => string
  * Whether Accept is offered for a line.
  *
  * It is offered when the judge refused the line or could not check it, and no acceptance counts for it.
+ * Words a person typed that went unchecked need none.
  */
 export function canAccept( line: Judged ): boolean {
+  if ( unrun( line ) ) return false;
   return ( line.result === "refused" || line.result === "could not check" ) && !line.accepted;
 }
 
@@ -538,7 +543,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   function judged( scene: SceneView, one: Judged ): HTMLElement[] {
     const verdict          = element( "p", "explainer-verdict", verdictText( one, deps.formatTime ) );
     verdict.className      = "explainer-verdict";
-    verdict.dataset.result = one.accepted ? "accepted" : canAccept( one ) && one.written_by ? "doubt" : one.result ?? "none";
+    verdict.dataset.result = one.accepted ? "accepted" : canAccept( one ) && one.written_by ? "doubt" : unrun( one ) ? "not checked" : one.result ?? "none";
     verdict.title          = verdict.textContent as string;
     const refusal          = element( "p", "explainer-box-refusal", "" );
     refusal.className      = "error-message shown-by-hidden explainer-box-refusal";
