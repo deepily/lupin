@@ -15,7 +15,7 @@
     "lines": [
       "Human attention before and after Lupin AF"
     ],
-    "topic": "We're here today, talking about how your PR has become a postmortem in the age of generative AI"
+    "topic": "We're here today, talking about how your PR has become a postmortem in the age of generative AI."
   },
   "closing_card": {
     "heading": "Humans moved from blocking every step, into planning and using"
@@ -919,12 +919,11 @@
           "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
-          "text": "And sometimes, wait some more",
+          "text": "And sometimes, wait some more.",
           "on": [
             "open-pr"
           ],
-          "speaker": "Mr. Radio",
-          "written_by": "ricardo.felipe.ruiz@gmail.com"
+          "speaker": "Mr. Radio"
         }
       ]
     },
@@ -1368,12 +1367,18 @@
       "quote": "The chart draws all of that as one box",
       "lines": [
         {
-          "text": "Is cascaded parallel review sounds complex, is it really just one box?",
+          "text": "Cascaded parallel review sounds complex.",
           "on": [
             "open-box"
           ],
-          "speaker": "Maria",
-          "written_by": "ricardo.felipe.ruiz@gmail.com"
+          "speaker": "Maria"
+        },
+        {
+          "text": "Is it really just one box?",
+          "on": [
+            "open-box"
+          ],
+          "speaker": "Maria"
         },
         {
           "text": "No, that chart hides a great deal of detail.",
@@ -1567,13 +1572,12 @@
           "written_by": "ricardo.felipe.ruiz@gmail.com"
         },
         {
-          "text": "The charts only shows where attention goes; on their own, they do not prove it.",
+          "text": "The charts only show where attention goes; on their own, they do not prove the code is better.",
           "on": [
             "adversarial",
             "yolo"
           ],
-          "speaker": "Mr. Radio",
-          "written_by": "ricardo.felipe.ruiz@gmail.com"
+          "speaker": "Mr. Radio"
         },
         {
           "text": "Our claim is that it is better: an adversarial plan and build beats a YOLO run any day of the week.",
@@ -1649,12 +1653,11 @@
       "quote": "The pull request survives as a record of what merged.",
       "lines": [
         {
-          "text": "A quick note: background check for duplicate code also runs off to the side, and merits an explainer video of its own.",
+          "text": "A quick note: the background check for duplicate code also runs off to the side, and merits an explainer video of its own.",
           "on": [
             "reuse-check"
           ],
-          "speaker": "Mr. Radio",
-          "written_by": "ricardo.felipe.ruiz@gmail.com"
+          "speaker": "Mr. Radio"
         },
         {
           "text": "So where did the pull request go?",
