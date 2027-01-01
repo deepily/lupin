@@ -37,7 +37,7 @@ def submit( site, scenes=None, sha=None, **more ):
     return site.client.post( "/api/explainers/submit", params={ "id": RUN_ID }, json=body )
 
 
-def applied( data, shown, dropped=(), repos=None ): return edits.apply_submission( data, shown, list( dropped ), PERSON, repos )
+def applied( data, shown, dropped=(), repos=None ): return edits.apply_submission( data, shown, list( dropped ), PERSON, repos, "Mr. Radio" )
 
 
 # ---- the tabs turned into a scene file
@@ -81,9 +81,9 @@ def test_the_settings_are_written_and_the_key_point_is_marked( site ):
     assert { key: scene[ key ] for key in ( "pause", "key_point", "key_point_by", "key_point_page" ) } == {
         "pause": 2.5, "key_point": "Keep this.", "key_point_by": PERSON, "key_point_page": True }
     held[ "scenes" ][ 0 ][ "key_point_by" ] = "someone before"
-    again = edits.apply_submission( held, [ first, tab( "a-restart" ) ], [], PERSON, site.repos )
+    again = edits.apply_submission( held, [ first, tab( "a-restart" ) ], [], PERSON, site.repos, "Mr. Radio" )
     assert again == held                                                     # settings left as they were keep their mark
-    cleared = edits.apply_submission( held, [ tab(), tab( "a-restart" ) ], [], PERSON, site.repos )[ "scenes" ][ 0 ]
+    cleared = edits.apply_submission( held, [ tab(), tab( "a-restart" ) ], [], PERSON, site.repos, "Mr. Radio" )[ "scenes" ][ 0 ]
     assert "pause" not in cleared and "key_point" not in cleared and "key_point_by" not in cleared and cleared[ "key_point_page" ] is False
 
 
@@ -283,3 +283,37 @@ def test_submit_says_why_the_job_could_not_be_built( door, monkeypatch ):
     before = snapshot( door.root_of_videos )
     answer = submit( door, [ tab( pause=2 ), tab( "a-restart" ) ] )
     assert ( answer.status_code, answer.json()[ "detail" ][ "code" ] ) == ( 403, "refused" ) and snapshot( door.root_of_videos ) == before
+
+
+# ---- the speaker switches
+
+def speakers_in( data ): return [ [ line.get( "speaker" ) for line in scene[ "lines" ] ] for scene in data[ "scenes" ] ]
+
+
+def test_a_switched_speaker_is_written_and_marks_nobody_and_a_split_box_keeps_it( site ):
+    first = tab( boxes=[ LINES[ 0 ] + " It rings.", LINES[ 1 ] ], speakers=[ "Maria", "Mr. Radio" ] )
+    held  = applied( scene_data(), [ first, tab( "a-restart" ) ], repos=site.repos )
+    assert speakers_in( held ) == [ [ "Maria", "Maria", None ], [ None ] ]   # the narrator's own line gains nothing
+    assert "written_by" not in held[ "scenes" ][ 0 ][ "lines" ][ 0 ]
+    back = applied( held, [ tab( boxes=[ LINES[ 0 ], "It rings.", LINES[ 1 ] ], speakers=[ "Mr. Radio" ] * 3 ), tab( "a-restart" ) ], repos=site.repos )
+    assert speakers_in( back ) == [ [ "Mr. Radio", "Mr. Radio", None ], [ None ] ]
+    assert applied( held, [ tab( boxes=[ LINES[ 0 ], "It rings.", LINES[ 1 ] ] ), tab( "a-restart" ) ], repos=site.repos ) == held
+
+
+def test_a_speaker_list_that_does_not_fit_the_boxes_is_refused( site ):
+    with pytest.raises( ValueError, match=f"^{edits.NOT_AS_SHOWN}$" ):
+        applied( scene_data(), [ tab( speakers=[ "Maria" ] ), tab( "a-restart" ) ], repos=site.repos )
+
+
+def test_a_speaker_that_is_no_voice_is_refused_by_the_scene( site ):
+    with pytest.raises( edits.EditsRefused ) as refused:
+        applied( scene_data(), [ tab( speakers=[ "Nora", "Mr. Radio" ] ), tab( "a-restart" ) ], repos=site.repos )
+    assert [ entry[ "scene" ] for entry in refused.value.refusals ] == [ "a-tap" ]
+
+
+def test_a_switched_speaker_alone_is_saved_and_queues_a_new_preview( door ):
+    runs.update_run( door.run, stage=runs.READY, times=[ 1 ] )
+    answer = submit( door, [ tab( speakers=[ "Maria", "Mr. Radio" ] ), tab( "a-restart" ) ] )
+    assert answer.json()[ "job_id" ] == "px-queued"
+    assert speakers_in( copy_of( door ) ) == [ [ "Maria", None ], [ None ] ]
+    assert typed.read_typed() == set()

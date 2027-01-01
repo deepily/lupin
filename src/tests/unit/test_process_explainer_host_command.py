@@ -48,9 +48,11 @@ def edit_words( site ):
 
 # ---- the word budget
 
+PAIR_RATE = 1 / ( 0.25 / 182.9 + 0.75 / 203.9 )   # Maria asks a quarter of the words, Mr. Radio answers the rest
+
 def test_ninety_seconds_with_two_four_second_cards_at_185_words_a_minute_holds_252_words():
     assert hc.word_budget( 90, 8, 185 ) == 252
-    assert hc.read_budget( "90 seconds" ) == { "target_seconds": 90, "card_seconds": 8.0, "words_per_minute": 203.9, "words": 278 }
+    assert hc.read_budget( "90 seconds" ) == { "target_seconds": 90, "card_seconds": 8.0, "words_per_minute": pytest.approx( PAIR_RATE ), "words": 270 }
     assert hc.read_budget( "90 seconds", "maria" ) == { "target_seconds": 90, "card_seconds": 8.0, "words_per_minute": 182.9, "words": 249 }
 
 
@@ -92,13 +94,17 @@ def a_script_of( words, lines=3 ):
 
 def test_the_preview_of_a_script_of_the_budget_comes_to_within_five_percent_of_ninety_seconds():
     data    = a_script_of( hc.read_budget( "90 seconds" )[ "words" ] )
-    assert sum( len( line[ "text" ].split() ) for line in data[ "scenes" ][ 0 ][ "lines" ] ) == 278
+    lines   = data[ "scenes" ][ 0 ][ "lines" ]
+    assert sum( len( line[ "text" ].split() ) for line in lines ) == 270
+    for line in lines[ ::4 ]: line[ "speaker" ] = "Maria"
     seconds = hc.preview_seconds( data )
     assert abs( seconds - 90 ) / 90 < 0.05
     voice  = PacingVoice()
-    spoken = [ asyncio.run( voice.generate_segment_audio( SimpleNamespace( text=line[ "text" ], speaker="Mr. Radio", role="x" ), index ) ).duration_seconds
-               for index, line in enumerate( data[ "scenes" ][ 0 ][ "lines" ] ) ]
-    assert sum( spoken ) + 8 == pytest.approx( seconds, abs=0.001 )
+    spoken = [ asyncio.run( voice.generate_segment_audio( SimpleNamespace( text=line[ "text" ], speaker=line.get( "speaker", "Mr. Radio" ), role="x" ), index ) ).duration_seconds
+               for index, line in enumerate( lines ) ]
+    breaths = sum( voices.silences_of( [ line.get( "speaker", "Mr. Radio" ) for line in lines ] ) )
+    assert breaths > 0
+    assert sum( spoken ) + breaths + 8 == pytest.approx( seconds, abs=0.001 )
 
 
 # ---- the stills and the checks
@@ -286,7 +292,7 @@ def test_an_id_that_names_no_run_is_refused( site ):
 
 def test_the_budget_command_prints_the_words_and_what_they_assume( capsys ):
     assert hc.main( [ "budget", "90 seconds" ], repos={} ) == hc.OK
-    assert capsys.readouterr().out == "278 words: 90 s, less 8 s of cards, at 203.9 words a minute\n"
+    assert capsys.readouterr().out == "270 words: 90 s, less 8 s of cards, at 198.211 words a minute\n"
 
 
 def test_a_length_the_command_cannot_read_is_an_unreadable_request( capsys ):
@@ -421,3 +427,14 @@ def test_pin_says_why_a_drawing_cannot_be_pinned( site, monkeypatch ):
 def test_the_pin_command_prints_its_answer_and_exits_by_it( site, capsys ):
     assert hc.main( [ "pin", RUN_ID ], repos=site.repos ) == hc.REFUSED
     assert "never narrated" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize( "name, value, said", [
+    ( "required_text", "Nora", "process explainer default asking speaker" ),
+    ( "required_non_negative_float", 1.5, "process explainer asking speaker share" ),
+] )
+def test_a_wrong_pair_setting_stops_the_budget( monkeypatch, name, value, said ):
+    real = getattr( hc, name )
+    monkeypatch.setattr( hc, name, lambda key, config_mgr=None: value if key in ( voices.ASKER_KEY, voices.ASKER_SHARE_KEY ) else real( key, config_mgr ) )
+    with pytest.raises( ValueError, match=said ):
+        hc.read_budget( "90 seconds" )

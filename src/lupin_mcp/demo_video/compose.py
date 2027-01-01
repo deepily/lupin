@@ -149,7 +149,7 @@ def find_anchor_times( anchors, actions ):
     return times
 
 
-def place_sentences( durations, times, changes=() ):
+def place_sentences( durations, times, changes=(), silences=None ):
     """
     Decide when each sentence starts, and where the picture must be held for that.
 
@@ -157,11 +157,12 @@ def place_sentences( durations, times, changes=() ):
         - durations and times have the same length; times holds the source times of find_anchor_times
         - times that are not None never go backwards
         - changes holds the source times of the clicks, taps and key presses, ascending
+        - silences is None, or the seconds of silence after each sentence, used with no times and no changes
 
     Ensures:
         - returns ( starts, holds ): each sentence's start in the finished video, and ( frame, count )
           pairs saying which frame of the finished picture is repeated count more times
-        - a sentence with no time starts when the one before it ends
+        - a sentence with no time starts when the one before it ends, and that one's silence has passed
         - a sentence with a time starts when its action happens in the finished video
         - when the voice before it runs past the action, the frame just before the action is held
           until the voice is done, so the action moves later
@@ -181,7 +182,7 @@ def place_sentences( durations, times, changes=() ):
                 start += count / FRAME_RATE
             floor = round( start * FRAME_RATE )
         starts.append( start )
-        cursor = start + duration
+        cursor = start + duration + ( 0.0 if silences is None else silences[ number ] )
         limit  = next( ( later for later in times[ number + 1: ] if later is not None ), math.inf )
         change = next( ( at for at in changes if at < limit and at + held > start + 1 / FRAME_RATE ), None )
         if change is not None and cursor > change + held:
@@ -498,6 +499,7 @@ async def voice_sentences( sentences, speaker, tts_client ):
 
     Requires:
         - sentences is a list of non-empty strings
+        - speaker is one name, or a list with one name per sentence
         - tts_client has the generate_segment_audio coroutine of PodcastTTSClient
 
     Ensures:
@@ -506,9 +508,10 @@ async def voice_sentences( sentences, speaker, tts_client ):
     Raises:
         - ComposeError if any sentence fails, so no narration is left with a gap
     """
-    results = []
-    for index, sentence in enumerate( sentences ):
-        segment = ScriptSegment( speaker=speaker, role="expert", text=sentence )
+    results  = []
+    speakers = [ speaker ] * len( sentences ) if isinstance( speaker, str ) else speaker
+    for index, ( sentence, name ) in enumerate( zip( sentences, speakers, strict=True ) ):
+        segment = ScriptSegment( speaker=name, role="expert", text=sentence )
         result  = await tts_client.generate_segment_audio( segment, index )
         if not result.success or not result.pcm_audio:
             raise ComposeError( f"Speech failed for sentence {index + 1}: {result.error_message}" )
@@ -530,7 +533,7 @@ def chain_starts( durations, base ):
 
 
 def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, tts_client=None, project_root=None,
-             timeline_path=None, cards_path=None, title_seconds=0.0, closing_seconds=0.0 ):
+             timeline_path=None, cards_path=None, title_seconds=0.0, closing_seconds=0.0, silences=None ):
     """
     Voice a narration file, caption it onto a recording and write the mp4.
 
@@ -541,6 +544,8 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
         - timeline_path is None or the recording's timeline.json
         - cards_path is None or a cards.json (see cards.py)
         - title_seconds and closing_seconds are the card lengths, finite and at least 0
+        - speaker is one name, or a list with one name per sentence of the narration
+        - silences is None, or the seconds of silence after each sentence, for a narration with no `[at ...]` mark
         - ffmpeg and ffprobe are installed
 
     Ensures:
@@ -556,6 +561,8 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
           each lasts its length or its voice, whichever is longer, and the picture and its voice move later by the title card
         - every chapter's caption is shown from its action until the next chapter's, or the end of the picture
         - with no cards file and both lengths 0 the result is what the same call made before cards existed
+        - when the speakers are not all one, each caption starts with its speaker's name, which is never voiced
+        - no silence is added that the captions and the picture do not count: the stitcher's own gap is 0
 
     Raises:
         - ComposeError on a bad path, timeline or cards file, empty narration, an `[at ...]` mark that finds no action
@@ -607,7 +614,7 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
     voiced    = { name: [ length for length, group in zip( durations, groups, strict=True ) if group == name ] for name in ( "title", "main", "closing" ) }
     opening   = card_kit.card_length( title_seconds, sum( voiced[ "title" ] ) ) if shown[ "title" ] else 0.0
     ending    = card_kit.card_length( closing_seconds, sum( voiced[ "closing" ] ) ) if shown[ "closing" ] else 0.0
-    inner, holds = place_sentences( voiced[ "main" ], times, changes )
+    inner, holds = place_sentences( voiced[ "main" ], times, changes, silences )
     held      = sum( count for _, count in holds ) / FRAME_RATE
     picture   = max( inner[ -1 ] + voiced[ "main" ][ -1 ] if inner else 0.0, trim + held if trim else 0.0 )
     if picture <= 0: picture = read_video_seconds( video )
@@ -622,10 +629,12 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
     output.parent.mkdir( parents=True, exist_ok=True )
     with tempfile.TemporaryDirectory( dir=output.parent, prefix=".compose-" ) as work:
         work   = Path( work )
-        stitch = PodcastAudioStitcher().stitch_segments( pad_speech( results, starts ), str( work / "narration.mp3" ) )
+        stitch = PodcastAudioStitcher( silence_between_speakers_ms=0 ).stitch_segments( pad_speech( results, starts ), str( work / "narration.mp3" ) )
         if not stitch.success:
             raise ComposeError( f"Audio stitching failed: {stitch.error_message}" )
-        srt = build_srt( sentences, durations, starts )
+        named = not isinstance( speaker, str ) and len( set( speaker ) ) > 1
+        shows = [ f"{name}: {sentence}" for name, sentence in zip( speaker, sentences ) ] if named else sentences
+        srt   = build_srt( shows, durations, starts )
         ( work / "captions.srt" ).write_text( srt, encoding="utf-8" )
         extras = { }
         if chapter_cues:

@@ -31,6 +31,9 @@ class FakeStitcher:
     """Stand in for the stitcher and add up the speech lengths."""
 
     success = True
+    gaps    = []
+
+    def __init__( self, silence_between_speakers_ms=300 ): self.gaps.append( silence_between_speakers_ms )
 
     def stitch_segments( self, results, output_path ):
         return StitchingResult(
@@ -709,3 +712,22 @@ def test_chapters_in_a_narration_with_no_action_mark_do_not_pause_it( inputs, ff
     ( inputs / "script.txt" ).write_text( "Look here.", encoding="utf-8" )
     run_compose( inputs, FakeTTS( pcm=ONE_SECOND * 3 ), timeline_path=timeline, cards_path=cards )
     assert not any( "loop=" in part for part in ffmpeg[ "command" ] )
+
+
+def test_compose_voices_each_sentence_with_its_speaker_names_them_in_captions_and_waits_the_silences( inputs, ffmpeg ):
+    tts = FakeTTS()
+    run_compose( inputs, tts, speaker=[ "Maria", "Mr. Radio" ], silences=[ 0.5, 0.0 ] )
+    assert [ ( name, text ) for name, _, text in tts.calls ] == [ ( "Maria", "First we open the page." ), ( "Mr. Radio", "Then we click." ) ]
+    assert "00:00:00,000 --> 00:00:01,000\nMaria: First we open the page." in ffmpeg[ "captions" ]
+    assert "00:00:01,500 --> 00:00:03,500\nMr. Radio: Then we click." in ffmpeg[ "captions" ]
+    assert ffmpeg[ "command" ][ ffmpeg[ "command" ].index( "-t" ) + 1 ] == "3.500"
+    assert FakeStitcher.gaps[ -1 ] == 0
+
+
+def test_compose_names_nobody_when_one_voice_has_every_sentence( inputs, ffmpeg ):
+    run_compose( inputs, FakeTTS(), speaker=[ "Maria", "Maria" ] )
+    assert "Maria:" not in ffmpeg[ "captions" ] and "First we open the page." in ffmpeg[ "captions" ]
+
+
+def test_place_sentences_waits_the_silence_after_each_sentence():
+    assert mod.place_sentences( [ 1.0, 2.0, 1.0 ], [ None ] * 3, silences=[ 0.5, 0.0, 9.0 ] ) == ( [ 0.0, 1.5, 3.5 ], [] )

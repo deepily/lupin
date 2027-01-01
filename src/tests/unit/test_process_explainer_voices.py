@@ -476,3 +476,16 @@ def test_the_shipped_configuration_and_its_splainer_hold_the_narrator_and_both_r
 
 def test_ordinary_demo_videos_keep_maria():
     assert compose.DEFAULT_SPEAKER == "Maria"
+
+
+def test_a_lines_speaker_wins_and_a_line_without_one_has_the_narrator():
+    scenes = { "speaker": "maria", "scenes": [ { "lines": [ { "text": "a" }, { "text": "b", "speaker": "Mr. Radio" } ] }, { "lines": [ { "text": "c" } ] } ] }
+    assert voices.speakers_of( scenes ) == [ "Maria", "Mr. Radio", "Maria" ]
+    assert voices.voice_name( "mr radio" ) == "Mr. Radio" and voices.voice_name( "Quinn" ) == "Quinn"
+
+
+def test_a_breath_follows_each_sentence_after_which_the_voice_changes():
+    config = Settings( { voices.BREATH_KEY: "0.3" } )
+    assert voices.silences_of( [ "Maria", "Mr. Radio", "Mr. Radio", "Maria" ], config ) == [ 0.3, 0.0, 0.3, 0.0 ]
+    assert voices.silences_of( [ "Maria", "Maria" ], Settings( {} ) ) == [ 0.0, 0.0 ]   # one voice never reads the setting
+    assert voices.silences_of( [], Settings( {} ) ) == []
