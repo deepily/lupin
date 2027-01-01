@@ -259,8 +259,8 @@ def _within_limit( ports, started, now, pilot, measured, spec ):
 
 
 def _may_review( spec, ports, started, now, pilot, measured ):
-    """Ensures: True for an arm with the tools, a session that can ask for review, and time left."""
-    return arms.SHAPES[ spec[ "arm" ] ][ "tools" ] and hasattr( ports.session, "ask_final_review" ) and _within_limit( ports, started, now, pilot, measured, spec )
+    """Ensures: True for an arm with a final review, a session that can ask, and time left."""
+    return arms.SHAPES[ spec[ "arm" ] ][ "final_review" ] and hasattr( ports.session, "ask_final_review" ) and _within_limit( ports, started, now, pilot, measured, spec )
 
 
 def _drive( spec, ports, status, test_ids, scored, host ):

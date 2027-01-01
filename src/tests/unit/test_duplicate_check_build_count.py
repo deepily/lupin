@@ -285,3 +285,19 @@ def test_live_wiring_gives_each_version_its_own_ledger( tmp_path, monkeypatch ):
     assert wiring[ "cache_dir" ] == pathlib.Path( tmp_path ).joinpath( *bc.FOLDER, bc.VECTORS_DIR )
     assert wiring[ "backend" ] == ( "counted", "B" )
     assert wiring[ "structural_pairs" ] == ( "clones", "root" )
+
+
+@pytest.mark.parametrize( "name, text", [ ( "rows.py", SOURCE + "# " + bc.UNSCRUBBED[ 0 ] + "\n" ), ( f"{bc.UNSCRUBBED[ 0 ]}.py", SOURCE ) ] )
+def test_a_client_that_holds_an_unscrubbed_run_label_is_refused_before_anything_is_judged( tmp_path, monkeypatch, name, text ):
+    folder = make_client_folder( tmp_path / "run" )
+    ( folder / name ).write_text( text, encoding="utf-8" )
+    judged = []
+    monkeypatch.setattr( bc.pipeline, "judge_all", lambda *args, **kwargs : judged.append( args ) )
+    wiring_for = lambda *a: ( { "backend": Backend() }, { "min_nodes": 1, "config_sha": "s", "model_id": "m" } )
+    with pytest.raises( ValueError, match="a run label is in" ):
+        bc.main( [ "--run-dir", str( tmp_path / "run" ), "--cli-path", "c" ], wiring_for, lambda line : None )
+    assert judged == [] and list( ( tmp_path / "run" ).glob( "duplicate-count-*" ) ) == []
+
+
+def test_the_labels_the_counter_refuses_are_those_the_frozen_list_does_not_scrub():
+    assert bc.UNSCRUBBED == ( "arm-label-third-9c41e7", )

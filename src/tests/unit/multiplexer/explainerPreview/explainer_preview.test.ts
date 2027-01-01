@@ -13,7 +13,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { ApiError } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import type { ApiClient } from "../../../../lupin_app/static/js/multiplexer/api/ApiClient";
 import {
-  VIEW_URL, SUBMIT_URL, FRAMES_URL, ACCEPT_URL, NARRATE_URL, VIEWER_URL, POLL_MS, IDS,
+  VIEW_URL, SUBMIT_URL, FRAMES_URL, ACCEPT_URL, NARRATE_URL, RELISTEN_URL, VIEWER_URL, POLL_MS, IDS,
   notesText, narrateWords, stageText, verdictText, canAccept, lineAt, videoChoice, playingWords, spanOf, refusalOf, videoLoader, bindExplainerPreview, loadTimeFormatter,
 } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
 import type { LineView, RunView, PreviewWindowLike } from "../../../../lupin_app/static/js/multiplexer/explainerPreview/explainerPreview";
@@ -142,8 +142,8 @@ function buildPage(): void {
     <p id="${IDS.message}" hidden></p><p id="${IDS.checks}" hidden></p>
     <p id="${IDS.playing}" hidden></p><video id="${IDS.video}" hidden></video><button id="${IDS.switch}" hidden></button><p id="${IDS.length}"></p>
     <div id="${IDS.leftOver}"></div><div id="${IDS.tabs}" role="tablist"></div><div id="${IDS.opening}"></div><div id="${IDS.scenes}"></div><div id="${IDS.notePlace}"></div>
-    <div id="${IDS.narrate}" hidden></div>
-    <button id="${IDS.submit}" disabled>Submit</button><p id="${IDS.notesState}" hidden></p>`;
+    <div id="${IDS.doubts}" hidden></div><div id="${IDS.narrate}" hidden></div>
+    <button id="${IDS.submit}" disabled>Submit</button><button id="${IDS.relisten}" hidden></button><p id="${IDS.notesState}" hidden></p>`;
 }
 beforeEach( buildPage );
 
@@ -1826,6 +1826,84 @@ test( "only the last drawing asked for is shown, and a run that takes no words d
   assert.equal( ( all( "explainer-instant-play" )[ 0 ] as HTMLButtonElement ).disabled, true );
 } );
 
+// ---- add to the document, and the one list before Narrate
+
+const mixed = ( over: Partial<RunView> = {} ): RunView => runView( { scenes: [
+  { name: "a", quote: "q", ...SETTINGS, key_point: "Wait.", key_point_check: checked( { written_by: "r@x" } ), lines: [
+    line( { result: "refused", fault: "adds", written_by: "r@x", text: "Mine." } ), line( { number: 2, result: "refused", fault: "adds", reason: null, text: "Claude's." } ) ] } ], ...over } );
+const ticks = (): HTMLInputElement[] => all( "explainer-add-doc" ) as HTMLInputElement[];
+const tickIt = ( on: boolean ): void => { ticks()[ 0 ]!.checked = on; ticks()[ 0 ]!.dispatchEvent( new Event( "change" ) ); };
+const keepAll = (): HTMLButtonElement => all( "explainer-keep-all" )[ 0 ] as HTMLButtonElement;
+
+test( "only a doubted typed sentence can be ticked for the document, the tick survives a reload, and Submit sends it", async () => {
+  const net = fakeApi( mixed(), { job_id: null, status: "notes_sent" }, mixed() );
+  const first = fakeApi( mixed() );
+  open( first.api, fakeWindow().win );
+  await flush();
+  assert.equal( ticks().length, 1 );
+  tickIt( true );
+  assert.equal( keepAll().disabled, true );
+  tickIt( false );
+  assert.equal( keepAll().disabled, false );
+  tickIt( true );
+  buildPage();
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  assert.equal( ticks()[ 0 ]!.checked, true );
+  await page.submit();
+  assert.deepEqual( ( net.calls[ 1 ]!.body as { add_to_document: unknown } ).add_to_document, [ { scene: "a", box: 1 } ] );
+  assert.equal( ticks()[ 0 ]!.checked, false );
+} );
+
+test( "the list holds doubts and Claude's stops, goes to the scene, and Keep all accepts only the typed ones", async () => {
+  const net = fakeApi( mixed(), {}, {}, mixed( { scenes: [] } ) );
+  open( net.api, fakeWindow().win );
+  await flush();
+  assert.deepEqual( all( "explainer-doubt-go" ).map( ( one ) => one.textContent ), [ "Scene 1: Mine.", "Scene 1: Claude's.", "Scene 1: Key point: Wait." ] );
+  assert.equal( all( "explainer-doubt-accept" ).length, 1 );
+  assert.deepEqual( all( "explainer-doubt-why" ).map( ( one ) => one.textContent ), [ "Doubt: ok", "Stops the run: not checked", "Doubt: Not there." ] );
+  ( all( "explainer-doubt-go" )[ 0 ] as HTMLButtonElement ).click();
+  keepAll().click();
+  await flush();
+  assert.deepEqual( net.calls.slice( 1, 3 ).map( ( one ) => ( one.body as { line: number } ).line ), [ 1, 2 ] );
+  assert.equal( net.calls.filter( ( one ) => one.method === "POST" ).length, 2 );
+  assert.equal( $( IDS.doubts ).hidden, true );
+} );
+
+test( "a stop is accepted from the list, and a refused Keep all stops and says why", async () => {
+  const net = fakeApi( mixed(), {}, mixed(), answer( 409, ACCEPT_URL, { code: "changed", message: "The words changed." } ), mixed() );
+  open( net.api, fakeWindow().win );
+  await flush();
+  ( all( "explainer-doubt-accept" )[ 0 ] as HTMLButtonElement ).click();
+  await flush();
+  assert.equal( ( net.calls[ 1 ]!.body as { line: number } ).line, 2 );
+  keepAll().click();
+  await flush();
+  assert.equal( net.calls.filter( ( one ) => one.method === "POST" ).length, 2 );
+  assert.equal( $( IDS.message ).textContent, "The words changed." );
+} );
+
+test( "while the checks run the list says so, is never hidden and the page keeps looking; Keep all waits for unsent words", async () => {
+  const fake = fakeWindow();
+  open( fakeApi( settled( {} ) , {} ).api, fakeWindow().win );
+  await flush();
+  assert.equal( $( IDS.doubts ).hidden, true );
+  buildPage();
+  open( fakeApi( { ...settled(), checks_pending: true } ).api, fake.win );
+  await flush();
+  assert.deepEqual( [ $( IDS.doubts ).hidden, $( IDS.doubts ).textContent, fake.timers.length ], [ false, "The checks are still running, so more may be listed here.", 1 ] );
+  buildPage();
+  const net = fakeApi( mixed() );
+  open( net.api, fakeWindow().win );
+  await flush();
+  const held = keepAll();
+  type( box( 0 ), "Changed." );
+  held.disabled = false;
+  held.click();
+  await flush();
+  assert.equal( net.calls.length, 1 );
+} );
+
 // ---- the opening tab
 
 const GREETINGS = [ { speaker: "Maria", text: "Welcome." }, { speaker: "Mr. Radio", text: "Hello." } ];
@@ -1913,4 +1991,71 @@ test( "the tabs choose the opening only when there is no scene", () => {
   assert.equal( strip.firstElementChild!.getAttribute( "aria-selected" ), "true" );
   tabSet.render( [] );
   assert.equal( strip.childElementCount, 0 );
+} );
+
+// ---- stop to listen: a changed pause on a narrated video
+
+const relistenable = ( over: Partial<RunView> = {} ): RunView => carded( { can_relisten: true, narrated: true, may_narrate: false, ...over } );
+const hear         = (): HTMLButtonElement => $( IDS.relisten ) as HTMLButtonElement;
+const pauseOf      = ( scene: string ): HTMLInputElement => all( "explainer-pause" ).find( ( one ) => one.dataset.scene === scene ) as HTMLInputElement;
+const setPause     = ( scene: string, seconds: string ): void => { pauseOf( scene ).value = seconds; pauseOf( scene ).dispatchEvent( new Event( "input" ) ); };
+const posts        = ( net: ReturnType<typeof fakeApi> ): Call[] => net.calls.filter( ( one ) => one.method === "POST" );
+
+test( "Hear the new pause is offered only on a run that can relisten, and only when nothing but pauses is unsent", async () => {
+  const without = await reload( carded( { narrated: true } ) );
+  setPause( "a", "3" );
+  assert.equal( hear().hidden, true );
+  await without.page.relisten();
+  assert.equal( posts( without.net ).length, 0 );
+
+  await reload( relistenable() );
+  assert.equal( hear().hidden, false, "a pause typed before a reload is still unsent" );
+  setPause( "a", "" );
+  assert.equal( hear().hidden, true );
+  setPause( "a", "3" );
+  assert.deepEqual( [ hear().hidden, hear().disabled ], [ false, false ] );
+  for ( const [ other, back ] of [ [ box( 0 ), box( 0 ).value ], [ note( 0 ), "" ], [ field( "topic" ), "Why two taps." ] ] as Array<[ HTMLTextAreaElement, string ]> ) {
+    type( other, "Changed." );
+    assert.equal( hear().hidden, true, other.dataset.testid );
+    type( other, back );
+    assert.equal( hear().hidden, false, other.dataset.testid );
+  }
+  ( all( "explainer-scene-right" )[ 0 ] as HTMLButtonElement ).click();
+  assert.equal( hear().hidden, true );
+} );
+
+test( "Hear the new pause sends only the changed pauses, an emptied one as null, and never touches the words", async () => {
+  const withPause = relistenable();
+  withPause.scenes[ 1 ]!.pause = 2;
+  const { page, net } = await reload( withPause, { job_id: "j", status: "waiting", queue_position: 1 }, relistenable( { stage: "relistening", busy: true } ) );
+  setPause( "a", "2.5" );
+  setPause( "b", "" );
+  hear().click();
+  await flush();
+  assert.deepEqual( posts( net ).map( ( one ) => [ one.path.split( "?" )[ 0 ], one.body ] ), [ [ RELISTEN_URL, { scenes_sha256: SHA, pauses: { a: 2.5, b: null } } ] ] );
+  assert.match( $( IDS.message ).textContent!, /speech already bought/ );
+  assert.equal( $( IDS.stage ).textContent, "Drawing the narrated video again with your new pause. No speech is bought." );
+  assert.equal( held().live[ "pause/a/" ], undefined );
+  await page.relisten();   // nothing is unsent now, so nothing more leaves the page
+  assert.equal( posts( net ).length, 1 );
+} );
+
+test( "a refused relisten says the server's sentence and keeps the typed pause", async () => {
+  const refused = answer( 409, RELISTEN_URL, { code: "would_buy", message: "Some speech would have to be bought, so nothing was changed." } );
+  const { net } = await reload( relistenable(), refused );
+  setPause( "a", "4" );
+  hear().click();
+  await flush();
+  assert.equal( $( IDS.message ).textContent, "Some speech would have to be bought, so nothing was changed." );
+  assert.deepEqual( [ pauseOf( "a" ).value, hear().hidden, hear().disabled, posts( net ).length ], [ "4", false, false, 1 ] );
+} );
+
+test( "a half-typed pause beside a changed one holds the relisten back", async () => {
+  const { net } = await reload( relistenable() );
+  setPause( "a", "4" );
+  Object.defineProperty( pauseOf( "b" ), "validity", { value: { badInput: true }, configurable: true } );
+  hear().click();
+  await flush();
+  assert.match( $( IDS.message ).textContent!, /The pause of the scene b is not a number/ );
+  assert.equal( posts( net ).length, 0 );
 } );

@@ -996,3 +996,27 @@ def test_the_crew_check_writes_the_profile_first_and_is_left_out_where_no_crew_m
     assert ports.session.probe_crew( config ) is None and not os.path.exists( ports.profile )
     ports.session.probes.probe_crew = lambda : "yes" if os.path.exists( ports.profile ) else "no: no profile"
     assert ports.session.probe_crew( config ) == "yes"
+
+
+def test_the_crew_brief_is_the_full_one_with_the_tool_sentences_said_without_a_tool():
+    everything, crew = session.BRIEFS[ arms.ARM_EVERYTHING ], session.BRIEFS[ arms.ARM_CREW ]
+    assert crew == everything.replace( session.BRIEF_CHECK, session.BRIEF_CHECK_PLAIN ) and crew != everything
+    assert "merge duplicates before you commit" in crew and "put it in each brief you give" in session.BRIEF_CHECK_PLAIN
+
+
+@pytest.mark.parametrize( "text", [ session.BRIEFS[ arms.ARM_CREW ], session.FINAL_REVIEW_PLAIN ] )
+def test_the_crew_arm_is_told_no_tool_name( text ):
+    assert not any( word in text for word in arms.TOOL_WORDS ) and "merge" in text
+
+
+def test_the_crew_arm_is_asked_for_a_final_review_in_the_plain_words( make ):
+    assert session.FINAL_REVIEWS == { arms.ARM_CREW : session.FINAL_REVIEW_PLAIN }
+    assert session.READY_WORD in session.FINAL_REVIEW_PLAIN
+
+
+def test_a_crew_run_is_asked_to_review_without_a_tool_at_its_first_all_pass( make ):
+    ports  = passing_commit( make, arm=arms.ARM_CREW )
+    result = harness.run_one( spec( arms.ARM_CREW ), ports )
+    assert result[ "stop" ] == harness.STOP_ALL_PASS and len( events( ports, "before_final_review" ) ) == 1
+    texts = [ text for _, _, text in ports.fleet.wakes ]
+    assert session.FINAL_REVIEW_PLAIN in texts[ 0 ] and not any( word in text for text in texts for word in arms.TOOL_WORDS )

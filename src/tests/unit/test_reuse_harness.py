@@ -305,15 +305,17 @@ def test_configs_do_not_share_state_with_the_base_or_each_other():
     assert arms.build_session_config( arms.ARM_WITH, "m" )[ "deny_rules" ] == list( arms.HELPER_RULES + arms.ASK_RULES )
 
 
-def test_arm_labels_are_the_two_strings_of_the_frozen_scrub_list():
-    """The harness writes the strings the frozen configuration scrubs, so the census covers them."""
-    assert arms.ARM_LABELS == { "everything" : "arm-label-with-9c41e7", "nothing" : "arm-label-without-9c41e7" }
-    assert tuple( arms.ARM_LABELS.values() ) == frozen.ARM_LABELS
+def test_the_labels_of_the_first_pair_are_the_two_strings_of_the_frozen_scrub_list_and_the_crew_label_is_apart():
+    """The census covers the first two labels; the third stays out of the frozen file."""
+    assert arms.ARM_LABELS == { "everything" : "arm-label-with-9c41e7", "nothing" : "arm-label-without-9c41e7", "crew" : "arm-label-third-9c41e7" }
+    assert tuple( arms.ARM_LABELS[ arm ] for arm in arms.FIRST_PAIR ) == frozen.ARM_LABELS
+    assert arms.CREW_LABEL not in blind.scrub_tokens( frozen.ARM_LABELS )
+    assert not any( arms.CREW_LABEL in other or other in arms.CREW_LABEL for other in frozen.ARM_LABELS )
 
 
 def test_the_harness_labels_are_in_the_scrub_list_the_frozen_config_hashes():
     """The live and committed scrub hashes cover these labels; a drifted label changes them."""
-    labels = list( arms.ARM_LABELS.values() )
+    labels = [ arms.ARM_LABELS[ arm ] for arm in arms.FIRST_PAIR ]
     assert all( label in blind.scrub_tokens( frozen.ARM_LABELS ) for label in labels )
     assert frozen.live_config()[ "scrub_sha" ] == duplicate_check_config._sha( json.dumps( sorted( blind.scrub_tokens( labels ) ) ) )
     with open( frozen.frozen_path(), encoding="utf-8" ) as f: committed = json.load( f )

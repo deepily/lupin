@@ -7,7 +7,7 @@ There are two ports with the same bind, probe, work and close.
 
 - Sessions starts a headless `claude -p` process in the run's worktree with project hooks off, so a run is not a fleet seat.
 - FleetSessions starts the run's first seat as a real fleet seat in the run's own tree (plan 3, section 13.2, Rick's ruling of
-  12 December 2026). In arms 1, 3 and 4 that seat is the run's manager and spawns its own crew; in arm 2 it is the only seat.
+  12 December 2026). In every arm but nothing that seat is the run's manager and spawns its own crew; in that one it is the only seat.
   It probes through a Sessions, so a probe stays a short `claude -p` under the arm's deny rules.
 
 A fleet seat hands its work over for testing with a commit in the run's tree whose message holds READY_WORD, then waits.
@@ -121,10 +121,19 @@ BRIEF_ALONE     = "Build it yourself. "
 BRIEF_CHECK     = ("Before you write a new function, call check_exists for it, with language ts. "
                    "At the end of each phase of the build plan, call fetch_similar on every function that phase added, read the matches, "
                    "and merge duplicates before you commit. Every seat that writes code does this; put it in each brief you give. ")
+# The same instructions for the arm with the crew and no tools: look for duplicates and merge them, naming no tool (Cheech, 1 January 2027).
+BRIEF_CHECK_PLAIN = ("Before you write a new function, look for one that already does the job. "
+                     "At the end of each phase of the build plan, look for functions that do the same job as each one that phase added, read them, "
+                     "and merge duplicates before you commit. Every seat that writes code does this; put it in each brief you give. ")
 # Typed after the resume prompt once every test first passes. The seat account types only that prompt and the text after it.
 FINAL_REVIEW    = ("Every test passes. Now review your own code before you finish: call fetch_similar with language ts on every function you wrote "
                    f"in the client folder, read the matches, and merge the duplicates. Then commit with {READY_WORD} in the message, "
                    "with an empty commit if you changed nothing.")
+FINAL_REVIEW_PLAIN = ("Every test passes. Now review your own code before you finish: for every function you wrote in the client folder, "
+                      f"look for functions that do the same job, read them, and merge the duplicates. Then commit with {READY_WORD} in the message, "
+                      "with an empty commit if you changed nothing.")
+# The arms that are not listed here are asked with FINAL_REVIEW.
+FINAL_REVIEWS   = { arms.ARM_CREW : FINAL_REVIEW_PLAIN }
 # The calls counted as lookups in a run's report.
 LOOKUP_TOOLS    = ( "check_exists", "fetch_similar" )
 BRIEFS          = {
@@ -132,6 +141,7 @@ BRIEFS          = {
     arms.ARM_NOTHING    : BRIEF_ALONE + BRIEF_CORE,
     arms.ARM_PLANNING   : BRIEF_MANAGER + BRIEF_REVIEW + BRIEF_ALONE + BRIEF_CHECK + BRIEF_CORE,
     arms.ARM_TEAM       : BRIEF_MANAGER + BRIEF_TEAM + BRIEF_CHECK + BRIEF_CORE,
+    arms.ARM_CREW       : BRIEF_MANAGER + BRIEF_REVIEW + BRIEF_TEAM + BRIEF_CHECK_PLAIN + BRIEF_CORE,
 }
 
 
@@ -552,7 +562,7 @@ class FleetSessions:
         Remember the run and its ports.
 
         Requires:
-            - arm is one of the four arms; run_id is the run's id, which its first seat is spawned under
+            - arm is one of the five arms; run_id is the run's id, which its first seat is spawned under
             - profile_path is the run's profile, written before work is called
             - fleet has start, seats, wake and dismiss as FleetLauncher has; probes is a Sessions for the probes
             - head( path ) returns ( sha, message ); clock() returns monotonic seconds; sleep( seconds ) waits
@@ -567,7 +577,7 @@ class FleetSessions:
             - nothing is started; the brief is the arm's
 
         Raises:
-            - HarnessError BAD_ARM if arm names none of the four
+            - HarnessError BAD_ARM if arm names none of the five
         """
         arms.check_arm( arm )
         self.answer_sheet  = answer_sheet
@@ -577,6 +587,7 @@ class FleetSessions:
         self.status        = run_status.NoStatus() if status is None else status
         self.tokens        = None if usage is None else tokens.TokenLedger( usage, lambda : datetime.datetime.now( datetime.timezone.utc ) )
         self.brief         = BRIEFS[ arm ]
+        self.final_review  = FINAL_REVIEWS.get( arm, FINAL_REVIEW )
         self.run_id        = run_id
         self.profile_path  = profile_path
         self.fleet         = fleet
@@ -598,7 +609,7 @@ class FleetSessions:
         self.last_ready    = None
         self.wake_pending  = False
         self.result        = ""
-        self.review        = ""        # FINAL_REVIEW once the harness has asked for it
+        self.review        = ""        # the arm's final review words once the harness has asked for it
         self.stops         = 0
         self.nudged_at     = None
         self.closed        = False
@@ -756,10 +767,10 @@ class FleetSessions:
 
         Ensures:
             - returns False, changing nothing, when the seats are already dismissed
-            - otherwise the next slice wakes the seat, later wakes carry FINAL_REVIEW until a test fails, and the quiet-stop count starts over
+            - otherwise the next slice wakes the seat, later wakes carry the arm's final review words until a test fails, and the quiet-stop count starts over
         """
         if self.closed: return False
-        self.review = FINAL_REVIEW
+        self.review = self.final_review
         self.stops, self.nudged_at, self.wake_pending = 0, None, True
         return True
 

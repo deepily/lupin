@@ -3,7 +3,7 @@ capability: process-explainer-video
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.process_explainer.timing.times_for@419c2092a7
-  - cosa.agents.process_explainer.video.make_video@2185bf1045
+  - cosa.agents.process_explainer.video.make_video@82358c902b
   - cosa.agents.process_explainer.video.list_sentences@3834ee6a0c
 ---
 # Process explainer: the video
