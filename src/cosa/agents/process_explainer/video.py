@@ -6,6 +6,7 @@ A preview and a narrated video are made by the same code. Only the voice and the
 
 import asyncio
 import json
+import math
 import shutil
 import tempfile
 from pathlib import Path
@@ -20,9 +21,10 @@ from cosa.agents.process_explainer.opening import read_opening
 from cosa.agents.process_explainer.timing import times_for
 from cosa.agents.process_explainer.voices import silences_of, speakers_of
 from cosa.agents.shared.config_loader import required_non_negative_float
-from lupin_mcp.demo_video.compose import ComposeError, compose, resolve_output_path, voice_sentences
+from lupin_mcp.demo_video.compose import FRAME_RATE, ComposeError, compose, resolve_output_path, voice_sentences
 
 PREVIEW_NAME = "preview.mp4"   # the silent video's name in a run folder; a narrated one is video_folder.NARRATED_NAME
+PIECES_NAME  = "pieces"   # one video per scene, kept between recordings of one folder
 
 
 class _StopAsked( Exception ):
@@ -76,16 +78,26 @@ def place_words( scenes, words, spoken ):
         - words holds plan_words' opening and silences, and spoken one length in seconds per sentence
 
     Ensures:
-        - returns ( screens, times ): screens as draw takes them, None without an opening, and times from times_for,
-          starting where the last screen ends
+        - returns ( screens, times, silences ): screens as draw takes them, None without an opening, and times from
+          times_for, starting where the last screen ends
+        - silences is words' silences, the last of the opening and of each scene lengthened until the next one starts
+          on a whole frame, so a scene's frames do not change when an earlier one changes its length
     """
-    opening, silences = words[ "opening" ], words[ "silences" ]
+    opening, silences = words[ "opening" ], list( words[ "silences" ] )
     first   = len( opening[ "lines" ] ) if opening else 0
+    counts  = ( [ first ] if opening else [] ) + [ len( scene[ "lines" ] ) for scene in scenes[ "scenes" ] ]
+    end, last = 0.0, -1
+    for count in counts:
+        end  += sum( spoken[ last + 1 : last + 1 + count ] ) + sum( silences[ last + 1 : last + 1 + count ] )
+        last += count
+        whole = math.ceil( round( end * FRAME_RATE, 6 ) ) / FRAME_RATE
+        silences[ last ] += whole - end
+        end = whole
     screens = None
     if opening:
         ends    = [ sum( spoken[ :count ] ) + sum( silences[ :count ] ) for count in ( opening[ "topic_at" ], first ) ]
         screens = [ { "end": end, **screen } for end, screen in zip( ends, opening[ "screens" ], strict=True ) ]
-    return screens, times_for( scenes, spoken[ first: ], silences[ first: ], screens[ -1 ][ "end" ] if screens else 0.0 )
+    return screens, times_for( scenes, spoken[ first: ], silences[ first: ], screens[ -1 ][ "end" ] if screens else 0.0 ), silences
 
 
 def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop ):
@@ -113,10 +125,10 @@ def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop 
         - should_stop is also asked before each sentence, and once the joining has ended; a yes returns None
         - the joining itself is not stopped part way, because compose() takes no stop
         - everything is made in a working folder, and moved into the run folder only when the video is whole
-        - the folder gains the video, drawn.mp4, narration.txt and cards.json, and no other file
+        - the folder gains the video, drawn.mp4, narration.txt, cards.json and the pieces folder, and no other file
         - narration.txt and cards.json are written from scenes, but moved only when their bytes changed, so a
           redraw with the same words leaves a narrated folder narrated
-        - a stop or a failure leaves the folder as it was; speech already bought is saved
+        - a stop or a failure leaves the folder as it was; speech already bought is saved, and so is a finished piece
 
     Raises:
         - ScriptError for a chart that cannot be drawn, before any speech
@@ -164,9 +176,9 @@ def _make_in( work, texts, scenes, opening, sentences, speakers, silences, voice
     except _StopAsked:
         return None
     spoken  = [ result.duration_seconds for result in results ]
-    screens, times = place_words( scenes, { "opening": opening, "silences": silences }, spoken )
+    screens, times, silences = place_words( scenes, { "opening": opening, "silences": silences }, spoken )
     if opening: lengths = { **lengths, "title_seconds": 0.0 }   # the drawn opening takes the silent title card's place
-    counts = record_video( scenes, times, work / DRAWN_NAME, on_progress, should_stop, screens )
+    counts = record_video( scenes, times, work / DRAWN_NAME, on_progress, should_stop, screens, output.parent / PIECES_NAME )
     if counts is None: return None
     compose( work / DRAWN_NAME, work / NARRATION, work / output.name, speaker=speakers, silences=silences, tts_client=voice, cards_path=work / CARDS, **lengths )
     if should_stop(): return None

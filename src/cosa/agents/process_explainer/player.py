@@ -29,7 +29,7 @@ def show_scene( scenes, name, config_mgr=None ):
     """
     words  = plan_words( scenes )
     spoken = [ count_pacing_samples( text, speaker, config_mgr ) / SAMPLE_RATE for text, speaker in zip( words[ "sentences" ], words[ "speakers" ], strict=True ) ]
-    screens, times = place_words( scenes, words, spoken )
+    screens, times, _ = place_words( scenes, words, spoken )
     number = [ scene[ "name" ] for scene in scenes[ "scenes" ] ].index( name )
     scene, time = scenes[ "scenes" ][ number ], times[ number ]
     first  = words[ "said" ] + sum( len( before[ "lines" ] ) for before in scenes[ "scenes" ][ :number ] )

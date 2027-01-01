@@ -1,6 +1,7 @@
 """A process explainer's video: one path for the preview and the narration."""
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -102,7 +103,7 @@ def pacing( monkeypatch ):
 def quick_recorder( monkeypatch ):
     """A recorder that writes one colour, as long as the times say, and keeps those times."""
     given = []
-    def record( scenes, times, output_path, on_progress, should_stop, opening=None ):
+    def record( scenes, times, output_path, on_progress, should_stop, opening=None, pieces=None ):
         if should_stop(): return None
         given.append( times )
         subprocess.run( [ "ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=red:size=64x36:rate={compose.FRAME_RATE}:duration={times[ -1 ][ 'end' ]}", str( output_path ) ], check=True )
@@ -131,7 +132,7 @@ def test_a_preview_is_made_without_the_paid_client( folder, pacing, monkeypatch 
     monkeypatch.setattr( compose, "build_srt", build_srt )
     made     = make( folder, pacing, scenes_of( **CARDS ), progress=progress )
     words    = [ 2, 5, 2, 3 ]
-    assert names( folder ) == sorted( [ *MADE, "preview.mp4" ] )
+    assert names( folder ) == sorted( [ *MADE, mod.PIECES_NAME, "preview.mp4" ] )
     assert [ line[ "end" ] for time in made[ "times" ] for line in time[ "lines" ] ] == pytest.approx( [ sum( words[ :number ] ) * 60 / RATE for number in ( 1, 2, 3, 4 ) ], abs=0.001 )
     assert made[ "unconfirmed" ] == []
     assert made[ "title_seconds" ] == pytest.approx( 0.6 )
@@ -154,8 +155,10 @@ def test_a_narration_buys_each_sentence_once_and_draws_to_its_length( folder, tm
     seconds = [ ( 5000 + 137 * len( text ) ) / compose.SAMPLE_RATE for text in SENTENCES ]
     assert quick_recorder == [ made[ "times" ] ]
     assert made[ "title_seconds" ] == 0.0   # no title card, so nothing comes before the chart
-    assert made[ "times" ][ -1 ][ "end" ] == pytest.approx( sum( seconds ) )
-    assert compose.read_video_seconds( folder / "narrated.mp4" ) == pytest.approx( sum( seconds ), abs=FRAME )
+    whole   = lambda at: math.ceil( round( at / FRAME, 6 ) ) * FRAME
+    end     = whole( whole( seconds[ 0 ] ) + sum( seconds[ 1: ] ) )   # each scene ends on a whole frame
+    assert made[ "times" ][ -1 ][ "end" ] == pytest.approx( end )
+    assert compose.read_video_seconds( folder / "narrated.mp4" ) == pytest.approx( end, abs=FRAME )
     assert is_narrated( folder )
 
     again = CountingClient()
@@ -389,6 +392,13 @@ def two_voices():
     return data
 
 
+def test_every_scene_starts_on_a_whole_frame_and_the_silences_say_so():
+    words = mod.plan_words( scenes_of() )
+    screens, times, silences = mod.place_words( scenes_of(), words, [ 0.21, 0.33, 0.5, 0.1 ] )
+    assert screens is None and [ time[ "start" ] for time in times ] == pytest.approx( [ 0.0, 0.24 ] ) and times[ -1 ][ "end" ] == pytest.approx( 1.2 )
+    assert silences == pytest.approx( [ 0.03, 0.0, 0.0, 0.03 ] ) and words[ "silences" ] == [ 0, 0, 0, 0 ]
+
+
 def test_the_sentence_times_of_two_speakers_agree_with_the_joined_sound( folder, quick_recorder, monkeypatch ):
     joined, shown = [], []
     real_stitch, real_srt = compose.PodcastAudioStitcher.stitch_segments, compose.build_srt
@@ -403,7 +413,7 @@ def test_the_sentence_times_of_two_speakers_agree_with_the_joined_sound( folder,
     monkeypatch.setattr( compose, "build_srt", build_srt )
     made  = make( folder, silent(), two_voices() )
     lines = [ line for time in made[ "times" ] for line in time[ "lines" ] ]
-    words, breaths = [ 2, 5, 2, 3 ], [ 0.3, 0.3, 0.3 ]   # the voice changes after each of the first three sentences
+    words, breaths = [ 2, 5, 2, 3 ], [ 0.32, 0.3, 0.3 ]   # a breath at each change of voice; the first also ends its scene on a whole frame
     assert [ line[ "start" ] for line in lines ] == pytest.approx( [ sum( words[ :n ] ) * 60 / RATE + sum( breaths[ :n ] ) for n in range( 4 ) ], abs=0.001 )
     assert joined == pytest.approx( [ lines[ -1 ][ "end" ] ], abs=0.002 )
     assert [ at for _, at in shown ] == pytest.approx( [ line[ "start" ] for line in lines ], abs=0.001 )
