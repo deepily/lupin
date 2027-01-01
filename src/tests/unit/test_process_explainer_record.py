@@ -612,9 +612,9 @@ def test_the_real_recorder_puts_both_opening_screens_in_the_frames( tmp_path ):
 
 # ---------------------------------------------------------------- one piece of video per scene
 
-def kept( folder, data=CHART, times=TIMES ):
+def kept( folder, data=None, times=TIMES ):
     folder.mkdir( exist_ok=True )
-    return mod.record_video( data, times, folder / mod.DRAWN_NAME, lambda *_: None, lambda: False, pieces=folder / "pieces" )
+    return mod.record_video( CHART if data is None else data, times, folder / mod.DRAWN_NAME, lambda *_: None, lambda: False, pieces=folder / "pieces" )
 
 
 def prints_of( video ):
