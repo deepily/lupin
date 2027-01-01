@@ -7,6 +7,7 @@ A limit holds only when a file the seat cannot write names it, or the operating 
 
 Each verb prints on stdout and answers 0, or says why on stderr and answers 2. Nothing is read from stdin but what the verb names.
 """
+import contextlib
 import hashlib
 import json
 import os
@@ -374,6 +375,29 @@ def crew_lookup_answer( tree, home ):
     return "yes" if None in reasons else f"no: {clean_text( reasons[ -1 ] )}"
 
 
+@contextlib.contextmanager
+def seat_settings( mcp_file ):
+    """
+    Give this process the variables of the seats' tool server, and then put the old ones back.
+
+    A lead spawns its crew from inside that server, so a spawn made here needs the same variables.
+
+    Raises:
+        - Refused if the file is not an MCP config that gives the server its variables
+    """
+    try:
+        variables = dict( json.loads( Path( mcp_file ).read_text( encoding="utf-8" ) )[ "mcpServers" ][ "cosa-voice" ][ "env" ] )
+    except ( OSError, ValueError, KeyError, TypeError ) as error:
+        raise Refused( f"the seats' MCP file gives the server no variables: {type( error ).__name__}" ) from error
+    before = dict( os.environ )
+    os.environ.update( variables )
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update( before )
+
+
 def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spawn_sessions, check=check_claude, root=None,
                 runner=session_spawner.default_runner, in_slice=check_slice, manager=check_manager, reap=session_spawner.dismiss_sessions,
                 clock=time.monotonic, sleep=time.sleep ):
@@ -385,6 +409,7 @@ def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spa
 
     Ensures:
         - the member is spawned by the fleet's own path under the profile, so it gets a tree of its own, trusted, and the run's files
+        - the spawn runs with the variables of the profile's MCP file, as a lead's spawn does, and they are gone after it
         - it starts only under the account's limited slice, and is dismissed whatever happens after its launch
         - what it answers is the seat's claim
 
@@ -401,8 +426,9 @@ def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spa
     scoped = scoped_runner( runner, extra={ name : ENVIRONMENT[ name ] for name in ( "PATH", "PLANNING_IS_PROMPTING_ROOT" ) } )
     brief  = CREW_PROMPT.format( need=f"{session.PROBE_NEED} (check {uuid.uuid4().hex[ :12 ]})" )
     try:
-        seat = spawn( 1, brief, run_id, script_path=str( Path( os.environ[ "LUPIN_ROOT" ] ) / LAUNCHER ), role=CREW_ROLE,
-                      run_profile=profile[ "path" ], runner=scoped )[ "spawned" ][ 0 ]
+        with seat_settings( profile[ "seat" ][ "mcp_file" ] ):
+            seat = spawn( 1, brief, run_id, script_path=str( Path( os.environ[ "LUPIN_ROOT" ] ) / LAUNCHER ), role=CREW_ROLE,
+                          run_profile=profile[ "path" ], runner=scoped )[ "spawned" ][ 0 ]
     except ValueError as error:
         sink.write( f"no: the spawner refused: {clean_text( error )}\n".encode( "utf-8" ) )
         return

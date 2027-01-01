@@ -37,7 +37,7 @@ def world( tmp_path, monkeypatch ):
     settings = tmp_path / "seat-settings.json"
     mcp      = tmp_path / "seat-mcp.json"
     settings.write_text( json.dumps( { "hooks" : { "SessionStart" : [ { "hooks" : [ { "type" : "command", "command" : "true" } ] } ] } } ) )
-    mcp.write_text( "{}" )
+    mcp.write_text( json.dumps( { "mcpServers" : { "cosa-voice" : { "env" : { "LUPIN_CONFIG_MGR_CLI_ARGS" : "config_block_id=Seat" } } } } ) )
     run_profile.write_run_profile( str( root / "run-1.json" ), "run-1", str( tree ), "model-x", [ "mcp__cosa-voice__check_exists" ], True,
                                    seat={ "settings_file" : str( settings ), "mcp_file" : str( mcp ), "setting_sources" : [ "project", "local" ], "server_url" : "http://127.0.0.1:8123" } )
     for path in ( root, settings, mcp, tmp_path, root / "run-1.json" ): os.chmod( path, 0o755 if path.is_dir() else 0o644 )
@@ -584,6 +584,27 @@ def test_a_member_that_did_not_launch_or_got_no_folder_of_its_own_is_a_no( world
     monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
     if options.get( "work_dir" ): options[ "work_dir" ] = str( world.tree )
     assert crew_in( world, **options )[ 0 ] == said
+
+
+def test_the_crew_spawn_runs_with_the_seats_tool_server_variables_and_leaves_none_behind( world, monkeypatch ):
+    monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
+    monkeypatch.delenv( "LUPIN_CONFIG_MGR_CLI_ARGS", raising=False )
+    seen = []
+
+    def spawn( *args, **kwargs ):
+        seen.append( os.environ.get( "LUPIN_CONFIG_MGR_CLI_ARGS" ) )
+        raise ValueError( "enough" )
+
+    assert crew_in( world, spawn=spawn )[ 0 ] == "no: the spawner refused: enough\n"
+    assert seen == [ "config_block_id=Seat" ] and "LUPIN_CONFIG_MGR_CLI_ARGS" not in os.environ
+
+
+@pytest.mark.parametrize( "text", [ None, "x", "{}", '{ "mcpServers" : [] }', '{ "mcpServers" : { "cosa-voice" : { "env" : 3 } } }' ] )
+def test_an_mcp_file_that_gives_no_variables_refuses_before_any_spawn( tmp_path, text ):
+    path = tmp_path / "mcp.json"
+    if text is not None: path.write_text( text )
+    with pytest.raises( fleet.Refused, match="gives the server no variables" ):
+        with fleet.seat_settings( str( path ) ): raise AssertionError( "entered" )
 
 
 def test_a_refused_spawn_is_a_no_and_a_member_outside_the_slice_is_a_no_after_its_dismissal( world, monkeypatch ):
