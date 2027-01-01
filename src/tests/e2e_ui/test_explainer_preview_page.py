@@ -277,6 +277,17 @@ def test_explainer_preview_sends_a_scenes_pause_and_key_point( page, server ):
     assert ( sent[ "pause" ], sent[ "key_point" ], sent[ "key_point_page" ] ) == ( 2.5, "Ask, then wait.", True )
 
 
+def test_explainer_preview_holds_submit_back_for_a_half_typed_pause( page, server ):
+    _tab( page, "a-tap" ).click()
+    pause = page.locator( "[data-testid='explainer-pause'][data-scene='a-tap']" )
+    pause.press_sequentially( "-" )           # the browser gives such a box the value ""
+    _tab( page, "a-restart" ).click()
+    page.get_by_test_id( "explainer-submit" ).click()
+    expect( page.get_by_test_id( "explainer-message" ) ).to_contain_text( "The pause of the scene a-tap is not a number" )
+    expect( pause ).to_be_visible()           # its tab is chosen again
+    assert server.submits == []
+
+
 def test_explainer_preview_shows_each_refusal_beside_its_box( page, server ):
     too_long = "This sentence is 150 characters long, and the most is 140."
     server.answers = [ ( 422, { "detail": { "code": "words_refused", "message": "Some words could not be saved. The reason is beside each box; nothing was changed.",

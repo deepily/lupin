@@ -7,7 +7,7 @@
  * is lit, and a box's play button plays from its sentence, by the times of the video that is playing. Each sentence has a switch for
  * who says it, when the server names more than one speaker. A sentence can be added under another, moved up or down in its scene,
  * and removed. A removed one leaves an Undo in its place until Submit. Each scene has its pause, its key point and where the key
- * point shows. Submit sends every scene's sentences, speakers and note at once. With no
+ * point shows. A pause box the browser cannot read holds Submit back, because it would read as empty. Submit sends every scene's sentences, speakers and note at once. With no
  * note the server queues a new preview run; with one, it saves the words and the notes for Claude. While a run is working, the page asks for the run's state every three seconds. A refusal is shown
  * beside the box or the sentence it is about. Beside a sentence the judge refused or could not check, Accept records
  * the signed-in admin's own acceptance of exactly what the page shows.
@@ -417,6 +417,9 @@ type Field = HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement;
 /** What an offer calls each kind of field that is not a sentence. */
 const OFFER_NAMES: Record<string, string> = { note: "note", pause: "pause", point: "key point", page: "key point's place" };
 
+/** The places a key point can show, by the value of its list. */
+const PLACE_NAMES: Record<string, string> = { chart: "Over the chart", page: "Full page" };
+
 /** The kinds of field that hold a scene's settings. */
 const SETTING_KINDS: FieldKind[] = [ "pause", "point", "page" ];
 
@@ -529,8 +532,11 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
                     : field === null ? `You had typed this for ${where}, which is no longer there` : "You had typed this before the words changed";
     const drop      = element( "button", "explainer-typed-drop", "Discard" );
     drop.addEventListener( "click", () => { typed.discard( offer ); showOffers(); } );
+    // A setting is named with its value, since "" and a list's code say nothing.
+    const chosen    = offer.kind === "page" ? PLACE_NAMES[ offer.typed ] as string : offer.typed || ( offer.kind === "pause" ? "the default" : "none" );
+    const setting   = SETTING_KINDS.includes( offer.kind ) ? `You had set the ${OFFER_NAMES[ offer.kind ]} of the scene ${offer.scene}${field === null ? ", which is no longer there," : ""} to: ${chosen}` : "";
     const lost      = `Your moves and removals in the scene ${offer.scene} were not kept, because its sentences changed.`;
-    place.append( element( "p", "explainer-typed-words", offer.kind === "order" ? lost : `${lead}: ${offer.typed}` ) );
+    place.append( element( "p", "explainer-typed-words", offer.kind === "order" ? lost : setting || `${lead}: ${offer.typed}` ) );
     if ( field !== null ) {
       const back = element( "button", "explainer-typed-back", "Put it back" );
       back.addEventListener( "click", () => { if ( !frozen() ) { typed.accept( offer, field ); showOffers(); } } );
@@ -742,7 +748,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       field.dataset.scene  = scene.name;
       field.dataset.number = "";
       field.setAttribute( "aria-label", `${name} of the scene ${scene.name}` );
-      field.addEventListener( "input", () => { typed.remember( kind, field ); enable(); } );
+      // A number box holding "e" or "-" has the value "": keeping that would say the pause was emptied.
+      field.addEventListener( "input", () => { if ( !field.validity?.badInput ) typed.remember( kind, field ); enable(); } );
       return field;
     };
     const pause       = doc.createElement( "input" );
@@ -756,7 +763,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     point.maxLength   = view.key_point_limit;
     point.placeholder = "Key point (optional)";
     const page        = doc.createElement( "select" );
-    for ( const [ value, words ] of [ [ "chart", "Over the chart" ], [ "page", "Full page" ] ] as const ) {
+    for ( const [ value, words ] of Object.entries( PLACE_NAMES ) ) {
       const option       = doc.createElement( "option" );
       option.value       = value;
       option.textContent = words;
@@ -966,6 +973,12 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     if ( frozen() ) return;
     const sent = current as RunView;   // frozen() is true while there is no view
     say( "" );
+    const unread = areas( "explainer-pause" ).find( ( one ) => one.validity?.badInput );
+    if ( unread ) {
+      tabs.select( unread.dataset.scene as string );
+      say( `The pause of the scene ${unread.dataset.scene} is not a number. Type a number from 0 to 10, or empty the box for the default.` );
+      return;
+    }
     doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-box-refusal']" ).forEach( ( el ) => { el.hidden = true; } );
     const of     = ( found: Field[], name: string ): string[] => found.filter( ( one ) => one.dataset.scene === name && one.closest( "[data-removed]" ) === null ).map( ( one ) => one.value );
     // The rows that go, in the order shown, by scene.

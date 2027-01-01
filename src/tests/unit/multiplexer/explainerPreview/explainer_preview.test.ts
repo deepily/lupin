@@ -1539,9 +1539,9 @@ test( "unsent settings come back after a reload, and one whose scene's setting c
   await reload( settled() );
   assert.deepEqual( [ setting( "pause" ).value, setting( "point" ).value ], [ "3", "Mine." ] );
   await reload( settled( { pause: 5 } ) );
-  assert.deepEqual( [ setting( "pause" ).value, offered() ], [ "5", [ "You had typed this before the words changed: 3" ] ] );
+  assert.deepEqual( [ setting( "pause" ).value, offered() ], [ "5", [ "You had set the pause of the scene s to: 3" ] ] );
   await reload( runView() );
-  assert.match( offered().join( " " ), /the key point of the scene s, which is no longer there: Mine\./ );
+  assert.match( offered().join( " " ), /the key point of the scene s, which is no longer there, to: Mine\./ );
 } );
 
 test( "the settings are off while a job works, and a look leaves the focus and caret in the key point", async () => {
@@ -1557,4 +1557,40 @@ test( "the settings are off while a job works, and a look leaves the focus and c
   setting( "pause" ).focus();
   await page.load();
   assert.ok( document.activeElement === setting( "pause" ) );
+} );
+
+test( "a pause box the browser cannot read holds Submit back and keeps nothing", async () => {
+  const net = fakeApi( settled( { pause: 2 } ) );
+  const { page } = open( net.api, fakeWindow().win );
+  await flush();
+  Object.defineProperty( setting( "pause" ), "validity", { value: { badInput: true } } );
+  set( "pause", "" );
+  assert.equal( backend.length, 0 );
+  await page.submit();
+  assert.equal( net.calls.length, 1 );
+  assert.equal( $( IDS.message ).textContent, "The pause of the scene s is not a number. Type a number from 0 to 10, or empty the box for the default." );
+} );
+
+test( "an offer for an emptied pause, an emptied key point or a place names the setting and its value", async () => {
+  await reload( settled( { pause: 2, key_point: "Old." } ) );
+  set( "pause", "" );
+  set( "point", "" );
+  set( "page", "page" );
+  await reload( settled( { pause: 5, key_point: "Newer.", key_point_page: true } ) );
+  await reload( runView() );
+  assert.deepEqual( offered().slice( 0, 2 ), [ "You had set the pause of the scene s, which is no longer there, to: the default",
+                                             "You had set the key point of the scene s, which is no longer there, to: none" ] );
+  await reload( settled( { pause: 2, key_point: "Old." } ) );
+  set( "page", "page" );
+  await reload( runView() );
+  assert.equal( offered().includes( "You had set the key point's place of the scene s, which is no longer there, to: Full page" ), true );
+} );
+
+test( "saved settings are forgotten, so a later change by someone else brings no offer", async () => {
+  const { page } = await reload( settled(), { job_id: "j", status: "waiting" }, settled( { pause: 9, key_point: "Theirs.", key_point_page: true } ) );
+  set( "pause", "3" );
+  set( "point", "Mine." );
+  set( "page", "page" );
+  await page.submit();
+  assert.deepEqual( [ backend.length, offered(), setting( "pause" ).value, setting( "point" ).value ], [ 0, [], "9", "Theirs." ] );
 } );
