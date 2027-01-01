@@ -20,7 +20,7 @@ from cosa.agents.process_explainer.architecture_check import pin_architecture
 from cosa.agents.process_explainer.code_check import read_code_sources
 from cosa.agents.process_explainer.checks import is_accepted, read_checks, may_be_narrated, settle_saved
 from cosa.agents.process_explainer.typed import read_typed
-from cosa.agents.process_explainer.scenes import LINE_SPEAKERS, MAX_KEY_POINT_LENGTH, load_scenes
+from cosa.agents.process_explainer.scenes import LINE_SPEAKERS, MAX_KEY_POINT_LENGTH, list_said, load_scenes
 from cosa.agents.process_explainer.video import PREVIEW_NAME
 from cosa.agents.process_explainer.voices import PAUSE_KEY, narrator_of, speakers_of
 from cosa.agents.shared.config_loader import required_non_negative_float
@@ -296,6 +296,24 @@ def docs_file_address( directory, name, project_root=None ):
     return f"/api/docs/file?path={urllib.parse.quote( path )}"
 
 
+def _show_verdict( verdict, said, proven ):
+    """
+    Give what the viewer page shows of the check of one thing a scene says.
+
+    Requires:
+        - verdict is its entry of checks.json, or {} with no current check; said is its entry of list_said
+        - proven is the record of typed sentences
+
+    Ensures:
+        - returns { written_by, result, fault, reason, acceptance, rests_on, accepted }; written_by only when the record
+          holds the words under that name
+    """
+    writer = said.get( "written_by" )
+    return { "written_by": writer if ( said[ "text" ], writer ) in proven else None,
+             **{ key: verdict.get( key ) for key in ( "result", "fault", "reason", "acceptance", "rests_on" ) },
+             "accepted": is_accepted( verdict ) if verdict else False }
+
+
 def describe_run( directory, run, scenes, repos, project_root=None ):
     """
     Everything the viewer page shows of one run, from the files on disk.
@@ -317,6 +335,8 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
         - each scene gives name, motion, quote, pause (None when left out), key_point ("" when none), key_point_page,
           still (an address or None) and lines; each line gives number, text, on,
           result, fault, reason, acceptance, accepted, rests_on, written_by, speaker, start, end, narrated_start and narrated_end.
+        - each scene's key_point_check is None with no key point, else its number for the Accept door, and result, fault,
+          reason, acceptance, accepted, rests_on and written_by, as a line has them
         - speakers are the names a line may be given; a line's speaker is who speakers_of says, never None
           accepted is what is_accepted says of it.
           A line's result and its reasons are None with no current check, and its times are None before the preview is
@@ -344,14 +364,16 @@ def describe_run( directory, run, scenes, repos, project_root=None ):
             verdict = judged.get( ( scene[ "name" ], number ), {} )
             span    = times[ index ][ "lines" ][ number - 1 ] if times else None
             heard   = voiced[ index ][ "lines" ][ number - 1 ] if voiced else None
-            lines.append( { "number": number, "text": line[ "text" ], "on": line.get( "on", [] ), "speaker": next( speaking ), "written_by": line.get( "written_by" ) if ( line[ "text" ], line.get( "written_by" ) ) in proven else None,
-                            **{ key: verdict.get( key ) for key in ( "result", "fault", "reason", "acceptance", "rests_on" ) },
-                            "accepted": is_accepted( verdict ) if verdict else False,
+            lines.append( { "number": number, "text": line[ "text" ], "on": line.get( "on", [] ), "speaker": next( speaking ), **_show_verdict( verdict, line, proven ),
                             "start": span[ "start" ] + offset if span else None, "end": span[ "end" ] + offset if span else None,
                             "narrated_start": heard[ "start" ] + lead if heard else None, "narrated_end": heard[ "end" ] + lead if heard else None } )
+        point = None
+        if "key_point" in scene:
+            number = len( scene[ "lines" ] ) + 1
+            point  = { "number": number, **_show_verdict( judged.get( ( scene[ "name" ], number ), {} ), list_said( scene )[ -1 ], proven ) }
         still = f"scene-{index + 1}.svg"
         shown.append( { "name": scene[ "name" ], "motion": scene[ "motion" ], "quote": scene[ "quote" ], "pause": scene.get( "pause" ),
-                        "key_point": scene.get( "key_point", "" ), "key_point_page": scene.get( "key_point_page", False ),
+                        "key_point": scene.get( "key_point", "" ), "key_point_page": scene.get( "key_point_page", False ), "key_point_check": point,
                         "still": docs_file_address( directory, still, project_root ) if ( directory / still ).is_file() else None, "lines": lines } )
     refusal = narration_refusal( directory, run, repos )
     held    = notes.read_notes( directory )

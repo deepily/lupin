@@ -500,3 +500,12 @@ def test_a_scene_ends_in_its_pause_and_a_change_of_voice_takes_a_breath_the_long
 
 def test_a_setting_is_read_only_when_a_sentence_needs_it():
     assert voices.silences_of( in_scenes( 2, pauses=( 0, ) ), [ "Maria", "Maria" ], Settings( {} ) ) == [ 0.0, 0.0 ]
+
+
+def test_a_key_point_holds_its_scene_long_enough_to_read():
+    data = in_scenes( 1, 1, 1, pauses=( 1, 5, None ) )
+    for scene in data[ "scenes" ]: scene[ "key_point" ] = "one two three four five six"
+    config = Settings( { voices.PAUSE_KEY: "0", voices.READING_KEY: "120" } )
+    assert voices.silences_of( data, [ "Maria" ] * 3, config ) == pytest.approx( [ 3.0, 5.0, 3.0 ] )
+    with pytest.raises( ValueError, match="above 0" ):
+        voices.silences_of( data, [ "Maria" ] * 3, Settings( { voices.PAUSE_KEY: "0", voices.READING_KEY: "0" } ) )

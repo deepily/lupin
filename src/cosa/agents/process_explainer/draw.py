@@ -16,7 +16,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 import cosa.utils.util as cu
 from cosa.agents.process_explainer.layout import HEIGHT, ICON_ROOM, WIDTH, CAPTION_HEIGHT, meets, surround, find_area, find_frame, find_middle, lay_out, note_middle
-from cosa.agents.process_explainer.style import STYLE_FILE, capital_height, embed_font, measure_text
+from cosa.agents.process_explainer.style import STYLE_FILE, capital_height, embed_font, measure_text, wrap_label
 
 NOTE = "Durations are not to scale"
 
@@ -39,6 +39,7 @@ def draw( scenes, times, t ):
     Ensures:
         - returns an SVG of 1920 by 1080 pixels that holds its own font, with the bottom 216 clear for the captions
         - the moment one scene ends and the next starts belongs to the next one
+        - from the end of a scene's last line, its key point fades in: over the dimmed chart, or on a page of its own
         - a still and a trace show their own elements throughout; a build and a morph start from what was on show
         - an element lights up while a line that names it is spoken, and a trace lights its route one by one
         - each element is a group with its name in `data-element`, each arrow one with its name in `data-arrow`
@@ -79,6 +80,7 @@ def draw( scenes, times, t ):
         *arrows,
         *write( others ),
         *( [ _write( [ NOTE ], ( find_frame( scenes[ "grid" ] )[ "width" ] / 2, note_middle( style, find_frame( scenes[ "grid" ] ) ) ), style[ "note" ], style ) ] if note else [] ),
+        *_draw_key_point( scene, time, view, t, style ),
         "</svg>",
     ] )
 
@@ -424,6 +426,9 @@ def _open_svg( scenes, style, view ):
     labels += [ thing[ "status" ] for things in ( *( states.values() for states in scenes[ "elements" ].values() ), *scenes[ "arrows" ].values() ) for thing in things if "status" in thing ]
     labels += [ arrow[ "label" ] for arrows in scenes[ "arrows" ].values() for arrow in arrows if "label" in arrow ]
     font   = style[ "font" ]
+    points  = [ scene[ "key_point" ] for scene in scenes[ "scenes" ] if "key_point" in scene ]
+    for point in points: measure_text( point, style[ "key_point" ][ "size" ], font[ "file" ] )   # a letter the font lacks stops the first frame
+    labels += points
     corner = f' x="{_number( view[ 0 ] )}" y="{_number( view[ 1 ] )}"' if view[ :2 ] != ( 0, 0 ) else ""
     data   = embed_font( "".join( sorted( set( "".join( labels ) + NOTE ) ) ), font[ "file" ] )
     return [
@@ -432,6 +437,33 @@ def _open_svg( scenes, style, view ):
         f"<style>@font-face{{font-family:'{font[ 'family' ]}';src:url({data}) format('truetype')}}</style>",
         f'<rect{corner} width="{_number( view[ 2 ] )}" height="{_number( view[ 3 ] )}" fill="{style[ "background" ]}"/>',
     ]
+
+
+def _draw_key_point( scene, time, view, t, style ):
+    """
+    Draw a scene's key point over the picture, once its speech has ended.
+
+    Requires:
+        - time is the scene's entry of draw's times, and view is what the picture shows now
+
+    Ensures:
+        - returns nothing before the last line ends, or for a scene with no key point
+        - the words are centred above the space left for captions, in as few lines as fit; a word too wide for the
+          line makes the text smaller
+        - the chart shows through dimmed, unless the scene asks for a full page
+    """
+    end = time[ "lines" ][ -1 ][ "end" ]
+    if "key_point" not in scene or t <= end: return []
+    look, font = style[ "key_point" ], style[ "font" ][ "file" ]
+    size       = look[ "size" ]
+    lines      = wrap_label( scene[ "key_point" ], size, look[ "width" ], font )
+    if lines is None:
+        size  = size * 0.99 * look[ "width" ] / max( measure_text( word, size, font ) for word in scene[ "key_point" ].split() )
+        lines = wrap_label( scene[ "key_point" ], size, look[ "width" ], font )
+    cover = 1 if scene.get( "key_point_page", False ) else look[ "dim" ]
+    return [ f'<g data-key-point="" opacity="{_number( _progress( t, end, style[ "seconds" ][ "fade" ] ) )}" transform="translate({_number( view[ 0 ] )} {_number( view[ 1 ] )}) scale({_number( view[ 2 ] / WIDTH )})">'
+             f'<rect width="{WIDTH}" height="{HEIGHT}" fill="{style[ "background" ]}" opacity="{_number( cover )}"/>'
+             f'{_write( lines, ( WIDTH / 2, ( HEIGHT - CAPTION_HEIGHT ) / 2 ), { "size": size, "text": look[ "text" ] }, style )}</g>' ]
 
 
 def _write( lines, middle, look, style ):

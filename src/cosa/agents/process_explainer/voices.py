@@ -24,6 +24,7 @@ SPEAKER_KEY = "process explainer default speaker"
 RATE_KEY    = "process explainer words per minute"   # each voice's rate is at rate_key( voice type )
 BREATH_KEY  = "process explainer speaker change pause seconds"
 PAUSE_KEY   = "process explainer default pause seconds"
+READING_KEY = "process explainer key point words per minute"   # how fast a viewer reads a key point
 ASKER_KEY       = "process explainer default asking speaker"
 ASKER_SHARE_KEY = "process explainer asking speaker share"
 
@@ -98,12 +99,13 @@ def silences_of( scenes, speakers, config_mgr=None ):
     Ensures:
         - returns one number of seconds per sentence
         - a scene's last sentence has the scene's pause, or the INI value at PAUSE_KEY when it names none
+        - a scene with a key point waits at least as long as its words take to read at the INI rate READING_KEY
         - where the next sentence is another speaker's, it has the INI value at BREATH_KEY; where both apply, the longer
         - every other sentence has 0.0, and a key is read only when a sentence needs it
 
     Raises:
         - MissingConfigKeyError when a needed key is absent or blank
-        - ValueError when a needed key's value is not a number of 0 or more
+        - ValueError when a needed key's value is not a number of 0 or more, or the reading rate is 0
     """
     changes  = [ one != other for one, other in zip( speakers, speakers[ 1: ] ) ]
     breath   = required_non_negative_float( BREATH_KEY, config_mgr ) if any( changes ) else 0.0
@@ -114,6 +116,10 @@ def silences_of( scenes, speakers, config_mgr=None ):
     for scene in scenes[ "scenes" ]:
         last += len( scene[ "lines" ] )
         silences[ last ] = max( silences[ last ], float( scene.get( "pause", default ) ) )
+        if "key_point" in scene:
+            reading = required_non_negative_float( READING_KEY, config_mgr )
+            if reading == 0: raise ValueError( f"'{READING_KEY}' must be a number above 0" )
+            silences[ last ] = max( silences[ last ], spoken_seconds( scene[ "key_point" ], reading ) )
     return silences
 
 

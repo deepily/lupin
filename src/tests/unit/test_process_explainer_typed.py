@@ -52,8 +52,6 @@ def test_a_pause_and_a_full_page_choice_keep_the_saved_verdicts_and_acceptance( 
     site.write( with_settings( scene_data(), pause=3, key_point_page=True ) )
     again = site.check( unread )
     assert again[ "lines" ][ 0 ][ "acceptance" ][ "by" ] == PERSON
-    site.write( with_settings( scene_data(), pause=3, key_point="Wait", key_point_by=PERSON ) )
-    assert checks.read_checks( site.scene, site.repos, site.folder )[ "lines" ][ 0 ][ "acceptance" ][ "by" ] == PERSON
 
 
 def test_changing_the_pause_alone_keeps_every_line_hash( site ):
@@ -131,3 +129,35 @@ def test_only_words_new_under_the_name_count_as_typed():
 def test_a_key_point_with_a_newline_is_refused( site ):
     site.write( with_settings( scene_data(), key_point="Wait\n" ) )
     with pytest.raises( scenes.ScriptError, match="one line of text" ): scenes.load_scenes( site.scene, site.repos )
+
+
+# ---- the key point is checked like a sentence ----
+
+def keyed( text="Nothing is lost", **more ): return with_settings( scene_data(), key_point=text, **more )
+
+
+def test_the_judge_is_shown_a_key_point_after_its_scenes_lines( site ):
+    site.write( keyed() )
+    judge = StandIn( said( json.dumps( rulings( "ok", "ok", "ok", "ok" ) ) ) )
+    found = site.check( judge )
+    entry = [ line for line in found[ "lines" ] if line[ "scene" ] == "a-tap" ][ -1 ]
+    assert ( entry[ "line" ], entry[ "text" ], entry[ "result" ] ) == ( len( scene_data()[ "scenes" ][ 0 ][ "lines" ] ) + 1, "Nothing is lost", checks.PASS )
+    assert 'not spoken, shown on screen in the pause after the scene] "Nothing is lost"' in judge.prompts[ 0 ]
+
+
+def test_a_typed_key_point_carries_its_writer_to_the_check():
+    lines = scenes.list_said( keyed( key_point_by=PERSON )[ "scenes" ][ 0 ] )
+    assert lines[ -1 ] == { "text": "Nothing is lost", "key_point": True, "written_by": PERSON }
+    assert scenes.list_said( keyed()[ "scenes" ][ 0 ] )[ -1 ] == { "text": "Nothing is lost", "key_point": True }
+    assert scenes.list_said( scene_data()[ "scenes" ][ 0 ] ) == scene_data()[ "scenes" ][ 0 ][ "lines" ]
+
+
+def test_new_key_point_words_need_a_new_check_and_keep_what_the_lines_rest_on( site ):
+    before = checks.read_checked_files( site.scene, site.repos )[ 2: ]
+    site.write( keyed() )
+    data, explainer, hashes, lines = checks.read_checked_files( site.scene, site.repos )
+    assert hashes != before[ 0 ]
+    assert [ line[ "rests_on" ] for line in lines if line[ "text" ] != "Nothing is lost" ] == [ line[ "rests_on" ] for line in before[ 1 ] ]
+    one = next( line[ "rests_on" ] for line in lines if line[ "text" ] == "Nothing is lost" )
+    site.write( keyed( "Something is lost" ) )
+    assert one != next( line[ "rests_on" ] for line in checks.read_checked_files( site.scene, site.repos )[ 3 ] if line[ "text" ] == "Something is lost" )
