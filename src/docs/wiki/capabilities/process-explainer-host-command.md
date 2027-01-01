@@ -4,10 +4,10 @@ pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
   - cosa.agents.process_explainer.host_command.copy_back@3377c6d02a
   - cosa.agents.process_explainer.host_command.host_repos@fbe115e3db
-  - cosa.agents.process_explainer.host_command.main@45054a28b2
+  - cosa.agents.process_explainer.host_command.main@d3ffc70a57
   - cosa.agents.process_explainer.host_command.pin_narrated@06e3974006
-  - cosa.agents.process_explainer.host_command.preview_seconds@923f22d99f
-  - cosa.agents.process_explainer.host_command.read_budget@98414a36e7
+  - cosa.agents.process_explainer.host_command.preview_seconds@6045f048af
+  - cosa.agents.process_explainer.host_command.read_budget@e2c0d8aff5
   - cosa.agents.process_explainer.host_command.run_checks@4062973417
   - cosa.agents.process_explainer.host_command.word_budget@508123ff3a
   - cosa.agents.process_explainer.run_folder.pin_approved@baca5f50dc
@@ -25,7 +25,7 @@ pins:
 
 ## Rules
 - `host_repos()` gives the served repos with the server's project folder moved to the host's. A repo not on this host is left out.
-- `preview_seconds` adds the title card, every line at its speaker's rate, the scenes' pauses and the breaths between voices, and the closing card.
+- `preview_seconds` adds the title card or the spoken opening, every line at its speaker's rate, the scene pauses, the breaths and the closing card.
 - `pin_approved` writes pins into a run's scene copy and marks the run edited. It keeps the copy's file times, so a narrated video stays current.
 - `words_not_copied_back` is true when a run was edited and the present copy was not copied back.
 

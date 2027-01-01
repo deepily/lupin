@@ -228,11 +228,24 @@ def test_one_word_changed_after_typing_is_no_longer_the_typed_sentence( site ):
         site.check( refusing() )
 
 
-def test_a_file_of_typed_sentences_that_could_not_be_checked_stops( site ):
+def test_typed_sentences_that_could_not_be_checked_stop_nothing_and_stay_unchecked( site ):
     data  = scene_data()
     lines = [ line for scene in data[ "scenes" ] for line in scene[ "lines" ] ]
     for line in lines: line[ "written_by" ] = PERSON
     site.write( data )
     typed.record_typed( [ ( line[ "text" ], PERSON ) for line in lines ] )
+    found = site.check( StandIn( said( "not a ruling" ) ) )
+    assert [ ( line[ "result" ], line[ "typed_by" ], checks.is_advice( line ) ) for line in found[ "lines" ] ] == [ ( checks.COULD_NOT_CHECK, PERSON, True ) ] * len( lines )
+    assert checks.may_be_narrated( found )
+    later = site.check( StandIn( said( json.dumps( rulings( *[ "ok" ] * len( lines ) ) ) ) ) )
+    assert [ line[ "result" ] for line in later[ "lines" ] ] == [ checks.PASS ] * len( lines )
+
+
+def test_claudes_unchecked_sentence_still_stops_beside_typed_ones( site ):
+    data  = scene_data()
+    lines = [ line for scene in data[ "scenes" ] for line in scene[ "lines" ] ]
+    for line in lines[ 1: ]: line[ "written_by" ] = PERSON
+    site.write( data )
+    typed.record_typed( [ ( line[ "text" ], PERSON ) for line in lines[ 1: ] ] )
     failed = site.fails( StandIn( said( "not a ruling" ) ) )
-    assert [ ( line[ "result" ], line[ "typed_by" ], checks.is_advice( line ) ) for line in failed.checks[ "lines" ] ] == [ ( checks.COULD_NOT_CHECK, PERSON, False ) ] * len( lines )
+    assert [ checks.is_advice( line ) for line in failed.checks[ "lines" ] ] == [ False ] + [ True ] * ( len( lines ) - 1 )

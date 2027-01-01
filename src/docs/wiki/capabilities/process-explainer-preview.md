@@ -3,10 +3,10 @@ capability: process-explainer-preview
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins: [
   cosa.agents.process_explainer.job.draw_stills@57e06a0c0c, cosa.agents.process_explainer.job.check_with_stills@76f1b677a8,
-  cosa.agents.process_explainer.job.ProcessExplainerJob@7658a79af5, cosa.agents.process_explainer.job.ClaimLost@f8dd80a6ab, cosa.agents.process_explainer.job.page_link@50d4ced0e8,
+  cosa.agents.process_explainer.job.ProcessExplainerJob@8bff088938, cosa.agents.process_explainer.job.ClaimLost@f8dd80a6ab, cosa.agents.process_explainer.job.page_link@50d4ced0e8,
   cosa.agents.process_explainer.run_folder.RunNotFound@a01e863982, cosa.agents.process_explainer.run_folder.served_repos@4f64b5088b, cosa.agents.process_explainer.run_folder.find_run_folder@c7771945b5,
   cosa.agents.process_explainer.run_folder.start_run@d625cf5a18, cosa.agents.process_explainer.run_folder.update_run@fd64af27eb, cosa.agents.process_explainer.run_folder.record_claim_lost@3de509694f, cosa.agents.process_explainer.run_folder.narration_refusal@abe454d246,
-  cosa.agents.process_explainer.run_folder.docs_file_address@26e3ecfa04, cosa.agents.process_explainer.run_folder.describe_run@6753560292, cosa.rest.routers.explainers.explainer_run@314a5e9f57,
+  cosa.agents.process_explainer.run_folder.docs_file_address@26e3ecfa04, cosa.agents.process_explainer.run_folder.describe_run@e9e4f5163e, cosa.rest.routers.explainers.explainer_run@314a5e9f57,
   cosa.rest.routers.explainers.explainer_preview@db17cc9727,
 ]
 ---

@@ -1608,12 +1608,16 @@ test( "a doubt about words a person typed offers Keep mine, and Claude's keep Ac
   const at = ( iso: string ): string => iso;
   assert.equal( verdictText( line( { result: "refused", fault: "adds", reason: "Not there.", written_by: "r@x" } ), at ),
                 "The checker doubts your words: it says something the explainer does not say. Not there." );
-  assert.equal( verdictText( line( { result: "could not check", reason: null, written_by: "r@x" } ), at ), "The checker could not check your words." );
+  assert.equal( verdictText( line( { result: "could not check", reason: null, written_by: "r@x" } ), at ), "Not checked." );
   open( fakeApi( runView( { scenes: [ { name: "s", quote: "q", ...SETTINGS, lines: [
     line( { result: "refused", fault: "adds", written_by: "r@x" } ), line( { number: 2, result: "refused", fault: "adds" } ) ] } ] } ) ).api, fakeWindow().win );
   await flush();
   assert.deepEqual( all( "explainer-accept" ).map( ( one ) => one.textContent ), [ "Keep mine", "Accept this sentence" ] );
   assert.deepEqual( all( "explainer-verdict" ).map( ( one ) => one.dataset.result ), [ "doubt", "refused" ] );
+  buildPage();
+  open( fakeApi( runView( { scenes: [ { name: "s", quote: "q", ...SETTINGS, lines: [ line( { result: "could not check", written_by: "r@x" } ) ] } ] } ) ).api, fakeWindow().win );
+  await flush();
+  assert.deepEqual( [ all( "explainer-verdict" )[ 0 ]!.dataset.result, all( "explainer-accept" ).length, tabs()[ 0 ]!.dataset.refused ], [ "not checked", 0, "false" ] );
 } );
 
 test( "a doubted key point says so under the key point, marks the tab, and Keep mine records it through the Accept door", async () => {

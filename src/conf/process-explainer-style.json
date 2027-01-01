@@ -29,5 +29,6 @@
   "lit"        : { "fill": "#059669", "stroke": "#04694A", "text": "#FFFFFF" },
   "arrow"      : { "stroke": "#64748B", "stroke_width": 4, "head": 17, "radius": 14, "text": "#334155", "size": 32, "lit": { "stroke": "#059669", "text": "#05603F" } },
   "note"       : { "text": "#5B6470", "size": 30 },
+  "opening"    : { "text": "#1F2328", "heading_size": 96, "line_size": 48, "width": 1560, "gap": 36 },
   "key_point"  : { "text": "#1F2328", "size": 84, "width": 1560, "dim": 0.86 }
 }

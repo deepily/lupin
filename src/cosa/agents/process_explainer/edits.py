@@ -67,7 +67,7 @@ def apply_edits( data, edits, repos ):
     return _check_result( result, refusals, repos )
 
 
-def apply_submission( data, shown, dropped, person, repos, narrator ):
+def apply_submission( data, shown, dropped, person, repos, narrator, title_card=None ):
     """
     Put one submit of the viewer into a copy of a scene file's data.
 
@@ -80,8 +80,10 @@ def apply_submission( data, shown, dropped, person, repos, narrator ):
           from 1, or None for a new sentence. With sources the boxes may be added, left out and reordered
         - dropped lists the names of the scenes to remove
         - person names the signed-in user who typed the words
+        - title_card is None to keep the file's, or { heading, lines, topic } as the opening tab holds them, topic "" for none
 
     Ensures:
+        - a given title card replaces the file's, blank lines and a blank topic left out
         - returns a new data, and data is left as it was
         - the scenes are the ones shown, in that order, and each scene's lines are in the order of its boxes
         - a line no source names is removed; a box keeps its source's `on` list, and a new box has none
@@ -119,6 +121,10 @@ def apply_submission( data, shown, dropped, person, repos, narrator ):
         _put_boxes( scene, list( zip( lines, edit[ "boxes" ] ) ), person, EMPTY_SUBMIT, refusals )
         _put_settings( scene, edit, person )
     _fit_motions( result[ "scenes" ] )
+    if title_card is not None:
+        card = { "heading": title_card[ "heading" ].strip(), "lines": [ line.strip() for line in title_card[ "lines" ] if line.strip() ] }
+        if title_card[ "topic" ].strip(): card[ "topic" ] = title_card[ "topic" ].strip()
+        result[ "title_card" ] = card
     return _check_result( result, refusals, repos )
 
 

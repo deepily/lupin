@@ -72,6 +72,7 @@ _FILE_FIELDS  = ( { "title": _TEXT, "explainer": _TEXT, "target_seconds": _SECON
 _GRID_FIELDS  = ( { "columns": _WHOLE, "rows": _WHOLE }, { "canvas": _OBJECT } )
 _CANVAS_FIELDS = ( { "width": _WHOLE, "height": _WHOLE }, { "captions": _YES_NO } )
 _CARD_FIELDS  = ( { "heading": _TEXT }, { "lines": _TEXTS } )
+_TITLE_FIELDS = ( { "heading": _TEXT }, { "lines": _TEXTS, "topic": _TEXT } )   # a topic sentence gives the video its spoken opening
 _PLACE_FIELDS = ( { "column": _WHOLE, "row": _WHOLE, "label": _TEXT, "kind": _KIND }, { "width": _WHOLE, "height": _WHOLE, "splits_from": _TEXT, "detail": _SHOWN, "status": _STATUS, "source": _OBJECT } )
 _ARROW_FIELDS = ( { "name": _TEXT, "from": _TEXT, "to": _TEXT }, { "label": _TEXT, "two_way": _YES_NO, "status": _STATUS, "source": _OBJECT } )
 _SOURCE_FIELDS = ( {}, { "code": _CODE, "setting": _SETTING, "quote": _TEXT } )
@@ -125,7 +126,7 @@ def check_scenes( data, repos ):
     grid     = _read_fields( top[ "grid" ], "grid", _GRID_FIELDS, problems ) if "grid" in top else {}
     if "canvas" in grid: _read_fields( grid[ "canvas" ], "canvas", _CANVAS_FIELDS, problems )
     for card in ( "title_card", "closing_card" ):
-        if card in top: _read_fields( top[ card ], card, _CARD_FIELDS, problems )
+        if card in top: _read_fields( top[ card ], card, _TITLE_FIELDS if card == "title_card" else _CARD_FIELDS, problems )
     if "explainer" in top:
         try:
             find_explainer( top[ "explainer" ], repos )

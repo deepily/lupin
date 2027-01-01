@@ -271,7 +271,7 @@ def test_an_exception_in_a_callback_comes_through_and_leaves_nothing_behind( whi
 
 
 def test_a_drawing_that_fails_partway_names_the_time( clean, monkeypatch, fake_page ):
-    def fail_late( scenes, times, t ):
+    def fail_late( scenes, times, t, opening=None ):
         if t >= 1: raise RuntimeError( "no more ink" )
         return draw( scenes, times, t )
 
@@ -584,3 +584,26 @@ def test_the_real_browser_draws_the_stills_the_video_shows( tmp_path, recorded )
     assert all( distance( still, frame_of( recorded[ "video" ], round( moment * compose.FRAME_RATE ) ) ) < 1 for still, moment in zip( stills, moments, strict=True ) )
     assert distance( stills[ 0 ], stills[ 1 ] ) > 1 and distance( stills[ 1 ], stills[ 2 ] ) > 1   # so a swapped moment would show
     assert set( offspring() ) == before
+
+
+def test_the_recording_shows_the_opening_screens_before_the_first_scene( tmp_path, fake_page ):
+    times   = [ { "start": start, "end": start + 0.8, "lines": [ { "start": start, "end": start + 0.8 } ] } for start in ( 0.8, 1.6, 2.4 ) ]
+    opening = [ { "end": 0.4, "heading": "Series", "lines": [] }, { "end": 0.8, "heading": "Today", "lines": [] } ]
+    mod.record_video( CHART, times, tmp_path / mod.DRAWN_NAME, lambda *_: None, lambda: False, opening=opening )
+    assert fake_page.shown[ :2 ] == [ draw( CHART, times, moment, opening ) for moment in ( 0, 0.4 ) ]
+    assert fake_page.shown[ 0 ] != draw( CHART, times, 0 )
+
+
+def test_the_real_recorder_puts_both_opening_screens_in_the_frames( tmp_path ):
+    times   = [ { "start": start, "end": start + 0.8, "lines": [ { "start": start, "end": start + 0.8 } ] } for start in ( 0.8, 1.6, 2.4 ) ]
+    opening = [ { "end": 0.4, "heading": "Lupin AF", "lines": [ "Process Explainers" ] }, { "end": 0.8, "heading": "How a review works", "lines": [] } ]
+    mod.record_video( CHART, times, tmp_path / mod.DRAWN_NAME, lambda *_: None, lambda: False, opening=opening )
+    frames = [ frame_of( tmp_path / mod.DRAWN_NAME, number ) for number in ( 2, 12 ) ]
+    with mod._watch( None ) as deadline, mod._open_page( deadline ) as page:
+        pictures = []
+        for svg in ( draw( CHART, times, 0, opening ), draw( CHART, times, 0.4, opening ), draw( CHART, times, 0 ) ):
+            page.evaluate( mod.SHOW_SVG, svg )
+            pictures.append( Image.open( io.BytesIO( page.screenshot() ) ).convert( "RGB" ) )
+    for place, frame in enumerate( frames ):
+        gaps = [ distance( frame, picture ) for picture in pictures ]
+        assert all( gaps[ place ] * 3 < gap for other, gap in enumerate( gaps ) if other != place ), gaps

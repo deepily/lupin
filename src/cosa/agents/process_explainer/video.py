@@ -16,6 +16,7 @@ from cosa.agents.demo_narration.job import CLOSING_KEY, TITLE_KEY
 from cosa.agents.demo_narration.video_folder import CARDS, NARRATION
 from cosa.agents.process_explainer.draw import draw
 from cosa.agents.process_explainer.record import DRAWN_NAME, check_browser, record_video
+from cosa.agents.process_explainer.opening import read_opening
 from cosa.agents.process_explainer.timing import times_for
 from cosa.agents.process_explainer.voices import silences_of, speakers_of
 from cosa.agents.shared.config_loader import required_non_negative_float
@@ -82,22 +83,25 @@ def make_video( scenes, voice, output_path, on_voiced, on_progress, should_stop 
     output    = resolve_output_path( output_path, cu.get_project_root() )
     folder    = output.parent
     # Spaced as compose() will read them back, so that both passes ask the voice for the same words.
-    sentences = list_sentences( scenes )
-    speakers  = speakers_of( scenes )
-    silences  = silences_of( scenes, speakers )
+    opening   = read_opening( scenes )
+    said      = opening[ "lines" ] if opening else []
+    sentences = [ line[ "text" ] for line in said ] + list_sentences( scenes )
+    speakers  = [ line[ "speaker" ] for line in said ] + speakers_of( scenes )
+    silences  = ( opening[ "silences" ] if opening else [] ) + silences_of( scenes, speakers[ len( said ): ] )
     lengths   = { "title_seconds": required_non_negative_float( TITLE_KEY ), "closing_seconds": required_non_negative_float( CLOSING_KEY ) }
     texts     = { NARRATION: "\n\n".join( sentences ) + "\n", CARDS: json.dumps( { "title": scenes.get( "title_card" ), "closing": scenes.get( "closing_card" ) }, indent=2 ) }
-    draw( scenes, times_for( scenes, [ 1 ] * len( sentences ) ), 0 )
+    draw( scenes, times_for( scenes, [ 1 ] * ( len( sentences ) - len( said ) ) ), 0 )
+    for screen in opening[ "screens" ] if opening else []: draw( scenes, [], 0, [ { "end": 1, **screen } ] )
     try:
         holder = tempfile.TemporaryDirectory( dir=folder, prefix=".video-" )
     except OSError as error:
         raise ComposeError( f"Cannot write in {folder}: {error}" ) from error
     with holder as work:
-        made = _make_in( Path( work ), texts, scenes, sentences, speakers, silences, voice, output, lengths, on_voiced, on_progress, should_stop )
+        made = _make_in( Path( work ), texts, scenes, opening, sentences, speakers, silences, voice, output, lengths, on_voiced, on_progress, should_stop )
     return made
 
 
-def _make_in( work, texts, scenes, sentences, speakers, silences, voice, output, lengths, on_voiced, on_progress, should_stop ):
+def _make_in( work, texts, scenes, opening, sentences, speakers, silences, voice, output, lengths, on_voiced, on_progress, should_stop ):
     """
     Write, check, voice, draw and join in work, then move what changed into output's folder.
 
@@ -116,8 +120,16 @@ def _make_in( work, texts, scenes, sentences, speakers, silences, voice, output,
         results = asyncio.run( voice_sentences( sentences, speakers, _watch( voice, len( sentences ), on_voiced, should_stop ) ) )
     except _StopAsked:
         return None
-    times  = times_for( scenes, [ result.duration_seconds for result in results ], silences )
-    counts = record_video( scenes, times, work / DRAWN_NAME, on_progress, should_stop )
+    spoken  = [ result.duration_seconds for result in results ]
+    screens = None
+    first   = 0
+    if opening:
+        first = len( opening[ "lines" ] )
+        ends  = [ sum( spoken[ :count ] ) + sum( silences[ :count ] ) for count in ( opening[ "topic_at" ], first ) ]
+        screens = [ { "end": end, **screen } for end, screen in zip( ends, opening[ "screens" ], strict=True ) ]
+        lengths = { **lengths, "title_seconds": 0.0 }   # the drawn opening takes the silent title card's place
+    times  = times_for( scenes, spoken[ first: ], silences[ first: ], screens[ -1 ][ "end" ] if screens else 0.0 )
+    counts = record_video( scenes, times, work / DRAWN_NAME, on_progress, should_stop, screens )
     if counts is None: return None
     compose( work / DRAWN_NAME, work / NARRATION, work / output.name, speaker=speakers, silences=silences, tts_client=voice, cards_path=work / CARDS, **lengths )
     if should_stop(): return None
@@ -126,7 +138,7 @@ def _make_in( work, texts, scenes, sentences, speakers, silences, voice, output,
         if not ( output.parent / name ).is_file() or ( output.parent / name ).read_bytes() != ( work / name ).read_bytes(): ( work / name ).replace( output.parent / name )
     ( work / DRAWN_NAME ).replace( output.parent / DRAWN_NAME )
     ( work / output.name ).replace( output )
-    title_seconds = lengths[ "title_seconds" ] if scenes.get( "title_card" ) else 0.0
+    title_seconds = lengths[ "title_seconds" ] if scenes.get( "title_card" ) and not opening else 0.0
     return { "times": times, "title_seconds": title_seconds, "unconfirmed": [ index + 1 for index in sorted( voice.unconfirmed ) ], **counts }
 
 

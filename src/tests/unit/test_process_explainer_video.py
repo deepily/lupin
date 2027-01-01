@@ -102,7 +102,7 @@ def pacing( monkeypatch ):
 def quick_recorder( monkeypatch ):
     """A recorder that writes one colour, as long as the times say, and keeps those times."""
     given = []
-    def record( scenes, times, output_path, on_progress, should_stop ):
+    def record( scenes, times, output_path, on_progress, should_stop, opening=None ):
         if should_stop(): return None
         given.append( times )
         subprocess.run( [ "ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=red:size=64x36:rate={compose.FRAME_RATE}:duration={times[ -1 ][ 'end' ]}", str( output_path ) ], check=True )
@@ -261,7 +261,7 @@ def test_a_stop_while_drawing_leaves_the_folder_as_it_was( folder, pacing ):
 
 def test_a_drawing_that_fails_names_the_time_and_leaves_no_video( folder, pacing, monkeypatch ):
     from cosa.agents.process_explainer import record
-    def fail_late( scenes, times, t ):
+    def fail_late( scenes, times, t, opening=None ):
         if t >= 0.5: raise RuntimeError( "no more ink" )
         return draw( scenes, times, t )
     monkeypatch.setattr( record, "draw", fail_late )
