@@ -516,7 +516,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     verdict.dataset.result = line.accepted ? "accepted" : line.result ?? "none";
     verdict.title          = verdict.textContent as string;
     const refusal     = element( "p", "explainer-box-refusal", "" );
-    refusal.className = "error-message explainer-box-refusal";
+    refusal.className = "error-message shown-by-hidden explainer-box-refusal";
     refusal.setAttribute( "role", "alert" );
     refusal.hidden = true;
     row.append( play, box, verdict );
@@ -557,7 +557,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
         if ( quote.scene !== scene.name ) continue;
         const fault     = element( "p", "explainer-quote-fault", `The scene's quote "${quote.quote}" ${quote.fault}. The nearest text in the explainer is: ${quote.nearest} `
                                                                + "A quote has to be fixed in the scene file; it cannot be accepted." );
-        fault.className = "error-message";
+        fault.className = "error-message shown-by-hidden";
         fault.dataset.refused = "true";
         section.append( fault );
       }
