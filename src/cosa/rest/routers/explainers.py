@@ -1,11 +1,12 @@
 """
-The process explainer doors: the view of one preview run, its Redraw, and Accept.
+The process explainer doors: a preview run's view, its Submit and Redraw, and Accept.
 
 A run is named by its own demo id. Every door here takes an admin's login, because the viewer is where a person edits
 words and later buys their speech. A run id that names no readable run gets one answer, whatever was wrong with it.
 """
 
 from typing import Annotated, Dict, List, Optional
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -53,6 +54,43 @@ class RedrawIn( BaseModel ):
 
     scenes_sha256 : str                 = Field( ..., min_length=64, max_length=64 )
     scenes        : List[ SceneWords ]  = Field( ..., min_length=1, max_length=200 )
+
+
+class SubmittedScene( BaseModel ):
+    """One scene's tab as the page holds it: its boxes, its settings and its note."""
+
+    model_config = ConfigDict( extra="forbid" )
+
+    name           : str             = Field( ..., min_length=1, max_length=200 )
+    boxes          : List[ str ]     = Field( ..., max_length=200 )
+    pause          : Optional[ float ] = Field( ..., allow_inf_nan=False )
+    key_point      : str             = Field( ..., max_length=2000 )
+    key_point_page : bool            = Field( ... )
+    note           : str             = Field( ..., max_length=2000 )
+
+
+class Addition( BaseModel ):
+    """One sentence to add to the document: its scene and its box, counted from 1."""
+
+    model_config = ConfigDict( extra="forbid" )
+
+    scene : str = Field( ..., min_length=1, max_length=200 )
+    box   : int = Field( ..., ge=1 )
+
+
+class SubmitIn( BaseModel ):
+    """
+    Body for POST /api/explainers/submit.
+
+    `scenes_sha256` is the hash the page read. Every scene it showed is in `scenes`, in the new order, or in `dropped`.
+    """
+
+    model_config = ConfigDict( extra="forbid" )
+
+    scenes_sha256   : str                    = Field( ..., min_length=64, max_length=64 )
+    scenes          : List[ SubmittedScene ] = Field( ..., min_length=1, max_length=200 )
+    dropped         : List[ str ]            = Field( default_factory=list, max_length=200 )
+    add_to_document : List[ Addition ]       = Field( default_factory=list, max_length=200 )
 
 
 class AcceptIn( BaseModel ):
@@ -190,12 +228,31 @@ def redraw_explainer(
         raise HTTPException( status_code=422, detail={ "code": "words_refused", "message": message, "refusals": refused.refusals } )
     except ValueError as error:
         raise _refuse( 409, "changed", str( error ) )
+    return _queue_preview( directory, run, edited, user, flow, button="Redraw" )
+
+
+def _queue_preview( directory, run, edited, user, flow, button ):
+    """
+    Save a run's edited words and queue its new preview job, which holds the run from now.
+
+    Requires:
+        - directory and run are what find_run_folder returned, and no job holds the run
+        - edited is the scene file's data to save, and button is the name of the button the person pressed
+
+    Ensures:
+        - returns { job_id, status, queue_position } for the queued job
+        - 403 refused when the job cannot be built for this login, and 409 busy when another request took the claim first
+        - the claim is taken in the job's name before the words are written, so a second request is refused from then on;
+          it stays live for QUEUE_WAIT_SECONDS while the job waits in the queue
+        - 502 queue_failed when the queue does not take the job: the words stay saved, the run says it failed, and the
+          claim is released, so the button can be pressed again
+    """
     session_id = f"process-explainer-{run[ 'run_id' ]}"
     try:
         job = factory.create_agentic_job( COMMAND, { "redraw": run[ "run_id" ] }, user[ "uid" ], user[ "email" ], session_id )
     except factory.SubmitRefused as refusal:
         raise _refuse( 403, "refused", str( refusal ) )
-    if not folders.claim_narration( directory, job.claim, wait_seconds=QUEUE_WAIT_SECONDS ): raise busy_refusal( folders.claim_holder( directory ) or "" )
+    if not folders.claim_narration( directory, job.claim, wait_seconds=QUEUE_WAIT_SECONDS ): raise busy_refusal( folders.claim_holder( directory ) or "", again=button )
     try:
         runs.save_words( directory, edited, job.claim )
     except BaseException:
@@ -206,8 +263,84 @@ def redraw_explainer(
         print( f"[explainers] redraw {run[ 'run_id' ]} not queued: {result.get( 'status' )!r} {result.get( 'error' )}" )
         runs.update_run( directory, stage=runs.FAILED, stopped_because="the redraw could not be queued" )
         folders.release_narration( directory, job.claim )
-        raise _refuse( 502, "queue_failed", "Your words were saved, but the redraw could not be queued. Press Redraw again." )
+        raise _refuse( 502, "queue_failed", f"Your words were saved, but the redraw could not be queued. Press {button} again." )
     return { "job_id": result[ "job_id" ], "status": result[ "status" ], "queue_position": result.get( "queue_position" ) }
+
+
+def _read_additions( body ):
+    """
+    Give the sentences a submit wants added to the document, as { scene, text }.
+
+    Requires:
+        - body is a SubmitIn
+
+    Raises:
+        - ValueError( NOT_AS_SHOWN ) when an entry names a scene that was not sent, or a box that is not there or is empty
+    """
+    boxes = { scene.name: scene.boxes for scene in body.scenes }
+    found = []
+    for entry in body.add_to_document:
+        shown = boxes.get( entry.scene, [] )
+        if entry.box > len( shown ) or not shown[ entry.box - 1 ].strip(): raise ValueError( editing.NOT_AS_SHOWN )
+        found.append( { "scene": entry.scene, "text": " ".join( shown[ entry.box - 1 ].split() ) } )
+    return found
+
+
+@router.post(
+    "/submit",
+    summary     = "Save every scene's order, words, settings and note at once",
+    description = "Saves the scenes in the order sent, without the dropped ones. Edits alone queue a new preview of the same run. "
+                  "With a note, or a sentence to add to the document, the edits are saved and the skill's session answers. "
+                  "Refused, with no file changed, while another job holds the run. Auth: Bearer JWT of an admin."
+)
+def submit_explainer(
+    found: Annotated[ tuple, Depends( explainer_run ) ],
+    body: SubmitIn,
+    user: Annotated[ Dict, Depends( require_admin ) ],
+    flow = Depends( get_ask_flow ),
+):
+    """
+    Save one submit of the viewer.
+
+    Requires:
+        - explainer_run has refused a non-admin and every bad id, before the body is read
+
+    Ensures:
+        - with a note or an addition, returns { job_id: None, status: "notes_sent", queue_position: None } after saving
+          the edits, when there are any, and notes.json
+        - otherwise returns { job_id, status, queue_position } for a new preview job, also with no edit when the run has
+          no preview of its saved words
+        - 409 busy, changed as Redraw gives them; 409 notes_sent when notes were already sent for this run; 409
+          nothing_to_send for no edit, note or addition over a current preview; 422 words_refused with refusals
+        - every refusal above changes no file
+        - the words a person typed are marked with the login's email, never with a value from the body
+    """
+    directory, run, scenes, repos = found
+    holder = folders.claim_holder( directory )
+    if holder is not None: raise busy_refusal( holder, again="Submit" )
+    if file_sha256( directory / runs.SCENES_NAME ) != body.scenes_sha256: raise _refuse( 409, "changed", editing.NOT_AS_SHOWN )
+    if chart_notes.read_notes( directory ) is not None:
+        raise _refuse( 409, "notes_sent", "Notes were already sent for this run, so nothing was saved. Wait for the new preview they bring." )
+    try:
+        edited    = editing.apply_submission( scenes, [ scene.model_dump() for scene in body.scenes ], body.dropped, user[ "email" ], repos )
+        additions = _read_additions( body )
+    except editing.EditsRefused as refused:
+        message = "Some changes could not be saved. The reason is beside each one; nothing was changed."
+        raise HTTPException( status_code=422, detail={ "code": "words_refused", "message": message, "refusals": refused.refusals } )
+    except ValueError as error:
+        raise _refuse( 409, "changed", str( error ) )
+    texts = { scene.name: scene.note.strip() for scene in body.scenes }
+    if not any( texts.values() ) and not additions:
+        if edited == scenes and run.get( "times" ): raise _refuse( 409, "nothing_to_send", "Nothing has changed since this preview was drawn." )
+        return _queue_preview( directory, run, edited, user, flow, button="Submit" )
+    owner = f"submit-{uuid4().hex[ :8 ]}"
+    if not folders.claim_narration( directory, owner ): raise busy_refusal( folders.claim_holder( directory ) or "", again="Submit" )
+    try:
+        if edited != scenes: runs.save_words( directory, edited, owner, queued=False )
+        chart_notes.save_notes( directory, [ scene[ "name" ] for scene in edited[ "scenes" ] ], texts, additions )
+    finally:
+        folders.release_narration( directory, owner )
+    return { "job_id": None, "status": "notes_sent", "queue_position": None }
 
 
 @router.post(
