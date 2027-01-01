@@ -299,17 +299,18 @@ def _without_architecture( checks ):
 
 def is_advice( line ):
     """
-    Say whether a doubt about a line is only advice to its typist, so that it stops nothing.
+    Say whether a line that did not pass is only advice to its typist, and stops nothing.
 
     Requires:
         - line is one entry of the lines of a checks.json
 
     Ensures:
-        - returns True when the judge refused the line, the server's record holds its words as typed by a person, and
-          nobody has accepted it yet
-        - a line that could not be checked is no doubt, and neither is a line whose writer the record does not hold
+        - returns True when the judge refused the line or could not check it, the server's record holds its words as
+          typed by a person, and nobody has accepted it yet
+        - the line keeps its result, so a reader can tell a doubt from a sentence that was not checked
+        - a line whose writer the record does not hold is not advice
     """
-    return line[ "result" ] == REFUSED and "typed_by" in line and not is_accepted( line )
+    return line[ "result" ] != PASS and "typed_by" in line and not is_accepted( line )
 
 
 def may_be_narrated( checks ):
@@ -448,7 +449,8 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
         if found is None: return False
         wanted = { **judged, "agy_version": judged[ "agy_version" ] or found[ "judged" ][ "agy_version" ] }
         return ( found[ "judged" ] == wanted and [ *map( _WHICH, found[ "lines" ] ) ] == [ *map( _WHICH, lines ) ]
-                 and ( found[ "result" ] != COULD_NOT_CHECK or may_be_narrated( _without_architecture( found ) ) ) )
+                 and ( found[ "result" ] != COULD_NOT_CHECK or may_be_narrated( _without_architecture( found ) )
+                       and not any( line[ "result" ] == COULD_NOT_CHECK and is_advice( line ) for line in found[ "lines" ] ) ) )
 
     changed            = False   # an acceptance covers the words it was given for, so a change during this run stops it
     checks[ "quotes" ] = find_false_quotes( data, explainer )
