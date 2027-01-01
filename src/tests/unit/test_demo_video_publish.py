@@ -5,7 +5,10 @@ No Google call is made: the real DrivePublisher runs over the fake service of te
 Videos and documentation pages live in a temporary project root.
 """
 
+import json
 import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -15,16 +18,24 @@ from cosa.utils.drive_publisher import DrivePublisher, DrivePublishError
 from tests.unit.test_drive_publisher import FakeDriveService
 
 KEY      = "v1/demo-a"
-SETTINGS = { "enabled": True, "folder": "Lupin Public Videos", "token_path": "/unused.json", "podcast_folder": "Lupin AF Mobile/Podcasts" }
+ZONE     = ZoneInfo( "America/New_York" )
+NARRATED = int( datetime( 2027, 1, 1, 18, 26, tzinfo=ZONE ).timestamp() )
+NAME     = "2027.01.01-at-6.26pm-a-title-take-1.mp4"
+SETTINGS = { "enabled": True, "folder": "Lupin Public Videos", "token_path": "/unused.json", "podcast_folder": "Lupin AF Mobile/Podcasts", "zone": ZONE }
 
 
-def _video( root, key=KEY ):
+def _video( root, key=KEY, narrated=NARRATED, title="A title", explainer=None ):
     folder = root / "io" / "demo-videos" / key
     folder.mkdir( parents=True )
     ( folder / folders.NARRATION ).write_text( "words" )
     ( folder / folders.NARRATED_NAME ).write_bytes( b"mp4" )
     os.utime( folder / folders.NARRATION, ( 1000, 1000 ) )
-    ( folder / folders.TITLE_NAME ).write_text( "A title\n" )
+    ( folder / folders.TITLE_NAME ).write_text( title + "\n" )
+    os.utime( folder / folders.NARRATED_NAME, ( narrated, narrated ) )
+    if explainer:
+        scenes = folder / folders.SCENES_NAME
+        scenes.write_text( json.dumps( { "explainer": explainer } ) )
+        os.utime( scenes, ( 1000, 1000 ) )
     return folder
 
 
@@ -55,8 +66,9 @@ class TestSettings:
     def test_reads_the_keys_and_defaults_to_off( self ):
         class Config:
             def get( self, key, default=None, return_type=None ): return default
+            def get_required( self, key ): return "America/New_York"
         assert pv.load_settings( Config() ) == { "enabled": False, "folder": "Lupin Public Videos",
-                                                 "token_path": pv.DEFAULT_TOKEN_PATH, "podcast_folder": "Lupin AF Mobile/Podcasts" }
+                                                 "token_path": pv.DEFAULT_TOKEN_PATH, "podcast_folder": "Lupin AF Mobile/Podcasts", "zone": ZONE }
 
     def test_the_shipped_ini_names_a_safe_folder( self ):
         settings = pv.load_settings()
@@ -135,7 +147,7 @@ class TestPublishCommand:
         page = _page( tmp_path, f"{pv.marker_for( KEY )}\n" )
         assert _run( [ "publish", KEY ], tmp_path, _never ) == 0
         out = capsys.readouterr().out
-        assert "v1--demo-a.mp4" in out and "src/docs/page.md" in out and "nothing was sent" in out
+        assert NAME in out and "src/docs/page.md" in out and "nothing was sent" in out
         assert "Watch" not in page.read_text()
 
     def test_apply_shares_the_folder_uploads_and_writes_the_link( self, tmp_path, drive ):
@@ -147,7 +159,8 @@ class TestPublishCommand:
         folder_id = stored[ "parent" ]
         assert service.folders[ folder_id ] == { "name": "Lupin Public Videos", "parent": "root", "trashed": False }
         assert list( service.permissions_by_id ) == [ folder_id ]
-        assert ( stored[ "name" ], stored[ "description" ] ) == ( "v1--demo-a.mp4", "A title" )
+        assert ( stored[ "name" ], stored[ "description" ] ) == ( NAME, "A title" )
+        assert stored[ "appProperties" ] == { "video_key": KEY }
         assert f"(https://drive.example/file/{file_id})" in page.read_text()
 
     def test_a_second_publish_keeps_the_link( self, tmp_path, drive, capsys ):
@@ -198,7 +211,9 @@ class TestSavedIds:
         record = _saved( tmp_path )
         folder_id = service.uploads[ file_id ][ "parent" ]
         assert record[ "folders" ] == [ folder_id ]
-        assert record[ "videos" ] == { "v1--demo-a.mp4": { "file_id": file_id, "folder_id": folder_id, "link": f"https://drive.example/file/{file_id}" } }
+        assert record[ "videos" ] == { KEY: { "file_id": file_id, "folder_id": folder_id, "link": f"https://drive.example/file/{file_id}", "name": NAME,
+                                              "title": "A title", "narrated_at": NARRATED, "explainer": None, "take": 1 } }
+        assert record[ "takes" ] == { "title:a-title": [ f"{KEY}@{NARRATED}" ] }
 
     def test_a_renamed_folder_keeps_the_link( self, tmp_path, drive ):
         service, make = drive
@@ -290,7 +305,7 @@ class TestClose:
         service.sticky.add( folder_id )
         assert _run( [ "close", "--apply" ], tmp_path, make ) == 1
         out = capsys.readouterr().out
-        assert f"folders/{folder_id}" in out and "v1--demo-a.mp4 is still public" in out
+        assert f"folders/{folder_id}" in out and f"{NAME} is still public" in out
 
     def test_a_video_shared_on_its_own_is_reported( self, tmp_path, drive, capsys ):
         service, make = drive
@@ -316,6 +331,164 @@ class TestClose:
         def boom( self, file_id ): raise DrivePublishError( "boom" )
         monkeypatch.setattr( DrivePublisher, "delete_file", boom )
         assert _run( [ "takedown", KEY, "--apply" ], tmp_path, make ) == 1
+
+
+def _old_record( tmp_path, drive, *keys ):
+    """Videos published before names were descriptive: keyed and named by the old Drive name."""
+    service, make = drive
+    assert _run( [ "publish", *keys, "--apply" ], tmp_path, make ) == 0
+    record = _saved( tmp_path )
+    old    = {}
+    for key in keys:
+        held = record[ "videos" ][ key ]
+        service.uploads[ held[ "file_id" ] ].update( name=pv.drive_name( key ), appProperties={} )
+        old[ pv.drive_name( key ) ] = { field: held[ field ] for field in ( "file_id", "folder_id", "link" ) }
+    pv.write_record( str( tmp_path ), { "folders": record[ "folders" ], "videos": old } )
+    return old
+
+
+class TestNames:
+
+    @pytest.mark.parametrize( "hour, minute, shown", [ ( 0, 5, "12.05am" ), ( 9, 0, "9.00am" ), ( 12, 0, "12.00pm" ), ( 23, 59, "11.59pm" ) ] )
+    def test_the_time_is_on_a_twelve_hour_clock_in_the_app_zone( self, hour, minute, shown ):
+        at = datetime( 2027, 1, 1, hour, minute, tzinfo=ZONE ).timestamp()
+        assert pv.published_name( "Your PR is a postmortem!", at, 2, ZONE ) == f"2027.01.01-at-{shown}-your-pr-is-a-postmortem-take-2.mp4"
+
+    def test_a_title_with_no_letters_still_makes_a_name( self ):
+        assert pv.published_name( "!!!", NARRATED, 1, ZONE ) == "2027.01.01-at-6.26pm-video-take-1.mp4"
+
+    def test_a_key_too_long_for_drive_to_remember_is_refused( self ):
+        assert pv.check_key( "v1/" + "a" * 112 )
+        with pytest.raises( pv.PublishRefused, match="at most 115" ):
+            pv.check_key( "v1/" + "a" * 113 )
+
+    def test_takes_count_the_versions_of_one_explainer_whatever_their_titles( self, tmp_path, drive ):
+        service, make = drive
+        _video( tmp_path, "v1/a", title="First",  explainer="repo/doc.md" )
+        _video( tmp_path, "v1/b", title="Second", explainer="repo/doc.md", narrated=NARRATED + 60 )
+        _video( tmp_path, "v1/c", title="Other",  explainer="repo/other.md" )
+        assert _run( [ "publish", "v1/a", "v1/b", "v1/c", "--apply" ], tmp_path, make ) == 0
+        assert [ held[ "take" ] for held in _saved( tmp_path )[ "videos" ].values() ] == [ 1, 2, 1 ]
+
+    def test_publishing_the_same_video_again_keeps_its_take_and_makes_no_duplicate( self, tmp_path, drive ):
+        service, make = drive
+        _published( tmp_path, make )
+        assert _run( [ "publish", KEY, "--apply" ], tmp_path, make ) == 0
+        [ stored ] = service.uploads.values()
+        assert stored[ "name" ] == NAME
+
+    def test_publishing_over_an_old_video_keeps_the_link_and_renames_to_the_next_take( self, tmp_path, drive, capsys ):
+        service, make = drive
+        _published( tmp_path, make )
+        [ file_id ] = service.uploads
+        _video( tmp_path, "v1/demo-b", narrated=NARRATED + 3600 )
+        capsys.readouterr()
+        assert _run( [ "publish", "v1/demo-b", "--as", KEY ], tmp_path, _never ) == 0
+        wanted = "2027.01.01-at-7.26pm-a-title-take-2.mp4"
+        assert wanted in capsys.readouterr().out
+        assert _saved( tmp_path )[ "takes" ] == { "title:a-title": [ f"{KEY}@{NARRATED}" ] }
+        assert _run( [ "publish", "v1/demo-b", "--as", KEY, "--apply" ], tmp_path, make ) == 0
+        assert list( service.uploads ) == [ file_id ] and service.uploads[ file_id ][ "name" ] == wanted
+
+    def test_a_take_number_is_not_given_again_after_a_takedown( self, tmp_path, drive ):
+        service, make = drive
+        _published( tmp_path, make )
+        assert _run( [ "takedown", KEY, "--apply" ], tmp_path, make ) == 0
+        _video( tmp_path, "v1/demo-b" )
+        assert _run( [ "publish", "v1/demo-b", "--apply" ], tmp_path, make ) == 0
+        assert _saved( tmp_path )[ "videos" ][ "v1/demo-b" ][ "take" ] == 2
+
+    def test_a_lost_record_still_finds_the_renamed_file_by_its_tag( self, tmp_path, drive ):
+        service, make = drive
+        _published( tmp_path, make )
+        ( tmp_path / pv.RECORD_REL_PATH.lstrip( "/" ) ).unlink()
+        assert _run( [ "publish", KEY, "--apply" ], tmp_path, make ) == 0
+        assert len( service.uploads ) == 1
+
+    def test_an_old_file_is_found_by_its_old_name_when_the_record_is_lost( self, tmp_path, drive ):
+        service, make = drive
+        _video( tmp_path )
+        _old_record( tmp_path, drive, KEY )
+        ( tmp_path / pv.RECORD_REL_PATH.lstrip( "/" ) ).unlink()
+        assert _run( [ "publish", KEY, "--apply" ], tmp_path, make ) == 0
+        assert len( service.uploads ) == 1
+        assert _run( [ "takedown", KEY, "--apply" ], tmp_path, make ) == 0
+        assert service.uploads == {}
+
+
+class TestOldRecords:
+
+    def test_an_old_record_is_read_by_video_key_and_keeps_its_drive_name( self, tmp_path, drive ):
+        _video( tmp_path )
+        _old_record( tmp_path, drive, KEY )
+        assert _saved( tmp_path )[ "videos" ][ KEY ][ "name" ] == "v1--demo-a.mp4"
+
+    def test_takedown_of_an_old_record( self, tmp_path, drive, capsys ):
+        service, make = drive
+        _video( tmp_path )
+        _old_record( tmp_path, drive, KEY )
+        assert _run( [ "takedown", KEY ], tmp_path, _never ) == 0
+        assert "v1--demo-a.mp4" in capsys.readouterr().out
+        assert _run( [ "takedown", KEY, "--apply" ], tmp_path, make ) == 0
+        assert service.uploads == {} and _saved( tmp_path )[ "videos" ] == {}
+
+    def test_takedown_dry_run_of_a_video_the_record_does_not_hold( self, tmp_path, capsys ):
+        assert _run( [ "takedown", KEY ], tmp_path, _never ) == 0
+        assert "no saved name" in capsys.readouterr().out
+
+
+class TestRename:
+
+    def test_dry_run_numbers_by_narration_time_and_changes_nothing( self, tmp_path, drive, capsys ):
+        _video( tmp_path, "v1/late",  narrated=NARRATED + 60, explainer="repo/doc.md" )
+        _video( tmp_path, "v1/early", narrated=NARRATED, explainer="repo/doc.md" )
+        _old_record( tmp_path, drive, "v1/late", "v1/early" )
+        before = ( tmp_path / pv.RECORD_REL_PATH.lstrip( "/" ) ).read_text()
+        capsys.readouterr()
+        assert _run( [ "rename" ], tmp_path, _never ) == 0
+        out = capsys.readouterr().out
+        assert "v1/early: v1--early.mp4 -> 2027.01.01-at-6.26pm-a-title-take-1.mp4" in out
+        assert "v1/late: v1--late.mp4 -> 2027.01.01-at-6.27pm-a-title-take-2.mp4" in out
+        assert "nothing was changed" in out
+        assert ( tmp_path / pv.RECORD_REL_PATH.lstrip( "/" ) ).read_text() == before
+
+    def test_apply_renames_in_place_keeps_the_link_and_runs_once( self, tmp_path, drive, capsys ):
+        service, make = drive
+        _video( tmp_path )
+        page = _page( tmp_path, f"{pv.marker_for( KEY )}\n" )
+        old  = _old_record( tmp_path, drive, KEY )[ "v1--demo-a.mp4" ]
+        linked = page.read_text()
+        assert _run( [ "rename", "--apply" ], tmp_path, make, dict( SETTINGS, enabled=False ) ) == 0
+        [ ( file_id, stored ) ] = service.uploads.items()
+        assert ( file_id, stored[ "name" ], stored[ "versions" ], stored[ "appProperties" ] ) == ( old[ "file_id" ], NAME, 1, { "video_key": KEY } )
+        assert _saved( tmp_path )[ "videos" ][ KEY ][ "link" ] == old[ "link" ] and page.read_text() == linked
+        capsys.readouterr()
+        assert _run( [ "rename", "--apply" ], tmp_path, _never ) == 0
+        assert f"Already named: {KEY}" in capsys.readouterr().out
+
+    def test_a_video_whose_folder_is_gone_is_reported_and_left( self, tmp_path, drive, capsys ):
+        service, make = drive
+        folder = _video( tmp_path )
+        _old_record( tmp_path, drive, KEY )
+        ( folder / folders.NARRATED_NAME ).unlink()
+        assert _run( [ "rename" ], tmp_path, _never ) == 1
+        assert _run( [ "rename", "--apply" ], tmp_path, _never ) == 1
+        assert f"CANNOT NAME {KEY}" in capsys.readouterr().out
+        assert [ f[ "name" ] for f in service.uploads.values() ] == [ "v1--demo-a.mp4" ]
+
+    @pytest.mark.parametrize( "how, said", [ ( "gone", "is gone" ), ( "trashed", "is trashed" ), ( "error", "boom" ) ] )
+    def test_a_file_drive_will_not_rename_keeps_its_saved_name( self, tmp_path, drive, monkeypatch, capsys, how, said ):
+        service, make = drive
+        _video( tmp_path )
+        _old_record( tmp_path, drive, KEY )
+        [ file_id ] = service.uploads
+        if how == "gone":    del service.uploads[ file_id ]
+        if how == "trashed": service.uploads[ file_id ][ "trashed" ] = True
+        def boom( self, *args ): raise DrivePublishError( "boom" )
+        if how == "error":   monkeypatch.setattr( DrivePublisher, "rename_file", boom )
+        assert _run( [ "rename", "--apply" ], tmp_path, make ) == 1
+        assert f"NOT RENAMED {KEY}" in ( out := capsys.readouterr().out ) and said in out
+        assert _saved( tmp_path )[ "videos" ][ KEY ][ "name" ] == "v1--demo-a.mp4"
 
 
 class TestTheRealPublisher:

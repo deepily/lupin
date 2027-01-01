@@ -421,6 +421,39 @@ class DrivePublisher:
         """
         return self._find_only( name, parent_id, folder=False )
 
+    def find_tagged_file( self, key, value, parent_id ):
+        """
+        Find one file in a folder by an app property this app gave it.
+
+        Requires:
+            - key and value are non-empty strings without quote marks or backslashes; parent_id is a Drive folder id
+
+        Ensures:
+            - returns the first matching file id, or None
+
+        Raises:
+            - DrivePublishError on an API error
+        """
+        query   = f"appProperties has {{ key='{key}' and value='{value}' }} and '{parent_id}' in parents and trashed = false"
+        listing = self._call( f"find file tagged {value}", self.service.files().list( q=query, fields="files(id)", spaces="drive" ) )
+        matches = listing.get( "files" ) or []
+        return matches[ 0 ][ "id" ] if matches else None
+
+    def rename_file( self, file_id, name, app_properties=None ):
+        """
+        Give a file a new name, leaving its content, id and link as they are.
+
+        Requires:
+            - file_id is a Drive file id the app created; name is a non-empty string
+            - app_properties is a dict of strings to set on the file, or None
+
+        Raises:
+            - DrivePublishError on an API error
+        """
+        body = { "name": name }
+        if app_properties: body[ "appProperties" ] = app_properties
+        self._call( f"rename file {file_id} to {name}", self.service.files().update( fileId=file_id, body=body, fields="id" ) )
+
     def find_root_folder( self, name ):
         """
         Find one folder by exact name at the top of Drive, without creating it.
@@ -516,7 +549,7 @@ class DrivePublisher:
         """
         self._call( f"delete file {file_id}", self.service.files().delete( fileId=file_id ) )
 
-    def upload( self, local_path, mime_type, parent_id, name=None, file_id=None, description=None ):
+    def upload( self, local_path, mime_type, parent_id, name=None, file_id=None, description=None, app_properties=None ):
         """
         Upload one file into a folder with a resumable upload.
 
@@ -526,6 +559,7 @@ class DrivePublisher:
             - name is the Drive file name, or None for the local file's name
             - file_id names an existing file to replace the content of, or None to create one
             - description is text for the file, or None to leave it as it is
+            - app_properties is a dict of strings to set on the file, or None
 
         Ensures:
             - returns { "file_id", "web_view_link" }
@@ -544,6 +578,7 @@ class DrivePublisher:
 
         body = { "name": name }
         if description is not None: body[ "description" ] = description
+        if app_properties: body[ "appProperties" ] = app_properties
         if file_id is None:
             request = self.service.files().create( body=dict( body, parents=[ parent_id ] ), media_body=media, fields="id,webViewLink" )
         else:
