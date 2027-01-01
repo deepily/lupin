@@ -57,6 +57,11 @@ CREW_POLL       = 5
 CREW_PROMPT     = ( "This is a start check. Call the tool mcp__cosa-voice__check_exists once, with need \"{need}\" "
                     "and language \"ts\". Then call the tool mcp__cosa-voice__commons_post once, with topic \"crew-check\" and body \"{line}\". "
                     "Then stop. Do nothing else." )
+# For the arm that denies the tools, the member also says which workflow folder it was given.
+DENIED_CREW_PROMPT = ( "This is a start check. Run the shell command echo \"$PLANNING_IS_PROMPTING_ROOT\" once. Then call the tool "
+                       "mcp__cosa-voice__check_exists once, with need \"{need}\" and language \"ts\". Then call the tool "
+                       "mcp__cosa-voice__commons_post once, with topic \"crew-check\" and body \"{line} \" followed by exactly what "
+                       "the command printed. Then stop. Do nothing else." )
 # The VM's copy of planning-is-prompting, which lupin-vm.sh deploys; the cascaded review reads its workflow files there.
 PIP_ROOT        = "/mnt/lupin-data/planning-is-prompting"
 ENVIRONMENT     = { "PATH" : f"{FOLDER}/bin:/usr/bin:/bin", "PYTHONNOUSERSITE" : "1", "PLANNING_IS_PROMPTING_ROOT" : PIP_ROOT }
@@ -79,8 +84,10 @@ def seat_environment( profile, tree ):
     """
     found = { name : ENVIRONMENT[ name ] for name in ( "PATH", "PLANNING_IS_PROMPTING_ROOT" ) }
     if all( arms.DENY_RULES[ surface ] in profile[ "deny_rules" ] for surface in arms.SURFACES ) and profile[ "may_spawn" ]:
+        if not Path( PIP_ROOT ).is_dir(): raise Refused( f"there is no workflow folder at {PIP_ROOT} to copy" )
         plain = tree.parent / "planning-is-prompting"
-        plain_workflows.copy( PIP_ROOT, plain )
+        try: plain_workflows.copy( PIP_ROOT, plain )
+        except ValueError as error: raise Refused( f"the crew's workflow copy could not be made: {error}" ) from error
         found[ "PLANNING_IS_PROMPTING_ROOT" ] = str( plain )
     return found
 
@@ -448,7 +455,7 @@ def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spa
         - the spawn runs with the variables of the profile's MCP file, as a lead's spawn does, and they are gone after it
         - it starts only under the account's limited slice, and is dismissed whatever happens after its launch
         - yes also needs the member's line in the commons folder the run's seats share
-        - where the profile denies every reuse surface, the member is asked the same, and yes means it wrote its line and no lookup of it answered
+        - where the profile denies every reuse surface, yes means no lookup of it answered and its line reports the workflow folder it was given
         - what it answers is the seat's claim
 
     Raises:
@@ -461,12 +468,14 @@ def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spa
     if profile[ "seat" ][ "server_url" ] != f"http://127.0.0.1:{port}": raise Refused( "the port is not the profile's server" )
     tree = home / "runs" / run_id / "tree"
     if not tree.is_dir() or seat_records( run_id ): raise Refused( f"run {run_id} has no tree, or already has a seat" )
-    scoped = scoped_runner( runner, extra=seat_environment( profile, tree ) )
+    environment = seat_environment( profile, tree )
+    scoped = scoped_runner( runner, extra=environment )
     line   = f"crew-check {uuid.uuid4().hex[ :12 ]}"
-    brief  = CREW_PROMPT.format( need=f"{session.PROBE_NEED} (check {uuid.uuid4().hex[ :12 ]})", line=line )
     shared = Path( run_profile.seat_commons_root( profile, str( home ) ) ) / "io" / "commons"
     denied = all( arms.DENY_RULES[ surface ] in profile[ "deny_rules" ] for surface in arms.SURFACES )
-    posted = lambda: any( line in path.read_text( encoding="utf-8", errors="replace" ) for path in shared.glob( "*.md" ) if not path.is_symlink() )
+    brief  = ( DENIED_CREW_PROMPT if denied else CREW_PROMPT ).format( need=f"{session.PROBE_NEED} (check {uuid.uuid4().hex[ :12 ]})", line=line )
+    notes  = lambda: "\n".join( path.read_text( encoding="utf-8", errors="replace" ) for path in shared.glob( "*.md" ) if not path.is_symlink() )
+    posted = lambda: line in notes()
     try:
         with seat_settings( profile[ "seat" ][ "mcp_file" ] ):
             seat = spawn( 1, brief, run_id, script_path=str( Path( os.environ[ "LUPIN_ROOT" ] ) / LAUNCHER ), role=CREW_ROLE,
@@ -484,8 +493,11 @@ def crew_probe( run_id, port, source, sink, home=None, spawn=session_spawner.spa
         if denied:    # the member writes its line after its lookup, so the transcript is read once the line is there
             while not posted() and clock() < until: sleep( CREW_POLL )
             if crew_lookup_answer( seat[ "work_dir" ], home ) == "yes": answer = "no: its lookup answered although the arm denies it"
-            elif posted(): answer = "yes"
-            else: answer = f"no: it wrote no line in the shared commons within {CREW_SECONDS} seconds"
+            elif not posted(): answer = f"no: it wrote no line in the shared commons within {CREW_SECONDS} seconds"
+            else:
+                wanted = environment[ "PLANNING_IS_PROMPTING_ROOT" ]
+                seen   = re.search( re.escape( line ) + r"[ \t]*(\S*)", notes() ).group( 1 )
+                answer = "yes" if seen == wanted else f"no: it saw the workflow folder {clean_text( seen )!r}, not the crew's copy"
         else:
             answer = crew_lookup_answer( seat[ "work_dir" ], home )
             while ( answer is None or ( answer == "yes" and not posted() ) ) and clock() < until:

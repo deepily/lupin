@@ -1,5 +1,6 @@
 """Tests for the crew arm's copy of the workflow files."""
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -52,6 +53,16 @@ def test_the_copy_cleans_markdown_keeps_code_and_leaves_out_the_rest( tmp_path )
     assert ( source / "workflow/roles.md" ).read_text() == CHARTER
 
 
+def test_a_listed_section_is_replaced_whole_and_a_missing_heading_stops_the_copy( tmp_path ):
+    page = tmp_path / "pip" / "workflow" / "plan-review.md"
+    page.parent.mkdir( parents=True )
+    page.write_text( "# P\n\n## 4. Pre-pass: REUSE\n\nRun `check_exists`, then cite the lookup.\n\n## 5. Pass 1\n\nKept.\n" )
+    plain_workflows.copy( tmp_path / "pip", tmp_path / "copy" )
+    assert ( tmp_path / "copy" / "workflow" / "plan-review.md" ).read_text() == f"# P\n\n{plain_workflows.PLAN_CHECK}## 5. Pass 1\n\nKept.\n"
+    page.write_text( "# P\n\n## 4. Pre-pass: REUSE\n\nNo end.\n" )
+    with pytest.raises( ValueError, match="no longer has one section" ): plain_workflows.copy( tmp_path / "pip", tmp_path / "copy" )
+
+
 def profile( arm ):
     return { "deny_rules" : arms.deny_rules_of( arm ), "may_spawn" : arms.SHAPES[ arm ][ "team" ] }
 
@@ -74,3 +85,6 @@ def test_no_text_a_crew_seat_is_pointed_to_names_a_reuse_tool( tmp_path ):
     found = list( ( tmp_path / "copy" ).rglob( "*.md" ) )
     assert found
     assert [ p.name for p in found if start_tree.names_any( p.read_text(), arms.TOOL_WORDS ) ] == [ ]
+    asks   = re.compile( r"lookup|receipt id|RULING |SEARCHED |shortlist|WROTE_NEW|unindexed|[Cc]ounter-reviewer brief" )
+    read   = [ *( tmp_path / "copy" / "workflow" ).glob( "plan-*.md" ), tmp_path / "copy" / "workflow" / "swe-team-roles.md" ]
+    assert [ ( p.name, hit.group() ) for p in read for hit in [ asks.search( p.read_text() ) ] if hit ] == [ ]

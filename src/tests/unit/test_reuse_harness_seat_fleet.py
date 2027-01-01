@@ -554,7 +554,7 @@ def transcript_of( world, tree, result, name="mcp__cosa-voice__check_exists", fi
 WORKED = json.dumps( { "status" : "ok", "stats" : { "attempts_answered" : 1 } } )
 
 
-def crew_in( world, answers=None, status="spawned", work_dir=None, states="killed", posts=True, **kwargs ):
+def crew_in( world, answers=None, status="spawned", work_dir=None, states="killed", posts=True, saw=None, **kwargs ):
     """Run crew_probe with stand-ins, each sleep writing the next answer, and return both."""
     crew_tree = work_dir or str( world.tree / ".claude" / "worktrees" / "crew-1" )
     pending, now, seen = list( answers or [] ), [ 0 ], { "reaped" : [] }
@@ -564,7 +564,9 @@ def crew_in( world, answers=None, status="spawned", work_dir=None, states="kille
         if posts:
             shared = world.home / "runs" / "run-1" / "io" / "commons"
             shared.mkdir( parents=True, exist_ok=True )
-            ( shared / "crew-check.md" ).write_text( re.search( r'body "([^"]+)"', args[ 1 ] ).group( 1 ) + "\n" )
+            body = re.search( r'body "([^"]+)"', args[ 1 ] ).group( 1 )
+            if "echo" in args[ 1 ]: body += str( world.tree.parent / "planning-is-prompting" ) if saw is None else saw
+            ( shared / "crew-check.md" ).write_text( body + "\n" )
         return { "spawned" : [ { "status" : status, "session_name" : "tmux-crew", "work_dir" : crew_tree, "reason" : "boom\x01" } ] }
 
     def sleep( seconds ):
@@ -699,14 +701,49 @@ def test_the_probe_verb_runs_the_crew_check_for_the_crew_surface( world ):
     assert given == [ ( ( "run-1", "8123", "in", "out" ), world.home ) ]
 
 
-def deny_every_surface( world ):
+def deny_every_surface( world, monkeypatch ):
     """Rewrite the run's profile as an arm without the tools has it."""
     profile = json.loads( ( world.root / "run-1.json" ).read_text() )
     profile[ "deny_rules" ] = [ arms.DENY_RULES[ surface ] for surface in arms.SURFACES ]
     ( world.root / "run-1.json" ).write_text( json.dumps( profile ) )
+    originals = world.tmp / "pip" / "workflow"
+    originals.mkdir( parents=True, exist_ok=True )
+    ( originals / "roles.md" ).write_text( "Build to spec.\n" )
+    monkeypatch.setattr( fleet, "PIP_ROOT", str( originals.parent ) )
 
 
 REFUSED_CALL = json.dumps( { "status" : "error", "error" : "no such tool" } )
+
+
+@pytest.mark.parametrize( "saw", [ "/mnt/lupin-data/planning-is-prompting", "" ] )
+def test_the_crew_check_says_no_when_the_member_was_not_given_the_copy( world, monkeypatch, saw ):
+    monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
+    deny_every_surface( world, monkeypatch )
+    text, _ = crew_in( world, saw=saw )
+    assert text == f"no: it saw the workflow folder {saw!r}, not the crew's copy\n"
+
+
+def test_the_first_seat_and_the_trial_member_start_with_the_variable_at_the_copy( world, monkeypatch ):
+    monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
+    deny_every_surface( world, monkeypatch )
+    copy, inner, spawn = str( world.tree.parent / "planning-is-prompting" ), answers(), spawned()
+    start_in( world, f"{KEY}\n{SIGNIN}\nbrief\n", spawn=spawn, runner=inner )
+    _, seen = crew_in( world, runner=inner )
+    for runner in ( spawn.calls[ 0 ][ 1 ][ "runner" ], seen[ "spawn" ][ 1 ][ "runner" ] ): runner( [ "true" ] )
+    assert [ call[ 1 ][ "PLANNING_IS_PROMPTING_ROOT" ] for call in inner.calls[ -2: ] ] == [ copy, copy ]
+    assert ( world.tree.parent / "planning-is-prompting" / "workflow" / "roles.md" ).is_file()
+
+
+def test_a_crew_run_with_no_workflow_folder_to_copy_is_refused( world, monkeypatch ):
+    deny_every_surface( world, monkeypatch )
+    monkeypatch.setattr( fleet, "PIP_ROOT", str( world.tmp / "absent" ) )
+    with pytest.raises( fleet.Refused, match="no workflow folder" ): start_in( world, f"{KEY}\n{SIGNIN}\nbrief\n" )
+
+
+def test_a_crew_run_whose_workflow_files_moved_a_section_is_refused( world, monkeypatch ):
+    deny_every_surface( world, monkeypatch )
+    ( world.tmp / "pip" / "workflow" / "plan-review.md" ).write_text( "# no section four\n" )
+    with pytest.raises( fleet.Refused, match="could not be made" ): start_in( world, f"{KEY}\n{SIGNIN}\nbrief\n" )
 
 
 @pytest.mark.parametrize( "answers, posts, said", [
@@ -716,7 +753,7 @@ REFUSED_CALL = json.dumps( { "status" : "error", "error" : "no such tool" } )
     ( [],               False, f"no: it wrote no line in the shared commons within {fleet.CREW_SECONDS} seconds" ) ] )
 def test_where_the_arm_denies_the_tools_yes_means_a_line_written_and_no_lookup_answered( world, monkeypatch, answers, posts, said ):
     monkeypatch.setenv( "LUPIN_ROOT", "/checkout" )
-    deny_every_surface( world )
+    deny_every_surface( world, monkeypatch )
     for answer in answers: transcript_of( world, str( world.tree / ".claude" / "worktrees" / "crew-1" ), answer )
     text, seen = crew_in( world, posts=posts )
     assert text == said + "\n" and len( seen[ "reaped" ] ) == 1
