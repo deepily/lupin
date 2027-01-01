@@ -57,6 +57,7 @@ CALLS = {
 @pytest.mark.parametrize( "verb", sorted( CALLS ) )
 def test_a_message_tool_in_a_seat_sends_nothing_and_names_the_way_that_works( verb, tmp_path, monkeypatch ):
     seat_of_a_run( tmp_path, monkeypatch )
+    monkeypatch.setattr( voice, "_refuse_borrowed_identity", lambda name: None )
     for method in ( "post", "get" ):
         monkeypatch.setattr( voice.requests, method, lambda *a, **k: pytest.fail( "a request was sent" ) )
     monkeypatch.setattr( voice, "read_relay_entry", lambda message_id: None )

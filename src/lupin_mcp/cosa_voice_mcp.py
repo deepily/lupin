@@ -3842,10 +3842,10 @@ def _dm_send_fn(
     Example:
         dm_send(recipient="tiberius", body="yes — commit f4e0370", reply_to="<message_id>", thread_id="<thread_id>")
     """
-    refusal = _refuse_dm_in_a_run( "dm_send" )
+    refusal = _refuse_borrowed_identity( "dm_send" )
     if refusal is not None: return refusal
 
-    refusal = _refuse_borrowed_identity( "dm_send" )
+    refusal = _refuse_dm_in_a_run( "dm_send" )
     if refusal is not None: return refusal
 
     persona = _commons_persona_fields()
@@ -4121,10 +4121,10 @@ def dm_respond(
         Transport/auth failure: {"status":"error","reason":...,"detail":...}.
         The two id fields are the ones `dm_send` returns: `recipient_session` is the FULL session id (feed it back as `recipient_session_id`), `recipient_session_hash8` the persisted 8-character form that `dm_list` reports. They are deliberately not equal (`dm_list`'s `session_id` filter accepts either).
     """
-    refusal = _refuse_dm_in_a_run( "dm_respond" )
+    refusal = _refuse_borrowed_identity( "dm_respond" )
     if refusal is not None: return refusal
 
-    refusal = _refuse_borrowed_identity( "dm_respond" )
+    refusal = _refuse_dm_in_a_run( "dm_respond" )
     if refusal is not None: return refusal
 
     persona = _commons_persona_fields()
@@ -4226,10 +4226,10 @@ def dm_list(
         Bad `since`: {"status":"error","reason":"bad_request","detail":...}.
         Transport/auth failure: {"status":"error","reason":...,"detail":...}.
     """
-    refusal = _refuse_dm_in_a_run( "dm_list" )
+    refusal = _refuse_borrowed_identity( "dm_list" )
     if refusal is not None: return refusal
 
-    refusal = _refuse_borrowed_identity( "dm_list" )
+    refusal = _refuse_dm_in_a_run( "dm_list" )
     if refusal is not None: return refusal
 
     return _dm_list_impl(
