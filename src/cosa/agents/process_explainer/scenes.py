@@ -176,6 +176,23 @@ def read_sources( data ):
     return found
 
 
+def list_said( scene ):
+    """
+    List what a scene says to the viewer: its spoken lines, then the key point it shows.
+
+    Requires:
+        - scene is a scene of a file that passed check_scenes
+
+    Ensures:
+        - returns the scene's own lines, and after them, when it has a key point, { "text", "key_point": True } with
+          its writer as written_by when key_point_by names one
+        - the checks number a scene's entries in this order, from 1
+    """
+    if "key_point" not in scene: return scene[ "lines" ]
+    writer = { "written_by": scene[ "key_point_by" ] } if "key_point_by" in scene else {}
+    return [ *scene[ "lines" ], { "text": scene[ "key_point" ], "key_point": True, **writer } ]
+
+
 def find_explainer( explainer, repos ):
     """
     Find the explainer a scene file names.

@@ -245,3 +245,17 @@ def test_the_ordinary_narrate_door_finds_no_recording_in_a_run_folder( site ):
 def test_a_path_that_vanished_after_the_glob_is_not_plain( tmp_path ):
     import stat
     assert runs._is_plain( tmp_path / "gone", stat.S_ISREG ) is False
+
+
+def test_the_view_shows_how_each_key_point_was_ruled_on( site ):
+    data = json.loads( site.scene.read_text() )
+    data[ "scenes" ][ 0 ][ "key_point" ] = "Nothing is lost"
+    ( site.run / runs.SCENES_NAME ).write_text( json.dumps( data ) )
+    unchecked = client().get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()[ "scenes" ]
+    assert unchecked[ 0 ][ "key_point_check" ] == { "number": 3, "written_by": None, "result": None, "fault": None, "reason": None, "acceptance": None, "rests_on": None, "accepted": False }
+    assert unchecked[ 1 ][ "key_point_check" ] is None
+    agy = StandIn( said( json.dumps( rulings( "ok", "ok", "adds", "ok" ) ) ) )
+    with pytest.raises( checks.ChecksFailed ):
+        checks.check_explainer( site.run / runs.SCENES_NAME, site.repos, site.run, config=site.config, agy_bin=str( site.agy ), runner=agy )
+    point = client().get( "/api/explainers/preview", params={ "id": RUN_ID } ).json()[ "scenes" ][ 0 ][ "key_point_check" ]
+    assert ( point[ "number" ], point[ "result" ], point[ "fault" ], len( point[ "rests_on" ] ) ) == ( 3, "refused", "adds", 64 )

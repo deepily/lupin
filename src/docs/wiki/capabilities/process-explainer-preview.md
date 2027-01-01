@@ -6,7 +6,7 @@ pins: [
   cosa.agents.process_explainer.job.ProcessExplainerJob@7658a79af5, cosa.agents.process_explainer.job.ClaimLost@f8dd80a6ab, cosa.agents.process_explainer.job.page_link@50d4ced0e8,
   cosa.agents.process_explainer.run_folder.RunNotFound@a01e863982, cosa.agents.process_explainer.run_folder.served_repos@4f64b5088b, cosa.agents.process_explainer.run_folder.find_run_folder@c7771945b5,
   cosa.agents.process_explainer.run_folder.start_run@d625cf5a18, cosa.agents.process_explainer.run_folder.update_run@fd64af27eb, cosa.agents.process_explainer.run_folder.record_claim_lost@3de509694f, cosa.agents.process_explainer.run_folder.narration_refusal@abe454d246,
-  cosa.agents.process_explainer.run_folder.docs_file_address@26e3ecfa04, cosa.agents.process_explainer.run_folder.describe_run@15bdcea4d7, cosa.rest.routers.explainers.explainer_run@314a5e9f57,
+  cosa.agents.process_explainer.run_folder.docs_file_address@26e3ecfa04, cosa.agents.process_explainer.run_folder.describe_run@6753560292, cosa.rest.routers.explainers.explainer_run@314a5e9f57,
   cosa.rest.routers.explainers.explainer_preview@db17cc9727,
 ]
 ---
@@ -31,7 +31,7 @@ A queue job that turns an approved scene file ([[process-explainer]]) into a che
 - `find_run_folder( run_id, repos )` gives `( directory, run, scenes )`; `served_repos()` gives the repos. Every bad id raises `RunNotFound` with one message, and no file changes.
 - `run.json` holds `stage`: queued, checking, drawing, ready, refused, failed, cancelled or dry run. A running stage (queued, checking or drawing) with no live claim reads as interrupted.
 - `narration_refusal( directory, run, repos )` is `None` only for a real run whose checks pass now, with no notes sent and the same narrator.
-- `GET /api/explainers/preview?id=` (admin only, through `explainer_run`) returns `describe_run`: scenes, lines with verdicts, `accepted` and times, stage, `claim_lost`, `scenes_sha256`, the stills, the video and the notes. Files are addressed by `docs_file_address`. The page plays a current narrated video (`narrated` true). A button changes to the silent `preview.mp4`. An out-of-date narrated video is not played. Each line has `start` and `end` for the preview. It has `narrated_start` and `narrated_end` for the narrated video, which the narrate job records. A run narrated before that has none. The page then says the lit sentence can be about a second out.
+- `GET /api/explainers/preview?id=` (admin only, through `explainer_run`) returns `describe_run`. Each scene has its pause, key point and that point's verdict, beside `default_pause` and `key_point_limit`. It also returns lines with verdicts, `accepted` and times, stage, `claim_lost`, `scenes_sha256`, the stills, the video and the notes. Files are addressed by `docs_file_address`. The page plays a current narrated video (`narrated` true). A button changes to the silent `preview.mp4`. An out-of-date narrated video is not played. Each line has `start` and `end` for the preview. It has `narrated_start` and `narrated_end` for the narrated video, which the narrate job records. A run narrated before that has none. The page then says the lit sentence can be about a second out.
 
 ## The viewer
 - The page, Redraw and Accept are on [[process-explainer-viewer]].

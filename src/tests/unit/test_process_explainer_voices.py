@@ -484,8 +484,34 @@ def test_a_lines_speaker_wins_and_a_line_without_one_has_the_narrator():
     assert voices.voice_name( "mr radio" ) == "Mr. Radio" and voices.voice_name( "Quinn" ) == "Quinn"
 
 
-def test_a_breath_follows_each_sentence_after_which_the_voice_changes():
+def in_scenes( *counts, pauses=() ):
+    """As much of a scene file as silences_of reads."""
+    scenes = [ { "lines": [ {} ] * count } for count in counts ]
+    for scene, pause in zip( scenes, pauses ):
+        if pause is not None: scene[ "pause" ] = pause
+    return { "scenes": scenes }
+
+
+def test_a_scene_ends_in_its_pause_and_a_change_of_voice_takes_a_breath_the_longer_of_the_two_where_both():
+    config = Settings( { voices.BREATH_KEY: "0.3", voices.PAUSE_KEY: "1.0" } )
+    heard  = voices.silences_of( in_scenes( 2, 2, 1, pauses=( None, 0.1, 2 ) ), [ "Maria", "Mr. Radio", "Mr. Radio", "Maria", "Maria" ], config )
+    assert heard == [ 0.3, 1.0, 0.3, 0.1, 2.0 ]
+
+
+def test_a_setting_is_read_only_when_a_sentence_needs_it():
+    assert voices.silences_of( in_scenes( 2, pauses=( 0, ) ), [ "Maria", "Maria" ], Settings( {} ) ) == [ 0.0, 0.0 ]
+
+
+def test_a_key_point_holds_its_scene_long_enough_to_read():
+    data = in_scenes( 1, 1, 1, pauses=( 1, 5, None ) )
+    for scene in data[ "scenes" ]: scene[ "key_point" ] = "one two three four five six"
+    config = Settings( { voices.PAUSE_KEY: "0", voices.READING_KEY: "120" } )
+    assert voices.silences_of( data, [ "Maria" ] * 3, config ) == pytest.approx( [ 3.0, 5.0, 3.0 ] )
+    with pytest.raises( ValueError, match="above 0" ):
+        voices.silences_of( data, [ "Maria" ] * 3, Settings( { voices.PAUSE_KEY: "0", voices.READING_KEY: "0" } ) )
+
+
+def test_where_a_scene_ends_and_the_speaker_changes_the_longer_silence_wins():
     config = Settings( { voices.BREATH_KEY: "0.3" } )
-    assert voices.silences_of( [ "Maria", "Mr. Radio", "Mr. Radio", "Maria" ], config ) == [ 0.3, 0.0, 0.3, 0.0 ]
-    assert voices.silences_of( [ "Maria", "Maria" ], Settings( {} ) ) == [ 0.0, 0.0 ]   # one voice never reads the setting
-    assert voices.silences_of( [], Settings( {} ) ) == []
+    assert voices.silences_of( in_scenes( 1, 1, pauses=( 1.0, 0 ) ), [ "Maria", "Mr. Radio" ], config ) == [ 1.0, 0.0 ]
+    assert voices.silences_of( in_scenes( 1, 1, pauses=( 0.1, 0 ) ), [ "Maria", "Mr. Radio" ], config ) == [ 0.3, 0.0 ]

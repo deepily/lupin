@@ -6,10 +6,12 @@
  * and a button changes to the silent preview and back; a line above says which one is playing. The sentence being shown
  * is lit, and a box's play button plays from its sentence, by the times of the video that is playing. Each sentence has a switch for
  * who says it, when the server names more than one speaker. A sentence can be added under another, moved up or down in its scene,
- * and removed. A removed one leaves an Undo in its place until Submit. Submit sends every scene's sentences, speakers and note at once. With no
+ * and removed. A removed one leaves an Undo in its place until Submit. Each scene has its pause, its key point and where the key
+ * point shows. A pause box the browser cannot read holds Submit back, because it would read as empty. Submit sends every scene's sentences, speakers and note at once. With no
  * note the server queues a new preview run; with one, it saves the words and the notes for Claude. While a run is working, the page asks for the run's state every three seconds. A refusal is shown
- * beside the box or the sentence it is about. Beside a sentence the judge refused or could not check, Accept records
- * the signed-in admin's own acceptance of exactly what the page shows.
+ * beside the box or the sentence it is about. The judge may refuse a sentence or key point, or fail to check it. A button beside it
+ * then records the signed-in admin's own acceptance of exactly what the page shows. On words a person typed, the judge only advises: the
+ * button reads Keep mine.
  *
  * What is typed and not sent is kept in this browser, and comes back after a refusal, a new preview or a reload.
  *
@@ -91,11 +93,16 @@ export interface LineView {
   acceptance : Acceptance | null;
   accepted   : boolean;
   rests_on   : string | null;
+  /** Who typed these words in the viewer, or null for Claude's. */
+  written_by : string | null;
   start      : number | null;
   end        : number | null;
   narrated_start : number | null;
   narrated_end   : number | null;
 }
+
+/** What the page shows of one judged thing: a sentence or a key point. */
+export type Judged = Pick<LineView, "number" | "written_by" | "result" | "fault" | "reason" | "acceptance" | "rests_on" | "accepted">;
 
 /** One scene of the view. */
 export interface SceneView {
@@ -104,6 +111,8 @@ export interface SceneView {
   pause          : number | null;
   key_point      : string;
   key_point_page : boolean;
+  /** The key point's own check, or null with no key point. */
+  key_point_check? : Judged | null;
   lines : LineView[];
 }
 
@@ -144,6 +153,8 @@ export interface RunView {
   claim_lost      : { job_id: string; at: string; because: string } | null;
   scenes_sha256   : string;
   speakers?       : string[];
+  default_pause   : number;
+  key_point_limit : number;
   scenes          : SceneView[];
 }
 
@@ -241,17 +252,20 @@ export function notesText( view: RunView ): string {
  *
  * Ensures:
  *   - an acceptance that counts names its person and time
+ *   - on words a person typed, a refusal or a failed check is said as a doubt
  *   - a refusal names the fault in words and gives the judge's reason
  *   - "could not check" says so, with any reason
  *   - a pass says so, and a line with no current check gets ""
  */
-export function verdictText( line: LineView, formatTime: ( iso: string ) => string ): string {
+export function verdictText( line: Judged, formatTime: ( iso: string ) => string ): string {
   if ( line.accepted && line.acceptance ) return `Accepted by ${line.acceptance.by} at ${formatTime( line.acceptance.at )}.`;
   if ( line.result === "refused" ) {
     const fault = line.fault ?? "";
-    return `The judge refused this sentence: ${ownLookup( FAULT_WORDS, fault, fault )}. ${line.reason ?? ""}`.trim();
+    const opens = line.written_by ? "The checker doubts your words" : "The judge refused this sentence";
+    return `${opens}: ${ownLookup( FAULT_WORDS, fault, fault )}. ${line.reason ?? ""}`.trim();
   }
-  if ( line.result === "could not check" ) return `The judge could not check this sentence.${line.reason ? ` ${line.reason}` : ""}`;
+  const unchecked = line.written_by ? "The checker could not check your words." : "The judge could not check this sentence.";
+  if ( line.result === "could not check" ) return `${unchecked}${line.reason ? ` ${line.reason}` : ""}`;
   return line.result === "pass" ? "Passed the checks." : "";
 }
 
@@ -260,7 +274,7 @@ export function verdictText( line: LineView, formatTime: ( iso: string ) => stri
  *
  * It is offered when the judge refused the line or could not check it, and no acceptance counts for it.
  */
-export function canAccept( line: LineView ): boolean {
+export function canAccept( line: Judged ): boolean {
   return ( line.result === "refused" || line.result === "could not check" ) && !line.accepted;
 }
 
@@ -408,8 +422,17 @@ export async function loadTimeFormatter( api: ApiClient ): Promise<( iso: string
   return ( iso ) => formatShortStamp( iso, zone );
 }
 
-/** A field of a scene the person can change: a sentence, a note or a speaker switch. */
-type Field = HTMLTextAreaElement | HTMLSelectElement;
+/** A field of a scene the person can change: words, a speaker switch or a setting. */
+type Field = HTMLTextAreaElement | HTMLSelectElement | HTMLInputElement;
+
+/** What an offer calls each kind of field that is not a sentence. */
+const OFFER_NAMES: Record<string, string> = { note: "note", pause: "pause", point: "key point", page: "key point's place" };
+
+/** The places a key point can show, by the value of its list. */
+const PLACE_NAMES: Record<string, string> = { chart: "Over the chart", page: "Full page" };
+
+/** The kinds of field that hold a scene's settings. */
+const SETTING_KINDS: FieldKind[] = [ "pause", "point", "page" ];
 
 /**
  * Wire the viewer page to its elements and the server, and load the run named in `?id=`.
@@ -450,7 +473,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   const boxes     = (): Field[] => areas( "explainer-box" );
   const noteBoxes = (): Field[] => areas( "explainer-note" );
   const voices    = (): Field[] => areas( "explainer-speaker" );
-  const words     = (): Field[] => [ ...boxes(), ...voices() ];
+  const settings  = (): Field[] => SETTING_KINDS.flatMap( ( kind ) => areas( `explainer-${kind}` ) );
+  const words     = (): Field[] => [ ...boxes(), ...voices(), ...settings() ];
   const isDirty   = ( found = words ): boolean => found().some( ( box ) => box.value !== box.dataset.saved ) || ( found === words && doc.querySelector( "[data-rearranged]" ) !== null );
   const locked    = (): boolean => posting || current === null || current.busy;
   // Sent notes freeze the run: the server answers 409 to any later Submit.
@@ -459,6 +483,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     submitEl.disabled = frozen();
     for ( const box of boxes() ) ( box as HTMLTextAreaElement ).readOnly = frozen();
     for ( const voice of voices() ) ( voice as HTMLSelectElement ).disabled = frozen();
+    for ( const setting of settings() ) ( setting as HTMLInputElement ).disabled = frozen();
     doc.querySelectorAll<HTMLButtonElement>( "[data-move]" ).forEach( ( button ) => { button.disabled = frozen() || button.dataset.edge === "true"; } );
     doc.querySelectorAll<HTMLButtonElement>( "[data-testid='explainer-narrate-start'], [data-testid='explainer-narrate-yes']" ).forEach( ( button ) => { button.disabled = locked() || isDirty(); } );
     // A note can be typed while a job works; it waits in the box.
@@ -471,7 +496,8 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       const fields  = [ ...words(), ...noteBoxes() ].filter( ( box ) => box.dataset.scene === panel.dataset.scene );
       const offered = typed.offers().some( ( one ) => one.scene === panel.dataset.scene );
       const unsent  = offered || panel.dataset.rearranged === "true" || fields.some( ( box ) => box.value !== box.dataset.saved );
-      const refused = panel.querySelector( "[data-refused], [data-testid='explainer-box-refusal']:not([hidden])" ) !== null;
+      const doubted = doc.querySelector( `[data-testid='explainer-key-check'][data-scene='${panel.dataset.scene}'] [data-testid='explainer-accept']` ) !== null;
+      const refused = doubted || panel.querySelector( "[data-refused], [data-testid='explainer-box-refusal']:not([hidden])" ) !== null;
       tabs.mark( panel.dataset.scene as string, { unsent, refused } );
     } );
   };
@@ -493,7 +519,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     return made;
   }
 
-  async function accept( scene: SceneView, line: LineView, refusalEl: HTMLElement ): Promise<void> {
+  async function accept( scene: SceneView, line: Judged, refusalEl: HTMLElement ): Promise<void> {
     posting = true;
     enable();
     try {
@@ -508,16 +534,40 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     }
   }
 
+  // The check of one sentence or key point: what it says, its button when one is offered, and a place for a refused press.
+  function judged( scene: SceneView, one: Judged ): HTMLElement[] {
+    const verdict          = element( "p", "explainer-verdict", verdictText( one, deps.formatTime ) );
+    verdict.className      = "explainer-verdict";
+    verdict.dataset.result = one.accepted ? "accepted" : canAccept( one ) && one.written_by ? "doubt" : one.result ?? "none";
+    verdict.title          = verdict.textContent as string;
+    const refusal          = element( "p", "explainer-box-refusal", "" );
+    refusal.className      = "error-message shown-by-hidden explainer-box-refusal";
+    refusal.setAttribute( "role", "alert" );
+    refusal.hidden         = true;
+    if ( !canAccept( one ) ) return [ verdict, refusal ];
+    const button     = element( "button", "explainer-accept", one.written_by ? "Keep mine" : "Accept this sentence" );
+    button.type      = "button";
+    button.className = "btn btn-secondary";
+    button.title     = "Record that you accept these words as they are, under your own name";
+    button.addEventListener( "click", () => { void accept( scene, one, refusal ); } );
+    return [ verdict, button, refusal ];
+  }
+
   // One offer, with "Put it back" when its field is there.
   function offerRow( offer: Offer, field: Field | null ): HTMLElement {
     const place     = element( "div", "explainer-typed", "" );
     place.className = "explainer-typed";
-    const where     = offer.kind === "note" ? `the note of the scene ${offer.scene}` : `sentence ${offer.number} of the scene ${offer.scene}`;
+    const sentence  = offer.number.startsWith( "new" ) ? `a sentence you added to the scene ${offer.scene}` : `sentence ${offer.number} of the scene ${offer.scene}`;
+    const where     = offer.kind === "box" ? sentence : `the ${OFFER_NAMES[ offer.kind ]} of the scene ${offer.scene}`;
     const lead      = offer.kind === "speaker" ? `You had chosen a speaker for a sentence of the scene ${offer.scene} ("${decodeURIComponent( offer.number.split( "|" )[ 0 ] as string )}")`
                     : field === null ? `You had typed this for ${where}, which is no longer there` : "You had typed this before the words changed";
     const drop      = element( "button", "explainer-typed-drop", "Discard" );
     drop.addEventListener( "click", () => { typed.discard( offer ); showOffers(); } );
-    place.append( element( "p", "explainer-typed-words", `${lead}: ${offer.typed}` ) );
+    // A setting is named with its value, since "" and a list's code say nothing.
+    const chosen    = offer.kind === "page" ? PLACE_NAMES[ offer.typed ] as string : offer.typed || ( offer.kind === "pause" ? "the default" : "none" );
+    const setting   = SETTING_KINDS.includes( offer.kind ) ? `You had set the ${OFFER_NAMES[ offer.kind ]} of the scene ${offer.scene}${field === null ? ", which is no longer there," : ""} to: ${chosen}` : "";
+    const lost      = `Your moves and removals in the scene ${offer.scene} were not kept, because its sentences changed.`;
+    place.append( element( "p", "explainer-typed-words", offer.kind === "order" ? lost : setting || `${lead}: ${offer.typed}` ) );
     if ( field !== null ) {
       const back = element( "button", "explainer-typed-back", "Put it back" );
       back.addEventListener( "click", () => { if ( !frozen() ) { typed.accept( offer, field ); showOffers(); } } );
@@ -538,7 +588,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       const field = areas( `explainer-${offer.kind}` ).find( ( one ) => one.dataset.scene === offer.scene && one.dataset.number === offer.number ) ?? null;
       if ( field === null ) $( IDS.leftOver ).append( offerRow( offer, null ) );
       else if ( field.value === offer.typed ) typed.discard( offer );
-      else field.parentElement!.append( offerRow( offer, field ) );
+      else ( field.closest( "[data-testid='explainer-settings']" )?.parentElement ?? field.parentElement! ).append( offerRow( offer, field ) );
     }
     enable();
   }
@@ -546,13 +596,14 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   // A render rebuilds every field, so the one being typed in gets its focus and its caret back.
   function keepFocus( draw: () => void ): void {
     const had   = doc.activeElement as HTMLTextAreaElement | null;
-    const field = had?.tagName === "TEXTAREA" || had?.tagName === "SELECT" ? had : null;
+    const field = /^(TEXTAREA|SELECT|INPUT)$/.test( had?.tagName as string ) ? had : null;
     const [ from, to ] = [ field?.selectionStart ?? 0, field?.selectionEnd ?? 0 ];
     draw();
     if ( field === null ) return;
     const again = areas( field.dataset.testid as string ).find( ( one ) => one.dataset.scene === field.dataset.scene && one.dataset.number === field.dataset.number );
     again?.focus();
-    if ( again?.tagName === "TEXTAREA" ) ( again as HTMLTextAreaElement ).setSelectionRange( from, to );
+    // A number box and a list have no caret to put back.
+    if ( again && ( again.tagName === "TEXTAREA" || ( again as Field ).type === "text" ) ) ( again as HTMLTextAreaElement ).setSelectionRange( from, to );
   }
 
   // Who says one sentence. The choice is keyed on the sentence's words and on which copy of those words it is, so it follows its
@@ -595,14 +646,6 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       video.currentTime = spanOf( line, playing ).start as number;
       Promise.resolve( video.play() ).catch( () => { /* the person can press play on the video */ } );
     } );
-    const verdict     = element( "p", "explainer-verdict", verdictText( line, deps.formatTime ) );
-    verdict.className      = "explainer-verdict";
-    verdict.dataset.result = line.accepted ? "accepted" : line.result ?? "none";
-    verdict.title          = verdict.textContent as string;
-    const refusal     = element( "p", "explainer-box-refusal", "" );
-    refusal.className = "error-message shown-by-hidden explainer-box-refusal";
-    refusal.setAttribute( "role", "alert" );
-    refusal.hidden = true;
     row.append( play, box );
     if ( speakers.length > 1 ) {
       const copy  = scene.lines.filter( ( one ) => one.text === line.text && one.number < line.number ).length;
@@ -611,16 +654,7 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       voice.addEventListener( "change", () => { typed.remember( "speaker", voice ); enable(); } );
       row.append( voice );
     }
-    row.append( verdict );
-    if ( canAccept( line ) ) {
-      const button     = element( "button", "explainer-accept", "Accept this sentence" );
-      button.type      = "button";
-      button.className = "btn btn-secondary";
-      button.title     = "Record that you accept this sentence as it is, under your own name";
-      button.addEventListener( "click", () => { void accept( scene, line, refusal ); } );
-      row.append( button );
-    }
-    row.append( refusal );
+    row.append( ...judged( scene, line ) );
     if ( canAccept( line ) ) row.dataset.refused = "true";
     row.append( ...rowButtons( scene, row, speakers ) );
     return row;
@@ -717,6 +751,44 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
   }
 
 
+  // A scene's pause, key point and where the key point shows, in one row.
+  function settingsRow( view: RunView, scene: SceneView ): HTMLElement {
+    const row     = element( "div", "explainer-settings", "" );
+    row.className = "explainer-settings";
+    const keep    = <F extends Field>( kind: FieldKind, field: F, value: string, name: string ): F => {
+      field.dataset.testid = `explainer-${kind}`;
+      field.value          = value;
+      field.dataset.saved  = field.value;
+      field.dataset.scene  = scene.name;
+      field.dataset.number = "";
+      field.setAttribute( "aria-label", `${name} of the scene ${scene.name}` );
+      // A number box holding "e" or "-" has the value "": keeping that would say the pause was emptied.
+      field.addEventListener( "input", () => { if ( !field.validity?.badInput ) typed.remember( kind, field ); enable(); } );
+      return field;
+    };
+    const pause       = doc.createElement( "input" );
+    pause.type        = "number";
+    pause.min         = "0";
+    pause.max         = "10";
+    pause.step        = "0.5";
+    pause.placeholder = String( view.default_pause );   // an empty box takes this pause
+    const point       = doc.createElement( "input" );
+    point.type        = "text";
+    point.maxLength   = view.key_point_limit;
+    point.placeholder = "Key point (optional)";
+    const page        = doc.createElement( "select" );
+    for ( const [ value, words ] of Object.entries( PLACE_NAMES ) ) {
+      const option       = doc.createElement( "option" );
+      option.value       = value;
+      option.textContent = words;
+      page.append( option );
+    }
+    const label = doc.createElement( "label" );
+    label.append( "Pause (s) ", keep( "pause", pause, scene.pause === null ? "" : String( scene.pause ), "The pause, in seconds," ) );
+    row.append( label, keep( "point", point, scene.key_point, "The key point" ), keep( "page", page, scene.key_point_page ? "page" : "chart", "Where the key point shows," ) );
+    return row;
+  }
+
   function render( view: RunView ): void {
     $( IDS.title ).textContent = view.title;
     $( IDS.stage ).textContent = stageText( view );
@@ -769,6 +841,14 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       note.placeholder    = "Notes on this scene";
       note.setAttribute( "aria-label", `Notes on the scene ${scene.name}` );
       note.addEventListener( "input", () => { typed.remember( "note", note ); enable(); } );
+      place.append( settingsRow( view, scene ) );
+      if ( scene.key_point_check ) {
+        const check         = element( "div", "explainer-key-check", "" );
+        check.className     = "explainer-key-check";
+        check.dataset.scene = scene.name;
+        check.append( ...judged( scene, scene.key_point_check ) );
+        place.append( check );
+      }
       place.append( note );
       noteList.append( place );
       list.append( section );
@@ -778,6 +858,10 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     typed.sweep( "box", boxes() );
     for ( const voice of voices() ) typed.restore( "speaker", voice );
     typed.sweep( "speaker", voices() );
+    for ( const kind of SETTING_KINDS ) {
+      for ( const setting of areas( `explainer-${kind}` ) ) typed.restore( kind, setting );
+      typed.sweep( kind, areas( `explainer-${kind}` ) );
+    }
     // Sent notes are shown as sent, so unsent ones are left where they are for the run that answers them.
     if ( view.notes === null ) {
       for ( const note of noteBoxes() ) typed.restore( "note", note );
@@ -901,10 +985,22 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
     enable();
   }
 
+  // What a Submit saved is no longer unsent.
+  function forgetSent(): void {
+    for ( const kind of [ "box", "speaker", ...SETTING_KINDS ] as FieldKind[] ) typed.forget( kind );
+    typed.clearOrder();
+  }
+
   async function submit(): Promise<void> {
     if ( frozen() ) return;
     const sent = current as RunView;   // frozen() is true while there is no view
     say( "" );
+    const unread = areas( "explainer-pause" ).find( ( one ) => one.validity?.badInput );
+    if ( unread ) {
+      tabs.select( unread.dataset.scene as string );
+      say( `The pause of the scene ${unread.dataset.scene} is not a number. Type a number from 0 to 10, or empty the box for the default.` );
+      return;
+    }
     doc.querySelectorAll<HTMLElement>( "[data-testid='explainer-box-refusal']" ).forEach( ( el ) => { el.hidden = true; } );
     const of     = ( found: Field[], name: string ): string[] => found.filter( ( one ) => one.dataset.scene === name && one.closest( "[data-removed]" ) === null ).map( ( one ) => one.value );
     // The rows that go, in the order shown, by scene.
@@ -912,15 +1008,16 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
                             .map( ( panel ) => [ panel.dataset.scene as string, { panel, rows: rowsOf( panel ).filter( ( row ) => row.dataset.removed !== "true" ) } ] ) );
     const scenes = sent.scenes.map( ( scene ) => {
       const { panel, rows } = going.get( scene.name )!;
+      const set = ( kind: string ): string => of( areas( `explainer-${kind}` ), scene.name )[ 0 ] as string;
       return {
         name           : scene.name,
         boxes          : of( boxes(), scene.name ),
         ...( voices().length > 0 ? { speakers: of( voices(), scene.name ) } : {} ),
         // Sent only for a scene whose sentences were added, removed or moved.
         ...( panel.dataset.rearranged ? { sources: rows.map( ( row ) => row.dataset.source === "" ? null : Number( row.dataset.source ) ) } : {} ),
-        pause          : scene.pause,
-        key_point      : scene.key_point,
-        key_point_page : scene.key_point_page,
+        pause          : set( "pause" ) === "" ? null : Number( set( "pause" ) ),
+        key_point      : set( "point" ),
+        key_point_page : set( "page" ) === "page",
         note           : of( noteBoxes(), scene.name )[ 0 ] as string,
       };
     } );
@@ -952,18 +1049,14 @@ export function bindExplainerPreview( deps: PreviewDeps ): ExplainerPreview {
       say( whole.join( " " ) );
       if ( SAVED_ANYWAY.includes( refusal.code ?? "" ) ) {
         // The words were written before the refusal, so the run's hash moved: read it again, then keep the reason shown.
-        typed.forget( "box" );
-        typed.forget( "speaker" );
-        typed.clearOrder();
+        forgetSent();
         await load();
         say( whole.join( " " ) );
       }
       return;
     }
     posting = false;
-    typed.forget( "box" );
-    typed.forget( "speaker" );
-    typed.clearOrder();
+    forgetSent();
     // A note goes only with notes_sent, and then every note went.
     if ( status === "notes_sent" ) typed.forget( "note" );
     await load();

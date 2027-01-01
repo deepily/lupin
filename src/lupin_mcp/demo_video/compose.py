@@ -563,6 +563,7 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
         - with no cards file and both lengths 0 the result is what the same call made before cards existed
         - when the speakers are not all one, each caption starts with its speaker's name, which is never voiced
         - no silence is added that the captions and the picture do not count: the stitcher's own gap is 0
+        - the silence after the last sentence holds the picture and lengthens the video, with no caption
 
     Raises:
         - ComposeError on a bad path, timeline or cards file, empty narration, an `[at ...]` mark that finds no action
@@ -616,7 +617,8 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
     ending    = card_kit.card_length( closing_seconds, sum( voiced[ "closing" ] ) ) if shown[ "closing" ] else 0.0
     inner, holds = place_sentences( voiced[ "main" ], times, changes, silences )
     held      = sum( count for _, count in holds ) / FRAME_RATE
-    picture   = max( inner[ -1 ] + voiced[ "main" ][ -1 ] if inner else 0.0, trim + held if trim else 0.0 )
+    rest      = silences[ -1 ] if silences else 0.0
+    picture   = max( inner[ -1 ] + voiced[ "main" ][ -1 ] + rest if inner else 0.0, trim + held if trim else 0.0 )
     if picture <= 0: picture = read_video_seconds( video )
     starts    = chain_starts( voiced[ "title" ], 0.0 ) + [ opening + start for start in inner ] + chain_starts( voiced[ "closing" ], opening + picture )
 
@@ -643,7 +645,7 @@ def compose( video_path, narration_path, output_path, speaker=DEFAULT_SPEAKER, t
         if card_cues:
             ( work / "cards.srt" ).write_text( build_cue_srt( card_cues ), encoding="utf-8" )
             extras[ "cards" ] = { "size": size, "title_seconds": opening, "closing_seconds": ending, "main_seconds": picture, "cards_name": "cards.srt" }
-        command = build_ffmpeg_command( video, "narration.mp3", "captions.srt", stitch.total_duration_seconds, "out.mp4", trim_seconds=trim, holds=holds, **extras )
+        command = build_ffmpeg_command( video, "narration.mp3", "captions.srt", stitch.total_duration_seconds + rest, "out.mp4", trim_seconds=trim, holds=holds, **extras )
         code, _, stderr = run_command( command, cwd=str( work ), split=True )
         if code != 0:
             raise ComposeError( f"ffmpeg exited {code}: {stderr.strip()[ -2000: ]}" )
