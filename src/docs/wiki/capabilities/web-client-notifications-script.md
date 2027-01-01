@@ -2,7 +2,7 @@
 capability: web-client-notifications-script
 pin_algorithm: py3.13.xd4331a/ts5.9.3
 pins:
-  - src.lupin_app.static.js.chunk-sequencer.ChunkSequencer@fdc10aae06
+  - src.lupin_app.static.js.chunk-sequencer.ChunkSequencer@bf3cd5d8a3
   - src.lupin_app.static.js.chunk-sequencer.runComparisonTest@8debe294c2
   - src.lupin_app.static.js.chunk-sequencer.testOriginalMethod@2bc4eab913
   - src.lupin_app.static.js.chunk-sequencer.testSequencedMethod@7b68996755
