@@ -38,6 +38,11 @@ class _Open( threading.local ):
     input_estimate = None
     output_reserve = 0
     held           = 0
+    halted         = None
+
+
+class TokenCeilingRefused( jt.JevBudgetSpent ):
+    """The token ceiling refused an attempt; other budget refusals raise JevBudgetSpent."""
 
 
 class TokenBudget( jt.CallBudget ):
@@ -48,8 +53,11 @@ class TokenBudget( jt.CallBudget ):
         - attempt_limit and ceiling_tokens are positive integers
         - the caller opens a request before posting it, and closes or fails it after
     Ensures:
-        - take() refuses with JevBudgetSpent, and makes no HTTP, when spent plus every reserve still in flight
-          plus this attempt's reserve would pass the ceiling; the check and the reserve are one step under one lock
+        - take() waits, with no HTTP, while this attempt's reserve fits beside what is spent but not beside the
+          reserves still in flight; it wakes when one of them settles, so requests sent together are not refused
+          for holding more at once than they spend
+        - take() refuses with TokenCeilingRefused, and makes no HTTP, when spent plus this attempt's reserve alone
+          would pass the ceiling; the check and the reserve are one step under one lock
         - an attempt that drew no answer is charged the input part of its reserve when the next attempt
           starts or when the request fails; the retry reserves again because it sends the body again
         - close_request() replaces the held reserve with the reported input plus output tokens, or keeps
@@ -78,42 +86,81 @@ class TokenBudget( jt.CallBudget ):
         self.reserved_tokens  = 0
         self.ceiling_refusals = 0
         self._token_lock      = threading.Lock()
+        self._settled         = threading.Condition( self._token_lock )     # notified each time a reserve is released
         self._open            = _Open()
 
-    def open_request( self, body, entries ):
-        """Ensures: this thread's next attempts are priced from body and entries."""
+    def open_request( self, body, entries, halted=None ):
+        """
+        Price this thread's next attempts.
+
+        Requires:
+            - halted is None, or a function that returns True once the caller wants nothing more sent
+        Ensures:
+            - this thread's next attempts are priced from body and entries
+            - an attempt that had to wait is refused with JevBudgetSpent when halted() is then true
+        """
         self._open.input_estimate = input_reserve( body )
         self._open.output_reserve = OUTPUT_TOKENS_PER_ENTRY * entries
         self._open.held           = 0
+        self._open.halted         = halted
 
     def take( self ):
         """Ensures: reserves the attempt's tokens, then counts it; JevBudgetSpent for either limit."""
         o = self._open
         if o.input_estimate is None: raise RuntimeError( "take() needs open_request() first" )
         self._read_ledger()
-        charged = 0
-        try:
-            with self._token_lock:
-                if o.held:
-                    self.reserved_tokens -= o.held
-                    self.spent_tokens    += o.input_estimate
-                    charged               = o.input_estimate
-                    o.held                = 0
-                need = o.input_estimate + o.output_reserve
-                if self.spent_tokens + self.reserved_tokens + need > self.ceiling_tokens:
-                    self.ceiling_refusals += 1
-                    raise jt.JevBudgetSpent( f"token ceiling of {self.ceiling_tokens} is reached" )
-                self.reserved_tokens += need
-                o.held                = need
-        finally:
-            self._record( charged )
+        self._charge_unanswered()
+        while not self._reserve():
+            if o.halted is not None and o.halted(): raise jt.JevBudgetSpent( "stopped while waiting for room" )
+            self._read_ledger()
         try:
             super().take()
         except jt.JevBudgetSpent:
-            with self._token_lock:
-                self.reserved_tokens -= o.held
-                o.held                = 0
+            self._release()
             raise
+
+    def _charge_unanswered( self ):
+        """Ensures: an attempt of this request that drew no answer is charged its input estimate."""
+        o, charged = self._open, 0
+        with self._token_lock:
+            if o.held:
+                self.reserved_tokens -= o.held
+                self.spent_tokens    += o.input_estimate
+                charged               = o.input_estimate
+                o.held                = 0
+                self._settled.notify_all()
+        self._record( charged )
+
+    def _reserve( self ):
+        """
+        Hold the attempt's tokens, or wait once for a reserve in flight to be released.
+
+        Ensures:
+            - returns True with the tokens held
+            - returns False after a wait, so the caller reads the ledger again before the next try
+        Raises:
+            - TokenCeilingRefused when the attempt would not fit even with nothing in flight
+        """
+        o = self._open
+        with self._token_lock:
+            need = o.input_estimate + o.output_reserve
+            if self.spent_tokens + self.reserved_tokens + need <= self.ceiling_tokens:
+                self.reserved_tokens += need
+                o.held                = need
+                return True
+            if self.spent_tokens + need > self.ceiling_tokens:
+                self.ceiling_refusals += 1
+                raise TokenCeilingRefused( f"token ceiling of {self.ceiling_tokens} is reached" )
+            self._settled.wait()
+            return False
+
+    def _release( self ):
+        """Ensures: gives back the held reserve uncharged and wakes the waiters."""
+        o = self._open
+        with self._token_lock:
+            self.reserved_tokens -= o.held
+            o.held                = 0
+            self._settled.notify_all()
 
     def _read_ledger( self ):
         """Ensures: returns if the ledger reads and fits the limit; else sets stop_reason, refuses."""
@@ -134,8 +181,8 @@ class TokenBudget( jt.CallBudget ):
         except ( rl.LedgerUnreadable, ValueError ) as e: self.stop_reason = f"ledger unreadable: {e}"
 
     def end( self ):
-        """Ensures: closes the run in the ledger, so it counts at what it spent."""
-        if self.ledger is not None: self.ledger.end_run( self.run )
+        """Ensures: closes the run in the ledger at its spend, with the ceiling's refusals."""
+        if self.ledger is not None: self.ledger.end_run( self.run, self.ceiling_refusals )
 
     def close_request( self, usage, failed=False ):
         """
@@ -154,6 +201,7 @@ class TokenBudget( jt.CallBudget ):
                 charged               = o.input_estimate if failed else sum( usage ) if usage is not None else o.held
                 self.reserved_tokens -= o.held
                 self.spent_tokens    += charged
+                self._settled.notify_all()
         o.input_estimate, o.output_reserve, o.held = None, 0, 0
         self._record( charged )
 

@@ -197,7 +197,9 @@ def send_pack( transport, need, entries, template=rt.PROMPT_TEMPLATE, model=rt.J
         - a pair entry whose answer is present and wrong is failed, listed in the row's malformed, and its valid half is not used
         - a 422 splits the pack in half and resends each half, the larger half second; a 422 on one entry
           fails that entry
-        - an attempt refused by the budget before any HTTP leaves the pack not reached
+        - an attempt refused by the budget before any HTTP leaves the pack not reached; a row the token ceiling
+          refused, sent before or not, carries the error TokenCeilingRefused
+        - a pack waiting for room under the ceiling is not sent once the breaker has stopped
         - a stopped breaker leaves the pack, or the halves not yet sent, not reached with no HTTP
         - a response whose model is not the one asked for fails every entry as ModelMismatch, keeps the served name in
           the row, counts its tokens, and stops a given breaker
@@ -221,7 +223,7 @@ def send_pack( transport, need, entries, template=rt.PROMPT_TEMPLATE, model=rt.J
         return { "answers": [], "failed": [], "not_reached": row[ "ids" ], "rows": [ row ] }
     response, meta, error, sent = None, None, None, True
     metered = isinstance( budget, rc.TokenBudget )
-    if metered: budget.open_request( body, len( entries ) )
+    if metered: budget.open_request( body, len( entries ), halted=None if breaker is None else lambda: breaker.stopped )
     if budget is not None: budget.begin_tally()
     try:
         response, meta = _post( transport, body )
@@ -235,12 +237,12 @@ def send_pack( transport, need, entries, template=rt.PROMPT_TEMPLATE, model=rt.J
     row[ "attempts" ] = taken if taken is not None else ( meta[ "attempts" ] if meta is not None else ( 1 if sent else 0 ) )
     if error is None:
         usage = rt.usage_of( response )
-        if metered: budget.close_request( usage )
         served = response[ "model" ] if isinstance( response, dict ) and "model" in response else None
+        if served != model and breaker is not None: breaker.mismatched( served )      # before the reserve is released, so a waiter sees it
+        if metered: budget.close_request( usage )
         if served != model:                                          # a paid response from another model is not an answer, and nothing after it is asked
             if meta is not None and "attempt_log" in meta: row[ "attempt_log" ] = meta[ "attempt_log" ]
             row.update( http=meta, tokens_in=usage[ 0 ] if usage else None, tokens_out=usage[ 1 ] if usage else None, model=served, status="failed", error="ModelMismatch" )
-            if breaker is not None: breaker.mismatched( served )
             return { "answers": [], "failed": row[ "ids" ], "not_reached": [], "rows": [ row ] }
         answered, unasked, malformed = _read( kind, response, qmap )
         if meta is not None and "attempt_log" in meta: row[ "attempt_log" ] = meta[ "attempt_log" ]
@@ -252,12 +254,13 @@ def send_pack( transport, need, entries, template=rt.PROMPT_TEMPLATE, model=rt.J
         elif breaker is not None: breaker.answered()
         return { "answers": [ { "id": i, **answered[ i ] } for i in row[ "ids" ] if i in answered ], "failed": unasked + [ m[ "id" ] for m in malformed ],
                  "not_reached": [], "rows": [ row ] }
-    if metered: budget.fail_request()
+    refused = isinstance( error, jt.JevConfigError ) and error.status == 422
+    if refused and breaker is not None and parent is None: breaker.refused( row[ "request_hash" ] )   # the halves of this pack are one family
+    if metered: budget.fail_request()                                                        # released after the breaker heard, so a waiter sees it
     if isinstance( error, ( jt.JevConfigError, jt.JevCallError ) ):
         row[ "http_status" ], row[ "attempt_log" ] = error.status, error.attempt_log
-    if isinstance( error, jt.JevConfigError ) and error.status == 422:
+    if refused:
         row[ "status" ] = "refused"
-        if breaker is not None and parent is None: breaker.refused( row[ "request_hash" ] )          # the halves of this pack are one family
         if len( entries ) == 1: return { "answers": [], "failed": row[ "ids" ], "not_reached": [], "rows": [ row ] }
         half  = len( entries ) // 2
         left  = send_pack( transport, need, entries[ :half ], template, model, budget, row[ "request_hash" ], breaker, kind )
@@ -265,6 +268,7 @@ def send_pack( transport, need, entries, template=rt.PROMPT_TEMPLATE, model=rt.J
         return { "answers": left[ "answers" ] + right[ "answers" ], "failed": left[ "failed" ] + right[ "failed" ],
                  "not_reached": left[ "not_reached" ] + right[ "not_reached" ], "rows": [ row ] + left[ "rows" ] + right[ "rows" ] }
     if not sent and row[ "attempts" ] == 0:
+        if isinstance( error, rc.TokenCeilingRefused ): row[ "error" ] = type( error ).__name__
         row[ "status" ] = "not_reached"
         return { "answers": [], "failed": [], "not_reached": row[ "ids" ], "rows": [ row ] }
     row[ "status" ], row[ "error" ] = "failed", type( error ).__name__

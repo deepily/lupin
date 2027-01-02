@@ -25,7 +25,7 @@ SERVER_ENV  = {
     "LUPIN_ROOT"                    : "${LUPIN_ROOT}",
     "PYTHONPATH"                    : "${LUPIN_ROOT}/src",
     "LUPIN_REUSE_JEV_PACK_SIZE"     : "50",
-    "LUPIN_REUSE_JEV_TOKEN_CEILING" : "64000",
+    "LUPIN_REUSE_JEV_TOKEN_CEILING" : "91000",
 }
 
 

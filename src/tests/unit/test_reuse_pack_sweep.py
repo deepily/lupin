@@ -5,10 +5,13 @@ Plan 10.3 a to d and 10.6. The stand-in transport is the one the send tests use.
 """
 import copy
 import threading
+import time
 
 import pytest
 
+from cosa.repo.doc_lint import jev_transport as jt
 from lupin_mcp import reuse_ceiling as rc
+from lupin_mcp import reuse_ledger as rl
 from lupin_mcp import reuse_pack as rp
 from lupin_mcp import reuse_tools as rt
 from tests.unit.test_reuse_pack_send import ENTRIES, NEED, PROBS, Fake
@@ -140,6 +143,68 @@ def test_the_ceiling_stops_later_packs_with_no_http_and_counts_them_not_reached(
     out    = sweep( ctx_for( fake ), budget=budget, workers=4 )
     assert len( fake.bodies ) == 1 and out[ "failed" ] == [] and budget.ceiling_refusals == 2
     assert len( out[ "answers" ] ) + len( out[ "not_reached" ] ) == 8 and 0 < len( out[ "not_reached" ] ) < 8
+
+
+class _Judge:
+    """A live-shaped transport: takes from the budget and reports a real request's usage."""
+
+    def __init__( self, budget ):
+        self.budget, self.sizes, self.lock = budget, [], threading.Lock()
+
+    def post_with_meta( self, body ):
+        self.budget.take()
+        with self.lock: self.sizes.append( len( body[ "questions" ] ) )
+        time.sleep( 0.05 )                                               # the packs are in flight together
+        usage = { "input_tokens": len( rt.canonical( body ) ) // 4, "output_tokens": 42 * len( body[ "questions" ] ) }
+        return ( { "answers": { k: { "probabilities": dict( PROBS ) } for k in body[ "questions" ] }, "model": body[ "model" ], "usage": usage },
+                 { "status": 200, "attempts": 1, "retry_after": None, "latency_ms": 1 } )
+
+
+def test_a_full_lookup_of_128_entries_completes_at_the_default_ceiling_though_its_packs_pass_it_together( ctx_for ):
+    entries = [ { "id": f"pkg.mod.fn{i:03}", "sig": "()", "doc": "x" * 1_600, "file": "src/pkg/mod.py" } for i in range( 128 ) ]
+    together = sum( rc.reserve_tokens( rp.pack_request( NEED, entries[ i:i + 50 ] )[ 0 ], len( entries[ i:i + 50 ] ) ) for i in range( 0, 128, 50 ) )
+    assert together > rl.LOOKUP_CEILING_TOKENS, "the case the ceiling used to refuse"
+    budget = rc.TokenBudget( 50, rl.LOOKUP_CEILING_TOKENS )
+    judge  = _Judge( budget )
+    out    = sweep( ctx_for( judge ), entries, size=50, budget=budget )
+    assert len( out[ "answers" ] ) == 128 and out[ "not_reached" ] == [] and sorted( judge.sizes ) == [ 28, 50, 50 ] and budget.ceiling_refusals == 0
+
+
+def test_a_row_the_ceiling_refused_says_so_and_a_row_the_attempt_cap_refused_does_not( ctx_for ):
+    budget = rc.TokenBudget( 50, 1 )
+    rows   = sweep( ctx_for( Fake( budget=budget ) ), budget=budget )[ "rows" ]
+    assert [ ( r[ "status" ], r[ "error" ] ) for r in rows ] == [ ( "not_reached", "TokenCeilingRefused" ) ] * 3
+    capped = rc.TokenBudget( 1, 10_000_000 )
+    rows   = sweep( ctx_for( Fake( budget=capped ) ), [ dict( e, doc=e[ "doc" ] + " again" ) for e in ENTRIES ], budget=capped )[ "rows" ]
+    assert sorted( str( r[ "error" ] ) for r in rows ) == [ "None", "None", "None" ] and sorted( r[ "status" ] for r in rows ) == [ "answered", "not_reached", "not_reached" ]
+
+
+@pytest.mark.parametrize( "status", [ "refused", "mismatched" ] )
+def test_a_request_waiting_for_room_is_not_sent_once_the_breaker_has_stopped( status ):
+    one    = rc.reserve_tokens( rp.pack_request( NEED, ENTRIES[ :1 ] )[ 0 ], 1 )
+    budget = rc.TokenBudget( 10, int( one * 1.5 ) )
+    gate, posts, outs = threading.Event(), [], {}
+    breaker = rt.RefusalBreaker( 1 )
+
+    class Stopper:
+        def post_with_meta( self, body ):
+            budget.take()
+            posts.append( body )
+            gate.wait( 5 )
+            if status == "refused": raise jt.JevConfigError( "Jev refused the request with status 422", 422 )
+            return { "answers": {}, "model": "another-model" }, { "status": 200, "attempts": 1, "retry_after": None, "latency_ms": 1 }
+
+    def send( n ): outs[ n ] = rp.send_pack( Stopper(), NEED, ENTRIES[ n:n + 1 ], budget=budget, breaker=breaker )
+
+    first  = threading.Thread( target=send, args=( 0, ), daemon=True )
+    first.start()
+    time.sleep( 0.1 )
+    second = threading.Thread( target=send, args=( 1, ), daemon=True )
+    second.start()
+    time.sleep( 0.1 )
+    gate.set()
+    first.join( 5 ); second.join( 5 )
+    assert len( posts ) == 1 and outs[ 1 ][ "not_reached" ] == [ ENTRIES[ 1 ][ "id" ] ] and outs[ 1 ][ "rows" ][ 0 ][ "error" ] is None
 
 
 @pytest.mark.parametrize( "workers", [ 3, 9, 0, True, 4.0 ] )

@@ -33,5 +33,5 @@ The rest of `lupin_mcp.reuse_ledger`. The file, its rows and `begin_run` are in 
 
 ## Defaults
 - The module pins the price at 0.042 dollars per million tokens and the account limit at 40 dollars.
-- The lookup ceiling is 64,000 tokens and five seats are expected at once.
+- The lookup ceiling is 91,000 tokens and five seats are expected at once. It is 1.5 times the most one lookup needed, 60,351 tokens.
 - The audit ceiling and the weekly audit cap have no default here. The caller passes them, and the drain reads them from its INI keys ([[reuse-shadow-audit-wiring]]).

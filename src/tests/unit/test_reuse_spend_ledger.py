@@ -418,17 +418,17 @@ def test_the_measured_headroom_admits_three_runs_at_the_old_ceiling_and_does_not
     assert got[ "open_tokens" ] == 5 * 60_000_000 + 5_000_000 and got[ "spare_tokens" ] == 200_739_884 - 305_000_000 - 20_000_000
 
 
-def test_the_final_ceiling_is_the_d4_worst_lookup_times_the_margin_rounded_up_to_the_thousand():
-    assert rl.WORST_FAST_LOOKUP_TOKENS == 42_360 and rl.CEILING_MARGIN == 1.5
-    exact = rl.ceiling_for( rl.WORST_FAST_LOOKUP_TOKENS )
-    assert exact == 63_540 and rl.LOOKUP_CEILING_TOKENS == 64_000, "the constant is the exact margin figure rounded up, never below it"
+def test_the_final_ceiling_is_the_worst_measured_need_times_the_margin_rounded_up_to_the_thousand():
+    assert rl.WORST_LOOKUP_NEED_TOKENS == 60_351 and rl.CEILING_MARGIN == 1.5
+    exact = rl.ceiling_for( rl.WORST_LOOKUP_NEED_TOKENS )
+    assert exact == 90_527 and rl.LOOKUP_CEILING_TOKENS == 91_000, "the constant is the exact margin figure rounded up, never below it"
     assert exact <= rl.LOOKUP_CEILING_TOKENS < exact + 1_000 and rl.LOOKUP_CEILING_TOKENS % 1_000 == 0
 
 
 def test_the_final_ceiling_fits_the_live_limit_row_with_the_audits_included( live_like ):
     got = rl.account_capacity( live_like, AUDIT, WEEK )
-    assert got == { "headroom": 200_739_884, "lookups_at_once": 3_136, "open_tokens": 5 * 64_000 + 5_000_000, "audit_week_tokens": 4 * 5_000_000,
-                    "spare_tokens": 200_739_884 - 5_320_000 - 20_000_000, "fits": True }, "five seats and an audit open together, and a week of audits, all fit"
+    assert got == { "headroom": 200_739_884, "lookups_at_once": 2_205, "open_tokens": 5 * 91_000 + 5_000_000, "audit_week_tokens": 4 * 5_000_000,
+                    "spare_tokens": 200_739_884 - 5_455_000 - 20_000_000, "fits": True }, "five seats and an audit open together, and a week of audits, all fit"
 
 
 def test_the_ceiling_constants_fit_the_measured_headroom_with_the_audits_included( live_like ):

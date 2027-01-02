@@ -25,7 +25,8 @@ RUN_NAME_RANDOM_BYTES       = 4            # a name's random part is this many b
 SEATS_AT_ONCE               = 5            # seats expected to look up at the same moment (plan 3 section 12.3 D2)
 WORST_FAST_LOOKUP_TOKENS    = 42_360       # the largest of five fast lookups measured on 2 November 2026 (io/cascade-plan3-s12/d4-report-2026.11.02.json: 37,937 to 42,360)
 CEILING_MARGIN              = 1.5          # the final ceiling is the worst measured lookup times this
-LOOKUP_CEILING_TOKENS       = 64_000       # 42,360 x 1.5 = 63,540, rounded up to the next thousand: 51 percent above the worst lookup measured
+WORST_LOOKUP_NEED_TOKENS    = 60_351       # the most a ceiling had to cover for one lookup, its requests waiting for each other: two answered requests' spend plus the third's reserve, over the 360 lookups cut from 2 November 2026 to 1 January 2027, rebuilt from their receipts (row eef5cf9e)
+LOOKUP_CEILING_TOKENS       = 91_000       # 60,351 x 1.5 = 90,527, rounded up to the next thousand: it bounds what a lookup spends and last holds, not what its requests hold at once
 LOOKUP_PACK_SIZE            = 50           # symbols in one packed call, written to the voice server's registration when none is set
 ANCHOR_BYTES                = 256          # the last bytes read, compared on the next read to catch a rewrite in place
 
@@ -389,9 +390,18 @@ class AccountLedger:
                 raise ValueError( f"run {run!r} is already closed" )
             self._append( f, { "kind": "end", "run": run, "by": by, "why": why } )
 
-    def end_run( self, run ):
-        """Ensures: appends an end row, so the run counts at what it spent."""
+    def end_run( self, run, ceiling_refusals=0 ):
+        """
+        Append an end row, so the run counts at what it spent.
+
+        Requires:
+            - ceiling_refusals is the number of attempts the run's token ceiling refused
+        Ensures:
+            - the row carries ceiling_refusals only when it is above zero, so a reader can count the cut runs
+        Raises:
+            - ValueError for a run that never began
+        """
         with self._locked() as f:
             if run not in self._state( f )[ 2 ]:
                 raise ValueError( f"run {run!r} never began" )
-            self._append( f, { "kind": "end", "run": run } )
+            self._append( f, { "kind": "end", "run": run, **( { "ceiling_refusals": ceiling_refusals } if ceiling_refusals else {} ) } )
