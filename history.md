@@ -8,6 +8,17 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.31 to 2027.01.01 - Session c0fd7c97 (Mr. Radio 🦉, manager; crew Tiberius, Clayton, Maya, Rachel, all released with mementos) | v0.2.6 released; explainer editor built; two-voice video public
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations until the release, then wip-v0.2.8-2026.12.31-kernel-phase-1-integration. Test counts are in the merge commits and store rows.
+- **Release:** v0.2.6 merged to main and tagged (PR 27, `4d72d31d1`). Main was merged back with no content change (`abad8f014`).
+- **Explainer editor (row 3a215430, closed by Rick):** one tab per scene, with editable sentences, speakers and pauses. Scenes can be moved, unsent changes play at once, and only changed scenes are redrawn (`e29332427` to `fc6c6ffb5`). Post-game: `src/docs/post-games/v0.2.8/2027.01.01-explainer-editor-crew-day-post-game.md`.
+- **Videos:** four are public on Google Drive under descriptive names (`8ff858097`). The README links the two-voice "Your PR is a postmortem" (`9b5fa323f`).
+- **Test VM:** six jobs name Opus 5.5, because 5.6 is not found there (`94efa7c34`). Last promoted at `3264182d0`.
+- **agy:** no Lupin call updates it any more, and 1.6.6 and 1.6.7 are accepted for pictures (`5fb1bd7ab`).
+- **Reuse lookups:** the older kernel lookups are complete. A lookup now waits for room under its token ceiling instead of coming back incomplete (`766517ba0`).
+- **Next:** the live test of starting an explainer by voice (row 1199039d). After the weekend's builds comes the first Run now of the workbench sync (row 603954f4).
+
 ## 2026.12.31 (night of 30 to 31 Dec) - Session abe58b77 (Cheech 🌿, manager; crew Rio, Sam, Tiffany, Krishna, Chloé) | CJ Flow harness job merged, watcher and job not yet installed on the VM
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations, six merges after 3a3094613. Each had a reviewer's Merge; test counts are in the merge commits.

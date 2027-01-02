@@ -16,6 +16,15 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-12-31 to 2027-01-01 (Mr. Radio 🦉 `c0fd7c97`, manager; crew Tiberius, Clayton, Maya, Rachel, all released with mementos; times Eastern)
+
+- **Explainer format** (1 January): María asks, Mr. Radio answers, and this is the default for new explainers. Both share a short spoken introduction; music waits.
+- **Who wins on wording** (1 January): a sentence Rick typed stands, and the checker only advises.
+- **Explainer editor** (row `3a215430`): "Finished, close it", by card on the evening of 1 January.
+- **Google Drive** (row `020ad47d`): descriptive file names; the two-voice video published and the three older ones renamed, by card.
+- **Test VM models** (31 December): all six failing jobs moved to Opus 5.5 until Google offers 5.6 to that project.
+- **Full test pyramid**: none this weekend; its ticket is closed as won't fix.
+
 ## 📚 Decisions log 2026-12-17 (Mr. Radio 🦉 `a030b3aa`, manager; in-session helpers only, skeleton crew from about 18:40; times Eastern)
 
 - **Process explainer to video** (P0 `9993fe2e`): Rick made 13 rulings in the walkthrough and on cards. They are kept in `src/rnd/v0.2.6/2026.12.17-process-explainer-to-video/2026.12.17-implementation-plan.md`. The 13th lets him accept a sentence the judge refused or could not check, with his own click, one sentence at a time. A false quote can never be accepted. He approved the 47 rows at about 14:54.
