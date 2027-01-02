@@ -14,7 +14,6 @@ import os
 
 from cosa.agents.process_explainer import checks, code_check, scenes, settings_check
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
-from cosa.utils.file_hash import file_sha256
 from lupin_mcp.demo_video.demo_script import ScriptError
 
 
@@ -115,8 +114,8 @@ def pin_architecture( scene_path, repos, folder, config=None ):
     found = read_architecture( data, repos, config )
     if found[ "result" ] != checks.PASS:
         raise ValueError( "the drawing cannot be pinned until it passes:\n" + "\n".join( found[ "code" ][ "refused" ] + found[ "settings" ][ "refused" ] + [ entry[ "message" ] for entry in found[ "code" ][ "could_not_check" ] ] ) )
-    before, held = file_sha256( scene_path ), checks.hash_content( data )
-    checks.carry_to_content( saved, before, held )
+    checks.settle_saved( scene_path, data, folder )   # an older result takes the content hash and the speakers first
+    saved, held = checks._read_saved( folder ), checks.hash_content( data )
     write_json_atomic( scene_path, { **load_json_dict( scene_path ), "pins": dict( sorted( found[ "code" ][ "pins" ].items() ) ) }, indent=2, trailing_newline=True )
     if saved[ "judged" ][ "scene_file" ] == held:
         saved[ "judged" ][ "scene_file" ] = checks.hash_content( load_json_dict( scene_path ) )
