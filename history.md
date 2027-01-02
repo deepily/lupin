@@ -8,6 +8,19 @@
 >
 > **Measure it, never quote this line**: `python3 -c "import io;n=len(io.open('history.md',encoding='utf-8').read());print(f'{n/4/1000:.1f}k tokens')"` · thresholds **17k WARNING · 19k CRITICAL · 25k limit**.
 
+## 2026.12.31 to 2027.01.02 - Session abe58b77 (Cheech 🌿, manager; crew Krishna, Tiffany, John; Rio, Sam, Chloé, Maya and another Krishna released) | Reuse experiment: six pairs of builds done, more running all weekend
+
+On wip-v0.2.6-2026.12.06-dev-to-test-integrations, then wip-v0.2.8-2026.12.31-kernel-phase-1-integration. Test counts are in the merge commits and store rows.
+- **Experiment (rows c9000a20 and 227e3b4a):** one fixed task, built from zero on the test VM. One kind has no reuse tools; the other has the tools and a crew. Six builds of each kind are counted, and a seventh pair (pair 6) is built. All passed 24 of 24 scored tests.
+- **Early result:** clear repeats by a blind reader are 1.7 per 100 functions without the tools and 0.4 with them. The automatic judge points the other way, 3.8 against 5.6. The mean cost to the first full pass is 4.0 against 102.5 million tokens. Counts are small, so this is a lead.
+- **Runner:** the test VM works through a list of builds by itself (`975eb80c8`). Pairs run until Sunday 3 January, 21:00 EST (row 99fd0631).
+- **Pairs only:** a crew-only kind was added without a plain question to Rick (`b7ef73334`). Rick had its first build stopped and took it out of the series.
+- **Harness:** the task is now notifications plus a job queue (`700deba3b`). Start trees hold no trace of the original client (`a6b2d7b31`). Reuse tools get their key from a proxy (`9bdf7e9dc`).
+- **Times in Rick's format** on the web pages, job cards and server texts (`1e60f4bfe`, `b59f05836`, `9029a32aa`).
+- **Test VM restart:** a cloud schedule stops it every Friday at 23:00. After a start, two firewall rules for the builder account have to be put back.
+- **Next:** count pairs 6 onward. Four reviewed harness changes wait in `refs/archive/2027-01-01/` until the series ends (rows 7120a554, 08298ff8, e0ba350c, 935118b1).
+- Files: history.md, TODO.md; the merge commits above.
+
 ## 2026.12.31 to 2027.01.01 - Session c0fd7c97 (Mr. Radio 🦉, manager; crew Tiberius, Clayton, Maya, Rachel, all released with mementos) | v0.2.6 released; explainer editor built; two-voice video public
 
 On wip-v0.2.6-2026.12.06-dev-to-test-integrations until the release, then wip-v0.2.8-2026.12.31-kernel-phase-1-integration. Test counts are in the merge commits and store rows.

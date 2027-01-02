@@ -16,6 +16,17 @@ Written 2026-09-30 for Rick's PR broadcast `0375db54`. At the time of writing, `
 **Timers from the 09-30 skeleton crew** (these clean themselves up; nothing to fold in): `stop-poke-restore-20260930` (dev and test, 17:00 EDT) and `ratio-gate-reenable-20260930` (test, 12:46 EDT).
 **Not mine and uncommitted in the main tree** (left alone): the phase6b `action_required` PNG baseline (dirty since 09-22) and María's three `src/rnd/v0.2.1/` docs (kill-switch design, console-tee plan, cascade handoff).
 
+## 📚 Decisions log 2026-12-31 to 2027-01-02 (Cheech 🌿 `abe58b77`, manager; times Eastern)
+
+- **What the experiment compares is Rick's decision** (2 January): the series runs pairs only, and the crew-only build was stopped. Any change to the kinds of build goes to Rick first as a plain question.
+- **Weekend series** (1 January): builds run back to back on the test VM, with both servers up all weekend. The last one starts on Sunday 3 January at 21:00.
+- **Broken build of pair 2** (1 January): thrown out and run again.
+- **Build task** (31 December): notifications plus a job queue, truly from zero. Reuse lookups search only the code that the build itself has written.
+- **When a build ends** (31 December): without the tools it stops at the first full pass. With the tools it is told so, and a final review follows.
+- **Plan review in a build** (31 December): the run's own manager decides the review's questions.
+- **Reuse key** (31 December): a second protected copy on the test VM, for the approved key service only.
+- **Times** (31 December): every page shows them in Rick's format, in a short form where space is tight.
+
 ## 📚 Decisions log 2026-12-31 to 2027-01-01 (Mr. Radio 🦉 `c0fd7c97`, manager; crew Tiberius, Clayton, Maya, Rachel, all released with mementos; times Eastern)
 
 - **Explainer format** (1 January): María asks, Mr. Radio answers, and this is the default for new explainers. Both share a short spoken introduction; music waits.
