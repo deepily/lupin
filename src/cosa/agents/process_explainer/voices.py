@@ -89,6 +89,25 @@ def speakers_of( scenes, config_mgr=None ):
     return [ voice_name( line.get( "speaker", narrator ) ) for scene in scenes[ "scenes" ] for line in scene[ "lines" ] ]
 
 
+def list_conversation( scenes, config_mgr=None ):
+    """
+    Give who says each line when two voices or more speak, else an empty list.
+
+    Requires:
+        - scenes is a scene file's data, as load_scenes returns it
+
+    Ensures:
+        - returns what speakers_of returns when it holds two names or more, and an empty list otherwise
+        - reads no config when no line names a speaker
+
+    Raises:
+        - as speakers_of raises it, when some line names a speaker
+    """
+    if not any( "speaker" in line for scene in scenes[ "scenes" ] for line in scene[ "lines" ] ): return []
+    speakers = speakers_of( scenes, config_mgr )
+    return speakers if len( set( speakers ) ) > 1 else []
+
+
 def silences_of( scenes, speakers, config_mgr=None ):
     """
     Give the silence after each sentence: a scene's pause, or a breath between speakers.

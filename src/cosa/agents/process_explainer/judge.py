@@ -18,7 +18,7 @@ import sys
 import time
 
 from cosa.agents.process_explainer.scenes import list_said
-from cosa.agents.process_explainer.voices import speakers_of
+from cosa.agents.process_explainer.voices import list_conversation
 from cosa.agents.shared.config_loader import model_field, required_non_negative_float, required_positive_int
 from cosa.orchestration.agy import closed_call
 from cosa.orchestration.agy import runtime as agy_runtime
@@ -166,9 +166,8 @@ def build_prompt( data, explainer, stills=False ):
     def quoted( text ): return json.dumps( " ".join( text.split() ), ensure_ascii=False )
 
     lines, charts, before, number = [], [], [], 0
-    named    = any( "speaker" in line for scene in data[ "scenes" ] for line in scene[ "lines" ] )
-    speakers = speakers_of( data ) if named else []
-    talk     = len( set( speakers ) ) > 1
+    speakers = list_conversation( data )
+    talk     = bool( speakers )
     spoken   = iter( speakers )
     for scene in data[ "scenes" ]:
         state, shows = scene[ "state" ], list( dict.fromkeys( scene[ "shows" ] ) )

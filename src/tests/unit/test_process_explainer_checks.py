@@ -1317,13 +1317,68 @@ def test_stills_with_no_pictures_hash_to_none_and_the_order_counts( site ):
     assert checks.hash_stills( stills ) != checks.hash_stills( stills[ ::-1 ] )
 
 
-def test_a_switched_speaker_keeps_the_verdicts_and_the_acceptances( site ):
+def test_a_speaker_named_in_a_script_of_one_voice_keeps_the_verdicts_and_the_acceptances( site ):
+    site.write( edited( lambda data: data.update( speaker="Maria" ) ) )
     site.fails( refuse_line_two() )
     given = accept( site )
-    site.write( edited( lambda data: data[ "scenes" ][ 0 ][ "lines" ][ 1 ].update( speaker="Maria" ) ) )
+    def same( data ):
+        data[ "speaker" ] = "Maria"
+        data[ "scenes" ][ 0 ][ "lines" ][ 1 ].update( speaker="Maria" )
+    site.write( edited( same ) )
     agy = StandIn()
     assert site.check( agy ) == given
     assert agy.prompts == []
+
+
+def two_voices( first="Maria", second="Mr. Radio" ):
+    def talk( data ):
+        data[ "speaker" ] = "Mr. Radio"
+        data[ "scenes" ][ 0 ][ "lines" ][ 0 ][ "speaker" ] = first
+        data[ "scenes" ][ 0 ][ "lines" ][ 1 ][ "speaker" ] = second
+    return edited( talk )
+
+
+def test_two_lines_that_swap_speakers_lose_the_saved_verdicts( site ):
+    site.write( two_voices() )
+    site.check( StandIn() )
+    assert checks.read_checks( site.scene, site.repos, site.folder ) is not None
+    site.write( two_voices( "Mr. Radio", "Maria" ) )
+    assert checks.read_checks( site.scene, site.repos, site.folder ) is None
+    agy = StandIn()
+    site.check( agy )
+    assert len( agy.prompts ) == 1
+
+
+def saved_without_speakers( site, data ):
+    """Write checks.json as saved before speakers were hashed, line two refused and accepted."""
+    site.write( data )
+    _, _, hashes, lines = checks.read_checked_files( site.scene, site.repos, voiced=False )
+    site.fails( refuse_line_two() )
+    held = site.saved()
+    held[ "judged" ][ "scene_file" ] = hashes[ "scene_file" ]
+    for line, old in zip( held[ "lines" ], lines, strict=True ): line[ "rests_on" ] = old[ "rests_on" ]
+    ( site.folder / checks.CHECKS_NAME ).write_text( json.dumps( held ), encoding="utf-8" )
+    line = held[ "lines" ][ 1 ]
+    return checks.accept_line( site.scene, site.repos, site.folder, "a-tap", 2, rests_on=line[ "rests_on" ], fault=line[ "fault" ], reason=line[ "reason" ], person="rick@example.com" )
+
+
+def test_a_two_voice_result_saved_without_speakers_is_still_read( site ):
+    given = saved_without_speakers( site, two_voices() )
+    assert checks.read_checks( site.scene, site.repos, site.folder ) == given and checks.may_be_narrated( given )
+
+
+def test_before_a_rewrite_an_old_result_takes_the_speakers_so_a_swap_is_seen( site ):
+    saved_without_speakers( site, two_voices() )
+    checks.settle_saved( site.scene, two_voices(), site.folder )
+    kept = checks.read_checks( site.scene, site.repos, site.folder )
+    assert kept[ "lines" ][ 1 ][ "acceptance" ][ "rests_on" ] == kept[ "lines" ][ 1 ][ "rests_on" ] and checks.may_be_narrated( kept )
+    site.write( two_voices( "Mr. Radio", "Maria" ) )
+    assert checks.read_checks( site.scene, site.repos, site.folder ) is None
+
+
+def test_a_new_check_keeps_the_acceptance_of_an_old_two_voice_result( site ):
+    saved_without_speakers( site, two_voices() )
+    assert site.check( refuse_line_two() )[ "lines" ][ 1 ][ "acceptance" ][ "by" ] == "rick@example.com"
 
 
 def test_two_identical_sentences_in_two_voices_still_rest_on_different_things( site ):
