@@ -171,6 +171,23 @@ def test_pinning_writes_every_code_name_with_its_pin( tmp_path, repos, root, con
     assert saved( folder )[ "judged" ][ "scene_file" ] == checks.hash_content( json.loads( path.read_text( encoding="utf-8" ) ) )
 
 
+def test_pinning_keeps_a_two_voice_result_saved_before_speakers_were_hashed( tmp_path, repos, root, config, load ):
+    commit( root )
+    path, data = scene_file( tmp_path, GATE, MATCH )
+    lines = [ { "text": "One.", "speaker": "Maria" }, { "text": "Two.", "speaker": "Mr. Radio" } ]
+    data  = { **data, "speaker": "Mr. Radio", "misreadings": [], "grid": {}, "scenes": [ { "name": "s", "quote": "q", "lines": lines } ] }
+    path.write_text( json.dumps( data ), encoding="utf-8" )
+    folder = tmp_path / "f"; checks_file( folder )
+    held = saved( folder )
+    held[ "judged" ][ "scene_file" ] = checks.hash_content( data, voiced=False )
+    held[ "lines" ] = [ { **line, "result": "pass" } for line in checks._list_lines( data, "b" * 64, False ) ]
+    ( folder / "checks.json" ).write_text( json.dumps( held ), encoding="utf-8" )
+    ac.pin_architecture( path, repos, str( folder ), config )
+    pinned = json.loads( path.read_text( encoding="utf-8" ) )
+    assert saved( folder )[ "judged" ][ "scene_file" ] == checks.hash_content( pinned ) != checks.hash_content( pinned, voiced=False )
+    assert [ line[ "rests_on" ] for line in saved( folder )[ "lines" ] ] == [ line[ "rests_on" ] for line in checks._list_lines( pinned, "b" * 64, True ) ]
+
+
 def test_pinning_leaves_a_judged_hash_of_another_file_alone( tmp_path, repos, root, config, load ):
     commit( root )
     path, _ = scene_file( tmp_path, GATE )

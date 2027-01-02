@@ -18,6 +18,7 @@ import re
 import time
 
 from cosa.agents.process_explainer import judge, scenes, typed
+from cosa.agents.process_explainer.voices import list_conversation
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
 from cosa.utils.canonical_json import canonical_json
 from cosa.utils.file_hash import file_sha256
@@ -66,7 +67,7 @@ class ChecksFailed( Exception ):
 
 
 def _judged_line( line ):
-    """Give a line without its speaker, which changes the voice and none of the words."""
+    """Give a line without the speaker it names."""
     return { name: value for name, value in line.items() if name != "speaker" }
 
 
@@ -75,7 +76,26 @@ def _judged_scene( scene ):
     return { **{ name: value for name, value in scene.items() if name not in _UNJUDGED }, "lines": [ _judged_line( line ) for line in scene[ "lines" ] ] }
 
 
-def hash_content( data ):
+def _judged_scenes( data, voiced ):
+    """
+    Give every scene as the checks rule on it, with who speaks when two voices talk.
+
+    Requires:
+        - data is a scene file's data
+
+    Ensures:
+        - returns one _judged_scene per scene, in order
+        - with voiced, and more than one voice, each line also holds its speaker as list_conversation names it
+        - without voiced no line names a speaker, which is how results were saved before the judge saw speakers
+    """
+    speaking = iter( list_conversation( data ) if voiced else [] )
+    judged   = [ _judged_scene( scene ) for scene in data[ "scenes" ] ]
+    for scene in judged:
+        for line, speaker in zip( scene[ "lines" ], speaking ): line[ "speaker" ] = speaker
+    return judged
+
+
+def hash_content( data, voiced=True ):
     """
     Hash what a check rules on in a scene file's data.
 
@@ -84,10 +104,13 @@ def hash_content( data ):
 
     Ensures:
         - returns a sha256 that changes with a key point's words, and does not change with a scene's pause or full-page
-          choice, with a line's speaker, or with how the file is laid out
+          choice, or with how the file is laid out
+        - with one voice it does not change with a line's speaker; with two it changes with who says each line
+        - voiced=False gives the hash as it was saved before speakers were part of it
     """
     shown   = lambda scene: { "key_point": scene[ "key_point" ] } if "key_point" in scene else {}
-    content = canonical_json( { **data, "scenes": [ { **_judged_scene( scene ), **shown( scene ) } for scene in data[ "scenes" ] ] } )
+    pairs   = zip( data[ "scenes" ], _judged_scenes( data, voiced ), strict=True )
+    content = canonical_json( { **data, "scenes": [ { **judged, **shown( scene ) } for scene, judged in pairs ] } )
     return hashlib.sha256( content.encode( "utf-8", "surrogatepass" ) ).hexdigest()
 
 
@@ -106,13 +129,37 @@ def carry_to_content( saved, file_hash, content_hash ):
     return True
 
 
-def read_checked_files( scene_path, repos ):
+def _list_lines( data, explainer_sha256, voiced ):
+    """
+    List the lines to check, each with the hash of what its verdict rests on.
+
+    Requires:
+        - data is a scene file's data, explainer_sha256 the hash of its explainer, and voiced as _judged_scenes takes it
+
+    Ensures:
+        - returns one entry per thing list_said gives, as checks.json holds it, not checked yet
+    """
+    ground = { "explainer": explainer_sha256, **{ name: data[ name ] for name in ( "misreadings", "grid", "elements", "arrows" ) } }
+    lines  = []
+    for scene, judged in zip( data[ "scenes" ], _judged_scenes( data, voiced ), strict=True ):
+        for number, line in enumerate( scenes.list_said( scene ), start=1 ):
+            if "key_point" in line:
+                rests_on = canonical_json( { **ground, "scene": judged, "key_point": line[ "text" ] } )
+            else:
+                own      = judged[ "lines" ][ number - 1 ]
+                rests_on = canonical_json( { **ground, "scene": { **judged, "lines": [ own ] }, "occurrence": judged[ "lines" ][ :number ].count( own ) } )
+            lines.append( { "scene": scene[ "name" ], "line": number, "text": line[ "text" ], "result": COULD_NOT_CHECK, "fault": None, "reason": None,
+                            "acceptance": None, "rests_on": hashlib.sha256( rests_on.encode( "utf-8", "surrogatepass" ) ).hexdigest() } )
+    return lines
+
+
+def read_checked_files( scene_path, repos, voiced=True ):
     """
     Read a scene file and its explainer once, with the hash of each and the lines to check.
 
     Requires:
         - scene_path names the scene file
-        - repos is as check_scenes takes it
+        - repos is as check_scenes takes it, and voiced as _judged_scenes takes it
 
     Ensures:
         - returns ( data, explainer, hashes, lines ): the scene file's data, the explainer's text, { scene_file, explainer }
@@ -122,8 +169,9 @@ def read_checked_files( scene_path, repos ):
         - a line's rests_on is a hash over its words, its scene with the quote, the chart, the misreadings and the explainer.
           It also covers how many identical lines of the scene came before it, so no two lines share one
         - the explainer is reached only through find_explainer, and its text and its hash come from the same bytes
-        - a scene's pause and full-page choice and a line's speaker reach neither hash, so changing them keeps the saved
-          verdicts and acceptances; a key point's words are in the scene file's hash and in no line's rests_on
+        - a scene's pause and full-page choice reach neither hash, so changing them keeps the saved verdicts and
+          acceptances; a key point's words are in the scene file's hash and in no line's rests_on
+        - with two voices or more, who says each line is in both hashes; with one voice a line's speaker is in neither
 
     Raises:
         - ScriptError when either file cannot be read, or as load_scenes raises it
@@ -139,20 +187,8 @@ def read_checked_files( scene_path, repos ):
         text = raw.decode( "utf-8" )
     except ( OSError, UnicodeDecodeError ) as error:
         raise ScriptError( f"cannot read the explainer '{data[ 'explainer' ]}': {error}" ) from error
-    hashes = { "scene_file": hash_content( data ), "explainer": hashlib.sha256( raw ).hexdigest() }
-    ground = { "explainer": hashes[ "explainer" ], **{ name: data[ name ] for name in ( "misreadings", "grid", "elements", "arrows" ) } }
-    lines  = []
-    for scene in data[ "scenes" ]:
-        judged = _judged_scene( scene )
-        for number, line in enumerate( scenes.list_said( scene ), start=1 ):
-            if "key_point" in line:
-                rests_on = canonical_json( { **ground, "scene": judged, "key_point": line[ "text" ] } )
-            else:
-                own      = judged[ "lines" ][ number - 1 ]
-                rests_on = canonical_json( { **ground, "scene": { **judged, "lines": [ own ] }, "occurrence": judged[ "lines" ][ :number ].count( own ) } )
-            lines.append( { "scene": scene[ "name" ], "line": number, "text": line[ "text" ], "result": COULD_NOT_CHECK, "fault": None, "reason": None,
-                            "acceptance": None, "rests_on": hashlib.sha256( rests_on.encode( "utf-8", "surrogatepass" ) ).hexdigest() } )
-    return data, text, hashes, lines
+    hashes = { "scene_file": hash_content( data, voiced ), "explainer": hashlib.sha256( raw ).hexdigest() }
+    return data, text, hashes, _list_lines( data, hashes[ "explainer" ], voiced )
 
 
 def hash_stills( stills ):
@@ -215,7 +251,24 @@ def read_checks( scene_path, repos, folder ):
     Raises:
         - ScriptError as read_checked_files raises it
     """
-    _, _, hashes, lines = read_checked_files( scene_path, repos )
+    data, _, hashes, lines = read_checked_files( scene_path, repos )
+    found = _find_saved( scene_path, folder, hashes, lines )
+    if found is None and list_conversation( data ):   # a result saved before speakers were hashed names the words alone
+        _, _, hashes, lines = read_checked_files( scene_path, repos, voiced=False )
+        found = _find_saved( scene_path, folder, hashes, lines )
+    return found
+
+
+def _find_saved( scene_path, folder, hashes, lines ):
+    """
+    Give the saved result when it is of these hashes and lines.
+
+    Requires:
+        - hashes and lines are what read_checked_files returned for scene_path
+
+    Ensures:
+        - returns the content of checks.json, or None, as read_checks describes; writes nothing
+    """
     checks = _read_saved( folder )
     if checks is not None: carry_to_content( checks, file_sha256( scene_path ), hashes[ "scene_file" ] )
     if checks is None or not hashes.items() <= checks[ "judged" ].items(): return None
@@ -231,11 +284,22 @@ def settle_saved( scene_path, data, folder ):
 
     Ensures:
         - a saved result that named the file by its bytes now names its content, so a change of pause alone keeps it
+        - a two-voice result saved without speakers now names them as they stand, its lines and acceptances with it, so a
+          later change of who says a line is seen
         - writes nothing when there is no such result
     """
     saved = _read_saved( folder )
-    if saved is not None and carry_to_content( saved, file_sha256( scene_path ), hash_content( data ) ):
-        write_json_atomic( os.path.join( folder, CHECKS_NAME ), saved, indent=2, trailing_newline=True )
+    if saved is None: return
+    plain, full = hash_content( data, voiced=False ), hash_content( data )
+    changed     = carry_to_content( saved, file_sha256( scene_path ), plain )
+    if saved[ "judged" ][ "scene_file" ] == plain and plain != full:
+        explainer = saved[ "judged" ].get( "explainer" )
+        renamed   = { old[ "rests_on" ]: new[ "rests_on" ] for old, new in zip( _list_lines( data, explainer, False ), _list_lines( data, explainer, True ), strict=True ) }
+        for entry in [ *saved[ "lines" ], *[ line[ "acceptance" ] for line in saved[ "lines" ] if line[ "acceptance" ] ] ]:
+            entry[ "rests_on" ] = renamed.get( entry[ "rests_on" ], entry[ "rests_on" ] )
+        saved[ "judged" ][ "scene_file" ] = full
+        changed = True
+    if changed: write_json_atomic( os.path.join( folder, CHECKS_NAME ), saved, indent=2, trailing_newline=True )
 
 
 def find_false_quotes( data, explainer ):
@@ -453,8 +517,8 @@ def check_explainer( scene_path, repos, folder, config=None, agy_bin=None, runne
     if config is None: config = judge.JudgeConfig()
     path   = os.path.join( folder, CHECKS_NAME )
     judged = { **hashes, "stills": seen, "model": config.model, "agy_version": None, "prompt_version": judge.PROMPT_VERSION }
+    settle_saved( scene_path, data, folder )   # an older result is renamed first, so its acceptances are still found
     saved  = _read_saved( folder )
-    carry_to_content( saved, file_hash, hashes[ "scene_file" ] )
     checks = { "result": COULD_NOT_CHECK, "cause": None, "detail": None, "quotes": [], "lines": lines, "judged": judged, "agy_path": None, "kept_calls": [] }
 
     def keep( cause, detail, call ):
