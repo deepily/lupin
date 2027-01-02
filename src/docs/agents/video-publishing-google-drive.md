@@ -56,7 +56,7 @@ A file on Drive is named for when the video was narrated, its title and its take
 - A version is one video narrated once. Publishing it again keeps its name and number, and a new narration takes the next number. A taken-down number is not given again.
 - A new name does not change a file's id or link.
 
-`rename` gives the videos already public their new names. Without `--apply` it only lists them. A video uploaded before names were descriptive is described from what its local folder holds now, so check the list first. It cannot name a video whose folder is gone, and exits 1.
+`rename` gives the videos already public their new names. Without `--apply` it only lists them. A video uploaded before names were descriptive is described from what its local folder holds now, so check the list first. `--apply` renames a file only when Drive's sha256 of it matches the local `narrated.mp4`. It leaves a file that differs or has no checksum, and one whose folder is gone. It says why and exits 1.
 
 ## Links in documentation
 

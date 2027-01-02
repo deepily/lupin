@@ -6,6 +6,7 @@ No real Google call is made. A fake Drive service keeps folders in memory. It re
 The token-building path is exercised through fake google modules placed in sys.modules.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -27,6 +28,11 @@ class _Request:
 class _NotFound( RuntimeError ):
     """The shape of a googleapiclient 404."""
     resp = types.SimpleNamespace( status=404 )
+
+
+def _sha256_of( media ):
+    """The digest Drive would report for an uploaded body."""
+    return hashlib.sha256( media.getbytes( 0, media.size() ) ).hexdigest()
 
 
 class FakeFiles:
@@ -55,7 +61,9 @@ class FakeFiles:
         def run():
             held = { **self.service.folders, **self.service.uploads }
             if fileId not in held: raise _NotFound( "404 not found" )
-            return { "id": fileId, "trashed": held[ fileId ][ "trashed" ] }
+            found = { "id": fileId, "trashed": held[ fileId ][ "trashed" ] }
+            if "sha256Checksum" in held[ fileId ]: found[ "sha256Checksum" ] = held[ fileId ][ "sha256Checksum" ]
+            return found
         return _Request( run )
 
     def create( self, body, fields, media_body=None ):
@@ -67,7 +75,7 @@ class FakeFiles:
             self.service.counter += 1
             new_id = f"id{self.service.counter}"
             if media_body is not None:
-                self.service.uploads[ new_id ] = { "name": body[ "name" ], "parent": body[ "parents" ][ 0 ], "trashed": False, "description": body.get( "description" ), "versions": 1, "appProperties": body.get( "appProperties", {} ) }
+                self.service.uploads[ new_id ] = { "name": body[ "name" ], "parent": body[ "parents" ][ 0 ], "trashed": False, "description": body.get( "description" ), "versions": 1, "appProperties": body.get( "appProperties", {} ), "sha256Checksum": _sha256_of( media_body ) }
             if media_body is None:
                 self.service.folders[ new_id ] = { "name": body[ "name" ], "parent": ( body.get( "parents" ) or [ None ] )[ 0 ], "trashed": False }
                 if "description" in body: self.service.folders[ new_id ][ "description" ] = body[ "description" ]
@@ -79,7 +87,9 @@ class FakeFiles:
         self.service.calls.append( ( "update", fileId, body[ "name" ] ) )
         def run():
             self.service.uploads[ fileId ].update( body )
-            if media_body is not None: self.service.uploads[ fileId ][ "versions" ] += 1
+            if media_body is not None:
+                self.service.uploads[ fileId ][ "versions" ] += 1
+                self.service.uploads[ fileId ][ "sha256Checksum" ] = _sha256_of( media_body )
             return { "id": fileId, "webViewLink": f"https://drive.example/file/{fileId}" }
         return _Request( run )
 
@@ -571,3 +581,14 @@ class TestPublicFolder:
         assert pub.public_permission_count( "F" ) == 0
         pub.share_with_anyone( "F" )
         assert pub.public_permission_count( "F" ) == 1
+
+
+class TestChecksum:
+
+    def test_the_checksum_drive_holds_is_returned_and_none_when_it_has_none( self ):
+        service   = FakeDriveService()
+        publisher = DrivePublisher( "/unused.json", "F", service=service )
+        service.uploads[ "a" ] = { "name": "a", "parent": "p", "trashed": False, "sha256Checksum": "ff" }
+        service.uploads[ "b" ] = { "name": "b", "parent": "p", "trashed": False }
+        assert publisher.read_sha256( "a" ) == "ff" and publisher.read_sha256( "b" ) is None
+        with pytest.raises( DrivePublishError, match="read the checksum of c" ): publisher.read_sha256( "c" )

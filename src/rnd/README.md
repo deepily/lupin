@@ -463,4 +463,4 @@ Naming convention: `YYYY.MM.DD-descriptive-kebab-case-name.md`
 
 **Code reuse review**: [**An answered ask on the sender card (2026-12-16)**](v0.2.6/2026.12.16-answered-ask-on-sender-card-reuse-review.md) — row `d0fbb53e`. Ruling and outcome line for one new method.
 
-**Code reuse review**: [**Descriptive names for videos on Google Drive (2027-01-01)**](v0.2.8/2027.01.01-video-drive-names-reuse-review.md) — row `020ad47d`. Rulings and outcome lines for its six new definitions.
+**Code reuse review**: [**Descriptive names for videos on Google Drive (2027-01-01)**](v0.2.8/2027.01.01-video-drive-names-reuse-review.md) — row `020ad47d`. Rulings and outcome lines for its seven new definitions.

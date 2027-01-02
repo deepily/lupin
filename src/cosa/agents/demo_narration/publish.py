@@ -34,6 +34,7 @@ import cosa.utils.util as cu
 from cosa.agents.demo_narration import video_folder as folders
 from cosa.config.app_timezone import get_app_zone
 from cosa.utils.atomic_json import load_json_dict, write_json_atomic
+from cosa.utils.file_hash import file_sha256
 from lupin_mcp.persona_normalization import persona_slug
 
 VIDEO_MIME_TYPE    = "video/mp4"
@@ -438,7 +439,8 @@ def _rename( args, settings, project_root, make_publisher ):
     Ensures:
         - each file keeps its id, content and link; without --apply nothing is sent to Drive and nothing is saved
         - each rename is saved before the next one
-        - returns 1 when a video's folder can no longer be read, or Drive did not rename a file
+        - a file is renamed only when Drive's sha256 of it is that of the local narrated.mp4
+        - returns 1 when a video's folder can no longer be read, or a file was not renamed
     """
     record = read_record( project_root )
     failed = complete_record( record, project_root )
@@ -453,7 +455,7 @@ def _rename( args, settings, project_root, make_publisher ):
             print( f"- {key}: {held[ 'name' ]} -> {name}" )
             todo.append( ( key, held, name ) )
     if not args.apply:
-        print( "Dry run: nothing was changed." )
+        print( "Dry run: nothing was changed. --apply renames a file only when it matches the local video." )
         return 1 if failed else 0
     from cosa.utils.drive_publisher import DrivePublishError
     publisher = make_publisher( settings[ "drive" ] ) if todo else None
@@ -462,8 +464,12 @@ def _rename( args, settings, project_root, make_publisher ):
         try:
             state = publisher.file_state( held[ "file_id" ] )
             if state != "live": raise DrivePublishError( f"the saved file is {state or 'gone'}" )
+            sha = publisher.read_sha256( held[ "file_id" ] )
+            if sha is None: raise DrivePublishError( "Drive gives no checksum, so the file cannot be matched to the local video" )
+            if sha != file_sha256( video_entry( key, project_root )[ "path" ] ):
+                raise DrivePublishError( "the file on Drive is not the local narrated.mp4, so its title and time are not known" )
             publisher.rename_file( held[ "file_id" ], name, { KEY_PROPERTY: key } )
-        except DrivePublishError as e:
+        except ( DrivePublishError, PublishRefused ) as e:
             print( f"NOT RENAMED {key}: {e}" )
             problems += 1
             continue

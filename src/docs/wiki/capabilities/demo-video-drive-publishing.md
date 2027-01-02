@@ -31,7 +31,7 @@ A person publishes a named narrated video to one public folder on their own Driv
 ## What goes out
 - `check_key` accepts `<release>/<folder>`. `video_entry` accepts only a current `narrated.mp4` ([[demo-video-folder]]).
 - `published_name` names a file for its narration time, title and take. `claim_take` gives each published version its take number. `publish_video` finds the key's file by its saved id or `video_key` app property, so a second publish keeps the link. `drive_name` is the older name, still used to find a file uploaded before names were descriptive.
-- `read_record` and `write_record` keep the folder ids, file ids, names and takes in `src/conf/keys/google-drive-video-ids.json`, by video key. `takedown` and `close` work from them and read the result back. `complete_record` fills in title, narration time and take for a video saved without them. `rename` then renames it in place.
+- `read_record` and `write_record` keep the folder ids, file ids, names and takes in `src/conf/keys/google-drive-video-ids.json`, by video key. `takedown` and `close` work from them and read the result back. `complete_record` fills in title, narration time and take for a video saved without them. `rename` then renames it in place, only when Drive's sha256 of the file matches the local video.
 
 ## Links in pages
 - `marker_for` gives the line a page under `src/docs` holds. `pages_asking_for` finds those pages, and `write_links` rewrites them with `set_video_link`.

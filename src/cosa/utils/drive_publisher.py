@@ -482,6 +482,22 @@ class DrivePublisher:
             return None
         return "trashed" if found.get( "trashed" ) else "live"
 
+    def read_sha256( self, file_id ):
+        """
+        Read the sha256 Drive holds for a file's content.
+
+        Requires:
+            - file_id is a Drive file id the app can see
+
+        Ensures:
+            - returns the hex digest, or None when Drive gives none
+
+        Raises:
+            - DrivePublishError on an API error
+        """
+        found = self._call( f"read the checksum of {file_id}", self.service.files().get( fileId=file_id, fields="sha256Checksum" ) )
+        return found.get( "sha256Checksum" )
+
     def public_permission_count( self, file_id ):
         """
         Count the "anyone" permissions Drive reports on a file or folder, inherited ones included.

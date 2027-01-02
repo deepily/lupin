@@ -491,6 +491,37 @@ class TestRename:
         assert _saved( tmp_path )[ "videos" ][ KEY ][ "name" ] == "v1--demo-a.mp4"
 
 
+class TestRenameMatchesTheFile:
+
+    @pytest.mark.parametrize( "how, said", [ ( "narrated again", "is not the local narrated.mp4" ), ( "no checksum", "Drive gives no checksum" ) ] )
+    def test_a_file_that_cannot_be_matched_is_left_and_the_others_are_renamed( self, tmp_path, drive, capsys, how, said ):
+        service, make = drive
+        changed = _video( tmp_path, "v1/changed", explainer="repo/doc.md" )
+        _video( tmp_path, "v1/same", narrated=NARRATED + 60, explainer="repo/doc.md" )
+        old = _old_record( tmp_path, drive, "v1/changed", "v1/same" )
+        held = service.uploads[ old[ "v1--changed.mp4" ][ "file_id" ] ]
+        if how == "no checksum": del held[ "sha256Checksum" ]
+        else:
+            video = changed / folders.NARRATED_NAME
+            when  = video.stat().st_mtime
+            video.write_bytes( b"another narration" )
+            os.utime( video, ( when, when ) )
+        capsys.readouterr()
+        assert _run( [ "rename", "--apply" ], tmp_path, make ) == 1
+        assert "NOT RENAMED v1/changed" in ( out := capsys.readouterr().out ) and said in out
+        assert held[ "name" ] == "v1--changed.mp4" and _saved( tmp_path )[ "videos" ][ "v1/changed" ][ "name" ] == "v1--changed.mp4"
+        assert service.uploads[ old[ "v1--same.mp4" ][ "file_id" ] ][ "name" ].endswith( "-take-2.mp4" )
+
+    def test_a_video_whose_folder_went_after_it_was_published_is_not_renamed( self, tmp_path, drive, capsys ):
+        service, make = drive
+        folder = _video( tmp_path )
+        assert _run( [ "publish", KEY, "--apply" ], tmp_path, make ) == 0
+        ( folder / folders.NARRATED_NAME ).unlink()
+        assert _run( [ "rename", "--apply" ], tmp_path, make, dict( SETTINGS, zone=ZoneInfo( "UTC" ) ) ) == 1
+        assert f"NOT RENAMED {KEY}" in capsys.readouterr().out
+        assert [ f[ "name" ] for f in service.uploads.values() ] == [ NAME ]
+
+
 class TestTheRealPublisher:
 
     def test_the_default_is_the_podcasts_factory_with_the_video_folder( self, tmp_path, monkeypatch ):
