@@ -25,6 +25,8 @@ python -m cosa.agents.demo_narration.publish publish v0.2.6/demo-20261230T192339
 python -m cosa.agents.demo_narration.publish publish v0.2.6/demo-20261230T192339Z-2bec --apply  # upload
 python -m cosa.agents.demo_narration.publish publish <new> --as <old> --apply                   # keep the old link
 python -m cosa.agents.demo_narration.publish takedown <release/folder> --apply                  # delete the Drive copy
+python -m cosa.agents.demo_narration.publish rename                                             # list new names for public videos
+python -m cosa.agents.demo_narration.publish rename --apply                                     # rename them; links stay
 python -m cosa.agents.demo_narration.publish close --apply                                      # nobody but you can read the folder
 ```
 
@@ -40,6 +42,21 @@ Two limits:
 
 - After the first publish, a new `video drive folder name` has no effect while the saved folder is live. The output still names the new one.
 - A video you deleted by hand in Drive cannot be proven gone, so `takedown` says `NOT PROVEN` every time and leaves its page link. Remove the link line and its marker yourself, and its entry in `google-drive-video-ids.json`.
+
+## File names and takes
+
+A file on Drive is named for when the video was narrated, its title and its take:
+
+```text
+2027.01.01-at-6.26pm-your-pr-is-a-postmortem-take-1.mp4
+```
+
+- The date and time are the narrated file's, in the `app timezone`. The words are the video's short title.
+- The take counts the published versions of one explainer, or of one title for a demo without an explainer.
+- A version is one video narrated once. Publishing it again keeps its name and number, and a new narration takes the next number. A taken-down number is not given again.
+- A new name does not change a file's id or link.
+
+`rename` gives the videos already public their new names. Without `--apply` it only lists them. A video uploaded before names were descriptive is described from what its local folder holds now, so check the list first. `--apply` renames a file only when Drive's sha256 of it matches the local `narrated.mp4`. It leaves a file that differs or has no checksum, and one whose folder is gone. It says why and exits 1.
 
 ## Links in documentation
 

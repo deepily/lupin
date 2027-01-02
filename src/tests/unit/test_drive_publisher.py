@@ -6,6 +6,7 @@ No real Google call is made. A fake Drive service keeps folders in memory. It re
 The token-building path is exercised through fake google modules placed in sys.modules.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -29,6 +30,11 @@ class _NotFound( RuntimeError ):
     resp = types.SimpleNamespace( status=404 )
 
 
+def _sha256_of( media ):
+    """The digest Drive would report for an uploaded body."""
+    return hashlib.sha256( media.getbytes( 0, media.size() ) ).hexdigest()
+
+
 class FakeFiles:
     """Fake `files()`: records calls in `service.calls`, keeps folders in `service.folders`."""
 
@@ -38,8 +44,12 @@ class FakeFiles:
         self.service.calls.append( ( "list", q ) )
         def run():
             if self.service.fail_list: raise RuntimeError( "list exploded" )
-            name   = re.search( r"name = '((?:[^'\\]|\\.)*)'", q ).group( 1 ).replace( "\\'", "'" ).replace( "\\\\", "\\" )
             parent = re.search( r"'([^']+)' in parents", q )
+            tag    = re.search( r"appProperties has \{ key='([^']+)' and value='([^']+)' \}", q )
+            if tag:
+                return { "files": [ { "id": i } for i, f in self.service.uploads.items() if not f[ "trashed" ] and f[ "parent" ] == parent.group( 1 )
+                                    and f.get( "appProperties", {} ).get( tag.group( 1 ) ) == tag.group( 2 ) ] }
+            name   = re.search( r"name = '((?:[^'\\]|\\.)*)'", q ).group( 1 ).replace( "\\'", "'" ).replace( "\\\\", "\\" )
             store  = self.service.uploads if "mimeType !=" in q else self.service.folders
             hits   = [ { "id": i } for i, f in store.items()
                        if f[ "name" ] == name and not f[ "trashed" ] and ( parent is None or f[ "parent" ] == parent.group( 1 ) ) ]
@@ -51,7 +61,9 @@ class FakeFiles:
         def run():
             held = { **self.service.folders, **self.service.uploads }
             if fileId not in held: raise _NotFound( "404 not found" )
-            return { "id": fileId, "trashed": held[ fileId ][ "trashed" ] }
+            found = { "id": fileId, "trashed": held[ fileId ][ "trashed" ] }
+            if "sha256Checksum" in held[ fileId ]: found[ "sha256Checksum" ] = held[ fileId ][ "sha256Checksum" ]
+            return found
         return _Request( run )
 
     def create( self, body, fields, media_body=None ):
@@ -63,7 +75,7 @@ class FakeFiles:
             self.service.counter += 1
             new_id = f"id{self.service.counter}"
             if media_body is not None:
-                self.service.uploads[ new_id ] = { "name": body[ "name" ], "parent": body[ "parents" ][ 0 ], "trashed": False, "description": body.get( "description" ), "versions": 1 }
+                self.service.uploads[ new_id ] = { "name": body[ "name" ], "parent": body[ "parents" ][ 0 ], "trashed": False, "description": body.get( "description" ), "versions": 1, "appProperties": body.get( "appProperties", {} ), "sha256Checksum": _sha256_of( media_body ) }
             if media_body is None:
                 self.service.folders[ new_id ] = { "name": body[ "name" ], "parent": ( body.get( "parents" ) or [ None ] )[ 0 ], "trashed": False }
                 if "description" in body: self.service.folders[ new_id ][ "description" ] = body[ "description" ]
@@ -71,11 +83,13 @@ class FakeFiles:
             return { "id": new_id, "webViewLink": f"https://drive.example/file/{new_id}" }
         return _Request( run )
 
-    def update( self, fileId, body, media_body, fields ):
+    def update( self, fileId, body, fields, media_body=None ):
         self.service.calls.append( ( "update", fileId, body[ "name" ] ) )
         def run():
             self.service.uploads[ fileId ].update( body )
-            self.service.uploads[ fileId ][ "versions" ] += 1
+            if media_body is not None:
+                self.service.uploads[ fileId ][ "versions" ] += 1
+                self.service.uploads[ fileId ][ "sha256Checksum" ] = _sha256_of( media_body )
             return { "id": fileId, "webViewLink": f"https://drive.example/file/{fileId}" }
         return _Request( run )
 
@@ -252,6 +266,23 @@ class TestTopFolderCache:
     def test_subfolders_never_touch_the_cache( self, svc, cache_path ):
         _publisher( svc, cache_path ).ensure_folder( "Job", parent_id="P" )
         assert not os.path.exists( cache_path )
+
+
+class TestNamesAndTags:
+
+    def test_a_tag_is_set_on_upload_and_finds_the_file_in_its_folder( self, svc, cache_path, tmp_path ):
+        pub  = _publisher( svc, cache_path )
+        done = pub.upload( _mp3( tmp_path ), "audio/mpeg", "P", app_properties={ "video_key": "v1/a" } )
+        assert pub.find_tagged_file( "video_key", "v1/a", "P" ) == done[ "file_id" ]
+        assert pub.find_tagged_file( "video_key", "v1/b", "P" ) is None
+
+    def test_rename_changes_the_name_and_not_the_content( self, svc, cache_path, tmp_path ):
+        pub  = _publisher( svc, cache_path )
+        done = pub.upload( _mp3( tmp_path ), "audio/mpeg", "P" )
+        pub.rename_file( done[ "file_id" ], "new.mp3" )
+        assert ( svc.uploads[ done[ "file_id" ] ][ "name" ], svc.uploads[ done[ "file_id" ] ][ "versions" ] ) == ( "new.mp3", 1 )
+        pub.rename_file( done[ "file_id" ], "newer.mp3", { "k": "v" } )
+        assert svc.uploads[ done[ "file_id" ] ][ "appProperties" ] == { "k": "v" }
 
 
 class TestUpload:
@@ -550,3 +581,14 @@ class TestPublicFolder:
         assert pub.public_permission_count( "F" ) == 0
         pub.share_with_anyone( "F" )
         assert pub.public_permission_count( "F" ) == 1
+
+
+class TestChecksum:
+
+    def test_the_checksum_drive_holds_is_returned_and_none_when_it_has_none( self ):
+        service   = FakeDriveService()
+        publisher = DrivePublisher( "/unused.json", "F", service=service )
+        service.uploads[ "a" ] = { "name": "a", "parent": "p", "trashed": False, "sha256Checksum": "ff" }
+        service.uploads[ "b" ] = { "name": "b", "parent": "p", "trashed": False }
+        assert publisher.read_sha256( "a" ) == "ff" and publisher.read_sha256( "b" ) is None
+        with pytest.raises( DrivePublishError, match="read the checksum of c" ): publisher.read_sha256( "c" )
