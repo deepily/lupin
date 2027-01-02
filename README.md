@@ -112,9 +112,9 @@ Voice flows end-to-end: browser microphone through agent execution into Claude C
 
 v0.2.6 ran from 6 to 31 December 2026. Lupin can now show its work: an important UI fix ships with a recorded, narrated video, and a process can become a short animated explainer. It built the harness for an experiment that asks whether reuse tools make agents write fewer duplicates. Seats on the dev server and the test VM can message each other. The job queue survives restarts and stays cleared when cleared. All 15 rows of the merge pyramid passed on 31 December.
 
-### ▶ [Watch: Your PR is a postmortem](https://drive.google.com/file/d/1k9y0h2Kk5tfaf6tbngPEAgzSPTBWsIXg/view?usp=drivesdk)
+### ▶ [Watch: Your PR is a postmortem](https://drive.google.com/file/d/1VZ6N7tyZjJSgiBY715SstdAX71gZ3feQ/view?usp=drivesdk)
 
-Human attention before and after Lupin AF, in 3 minutes 35 seconds. Humans moved from blocking every step, into planning and using. Lupin drew, checked and narrated this video itself.
+Human attention before and after Lupin AF, in 4 minutes 42 seconds. Maria asks the questions and Mr. Radio answers. Humans moved from blocking every step, into planning and using. Lupin drew, checked and narrated this video itself.
 
 **Also worth a look:**
 
